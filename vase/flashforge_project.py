@@ -138,10 +138,12 @@ def load_meshes(paths):
     return ms
 
 
-def objects_xml(meshes):
-    """Один файл объекта: сетки с id 1..k (части одного объекта)."""
+def objects_xml(meshes, start_id):
+    """Один файл объекта: сетки с id start_id.. (части одного объекта).
+    Номера сеток должны быть уникальны по ВСЕМУ проекту — иначе Flash Studio/Orca
+    подставляет во все объекты первую сетку."""
     objs = []
-    for k, m in enumerate(meshes, start=1):
+    for k, m in enumerate(meshes, start=start_id):
         vs = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in m.vertices)
         ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
         objs.append(f'  <object id="{k}" p:UUID="{uuid.uuid4()}" type="model">\n   <mesh><vertices>{vs}</vertices>'
@@ -165,15 +167,19 @@ def build(parts, plate_names, out_name, title, plate_meta=None):
     stride = bed_w * 1.2                   # шаг столов в Orca (зазор 1/5 ширины стола)
 
     files, objs_main, items, cfg_objs, plates, assemble, rels = {}, [], [], [], {}, [], []
+    next_id = 1                                         # сквозная нумерация сеток по проекту
     for i, (name, stl, ext, plate, overrides, pos) in enumerate(parts):
         subs = stl if isinstance(stl, list) else [(name, stl, ext)]
-        obj_id = i + 2 + len(parts) + 10                  # id объекта-сборки
+        first = next_id
+        next_id += len(subs)
         sub_path = f"/3D/Objects/object_{i + 1}.model"
         meshes = load_meshes([sp for _, sp, _ in subs])
-        files[sub_path[1:]] = objects_xml(meshes)
+        files[sub_path[1:]] = objects_xml(meshes, first)
         rels.append(sub_path)
         comps = "".join(f'    <component p:path="{sub_path}" objectid="{k}" p:UUID="{uuid.uuid4()}" '
-                        f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n' for k in range(1, len(subs) + 1))
+                        f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n' for k in range(first, first + len(subs)))
+        obj_id = next_id                                # id объекта-сборки — тоже уникальный
+        next_id += 1
         objs_main.append(f'  <object id="{obj_id}" p:UUID="{uuid.uuid4()}" type="model">\n   <components>\n'
                          f'{comps}   </components>\n  </object>')
         px, py = pos if pos else (bed_w / 2, bed_d / 2)
@@ -194,7 +200,7 @@ def build(parts, plate_names, out_name, title, plate_meta=None):
                            f'      <metadata key="extruder" value="{se}"/>\n'
                            f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
                            f'      <mesh_stat edges_fixed="0" degenerate_facets="0" facets_reversed="0" backwards_edges="0"/>\n'
-                           f'    </part>\n' for k, (sn, _, se) in enumerate(subs, start=1))
+                           f'    </part>\n' for k, (sn, _, se) in enumerate(subs, start=first))
         cfg_objs.append(f'  <object id="{obj_id}">\n' + "\n".join(meta) + "\n" + part_xml + '  </object>')
         plates.setdefault(plate, []).append((obj_id, 1000 + i))
         assemble.append(f'   <assemble_item object_id="{obj_id}" instance_id="0" transform="{tr}" offset="0 0 0"/>')
