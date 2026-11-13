@@ -39,7 +39,7 @@ IN_PROFILE = [(0, 15.5), (3, 17.5), (20, 21.5), (45, 22.5), (70, 20.0), (100, 14
               (155, 8.0), (170, 8.2), (176, 9.2)]
 RI = PchipInterpolator([p[0] for p in IN_PROFILE], [p[1] for p in IN_PROFILE])
 IN_WALL, IN_FLOOR = 1.0, 1.6
-IN_Y = -6.0                          # сосуд чуть ближе к вырезу — лучше виден
+IN_X, IN_Y = 10.0, -6.0              # сосуд правее центра и ближе к вырезу — как на фото
 SOCKET_H, SOCKET_T, SOCKET_CLEAR = 3.0, 1.4, 0.6
 
 
@@ -117,10 +117,17 @@ def design():
     # S-образная бордовая лента: снизу слева через весь вырез вверх и в спираль (как на фото)
     # S-лента как на фото: внизу слева широкая (заполняет низ выреза, справа остаётся проём-«бутылка»
     # вокруг сосуда), кверху сужается и уходит в крюк; между крюком и краем выреза — узкий просвет
-    path = smooth_open([(-30.0, 36), (-26.0, 58), (-21.0, 82), (-19.0, 104), (-22.5, 122), (-26.0, 136)] +
-                       spiral((-15.0, 144.0), 12.5, 5.5, math.radians(212), 0.80, True)[1:], 300)
-    n = len(path)
-    widths = [30.0 - 22.0 * smoothstep(0.0, 0.62, k / (n - 1)) - 1.5 * smoothstep(0.62, 1.0, k / (n - 1)) for k in range(n)]
+    key = [(-24.0, 38, 40.0), (-21.0, 62, 34.0), (-16.5, 86, 22.0), (-16.5, 106, 14.0), (-21.5, 122, 10.5),
+           (-26.0, 134, 9.0)]
+    curl = spiral((-15.0, 143.0), 12.5, 5.5, math.radians(212), 0.80, True)
+    pts = [(x, z) for x, z, _ in key] + curl[1:]
+    wk = [w for _, _, w in key] + list(np.linspace(8.5, 6.0, len(curl) - 1))
+    # гладкая средняя линия и плавная ширина
+    P = np.array(pts, float)
+    t = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]
+    tt = np.linspace(0, t[-1], 300)
+    path = [tuple(p) for p in CubicSpline(t, P)(tt)]
+    widths = list(np.interp(tt, t, wk))
     T = stroke_var(path, widths)
     tail = smooth_open([(-38.5, 50), (-41.0, 32), (-42.0, 16), (-41.0, 6)], 90)   # кант уходит вниз по стенке
     Gtail = stroke(tail, GOLD_W, taper_end=True)
@@ -185,9 +192,9 @@ def main():
     cavity = revolve([(0.0, FLOOR)] + [(float(R(z)) - WALL, float(z)) for z in zs if z >= FLOOR] + [(float(R(H)) - WALL, H + 5), (0.0, H + 5)])
     shell = outer_solid - cavity
     # гнездо для внутреннего сосуда на дне
-    rb = float(RI(0)) + SOCKET_CLEAR
+    rb = max(float(RI(z)) for z in np.linspace(0, SOCKET_H + 0.5, 30)) + SOCKET_CLEAR   # по самому широкому месту сосуда у дна
     socket = (Manifold.cylinder(SOCKET_H, rb + SOCKET_T, rb + SOCKET_T, 128) - Manifold.cylinder(SOCKET_H + 2, rb, rb, 128).translate((0, 0, -1))) \
-        .translate((0, IN_Y, FLOOR - 0.01))
+        .translate((IN_X, IN_Y, FLOOR - 0.01))
     shell = shell + socket
 
     holes2d, gold2d, W = design()
@@ -201,7 +208,7 @@ def main():
     inner_cav = revolve([(0.0, IN_FLOOR)] + [(float(RI(z)) - IN_WALL, float(z)) for z in zi if z >= IN_FLOOR] +
                         [(float(RI(zi[-1])) - IN_WALL, float(zi[-1]) + 5), (0.0, float(zi[-1]) + 5)])
     inner = (inner_out - inner_cav)
-    inner_placed = inner.translate((0, IN_Y, FLOOR))
+    inner_placed = inner.translate((IN_X, IN_Y, FLOOR))
 
     rep = {}
     for name, m in (("outer_burgundy", burgundy), ("outer_gold", gold), ("inner_champagne", inner)):
