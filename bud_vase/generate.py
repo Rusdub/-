@@ -75,6 +75,11 @@ def smooth_open(pts, n=200):
     return [tuple(p) for p in cs(np.linspace(0, t[-1], n))]
 
 
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
 def stroke(pts, w, taper_end=False):
     segs = []
     n = len(pts)
@@ -82,6 +87,14 @@ def stroke(pts, w, taper_end=False):
         k = 1.0 - (0.75 * i / (n - 1) if taper_end else 0.0)
         segs.append(CrossSection.batch_hull([CrossSection.circle(w * k / 2, 20).translate(pts[i]),
                                              CrossSection.circle(w * k / 2, 20).translate(pts[i + 1])]))
+    return union2d(segs)
+
+
+def stroke_var(pts, widths):
+    """Лента переменной ширины: widths — ширина в каждой точке."""
+    segs = [CrossSection.batch_hull([CrossSection.circle(widths[i] / 2, 24).translate(pts[i]),
+                                     CrossSection.circle(widths[i + 1] / 2, 24).translate(pts[i + 1])])
+            for i in range(len(pts) - 1)]
     return union2d(segs)
 
 
@@ -102,12 +115,14 @@ def design():
                           (-8, 185), (-14, 179), (-24, 160), (-32, 134), (-38, 106), (-38, 78), (-30, 57), (-14, 46)], n=420)
     W = CrossSection([blob])
     # S-образная бордовая лента: снизу слева через весь вырез вверх и в спираль (как на фото)
-    # широкая S-лента: снизу слева через середину выреза, вверху — крупный крюк (как на фото)
-    stem = [(-36.0, 20), (-27.0, 44), (-14.0, 70), (-8.0, 96), (-12.0, 116), (-22.0, 130), (-29.0, 140)]
-    curl = spiral((-15.5, 146.0), 14.0, 6.5, math.radians(205), 0.82, True)
-    T = stroke(smooth_open(stem + curl[1:], 320), TENDRIL_W, taper_end=True)   # к кончику крюка сужается
-    # «хвостик» снаружи: от основания завитка вниз по стенке
-    tail = smooth_open([(-41.0, 30), (-43.5, 16), (-44.5, 6)], 80)         # кант ленты уходит вниз по стенке
+    # S-лента как на фото: внизу слева широкая (заполняет низ выреза, справа остаётся проём-«бутылка»
+    # вокруг сосуда), кверху сужается и уходит в крюк; между крюком и краем выреза — узкий просвет
+    path = smooth_open([(-30.0, 36), (-26.0, 58), (-21.0, 82), (-19.0, 104), (-22.5, 122), (-26.0, 136)] +
+                       spiral((-15.0, 144.0), 12.5, 5.5, math.radians(212), 0.80, True)[1:], 300)
+    n = len(path)
+    widths = [30.0 - 22.0 * smoothstep(0.0, 0.62, k / (n - 1)) - 1.5 * smoothstep(0.62, 1.0, k / (n - 1)) for k in range(n)]
+    T = stroke_var(path, widths)
+    tail = smooth_open([(-38.5, 50), (-41.0, 32), (-42.0, 16), (-41.0, 6)], 90)   # кант уходит вниз по стенке
     Gtail = stroke(tail, GOLD_W, taper_end=True)
     holes = W - T.offset(TENDRIL_EDGE)
     holes = union2d([p for p in holes.decompose() if p.area() > 4.0])

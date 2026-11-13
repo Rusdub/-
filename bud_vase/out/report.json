@@ -1,6 +1,6 @@
 {
  "outer_burgundy": {
-  "volume_cm3": 85.8,
+  "volume_cm3": 86.9,
   "size_mm": [
    100.0,
    98.7,
@@ -8,18 +8,18 @@
   ],
   "shells": 1,
   "pinch_edges": 0,
-  "tris": 253566
+  "tris": 250398
  },
  "outer_gold": {
-  "volume_cm3": 2.7,
+  "volume_cm3": 2.5,
   "size_mm": [
-   76.2,
-   40.5,
+   75.9,
+   37.3,
    181.0
   ],
-  "shells": 3,
+  "shells": 2,
   "pinch_edges": 0,
-  "tris": 15008
+  "tris": 10612
  },
  "inner_champagne": {
   "volume_cm3": 17.9,
