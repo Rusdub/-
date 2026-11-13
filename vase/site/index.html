@@ -71,30 +71,29 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; 
   <aside class="sheet">
     <header>
       <h1>Козёл на скале</h1>
-      <p class="lede">Ваза-горшок для цветов в форме скалы. На вершине пика курильница обратного дыма: дым стекает по светлой жиле на склоне. Козёл поднимается по уступам к вершине.</p>
+      <p class="lede">Ваза-горшок для цветов: спереди скала со светлой полосой, сзади гладкий конус. На вершине пика курильница обратного дыма, дым стекает по светлой жиле на склоне. Козёл поднимается по уступам к вершине.</p>
     </header>
 
     <section>
       <h2>Паспорт</h2>
       <dl class="specs">
-        <dt>Габариты</dt><dd>148 × 129 × 251 мм</dd>
+        <dt>Габариты</dt><dd>145 × 129 × 251 мм</dd>
         <dt>Стол принтера</dt><dd>высота от 256 мм (A1, P1, X1)</dd>
         <dt>Горловина</dt><dd>Ø44 мм внутри</dd>
-        <dt>Земля</dt><dd>≈ 590 мл</dd>
-        <dt>Резервуар</dt><dd>≈ 210 мл под дном-воронкой</dd>
-        <dt>Стенка</dt><dd>не тоньше 6 мм</dd>
+        <dt>Земля</dt><dd>≈ 690 мл</dd>
+        <dt>Резервуар</dt><dd>≈ 300 мл под дном-воронкой</dd>
+        <dt>Стенка</dt><dd>6,5 мм сзади, 14 мм под рельефом</dd>
+        <dt>Пластик</dt><dd>≈ 540–580 г + 160–400 г продувки</dd>
         <dt>Под конус</dt><dd>шайба М6 DIN 9021, Ø18 мм</dd>
         <dt>Канал дыма</dt><dd>Ø7 мм внутри, русло 11 мм</dd>
       </dl>
     </section>
 
     <section>
-      <h2>Филаменты AMS</h2>
+      <h2>Два филамента</h2>
       <ul class="swatches">
-        <li><span class="sw" style="background:#c4643f"></span><span class="slot">1</span>Терракота — основная скала</li>
-        <li><span class="sw" style="background:#8f2a26"></span><span class="slot">2</span>Тёмно-красный — нижний пласт</li>
-        <li><span class="sw" style="background:#e7d5b8"></span><span class="slot">3</span>Бежевый — полоса, русло дыма, козёл</li>
-        <li><span class="sw" style="background:#c98a3c"></span><span class="slot">4</span>Охра — тонкая линия</li>
+        <li><span class="sw" style="background:#c4643f"></span><span class="slot">1</span>Терракота — корпус</li>
+        <li><span class="sw" style="background:#e7d5b8"></span><span class="slot">2</span>Бежевый — полоса, русло дыма, козёл</li>
       </ul>
     </section>
 
@@ -114,7 +113,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; 
     <section>
       <h2>Печать</h2>
       <ol class="steps">
-        <li>Откройте <code>goat_vase_multicolor.3mf</code>. Если части разъехались — выделите все → «Собрать».</li>
+        <li>Откройте <code>goat_vase_2color.3mf</code>. Если части разъехались — выделите все → «Собрать».</li>
+        <li>Чтобы сократить отход: «Продувка в заполнение объекта» — вкл., множитель объёма продувки 0,7–0,8, черновая башня минимальной ширины.</li>
         <li>PETG, стенки 4, верх и низ 5 слоёв, гироид 10–15 %, слой 0,2 мм.</li>
         <li>Поддержки только под козлом (кистью). Внутри вазы и в канале дыма они не нужны: все внутренние наклоны 45°.</li>
       </ol>
@@ -136,9 +136,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const PARTS = [
-  ['models/body_terracotta.json', 0xc4643f], ['models/body_red.json', 0x8f2a26],
-  ['models/stripe_beige.json', 0xe7d5b8], ['models/smoke_channel_beige.json', 0xe7d5b8],
-  ['models/line_ochre.json', 0xc98a3c], ['models/goat_beige.json', 0xeadcc4],
+  ['models/body_terracotta.json', 0xc4643f], ['models/stripe_beige.json', 0xe7d5b8],
+  ['models/smoke_channel_beige.json', 0xe7d5b8], ['models/goat_beige.json', 0xeadcc4],
 ];
 
 const stage = document.getElementById('stage');
@@ -212,7 +211,7 @@ status.remove();
 // ---- дым: частицы идут по реальному пути из generate.py (гнездо → канал → русло → чаша)
 const smokePath = new THREE.CatmullRomCurve3([
   [-13.0, 31.0, 250.0], [-13.0, 31.0, 231.2], [-38.0, 14.6, 204.0], [-38.4, 14.5, 196.5],
-  [-39.1, 11.4, 189.0], [-39.2, 1.4, 181.5], [-38.1, -9.8, 174.0], [-38.3, -15.6, 166.5],
+  [-39.0, 11.4, 189.0], [-39.0, 1.5, 181.5], [-38.1, -9.8, 174.0], [-38.3, -15.6, 166.5],
   [-37.7, -16.3, 159.0], [-37.0, -16.6, 151.5], [-36.7, -17.1, 144.0], [-38.1, -18.9, 136.5],
   [-40.9, -21.7, 129.0], [-40.7, -22.7, 121.5], [-38.9, -22.8, 114.0], [-38.3, -23.9, 106.5],
   [-38.3, -25.6, 99.0], [-37.8, -27.0, 91.5], [-37.1, -28.3, 84.0], [-36.5, -30.0, 76.5],

@@ -1,5 +1,7 @@
 """
 Ваза-кашпо «Козёл на скале» с курильницей обратного дыма — генератор модели для 3D-печати.
+Версия в 2 цвета: терракота (корпус) и бежевый (полоса, русло дыма, козёл).
+Скальный рельеф — только спереди; бока и спина — гладкая круглая ваза с плавным переходом.
 
 Форма повторяет референс: вытянутая конусная ваза-скала, круглая горловина с ровным
 краем справа сверху, за ней острый пик. Крупные гладкие грани «стекают» по диагонали,
@@ -52,7 +54,11 @@ PK_TOP_R = 15.0
 CROWN_H = 7.0              # каменные зубцы вокруг гнезда курильницы
 
 # внутренняя полость (горшок)
-WALL = 14.0                # отступ полости от гладкой формы (рельеф ±6 → стенка ≥ 7 мм)
+WALL = 14.0                # стенка спереди, где рельеф (рельеф ±6 → стенка ≥ 7 мм)
+WALL_BACK = 6.5            # стенка сзади и по бокам: поверхность гладкая, рельефа нет
+# рельеф только спереди: полный до FRONT_ANG[0] от фронта, к FRONT_ANG[1] плавно сходит на нет
+FRONT_ANG = (62.0, 112.0)
+STRIPE_ANG = 78.0          # полоса заканчивается на боках
 FLOOR = 6.0                # толщина дна
 FUNNEL_APEX = 14.0         # вершина воронки-дна (низ резервуара — FLOOR)
 FUNNEL_T = 3.4             # толщина воронки по вертикали (2,4 мм по нормали)
@@ -72,7 +78,7 @@ GOAT_X, GOAT_Z, GOAT_STEP = 4.0, 132.0, 9.0
 # цветовые пласты: граница поднимается вправо (как на фото, наклон ≈ 2:1)
 def S1(x, y):
     return 98.0 + 1.97 * x + 5.0 * np.sin(x / 17.0 + 0.4) + 0.5 * y + 3.0 * np.sin(y / 15.0)
-LINE, BAND = 3.4, 14.5     # охристая кромка и бежевая полоса (по вертикали)
+BAND = 26.0                # бежевая полоса (толщина по вертикали)
 
 
 def smoothstep(a, b, x):
@@ -158,6 +164,23 @@ def frustum(X, Y, Z):
     return (e - 1) * np.minimum(rx, ry), L
 
 
+def front_weight(X, Y, Z):
+    """1 — фронт (рельеф), 0 — бока/спина (гладко). Угол считается от оси тела,
+    а выше горловины — от оси пика, чтобы лицевая сторона пика тоже была скальной."""
+    L = BASE_X[0] + (PK_C1[0] - PK_TOP_R - BASE_X[0]) * Z / H_TOP
+    R_ = BASE_X[1] + (RIM_EDGE_X - BASE_X[1]) * Z / RIM_Z
+    F = BASE_Y[0] + (NECK[1] - NECK_R - BASE_Y[0]) * Z / RIM_Z
+    Bk = BASE_Y[1] + (PK_C1[1] + PK_TOP_R * 1.1 - BASE_Y[1]) * Z / H_TOP
+    cx, cy = (L + R_) / 2, (F + Bk) / 2
+    t = np.clip((Z - PK_Z0) / (H_TOP - PK_Z0), 0, 1)
+    px = PK_C0[0] + (PK_C1[0] - PK_C0[0]) * t
+    py = PK_C0[1] + (PK_C1[1] - PK_C0[1]) * t
+    m = smoothstep(RIM_Z - 40, RIM_Z - 5, Z)
+    ax, ay = cx * (1 - m) + px * m, cy * (1 - m) + py * m
+    ang = np.degrees(np.abs(np.arctan2(X - ax, -(Y - ay))))     # 0° = фронт (−Y)
+    return 1 - smoothstep(FRONT_ANG[0], FRONT_ANG[1], ang)
+
+
 def peak(X, Y, Z, L):
     t = np.clip((Z - PK_Z0) / (H_TOP - PK_Z0), 0, 1)
     px = PK_C0[0] + (PK_C1[0] - PK_C0[0]) * t
@@ -208,7 +231,8 @@ def field(X, Y, Z):
     calm_rim = smoothstep(RIM_Z - 16, RIM_Z - 4, Z) * (1 - smoothstep(NECK_R - 1, NECK_R + 5, dn))
     calm_top = smoothstep(H_TOP - 6, H_TOP - 1, Z) * (1 - smoothstep(WASHER_R + 1, WASHER_R + 3, dp))
     calm_led = 0.75 * (1 - smoothstep(0.0, 4.0, f_led)) * smoothstep(-3.0, 0.0, Z - np.where(X < GOAT_X - 4, GOAT_Z + GOAT_STEP, GOAT_Z) + 2.0)
-    disp = displacement(X, Y, Z) * (1 - 0.92 * np.maximum(np.maximum(calm_rim, calm_top), calm_led))
+    wf = front_weight(X, Y, Z)
+    disp = displacement(X, Y, Z) * wf * (1 - 0.92 * np.maximum(np.maximum(calm_rim, calm_top), calm_led))
     f_neck = np.maximum(dn - NECK_R, np.maximum(Z - RIM_Z, 150 - Z))
     f = smin(f_rock - disp, f_neck, 5.0)
     f = np.maximum(f, np.where((dn < NECK_R + 0.5) & (f_pk > 4), Z - RIM_Z, -1e3))
@@ -223,7 +247,8 @@ def interior_field(X, Y, Z):
     dn = np.hypot(X - nx, Y - ny)
     rb = NECK_IN + np.maximum(0, RIM_Z - 18 - Z)
     extra = 7.0 * (1 - smoothstep(18, 40, Z))        # у дна стенка толще — там чаша для дыма
-    bottle = np.maximum(np.maximum(f_fr + WALL + extra, dn - rb), FLOOR - Z)
+    wall = WALL_BACK + (WALL - WALL_BACK) * front_weight(X, Y, Z)
+    bottle = np.maximum(np.maximum(f_fr + wall + extra * front_weight(X, Y, Z), dn - rb), FLOOR - Z)
     bore = np.maximum(dn - NECK_IN, np.maximum(Z - (RIM_Z + 10), (RIM_Z - 40) - Z))
     return np.minimum(bottle, bore)
 
@@ -590,21 +615,22 @@ def main():
     body = body - goat
 
     print("4/5 цветовые зоны", flush=True)
-    H1 = heightfield_below(S1)
-    H2 = heightfield_below(lambda x, y: S1(x, y) + LINE)
-    H3 = heightfield_below(lambda x, y: S1(x, y) + LINE + BAND)
-    vein = body ^ lining                          # светлое дно русла дыма
+    # бежевая полоса — только на лицевой стороне (клин ±STRIPE_ANG от фронта)
+    H2 = heightfield_below(S1)
+    H3 = heightfield_below(lambda x, y: S1(x, y) + BAND)
+    a = math.radians(STRIPE_ANG)
+    wedge = Manifold.hull_points([(0, 0, -20), (0, 0, 300)] +
+                                 [(300 * math.sin(s * a), -300 * math.cos(s * a), z) for s in (-1, 1) for z in (-20, 300)] +
+                                 [(0, -300, -20), (0, -300, 300)])
+    vein = keep(body ^ lining)                    # светлое дно русла дыма
     rest = body - lining
-    red = keep(rest ^ H1)
-    ochre = keep((rest ^ H2) - H1)
-    orange = keep(rest - H3)
-    beige = keep((rest ^ H3) - H2)
-    vein = keep(vein)
+    band = (H3 - H2) ^ wedge
+    stripe = keep(rest ^ band)
+    terracotta = keep(rest - band)
 
     print("5/5 экспорт", flush=True)
-    parts = [("Скала — терракота", orange, 1), ("Скала — тёмно-красный", red, 2),
-             ("Полоса — бежевый", beige, 3), ("Русло дыма — бежевый", vein, 3),
-             ("Кромка — охра", ochre, 4), ("Козёл — бежевый", goat, 3)]
+    parts = [("Корпус — терракота", terracotta, 1), ("Полоса — бежевый", stripe, 2),
+             ("Русло дыма — бежевый", vein, 2), ("Козёл — бежевый", goat, 2)]
     report = {}
     for pname, m, _ in parts:
         bb = m.bounding_box()
@@ -630,11 +656,12 @@ def main():
         json.dump(report, fh, ensure_ascii=False, indent=1)
 
     for f in ("goat_planter_liner.3mf", "liner.stl", "_preview_liner_in_place.stl",
-              "goat_planter_multicolor.3mf", "body_single_color.stl"):   # файлы прошлой версии
+              "goat_planter_multicolor.3mf", "body_single_color.stl",
+              "goat_vase_multicolor.3mf", "body_red.stl", "line_ochre.stl"):   # файлы прошлых версий
         if os.path.exists(os.path.join(OUT, f)):
             os.remove(os.path.join(OUT, f))
-    write_3mf(os.path.join(OUT, "goat_vase_multicolor.3mf"), parts, "Ваза Козёл на скале")
-    for (pname, m, _), fn in zip(parts, ["body_terracotta", "body_red", "stripe_beige", "smoke_channel_beige", "line_ochre", "goat_beige"]):
+    write_3mf(os.path.join(OUT, "goat_vase_2color.3mf"), parts, "Ваза Козёл на скале")
+    for (pname, m, _), fn in zip(parts, ["body_terracotta", "stripe_beige", "smoke_channel_beige", "goat_beige"]):
         write_stl(os.path.join(OUT, f"{fn}.stl"), m)
     write_stl(os.path.join(OUT, "goat_vase_single_color.stl"), single)
     print("готово:", OUT)

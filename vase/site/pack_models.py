@@ -5,7 +5,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 src = os.path.join(here, "..", "out")
 dst = os.path.join(here, "models")
 os.makedirs(dst, exist_ok=True)
-for name in ["body_terracotta", "body_red", "stripe_beige", "smoke_channel_beige", "line_ochre", "goat_beige"]:
+for name in ["body_terracotta", "stripe_beige", "smoke_channel_beige", "goat_beige"]:
     m = trimesh.load(os.path.join(src, name + ".stl"), process=True)
     v = np.asarray(m.vertices, np.float32).round(2)
     f = np.asarray(m.faces, np.uint32)
