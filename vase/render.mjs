@@ -26,15 +26,15 @@ await page.goto('http://local.test/vase/viewer.html');
 await page.waitForFunction(() => window.__ready, null, { timeout: 120000 });
 await page.addStyleTag({ content: '#ui,#hint{display:none}' });
 const shots = [
-  ['front', 0.25, 0.12, 520, false, false],
-  ['frontleft', -0.75, 0.18, 520, false, false],
-  ['backright', 2.3, 0.15, 520, false, false],
-  ['right', 1.4, 0.15, 520, false, false],
-  ['left', -1.45, 0.15, 520, false, false],
-  ['back', Math.PI + 0.3, 0.15, 520, false, false],
-  ['top', 0.2, 1.1, 480, false, false],
-  ['cut', 0.0, 0.1, 520, true, false],
-  ['explode', 0.4, 0.3, 620, false, true],
+  ['front', 0.25, 0.12, 370, false, false],
+  ['frontleft', -0.75, 0.18, 370, false, false],
+  ['backright', 2.3, 0.15, 370, false, false],
+  ['right', 1.4, 0.15, 370, false, false],
+  ['left', -1.45, 0.15, 370, false, false],
+  ['back', Math.PI + 0.3, 0.15, 370, false, false],
+  ['top', 0.2, 1.1, 340, false, false],
+  ['cut', 0.0, 0.1, 370, true, false],
+  ['explode', 0.4, 0.3, 440, false, true],
 ];
 for (const [name, az, el, d, cut, ex] of shots) {
   await page.evaluate(([az, el, d, cut, ex]) => { window.__view(az, el, d); window.__cut(cut); window.__explode(ex); }, [az, el, d, cut, ex]);
