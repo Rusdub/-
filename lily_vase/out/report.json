@@ -1,25 +1,25 @@
 {
  "vase_blue_PETG": {
-  "volume_cm3": 120.9,
+  "volume_cm3": 111.7,
   "size_mm": [
-   125.7,
+   124.2,
    122.0,
    208.4
   ],
   "shells": 1,
   "pinch_edges": 0,
-  "tris": 418238
+  "tris": 394586
  },
  "vase_green_PLA": {
-  "volume_cm3": 96.9,
+  "volume_cm3": 96.8,
   "size_mm": [
    118.6,
-   123.2,
+   122.8,
    204.8
   ],
   "shells": 4,
   "pinch_edges": 0,
-  "tris": 416238
+  "tris": 412882
  },
  "planter": {
   "volume_cm3": 69.7,

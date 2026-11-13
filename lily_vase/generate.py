@@ -134,7 +134,7 @@ def surf(th, z, off=0.0):
     return radial * r + np.array([0, 0, z]) + n * off, n
 
 
-def sweep(path, section, n=320, closed=False, name="sweep"):
+def sweep(path, section, n=320, closed=False, name="sweep", conform=False):
     """path(t) -> (центр, нормаль, касательная); section(t) -> [(b, n)] контур сечения."""
     rings = []
     for k in range(n):
@@ -142,7 +142,16 @@ def sweep(path, section, n=320, closed=False, name="sweep"):
         c, nrm, tan = path(t)
         bi = np.cross(nrm, tan)
         bi /= np.linalg.norm(bi)
-        rings.append([c + bi * u + nrm * v for u, v in section(t)])
+        if conform:
+            # сечение ложится по кривизне вазы: каждую точку проецируем на поверхность и отступаем по её нормали
+            ring = []
+            for u, v in section(t):
+                q = c + bi * u
+                sp, sn = surf(math.atan2(q[1], q[0]), float(np.clip(q[2], 0.5, 230.0)))
+                ring.append(sp + sn * v)
+            rings.append(ring)
+        else:
+            rings.append([c + bi * u + nrm * v for u, v in section(t)])
     m = len(rings[0])
     V = [v for r_ in rings for v in r_]
     F = []
@@ -169,7 +178,7 @@ def band_section(w, h, root, ss=4.0, m=36):
         ca, sa = math.cos(a), math.sin(a)
         u = w / 2 * math.copysign(abs(ca) ** (2 / ss), ca)
         v = (h if sa > 0 else root) * math.copysign(abs(sa) ** (2 / ss), sa)
-        pts.append((u, v))
+        pts.append((u, v - 0.12))          # края чуть утоплены в стенку — без касания «точка в точку»
     return pts
 
 
@@ -213,8 +222,8 @@ def build_ribbons(extra=0.0, root_mask=None):
             def sec(t, w=w, h=h, root=root):
                 # концы плавно сужаются и «утопают» в стенке — без обрубков
                 tw = smoothstep(0.0, 0.14, t) * (1 - smoothstep(0.86, 1.0, t))
-                return band_section((w + extra) * (0.45 + 0.55 * tw), h * (0.08 + 0.92 * tw) + extra, root_mask or root)
-            parts.append(sweep(strand_path(phase, off), sec, n=340, name="ribbon"))
+                return band_section((w + extra) * (0.45 + 0.55 * tw), max(0.3, h * tw) + extra, root_mask or root)
+            parts.append(sweep(strand_path(phase, off), sec, n=340, name="ribbon", conform=True))
     return union(parts)
 
 
@@ -227,10 +236,10 @@ def build_drape(extra=0.0, root_mask=None):
     for phase in (0.0, math.pi):
         def sec(t):
             tw = smoothstep(0.05, 0.25, t) * (1 - smoothstep(0.58, 0.74, t))      # кончается на шее, до раструба
-            return band_section((DRAPE["w"] + extra) * (0.35 + 0.65 * tw), DRAPE["h"] * (0.05 + 0.95 * tw) + extra,
+            return band_section((DRAPE["w"] + extra) * (0.35 + 0.65 * tw), max(0.3, DRAPE["h"] * tw) + extra,
                                 root_mask or DRAPE["root"], ss=7.0, m=44)
         full = strand_path(phase, DRAPE["offset"], gather=False)
-        parts.append(sweep(lambda t, full=full: full(t * 0.76), lambda t: sec(t * 0.76), n=240, name="drape"))
+        parts.append(sweep(lambda t, full=full: full(t * 0.76), lambda t: sec(t * 0.76), n=240, name="drape", conform=True))
     return union(parts)
 
 
