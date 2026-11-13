@@ -1,19 +1,20 @@
 """
-Ваза «Лилия» для Flashforge Creator 5 Pro — три детали, каждая печатается одним пластиком.
+Ваза «Лилия» для Flashforge Creator 5 Pro — по референсу (амфора, тюльпанный край,
+широкие золотые ленты, ажурная вязь на золотом фоне, медальон с кистью).
 
-  * corpus  — синий PETG: амфора с тюльпанной горловиной (4 лепестка), спиральные ленты
-              рельефом, ажурные окна-«линзы» (заострены сверху и снизу — печать без поддержек).
-  * liner   — зелёный PLA: вставка-сосуд для воды и цветов. Проходит через горловину,
-              висит на краю корпуса, сверху выходит зелёной каймой по лепесткам;
-              видна сквозь ажурные окна.
-  * amulet  — зелёный PLA: медальон с кистью, отдельная плоская вещь с петлёй под шнурок
-              (на горловину вазы, ключи и т. п.). На вазе нет крючка — ничего не выступает.
+Синий PETG — корпус, зелёный PLA — «золото».
 
-PLA и PETG между собой почти не склеиваются, поэтому цвета не печатаются вместе:
-детали соединяются механически. Ноль смен головки, ноль черновой башни.
+Детали:
+  * vase_blue_PETG.stl + vase_green_PLA.stl — ОДНА ваза из двух частей, печатается одним
+    заходом на 4-головочном Creator 5 Pro. Зелёное: ленты, валик по краю лепестков и фон
+    за ажуром. PLA к PETG почти не прилипает, поэтому зелёные части заперты механически:
+    ленты обвивают пузо (соскочить не могут), валик охватывает край, фон заперт в тулове.
+    В проекте включено межматериальное «зацепление» (interlocking_beam).
+  * liner.stl — стакан для воды, вставляется в горловину (ваза с ажуром воду не держит).
+    Печать в режиме «спиральная ваза» — быстро и мало пластика.
+  * amulet.stl — медальон с кистью, отдельная вещь со своей петлёй.
 
 Единицы — мм. Z вверх, фронт смотрит в −Y.
-Запуск: python3 lily_vase/generate.py
 """
 import json
 import math
@@ -25,46 +26,38 @@ from scipy.interpolate import PchipInterpolator
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(OUT, exist_ok=True)
-SEG = 180                      # сегментов по окружности
+SEG = 256
 
-# ---------------------------------------------------------------- профиль корпуса
-# (z, наружный радиус) — силуэт амфоры с референса; наклон стенки везде ≤ 45°
-PROFILE = [(0, 44.0), (6, 44.0), (7.5, 38.5), (14, 38.0), (40, 48.5), (85, 60.0),
-           (118, 55.5), (150, 37.5), (170, 41.0), (186, 50.0), (200, 57.5), (214, 64.5)]
-WALL = 2.0                     # стенка корпуса (5 линий по 0,4)
-FLOOR = 2.4                    # дно корпуса
-RIM_BASE, LOBE_H = 186.0, 22.0 # край горловины: впадины на 186, лепестки до 208
-R_OUT = PchipInterpolator([p[0] for p in PROFILE], [p[1] for p in PROFILE])
+# ---------------------------------------------------------------- силуэт (z, наружный радиус)
+PROFILE = [(0, 47.0), (4.5, 47.0), (5.5, 45.5), (6.5, 40.5), (15, 42.0), (45, 56.0), (75, 61.0),
+           (105, 56.5), (135, 44.0), (160, 33.5), (175, 34.5), (190, 41.5), (203, 50.5), (214, 58.0), (224, 63.0)]
+R = PchipInterpolator([p[0] for p in PROFILE], [p[1] for p in PROFILE])
+dR = R.derivative()
+WALL = 2.0
+FLOOR = 2.0
+NOTCH_Z, LOBE_H = 186.0, 25.0          # вырезы между лепестками и высота лепестков
+BEAD_R = 2.3                           # валик по краю
+BACK_Z = (24.0, 126.0)                 # пояс зелёного фона за ажуром
+BACK_T = 1.0                           # зелёный фон: видно только сквозь окна
+BACK_OVER = 0.3
 
-# ленты: две спирали по 3 пряди
-RIBBON_Z = (10.0, 182.0)
-RIBBON_TURN = math.radians(200)
-RIBBON_W, RIBBON_H, RIBBON_GAP = 8.0, 3.2, 10.5
+# ленты: (ширина, высота над стенкой, сдвиг поперёк ленты) — три ступенчатых слоя
+STRANDS = [(17.0, 3.0, 0.0, 1.10), (13.0, 2.2, 13.5, 0.85), (9.5, 1.5, 23.5, 0.62)]   # + глубина корня (разная — без «слипания»)
+RIB_ROOT = 1.1                         # «корень» ленты в стенке
+RIB_TH0, RIB_TH1 = math.radians(-8), math.radians(-133)   # от правого бока через фронт в левый передний лепесток
 
-# ажур: окна-линзы в поясе тулова
-LATTICE_Z = (42.0, 128.0)
-LENS_W, LENS_H = 8.5, 17.0
-CELL_W, CELL_H = 16.0, 15.0    # шаг по дуге и по высоте (ряды со сдвигом); перемычки ≥ 4 мм
+# ажур
+FRAME_W, FRAME_H = 40.0, 84.0          # стрельчатая рамка (по дуге и по высоте)
+FRAME_ZC = 75.0
+STROKE = 2.7                           # ширина перемычек вязи
 
-# вставка
-CLEAR = 1.0                    # радиальный зазор вставка/корпус
-LINER_WALL = 1.6               # 4 линии — держит воду
-LINER_BOTTOM_Z = 6.0
-CROWN_T = 2.4                  # толщина зелёной каймы поверх края
-CROWN_OVER = 1.6               # насколько кайма выходит за наружный край корпуса
-
-# крючок и подвеска
-HOOK_Z = 176.0
-PENDANT_T = 3.0
+# стакан для воды
+LINER_CLEAR, LINER_WALL, LINER_Z0, LINER_TOP = 1.0, 1.2, 4.0, 180.0
 
 
-def r_in(z):
-    return R_OUT(z) - WALL
-
-
-def lobe_top(theta):
-    """Высота края: 4 лепестка на ±45°/±135°, впадины спереди, сзади и по бокам."""
-    return RIM_BASE + LOBE_H * np.abs(np.sin(2 * theta)) ** 1.6
+def lobe_top(th):
+    """4 лепестка на ±45°/±135°: верх округлый, вырезы острые (как на фото)."""
+    return NOTCH_Z + LOBE_H * np.abs(np.sin(2 * th)) ** 0.55
 
 
 def union(parts):
@@ -72,249 +65,300 @@ def union(parts):
     return Manifold.batch_boolean(parts, OpType.Add) if parts else Manifold()
 
 
-def revolve_profile(pts):
+def union2d(parts):
+    return CrossSection.batch_boolean(parts, OpType.Add)
+
+
+def check(m, name):
+    st = m.status().name
+    if st != "NoError":
+        raise RuntimeError(f"{name}: {st}")
+    return m
+
+
+def mesh_from(V, F, name):
+    V = np.asarray(V, np.float32)
+    F = np.asarray(F, np.uint32)
+    m = check(Manifold(Mesh(vert_properties=V, tri_verts=F)), name)
+    if m.volume() < 0:
+        m = check(Manifold(Mesh(vert_properties=V, tri_verts=F[:, ::-1].copy())), name)
+    return m
+
+
+def revolve(pts):
     return Manifold.revolve(CrossSection([pts]), SEG)
 
 
-def mesh_arrays(m):
-    mesh = m.to_mesh()
-    return np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
-
-
-def polar_surface_below(fn, rmax=80.0, step=0.8, zb=-5.0):
-    """Тело «всё, что ниже поверхности z = fn(x, y)» в квадрате ±rmax."""
+def polar_below(fn, rmax=82.0, step=0.5, zb=-5.0):
     xs = np.arange(-rmax, rmax + 1e-9, step)
     nx = len(xs)
     GX, GY = np.meshgrid(xs, xs, indexing="ij")
     top = fn(GX, GY)
     vt = np.stack([GX.ravel(), GY.ravel(), top.ravel()], 1)
     vb = np.stack([GX.ravel(), GY.ravel(), np.full(nx * nx, zb)], 1)
-    verts = np.vstack([vt, vb])
     off = nx * nx
     idx = lambda i, j: i * nx + j
     I, J = np.meshgrid(np.arange(nx - 1), np.arange(nx - 1), indexing="ij")
     a, b, c, d = idx(I, J).ravel(), idx(I + 1, J).ravel(), idx(I + 1, J + 1).ravel(), idx(I, J + 1).ravel()
-    faces = [np.stack([a, b, c], 1), np.stack([a, c, d], 1),
-             np.stack([a + off, c + off, b + off], 1), np.stack([a + off, d + off, c + off], 1)]
+    F = [np.stack([a, b, c], 1), np.stack([a, c, d], 1), np.stack([a + off, c + off, b + off], 1), np.stack([a + off, d + off, c + off], 1)]
     ring = [idx(i, 0) for i in range(nx)] + [idx(nx - 1, j) for j in range(1, nx)] + \
            [idx(i, nx - 1) for i in range(nx - 2, -1, -1)] + [idx(0, j) for j in range(nx - 2, 0, -1)]
     side = []
     for k in range(len(ring)):
         p, q = ring[k], ring[(k + 1) % len(ring)]
         side += [(p, p + off, q + off), (p, q + off, q)]
-    faces.append(np.array(side))
-    m = Manifold(Mesh(vert_properties=verts.astype(np.float32), tri_verts=np.vstack(faces).astype(np.uint32)))
-    assert m.status().name == "NoError" and m.volume() > 0
-    return m
+    F.append(np.array(side))
+    return mesh_from(np.vstack([vt, vb]), np.vstack(F), "heightfield")
 
 
-# ---------------------------------------------------------------- корпус
-def rim_inner_radius(theta):
-    return r_in(lobe_top(theta))
+# ---------------------------------------------------------------- геометрия поверхности
+def surf(th, z, off=0.0):
+    """Точка на наружной поверхности (+ смещение по нормали), нормаль."""
+    r = float(R(z))
+    radial = np.array([math.cos(th), math.sin(th), 0.0])
+    mer = radial * float(dR(z)) + np.array([0, 0, 1.0])
+    mer /= np.linalg.norm(mer)
+    n = radial - mer * np.dot(radial, mer)
+    n /= np.linalg.norm(n)
+    return radial * r + np.array([0, 0, z]) + n * off, n
 
 
-def body_cut_surface(x, y):
-    """Верх корпуса: край по лепесткам, наружу скошен под 45° (на скос ложится кайма вставки)."""
-    th = np.arctan2(y, x)
-    r = np.hypot(x, y)
-    return lobe_top(th) - np.maximum(0.0, r - rim_inner_radius(th))
-
-
-def build_shell():
-    zs = np.linspace(0, PROFILE[-1][0], 240)
-    outer = [(0.0, 0.0)] + [(float(R_OUT(z)), float(z)) for z in zs] + [(0.0, float(zs[-1]))]
-    solid = revolve_profile(outer)
-    zi = np.linspace(FLOOR, PROFILE[-1][0] + 5, 240)
-    inner = revolve_profile([(0.0, FLOOR)] + [(float(r_in(min(z, PROFILE[-1][0]))), float(z)) for z in zi] + [(0.0, float(zi[-1]))])
-    return solid, inner
-
-
-def surface_frame(theta, z):
-    """Точка на наружной поверхности, нормаль и касательная вдоль образующей."""
-    r = float(R_OUT(z))
-    drdz = float(R_OUT.derivative()(z))
-    radial = np.array([math.cos(theta), math.sin(theta), 0.0])
-    p = radial * r + np.array([0, 0, z])
-    meridian = radial * drdz + np.array([0, 0, 1.0])
-    meridian /= np.linalg.norm(meridian)
-    n = radial - meridian * np.dot(radial, meridian)
-    return p, n / np.linalg.norm(n)
-
-
-def sweep_ribbon(path_fn, n=260, w=RIBBON_W, h=RIBBON_H, ring=20):
-    """Лента: полуэллипс вдоль кривой на поверхности. path_fn(t) -> (theta, z)."""
+def sweep(path, section, n=320, closed=False, name="sweep"):
+    """path(t) -> (центр, нормаль, касательная); section(t) -> [(b, n)] контур сечения."""
     rings = []
     for k in range(n):
-        t = k / (n - 1)
-        th, z = path_fn(t)
-        p, nrm = surface_frame(th, z)
-        th2, z2 = path_fn(min(1, t + 1e-3)) if t < 1 else path_fn(t)
-        th1, z1 = path_fn(max(0, t - 1e-3))
-        tang = surface_frame(th2, z2)[0] - surface_frame(th1, z1)[0]
-        tang /= np.linalg.norm(tang)
-        bi = np.cross(nrm, tang)
+        t = k / (n if closed else n - 1)
+        c, nrm, tan = path(t)
+        bi = np.cross(nrm, tan)
         bi /= np.linalg.norm(bi)
-        taper = min(1.0, t / 0.06, (1 - t) / 0.06) ** 0.5    # концы лент сужаются
-        ww, hh = w * (0.35 + 0.65 * taper), h * (0.3 + 0.7 * taper)
-        pts = []
-        for j in range(ring):
-            a = 2 * math.pi * j / ring
-            # верх — полуэллипс наружу, низ уходит в стену на 1,5 мм
-            out = hh * math.sin(a) if math.sin(a) > 0 else 1.5 * math.sin(a)
-            pts.append(p + bi * (ww / 2) * math.cos(a) + nrm * out)
-        rings.append(pts)
-    V = np.array([v for r_ in rings for v in r_])
+        rings.append([c + bi * u + nrm * v for u, v in section(t)])
+    m = len(rings[0])
+    V = [v for r_ in rings for v in r_]
     F = []
-    for k in range(n - 1):
-        for j in range(ring):
-            a, b = k * ring + j, k * ring + (j + 1) % ring
-            c, d = a + ring, b + ring
+    for k in range(n if closed else n - 1):
+        k2 = (k + 1) % n
+        for j in range(m):
+            a, b = k * m + j, k * m + (j + 1) % m
+            c, d = k2 * m + j, k2 * m + (j + 1) % m
             F += [(a, c, b), (b, c, d)]
-    c0, c1 = len(V), len(V) + 1
-    V = np.vstack([V, np.mean(rings[0], 0), np.mean(rings[-1], 0)])
-    for j in range(ring):
-        F.append((c0, j, (j + 1) % ring))
-        base = (n - 1) * ring
-        F.append((c1, base + (j + 1) % ring, base + j))
-    m = Manifold(Mesh(vert_properties=V.astype(np.float32), tri_verts=np.array(F, np.uint32)))
-    if m.status().name != "NoError":
-        raise RuntimeError(m.status())
-    if m.volume() < 0:
-        m = Manifold(Mesh(vert_properties=V.astype(np.float32), tri_verts=np.array(F, np.uint32)[:, ::-1]))
-    return m
+    if not closed:
+        c0, c1 = len(V), len(V) + 1
+        V += [np.mean(rings[0], 0), np.mean(rings[-1], 0)]
+        for j in range(m):
+            F.append((c0, j, (j + 1) % m))
+            F.append((c1, (n - 1) * m + (j + 1) % m, (n - 1) * m + j))
+    return mesh_from(np.array(V), np.array(F), name)
 
 
-def ribbon_paths():
-    """Две связки по 3 пряди, закручены на 200° снизу вверх (как на фото)."""
-    paths = []
-    for base in (math.radians(-25), math.radians(155)):
-        for s in range(3):
-            def fn(t, base=base, s=s):
-                z = RIBBON_Z[0] + (RIBBON_Z[1] - RIBBON_Z[0]) * t
-                r = float(R_OUT(z))
-                return base + RIBBON_TURN * (t ** 1.15) + (s - 1) * RIBBON_GAP / r, z
-            paths.append(fn)
-    return paths
+def band_section(w, h, root, ss=4.0, m=36):
+    """Плоская лента: суперэллипс (широкая, с мягкими краями), низ уходит в стенку на root."""
+    pts = []
+    for j in range(m):
+        a = 2 * math.pi * j / m
+        ca, sa = math.cos(a), math.sin(a)
+        u = w / 2 * math.copysign(abs(ca) ** (2 / ss), ca)
+        v = (h if sa > 0 else root) * math.copysign(abs(sa) ** (2 / ss), sa)
+        pts.append((u, v))
+    return pts
 
 
-def lens_polygon(w, h, n=28):
+# ---------------------------------------------------------------- ленты
+def ribbon_center(t, phase):
+    """Средняя линия связки: снизу справа через пузо вверх в лепесток (как на фото)."""
+    z0, z1 = 7.0, float(lobe_top(RIB_TH1 + phase)) - 2.0
+    z = z0 + (z1 - z0) * t
+    s = t * t * (3 - 2 * t)
+    th = phase + RIB_TH0 + (RIB_TH1 - RIB_TH0) * (0.25 * t + 0.75 * s)
+    return th, z
+
+
+def strand_path(phase, offset):
+    """Прядь, сдвинутая поперёк ленты на offset мм (по поверхности)."""
+    def path(t):
+        e = 1e-3
+        th, z = ribbon_center(t, phase)
+        tha, za = ribbon_center(max(0, t - e), phase)
+        thb, zb = ribbon_center(min(1, t + e), phase)
+        pa, _ = surf(tha, za)
+        pb, _ = surf(thb, zb)
+        tan = (pb - pa) / np.linalg.norm(pb - pa)
+        p, nrm = surf(th, z)
+        side = np.cross(nrm, tan)
+        side /= np.linalg.norm(side)
+        q = p + side * offset                 # шаг вбок по касательной плоскости
+        th2 = math.atan2(q[1], q[0])
+        z2 = float(np.clip(q[2], 1.0, 230.0))
+        c, nrm2 = surf(th2, z2)
+        return c, nrm2, tan
+    return path
+
+
+def build_ribbons(extra=0.0, root_mask=None):
+    parts = []
+    for phase in (0.0, math.pi):
+        for w, h, off, root in STRANDS:
+            def sec(t, w=w, h=h, root=root):
+                tap = min(1.0, t / 0.07, (1 - t) / 0.05) ** 0.6
+                return band_section((w + extra) * (0.3 + 0.7 * tap), h * (0.25 + 0.75 * tap) + extra, root_mask or root)
+            parts.append(sweep(strand_path(phase, off), sec, n=340, name="ribbon"))
+    return union(parts)
+
+
+# ---------------------------------------------------------------- край
+def build_bead():
+    def path(t):
+        th = 2 * math.pi * t
+        zt = float(lobe_top(th)) - BEAD_R * 0.55
+        r = float(R(zt)) - WALL / 2
+        c = np.array([r * math.cos(th), r * math.sin(th), zt])
+        th2 = th + 1e-3
+        zt2 = float(lobe_top(th2)) - BEAD_R * 0.55
+        r2 = float(R(zt2)) - WALL / 2
+        c2 = np.array([r2 * math.cos(th2), r2 * math.sin(th2), zt2])
+        tan = (c2 - c) / np.linalg.norm(c2 - c)
+        radial = np.array([math.cos(th), math.sin(th), 0.0])
+        nrm = radial - tan * np.dot(radial, tan)
+        nrm /= np.linalg.norm(nrm)
+        return c, nrm, tan
+    circ = [(BEAD_R * math.sin(2 * math.pi * j / 28), BEAD_R * math.cos(2 * math.pi * j / 28)) for j in range(28)]
+    return sweep(path, lambda t: circ, n=1440, closed=True, name="bead")
+
+
+# ---------------------------------------------------------------- вязь
+def stroke(pts, w):
+    segs = [CrossSection.batch_hull([CrossSection.circle(w / 2, 20).translate(tuple(pts[i])),
+                                     CrossSection.circle(w / 2, 20).translate(tuple(pts[i + 1]))])
+            for i in range(len(pts) - 1)]
+    return union2d(segs)
+
+
+def spiral(center, r0, r1, a0, turns, cw, n=70):
+    pts = []
+    for k in range(n):
+        s = k / (n - 1)
+        a = a0 + (-1 if cw else 1) * 2 * math.pi * turns * s
+        r = r0 + (r1 - r0) * s
+        pts.append((center[0] + r * math.cos(a), center[1] + r * math.sin(a)))
+    return pts
+
+
+def frame_outline(w, h, n=120):
+    """Стрельчатая «капля»: острые верх и низ (печать без поддержек), пузо чуть ниже середины."""
     pts = []
     for k in range(n):
         t = 2 * math.pi * k / n
-        # «линза» с острыми концами сверху и снизу: угол у вершин ~50° — печать без поддержек
         y = h / 2 * math.cos(t)
-        x = w / 2 * math.sin(t) * (1 - 0.15 * math.cos(2 * t))
+        bulge = 1 - 0.18 * math.cos(t)
+        x = w / 2 * math.sin(t) * bulge
         pts.append((x, y))
-    return pts[::-1]          # против часовой стрелки — иначе контур считается «дыркой»
+    return pts[::-1]
 
 
-def diamond_polygon(w, h):
-    return [(0, h / 2), (-w / 2, 0), (0, -h / 2), (w / 2, 0)]
+def star(r_out, r_in, c=(0, 0), n=4, rot=math.pi / 2):
+    pts = []
+    for k in range(2 * n):
+        r = r_out if k % 2 == 0 else r_in
+        a = rot + math.pi * k / n
+        pts.append((c[0] + r * math.cos(a), c[1] + r * math.sin(a)))
+    return pts
 
 
-def radial_hole(poly, theta_c, z_c):
-    """Сквозное окно: 2D-контур в координатах (дуга, высота), выдавленный по радиусу сквозь стенку."""
-    cs = CrossSection([poly])
-    pr = cs.extrude(16.0).translate((0, 0, -8.0))
-    rref = float(R_OUT(z_c))
+def motif():
+    """Ажурная рамка с вязью: возвращает 2D-области ОКОН (сквозь синюю стенку)."""
+    W, H = FRAME_W, FRAME_H
+    outer = CrossSection([frame_outline(W, H)])
+    inside = outer.offset(-STROKE)
+    strokes = []
+    for s in (-1, 1):
+        # большие завитки: от нижнего острия вверх и внутрь
+        strokes.append(stroke([(0, -H / 2 + 6)] + spiral((s * 8.0, -11.0), 13.0, 3.2, math.radians(-90 + s * 60), 1.15, s > 0), STROKE))
+        # средние завитки к центру
+        strokes.append(stroke(spiral((s * 7.5, 12.0), 9.0, 2.6, math.radians(90 - s * 70), 1.0, s < 0), STROKE))
+        # верхние усики от острия
+        strokes.append(stroke([(0, H / 2 - 7)] + spiral((s * 4.5, 26.0), 6.5, 2.2, math.radians(90 + s * 20), 0.85, s > 0), STROKE * 0.9))
+    strokes.append(stroke([(0, -H / 2 + 4), (0, -16)], STROKE))
+    strokes.append(CrossSection([star(7.0, 2.3, (0, 1.5))]))
+    windows = inside - union2d(strokes)
+    keep_ = [p for p in windows.decompose() if p.area() > 6.0]
+    return union2d(keep_), outer
+
+
+def radial_prism(cs, thc, zc):
+    pr = cs.extrude(1.0)
 
     def warp(v):
-        v = np.asarray(v)
-        u, zz, w = v[:, 0], v[:, 1], v[:, 2]
-        th = theta_c + u / rref
-        z = z_c + zz
-        r = R_OUT(z) - WALL / 2 + w
-        return np.stack([r * np.cos(th), r * np.sin(th), z], 1)
-    return pr.warp_batch(warp)
+        v = np.asarray(v, float)
+        u, y, w = v[:, 0], v[:, 1], v[:, 2]
+        z = zc + y
+        r = R(z)
+        th = thc + u / r
+        rr = r + (-WALL + BACK_OVER - 0.5) + w * (WALL + 6.0)    # на 0,5 мм в зелёный фон и до +6 мм снаружи
+        return np.stack([rr * np.cos(th), rr * np.sin(th), z], 1)
+    return pr.refine_to_length(2.5).warp_batch(warp)                # мелкая сетка — стенки окна идут по кривизне вазы
 
 
-def build_lattice_holes(paths):
+def build_windows(mask):
+    win2d, _ = motif()
     holes = []
-    rows = int((LATTICE_Z[1] - LATTICE_Z[0]) / CELL_H) + 1
-    for i in range(rows):
-        z = LATTICE_Z[0] + i * CELL_H
-        r = float(R_OUT(z))
-        ncol = int(2 * math.pi * r / CELL_W)
-        for j in range(ncol):
-            th = 2 * math.pi * (j + 0.5 * (i % 2)) / ncol
-            # не трогаем ленты: расстояние по дуге до ближайшей пряди
-            near = False
-            for fn in paths:
-                tt = (z - RIBBON_Z[0]) / (RIBBON_Z[1] - RIBBON_Z[0])
-                if 0 <= tt <= 1:
-                    ths, _ = fn(tt)
-                    d = abs((th - ths + math.pi) % (2 * math.pi) - math.pi) * r
-                    if d < RIBBON_W / 2 + LENS_W / 2 + 3.0:
-                        near = True
-                        break
-            if near:
-                continue
-            # край пояса — окна поменьше, чтобы узор «затухал»
-            edge = min(z - LATTICE_Z[0], LATTICE_Z[1] - z)
-            k = 0.65 if edge < CELL_H * 0.6 else 1.0
-            holes.append(radial_hole(lens_polygon(LENS_W * k, LENS_H * k), th, z))
-            # ромбики между рядами
-            if i < rows - 1 and k == 1.0:
-                holes.append(radial_hole(diamond_polygon(3.6, 6.0), th + (CELL_W / 2) / r, z + CELL_H / 2))
-    return union(holes)
+    n = int(round(2 * math.pi * float(R(FRAME_ZC)) / (FRAME_W + 6.0)))
+    for k in range(n):
+        thc = -math.pi / 2 + 2 * math.pi * (k + 0.5) / n
+        holes.append(radial_prism(win2d, thc, FRAME_ZC))
+        # звёздочки между рамками сверху и снизу
+        for dz in (-FRAME_H / 2 + 6, FRAME_H / 2 - 8):
+            holes.append(radial_prism(CrossSection([star(4.2, 1.4)]), thc + math.pi / n, FRAME_ZC + dz))
+    return union(holes) - mask
 
 
-def build_hook():
-    """Крючок для подвески: клин с подъёмом на конце, низ под 45°."""
-    th = -math.pi / 2
-    p, n = surface_frame(th, HOOK_Z)
-    t = np.array([math.cos(th + math.pi / 2), math.sin(th + math.pi / 2), 0.0])
-    up = np.array([0, 0, 1.0])
-    P = lambda a, b, c: tuple(p + n * a + t * b + up * c)
-    return Manifold.hull_points([P(-1.5, -2.2, -5.5), P(-1.5, 2.2, -5.5), P(-1.5, -2.2, 2.2), P(-1.5, 2.2, 2.2),
-                                 P(4.0, -2.2, -0.5), P(4.0, 2.2, -0.5), P(4.0, -2.2, 2.2), P(4.0, 2.2, 2.2),
-                                 P(5.2, -2.2, 3.8), P(5.2, 2.2, 3.8)])
-
-
-# ---------------------------------------------------------------- вставка
+# ---------------------------------------------------------------- стакан и амулет
 def build_liner():
-    z_waist = 150.0
-    r_tube = float(r_in(z_waist)) - CLEAR
-    zs = np.linspace(z_waist, RIM_BASE + LOBE_H + 8, 120)
-    z_top = RIM_BASE + LOBE_H + 8
-    # сплошная «пробка» по наружной форме вставки и полость внутри
-    plug = revolve_profile([(0.0, LINER_BOTTOM_Z), (r_tube, LINER_BOTTOM_Z)] +
-                           [(float(r_in(z)) - CLEAR, float(z)) for z in zs] + [(0.0, z_top)])
-    cavity = revolve_profile([(0.0, LINER_BOTTOM_Z + 2.4), (r_tube - LINER_WALL, LINER_BOTTOM_Z + 2.4)] +
-                             [(float(r_in(z)) - CLEAR - LINER_WALL, float(z)) for z in zs] + [(0.0, z_top + 5)])
-    lift = 0.5                                   # зазор над скосом края корпуса
-    below_top = polar_surface_below(lambda x, y: body_cut_surface(x, y) + lift + CROWN_T)
-    below_rim = polar_surface_below(lambda x, y: body_cut_surface(x, y) + lift)
-    zs2 = np.linspace(RIM_BASE - 6, z_top, 60)
-    ring_out = revolve_profile([(0.0, zs2[0])] + [(float(R_OUT(z)) + CROWN_OVER, float(z)) for z in zs2] + [(0.0, float(zs2[-1]))])
-    crown = (ring_out ^ below_top) - below_rim
-    return ((plug ^ below_top) + crown) - cavity
+    zs = np.linspace(LINER_Z0, LINER_TOP, 60)
+    rmin = min(float(R(z)) - WALL for z in np.linspace(140, 175, 60)) - LINER_CLEAR
+    outer = []
+    for z in zs:
+        rr = rmin if z < 165 else min(float(R(z)) - WALL - LINER_CLEAR, rmin + (z - 165) * 0.9)
+        outer.append((rr, float(z)))
+    inner = [(r - LINER_WALL, z) for r, z in outer[::-1]]
+    pts = [(0.0, LINER_Z0)] + outer + inner[:-1] + [(outer[0][0] - LINER_WALL, LINER_Z0 + 1.6), (0.0, LINER_Z0 + 1.6)]
+    return revolve(pts)
 
 
-# ---------------------------------------------------------------- подвеска
-def build_pendant():
+def build_amulet():
     C = CrossSection.circle
-    # медальон: четырёхлистник + стрельчатая верхушка
-    med = C(7.2, 64).translate((0, 6.5)) + C(7.2, 64).translate((0, -6.5)) + \
-        C(7.2, 64).translate((6.5, 0)) + C(7.2, 64).translate((-6.5, 0)) + CrossSection([[(0, 21), (-6, 11), (6, 11)]])
-    cut = C(3.4, 48).translate((0, 6.5)) + C(3.4, 48).translate((0, -6.5)) + C(3.4, 48).translate((6.5, 0)) + \
-        C(3.4, 48).translate((-6.5, 0))
-    star = CrossSection([diamond_polygon(5.0, 8.0)])
-    med = med - cut - star
-    loop = C(4.2, 48).translate((0, 24.5)) - C(2.9, 48).translate((0, 24.5))   # Ø5,8 — на крючок 4,4 мм
-    stem = CrossSection.square((2.6, 7.0)).translate((-1.3, -19.5))
-    cap = C(5.0, 48).translate((0, -24.0))
-    tassel = CrossSection([[(-4.0, -26.0), (4.0, -26.0), (6.8, -50.0), (-6.8, -50.0)]])
-    shape = med + loop + stem + cap + tassel
-    body = shape.extrude(PENDANT_T)
-    # рельеф: бортик медальона и бороздки кисти (глубина 0,8 мм)
-    grooves = union([CrossSection.square((0.9, 21.0)).translate((-0.45 + x, -49.0)).extrude(1.0).translate((0, 0, PENDANT_T - 0.8))
-                     for x in (-4.5, -2.25, 0, 2.25, 4.5)])
-    ring_cut = (C(3.4, 48).translate((0, -24.0)) - C(2.6, 48).translate((0, -24.0))).extrude(1.0).translate((0, 0, PENDANT_T - 0.6))
-    return body - grooves - ring_cut
+    T, RELIEF = 2.6, 0.8
+    # медальон: четырёхлистник со стрельчатыми верхом и низом
+    lobes = union2d([C(8.0, 72).translate(p) for p in ((0, 7.5), (0, -7.5), (7.5, 0), (-7.5, 0))] +
+                    [CrossSection([[(0, 22.5), (-5.5, 13), (5.5, 13)]]), CrossSection([[(0, -22.5), (5.5, -13), (-5.5, -13)]])])
+    rim_in = lobes.offset(-2.2)
+    # лилия (fleur-de-lis) внутри
+    petal = CrossSection([[(0.0, 13.5), (-2.6, 5.5), (-1.6, 0.5), (0, -1.0), (1.6, 0.5), (2.6, 5.5)]])
+    spine = CrossSection.square((1.6, 9.0)).translate((-0.8, 12.5))                 # стебель лепестка к верхнему острию
+    curlL = stroke([(-1.5, 3.0)] + spiral((-6.0, 2.5), 4.5, 1.6, math.radians(10), 0.9, False), 1.8)
+    curlR = curlL.mirror((1, 0))
+    band = CrossSection.square((29.0, 2.6)).translate((-14.5, -3.0))                 # поперечина до ободка
+    foot = CrossSection([[(-1.1, -21.0), (1.1, -21.0), (2.2, -2.5), (-2.2, -2.5)]])               # ножка до нижнего острия
+    fleur = union2d([petal, spine, curlL, curlR, band, foot])
+    med = (lobes - rim_in) + fleur
+    loop = C(4.3, 48).translate((0, 25.5)) - C(2.6, 48).translate((0, 25.5))   # петля заходит на острие
+    neck = CrossSection.square((2.4, 6.0)).translate((-1.2, -27.5))
+    cap = C(5.0, 48).translate((0, -31.0)) + CrossSection.square((9.6, 4.0)).translate((-4.8, -35.0))
+    fringe = CrossSection([[(-4.2, -35.0), (4.2, -35.0), (7.2, -62.0), (-7.2, -62.0)]])
+    shape = union2d([med, loop, neck, cap, fringe])
+    body = shape.extrude(T)
+    # рельеф сверху: бороздки бахромы, поясок на шапочке, ободок медальона
+    grooves = union([CrossSection.square((0.8, 24.0)).translate((x - 0.4, -61.0)).extrude(1.0).translate((0, 0, T - RELIEF))
+                     for x in np.linspace(-5.4, 5.4, 7)])
+    belt = CrossSection.square((10.0, 0.9)).translate((-5.0, -33.2)).extrude(1.0).translate((0, 0, T - RELIEF))
+    rimline = (lobes.offset(-0.9) - lobes.offset(-1.4)).extrude(1.0).translate((0, 0, T - 0.5))
+    return body - grooves - belt - rimline
 
 
-# ---------------------------------------------------------------- проверки
+# ---------------------------------------------------------------- проверки и экспорт
+def mesh_arrays(m):
+    mesh = m.to_mesh()
+    return np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
+
+
 def pinch_edges(m):
     v, f = mesh_arrays(m)
     _, inv = np.unique(np.round(v, 5), axis=0, return_inverse=True)
@@ -337,39 +381,61 @@ def write_stl(path, m):
         fh.write(data.tobytes())
 
 
+def keep(m, vmin=3.0):
+    return union([p for p in m.decompose() if p.volume() > vmin])
+
+
 def main():
-    print("корпус…", flush=True)
-    solid, inner = build_shell()
-    paths = ribbon_paths()
-    ribbons = union([sweep_ribbon(fn) for fn in paths])
-    top_cut = polar_surface_below(body_cut_surface)
-    corpus = (solid + ribbons) ^ top_cut          # без крючка: амулет — отдельная вещь
-    corpus = corpus - inner
-    print("ажур…", flush=True)
-    corpus = corpus - build_lattice_holes(paths)
-    corpus = union([p for p in corpus.decompose() if p.volume() > 5])
-    print("вставка и подвеска…", flush=True)
+    print("оболочка…", flush=True)
+    zs = np.linspace(0, PROFILE[-1][0], 300)
+    shell_out = revolve([(0.0, 0.0)] + [(float(R(z)), float(z)) for z in zs] + [(0.0, float(zs[-1]))])
+    zi = np.linspace(FLOOR, PROFILE[-1][0] + 4, 300)
+    cavity = revolve([(0.0, FLOOR)] + [(float(R(min(z, PROFILE[-1][0]))) - WALL, float(z)) for z in zi] + [(0.0, float(zi[-1]))])
+    top_cut = polar_below(lambda x, y: lobe_top(np.arctan2(y, x)))
+    shell = (shell_out - cavity) ^ top_cut
+    # зелёный фон за ажуром: слой изнутри, концы скошены под 45°
+    zb = np.linspace(BACK_Z[0], BACK_Z[1], 160)
+    back_out = [(float(R(z)) - WALL + BACK_OVER, float(z)) for z in zb]     # фон заходит в стенку на 0,3 мм — без «слипания»
+    back_in = [(float(R(z)) - WALL - BACK_T * min(1, (z - BACK_Z[0]) / BACK_T, (BACK_Z[1] - z) / BACK_T), float(z)) for z in zb[::-1]]
+    backing = revolve(back_out + back_in)
+
+    print("ленты и край…", flush=True)
+    ribbons = build_ribbons() ^ top_cut
+    mask = build_ribbons(extra=7.0, root_mask=WALL + 3.0)       # маска на всю толщину стенки — под лентами окон нет
+    bead = build_bead()
+    print("вязь…", flush=True)
+    windows = build_windows(mask)
+
+    # части собираются напрямую из деталей (а не вырезаются из целого) — так сетки чистые
+    rim_band = Manifold.cylinder(300, 90, 90, 64).translate((0, 0, -10)) - polar_below(lambda x, y: lobe_top(np.arctan2(y, x)) - 2.6)
+    rim = shell ^ rim_band
+    green = keep(union([ribbons, bead, backing, rim]) - windows)
+    blue = keep(shell - rim_band - ribbons - bead - backing - windows)
+    body = union([blue, green])
+    print("стакан и амулет…", flush=True)
     liner = build_liner()
-    pendant = build_pendant()
+    amulet = build_amulet()
 
     rep = {}
-    for name, m in (("corpus", corpus), ("liner", liner), ("amulet", pendant)):
+    for name, m in (("vase_blue_PETG", blue), ("vase_green_PLA", green), ("liner", liner), ("amulet", amulet)):
         bb = m.bounding_box()
-        rep[name] = dict(volume_cm3=round(m.volume() / 1000, 1), area_cm2=round(m.surface_area() / 100),
-                         size_mm=[round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)],
+        rep[name] = dict(volume_cm3=round(m.volume() / 1000, 1), size_mm=[round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)],
                          shells=len(m.decompose()), pinch_edges=pinch_edges(m), tris=m.num_tri())
-    rep["зазор вставка↔корпус, мм"] = round(liner.min_gap(corpus, 5.0), 2)
-    water_top = RIM_BASE - 10
-    r_t = float(r_in(150.0)) - CLEAR - LINER_WALL
-    rep["вода во вставке до 150 мм, мл"] = round(math.pi * r_t ** 2 * (150 - LINER_BOTTOM_Z - 2.4) / 1000)
+    rep["зазор стакан↔ваза, мм"] = round(liner.min_gap(body, 5.0), 2)
+    rmin = min(float(R(z)) - WALL for z in np.linspace(140, 175, 60)) - LINER_CLEAR - LINER_WALL
+    rep["вода в стакане до 160 мм, мл"] = round(math.pi * rmin ** 2 * (160 - LINER_Z0) / 1000)
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     json.dump(rep, open(os.path.join(OUT, "report.json"), "w"), ensure_ascii=False, indent=1)
 
-    write_stl(os.path.join(OUT, "corpus_blue_PETG.stl"), corpus)
-    write_stl(os.path.join(OUT, "liner_green_PLA.stl"), liner)
-    write_stl(os.path.join(OUT, "amulet_green_PLA.stl"), pendant)
-    # для превью: амулет лежит рядом с вазой — отдельная вещь
-    write_stl(os.path.join(OUT, "_preview_amulet.stl"), pendant.rotate((0, 0, -25)).translate((78.0, -62.0, 0)))
+    for old in ("corpus_blue_PETG.stl", "liner_green_PLA.stl", "amulet_green_PLA.stl", "_preview_amulet.stl",
+                "pendant_green_PLA.stl", "_preview_pendant.stl", "lily_vase_Creator5Pro_FlashStudio.3mf"):
+        if os.path.exists(os.path.join(OUT, old)):
+            os.remove(os.path.join(OUT, old))
+    write_stl(os.path.join(OUT, "vase_blue_PETG.stl"), blue)
+    write_stl(os.path.join(OUT, "vase_green_PLA.stl"), green)
+    write_stl(os.path.join(OUT, "liner.stl"), liner)
+    write_stl(os.path.join(OUT, "amulet.stl"), amulet)
+    write_stl(os.path.join(OUT, "_preview_amulet.stl"), amulet.rotate((0, 0, -20)).translate((88.0, -60.0, 0)))
     print("готово:", OUT)
 
 

@@ -127,24 +127,37 @@ def build_project_settings(idx):
     return cfg, machine
 
 
-def mesh_xml(path, obj_id):
-    m = trimesh.load(path, process=True)
-    m.vertices -= [m.bounds[0][0] + m.extents[0] / 2, m.bounds[0][1] + m.extents[1] / 2, m.bounds[0][2]]
-    vs = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in m.vertices)
-    ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
-    uid = str(uuid.uuid4())
-    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
-           '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
-           'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
-           'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n'
-           ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n'
-           f'  <object id="{obj_id}" p:UUID="{uid}" type="model">\n   <mesh><vertices>{vs}</vertices>'
-           f'<triangles>{ts}</triangles></mesh>\n  </object>\n </resources>\n <build/>\n</model>\n')
-    return xml, m
+def load_meshes(paths):
+    """Загружает STL и сдвигает их ОБЩИМ смещением: центр по XY, низ на z = 0."""
+    ms = [trimesh.load(p, process=True) for p in paths]
+    lo = np.min([m.bounds[0] for m in ms], 0)
+    hi = np.max([m.bounds[1] for m in ms], 0)
+    off = np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
+    for m in ms:
+        m.vertices -= off
+    return ms
 
 
-def build(parts, plate_names, out_name, title):
-    """parts: [(имя, stl, филамент, стол, настройки объекта, (x, y) на столе или None — центр)]"""
+def objects_xml(meshes):
+    """Один файл объекта: сетки с id 1..k (части одного объекта)."""
+    objs = []
+    for k, m in enumerate(meshes, start=1):
+        vs = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in m.vertices)
+        ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in m.faces)
+        objs.append(f'  <object id="{k}" p:UUID="{uuid.uuid4()}" type="model">\n   <mesh><vertices>{vs}</vertices>'
+                    f'<triangles>{ts}</triangles></mesh>\n  </object>')
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" '
+            'xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" '
+            'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n'
+            ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n <resources>\n' + "\n".join(objs) +
+            '\n </resources>\n <build/>\n</model>\n')
+
+
+def build(parts, plate_names, out_name, title, plate_meta=None):
+    """parts: [(имя, stl | [(имя части, stl, филамент), …], филамент, стол, настройки объекта, (x, y) или None)]
+    plate_meta: {стол: {ключ: значение}} — например {"spiral_mode": "true"}"""
+    plate_meta = plate_meta or {}
     idx = load_index()
     cfg, machine = build_project_settings(idx)
     bed_w = float(machine["printable_area"][1].split("x")[0])
@@ -153,14 +166,16 @@ def build(parts, plate_names, out_name, title):
 
     files, objs_main, items, cfg_objs, plates, assemble, rels = {}, [], [], [], {}, [], []
     for i, (name, stl, ext, plate, overrides, pos) in enumerate(parts):
-        sub_id, obj_id = 1, i + 2 + len(parts)        # id сетки в своём файле и id объекта-сборки
+        subs = stl if isinstance(stl, list) else [(name, stl, ext)]
+        obj_id = i + 2 + len(parts) + 10                  # id объекта-сборки
         sub_path = f"/3D/Objects/object_{i + 1}.model"
-        xml, m = mesh_xml(stl, sub_id)
-        files[sub_path[1:]] = xml
+        meshes = load_meshes([sp for _, sp, _ in subs])
+        files[sub_path[1:]] = objects_xml(meshes)
         rels.append(sub_path)
+        comps = "".join(f'    <component p:path="{sub_path}" objectid="{k}" p:UUID="{uuid.uuid4()}" '
+                        f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n' for k in range(1, len(subs) + 1))
         objs_main.append(f'  <object id="{obj_id}" p:UUID="{uuid.uuid4()}" type="model">\n   <components>\n'
-                         f'    <component p:path="{sub_path}" objectid="{sub_id}" p:UUID="{uuid.uuid4()}" '
-                         f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n   </components>\n  </object>')
+                         f'{comps}   </components>\n  </object>')
         px, py = pos if pos else (bed_w / 2, bed_d / 2)
         # столы в Orca идут сеткой: столбцов = ceil(√n) (как compute_colum_count), шаг — стол × 1,2
         n_pl = max(p[3] for p in parts)
@@ -174,12 +189,13 @@ def build(parts, plate_names, out_name, title):
         items.append(f'  <item objectid="{obj_id}" p:UUID="{uuid.uuid4()}" transform="{tr}" printable="1"/>')
         meta = [f'    <metadata key="name" value="{name}"/>', f'    <metadata key="extruder" value="{ext}"/>']
         meta += [f'    <metadata key="{k}" value="{v}"/>' for k, v in overrides.items()]
-        cfg_objs.append(f'  <object id="{obj_id}">\n' + "\n".join(meta) +
-                        f'\n    <part id="{sub_id}" subtype="normal_part">\n'
-                        f'      <metadata key="name" value="{name}"/>\n'
-                        f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
-                        f'      <mesh_stat edges_fixed="0" degenerate_facets="0" facets_reversed="0" backwards_edges="0"/>\n'
-                        f'    </part>\n  </object>')
+        part_xml = "".join(f'    <part id="{k}" subtype="normal_part">\n'
+                           f'      <metadata key="name" value="{sn}"/>\n'
+                           f'      <metadata key="extruder" value="{se}"/>\n'
+                           f'      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
+                           f'      <mesh_stat edges_fixed="0" degenerate_facets="0" facets_reversed="0" backwards_edges="0"/>\n'
+                           f'    </part>\n' for k, (sn, _, se) in enumerate(subs, start=1))
+        cfg_objs.append(f'  <object id="{obj_id}">\n' + "\n".join(meta) + "\n" + part_xml + '  </object>')
         plates.setdefault(plate, []).append((obj_id, 1000 + i))
         assemble.append(f'   <assemble_item object_id="{obj_id}" instance_id="0" transform="{tr}" offset="0 0 0"/>')
 
@@ -187,6 +203,7 @@ def build(parts, plate_names, out_name, title):
     for p, insts in sorted(plates.items()):
         s = (f'  <plate>\n    <metadata key="plater_id" value="{p}"/>\n'
              f'    <metadata key="plater_name" value="{plate_names[p]}"/>\n    <metadata key="locked" value="false"/>\n')
+        s += "".join(f'    <metadata key="{k}" value="{v}"/>\n' for k, v in plate_meta.get(p, {}).items())
         for obj_id, ident in insts:
             s += (f'    <model_instance>\n      <metadata key="object_id" value="{obj_id}"/>\n'
                   f'      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="{ident}"/>\n'

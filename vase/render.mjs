@@ -29,12 +29,12 @@ const shots = [
   ['front', 0.25, 0.12, 400, false, false],
   ['frontleft', -0.75, 0.18, 400, false, false],
   ['backright', 2.3, 0.15, 400, false, false],
-  ['right', 1.4, 0.15, 400, false, false],
+
   ['left', -1.45, 0.15, 400, false, false],
-  ['back', Math.PI + 0.3, 0.15, 400, false, false],
+
   ['top', 0.2, 1.1, 340, false, false],
   ['cut', 0.0, 0.1, 400, true, false],
-  ['explode', 0.4, 0.3, 440, false, true],
+
 ];
 for (const [name, az, el, d, cut, ex] of shots) {
   await page.evaluate(([az, el, d, cut, ex]) => { window.__view(az, el, d); window.__cut(cut); window.__explode(ex); }, [az, el, d, cut, ex]);

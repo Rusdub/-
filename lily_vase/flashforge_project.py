@@ -1,12 +1,15 @@
 """
-Готовый проект Flash Studio / OrcaSlicer для Flashforge Creator 5 Pro (сопло 0,4):
-  стол 1 — корпус, синий PETG;  стол 2 — вставка, зелёный PLA;  стол 3 — амулет (отдельно).
-На каждом столе один пластик: ни смен головки, ни черновой башни.
+Готовый проект Flash Studio / OrcaSlicer для Flashforge Creator 5 Pro (сопло 0,4).
+
+  стол 1 — ваза: одна деталь из двух частей (синий PETG + зелёный PLA), печать за один заход
+           на двух головках; включено межматериальное «зацепление» (interlocking_beam).
+  стол 2 — стакан для воды: «спиральная ваза» (одна стенка) — быстро и мало пластика.
+  стол 3 — амулет (отдельно, любой цвет).
+
 Запуск: python3 lily_vase/flashforge_project.py [путь к resources/profiles OrcaSlicer]
 """
 import importlib.util
 import os
-import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("ffp", os.path.join(HERE, "..", "vase", "flashforge_project.py"))
@@ -15,26 +18,28 @@ spec.loader.exec_module(ffp)
 
 OUT = os.path.join(HERE, "out")
 ffp.FILAMENTS = [
-    ("Flashforge PETG Pro @FF C5P", "#1F2D5C"),    # 1 — корпус, синий
-    ("Flashforge PLA Basic @FF C5P", "#3F9A4F"),   # 2 — вставка и подвеска, зелёный
+    ("Flashforge PETG Pro @FF C5P", "#1C2550"),    # 1 — синий
+    ("Flashforge PLA Basic @FF C5P", "#46A35A"),   # 2 — зелёный («золото»)
 ]
-# общие настройки печати (корпус, стол 1)
 ffp.PROCESS_OVERRIDES = {
-    "wall_loops": "3",
+    "wall_loops": "2",                  # стенка вазы 2 мм — две линии с каждой стороны
     "sparse_infill_density": "15%",
     "sparse_infill_pattern": "gyroid",
-    "top_shell_layers": "5",
+    "top_shell_layers": "4",
     "bottom_shell_layers": "4",
     "enable_support": "0",
     "brim_type": "no_brim",
-    "enable_prime_tower": "0",
+    "interlocking_beam": "1",           # зацепление PLA↔PETG на стыках цветов
 }
-LINER = {"wall_loops": "4", "bottom_shell_layers": "6", "top_shell_layers": "5"}   # стенка 1,6 мм — держит воду
-PENDANT = {"wall_loops": "2", "sparse_infill_density": "100%"}
+LINER = {"wall_loops": "1", "bottom_shell_layers": "5"}
+AMULET = {"wall_loops": "2", "sparse_infill_density": "100%"}
 
 if __name__ == "__main__":
-    ffp.build([("Корпус — синий PETG", os.path.join(OUT, "corpus_blue_PETG.stl"), 1, 1, {}, None),
-               ("Вставка — зелёный PLA", os.path.join(OUT, "liner_green_PLA.stl"), 2, 2, LINER, None),
-               ("Амулет — PLA, любой цвет", os.path.join(OUT, "amulet_green_PLA.stl"), 2, 3, PENDANT, None)],
-              {1: "Корпус — синий PETG", 2: "Вставка — зелёный PLA", 3: "Амулет — отдельно, любой цвет"},
-              os.path.join(OUT, "lily_vase_Creator5Pro_FlashStudio.3mf"), "Ваза Лилия — Creator 5 Pro")
+    ffp.build(
+        [("Ваза «Лилия»", [("Корпус — синий PETG", os.path.join(OUT, "vase_blue_PETG.stl"), 1),
+                           ("Ленты, край, фон — зелёный PLA", os.path.join(OUT, "vase_green_PLA.stl"), 2)], 1, 1, {}, None),
+         ("Стакан для воды", os.path.join(OUT, "liner.stl"), 2, 2, LINER, None),
+         ("Амулет", os.path.join(OUT, "amulet.stl"), 2, 3, AMULET, None)],
+        {1: "Ваза — синий PETG + зелёный PLA", 2: "Стакан — спиральная ваза", 3: "Амулет — любой цвет"},
+        os.path.join(OUT, "lily_vase_Creator5Pro_FlashStudio.3mf"), "Ваза Лилия — Creator 5 Pro",
+        plate_meta={2: {"spiral_mode": "true"}})
