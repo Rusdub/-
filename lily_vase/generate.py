@@ -61,6 +61,11 @@ FUN_APEX, FUN_T = 40.0, 2.6            # вершина дна-«горки» н
 TUBE_R, TUBE_WALL = 3.7, 1.2           # трубка уровня воды: внутри Ø5 — под шпажку
 
 
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
 def lobe_top(th):
     """4 лепестка на ±45°/±135°: верх округлый, вырезы острые (как на фото)."""
     return NOTCH_Z + LOBE_H * np.abs(np.sin(2 * th)) ** 0.55
@@ -171,16 +176,18 @@ def band_section(w, h, root, ss=4.0, m=36):
 # ---------------------------------------------------------------- ленты
 def ribbon_center(t, phase):
     """Средняя линия связки: снизу справа через пузо вверх в лепесток (как на фото)."""
-    z0, z1 = 7.0, float(lobe_top(RIB_TH1 + phase)) - 3.5
+    z0, z1 = 9.0, float(lobe_top(RIB_TH1 + phase)) - 5.0
     z = z0 + (z1 - z0) * t
     s = t * t * (3 - 2 * t)
     th = phase + RIB_TH0 + (RIB_TH1 - RIB_TH0) * (0.25 * t + 0.75 * s)
     return th, z
 
 
-def strand_path(phase, offset):
-    """Прядь, сдвинутая поперёк ленты на offset мм (по поверхности)."""
+def strand_path(phase, offset, gather=True):
+    """Прядь, сдвинутая поперёк ленты на offset мм (по поверхности).
+    gather: к концам пряди сходятся в пучок — лента «втекает» в лепесток и в ножку."""
     def path(t):
+        off_t = offset * (1 - 0.55 * smoothstep(0.78, 1.0, t) - 0.35 * (1 - smoothstep(0.0, 0.12, t))) if gather else offset
         e = 1e-3
         th, z = ribbon_center(t, phase)
         tha, za = ribbon_center(max(0, t - e), phase)
@@ -191,7 +198,7 @@ def strand_path(phase, offset):
         p, nrm = surf(th, z)
         side = np.cross(nrm, tan)
         side /= np.linalg.norm(side)
-        q = p + side * offset                 # шаг вбок по касательной плоскости
+        q = p + side * off_t                  # шаг вбок по касательной плоскости
         th2 = math.atan2(q[1], q[0])
         z2 = float(np.clip(q[2], 1.0, 230.0))
         c, nrm2 = surf(th2, z2)
@@ -204,9 +211,25 @@ def build_ribbons(extra=0.0, root_mask=None):
     for phase in (0.0, math.pi):
         for w, h, off, root in STRANDS:
             def sec(t, w=w, h=h, root=root):
-                tap = min(1.0, t / 0.07, (1 - t) / 0.05) ** 0.6
-                return band_section((w + extra) * (0.3 + 0.7 * tap), h * (0.25 + 0.75 * tap) + extra, root_mask or root)
+                # концы плавно сужаются и «утопают» в стенке — без обрубков
+                tw = smoothstep(0.0, 0.14, t) * (1 - smoothstep(0.86, 1.0, t))
+                return band_section((w + extra) * (0.45 + 0.55 * tw), h * (0.08 + 0.92 * tw) + extra, root_mask or root)
             parts.append(sweep(strand_path(phase, off), sec, n=340, name="ribbon"))
+    return union(parts)
+
+
+DRAPE = dict(offset=-36.0, w=38.0, h=1.3, root=0.5)
+
+
+def build_drape(extra=0.0, root_mask=None):
+    """Синяя складка-«лепесток» над лентой: плоский широкий слой с мягкими краями."""
+    parts = []
+    for phase in (0.0, math.pi):
+        def sec(t):
+            tw = smoothstep(0.05, 0.25, t) * (1 - smoothstep(0.8, 0.97, t))
+            return band_section((DRAPE["w"] + extra) * (0.35 + 0.65 * tw), DRAPE["h"] * (0.05 + 0.95 * tw) + extra,
+                                root_mask or DRAPE["root"], ss=7.0, m=44)
+        parts.append(sweep(strand_path(phase, DRAPE["offset"], gather=False), sec, n=300, name="drape"))
     return union(parts)
 
 
@@ -282,7 +305,9 @@ def motif():
         strokes.append(stroke(spiral((s * 7.5, 12.0), 9.0, 2.6, math.radians(90 - s * 70), 1.0, s < 0), STROKE))
         # верхние усики от острия
         strokes.append(stroke([(0, H / 2 - 7)] + spiral((s * 4.5, 26.0), 6.5, 2.2, math.radians(90 + s * 20), 0.85, s > 0), STROKE * 0.9))
-    strokes.append(stroke([(0, -H / 2 + 4), (0, -16)], STROKE))
+    strokes.append(CrossSection.circle(3.4, 40).translate((0, -H / 2 + 13)) +
+                   CrossSection([[(0, -H / 2 + 4), (-2.6, -H / 2 + 12), (2.6, -H / 2 + 12)]]) +
+                   stroke([(0, -H / 2 + 0.5), (0, -H / 2 + 9)], STROKE))          # капля у нижнего острия, связана с рамкой
     strokes.append(CrossSection([star(7.0, 2.3, (0, 1.5))]))
     windows = inside - union2d(strokes)
     keep_ = [p for p in windows.decompose() if p.area() > 6.0]
@@ -436,7 +461,8 @@ def main():
 
     print("ленты и край…", flush=True)
     ribbons = build_ribbons() ^ top_cut
-    mask = build_ribbons(extra=7.0, root_mask=WALL + 3.0)       # маска на всю толщину стенки — под лентами окон нет
+    drape = build_drape() ^ top_cut
+    mask = build_ribbons(extra=7.0, root_mask=WALL + 3.0) + build_drape(extra=6.0, root_mask=WALL + 3.0)   # под лентами и складкой окон нет
     bead = build_bead()
     print("вязь…", flush=True)
     windows = build_windows(mask)
@@ -445,7 +471,7 @@ def main():
     rim_band = Manifold.cylinder(300, 90, 90, 64).translate((0, 0, -10)) - polar_below(lambda x, y: lobe_top(np.arctan2(y, x)) - 2.6, shift=0.17)
     rim = shell ^ rim_band
     green = keep(union([ribbons, bead, backing, rim]) - windows)
-    blue = keep(shell - rim_band - ribbons - bead - backing - windows)
+    blue = keep((shell + drape) - rim_band - ribbons - bead - backing - windows)
     body = union([blue, green])
     print("горшок-вкладыш и амулет…", flush=True)
     liner, soil_ml, res_ml = build_planter()
