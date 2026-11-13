@@ -39,7 +39,7 @@ SEED = 11
 
 # Силуэт снят с референса (вид спереди, H = 232 мм):
 #   левый край — прямая от основания к вершине пика, правый — от основания к горловине.
-H_TOP = 244.0              # вершина пика (площадка курильницы)
+H_TOP = 238.0              # вершина пика (площадка курильницы)
 RIM_Z = 206.0              # край горловины
 BASE_X = (-70.5, 70.0)     # основание по X
 BASE_Y = (-60.0, 60.0)     # основание по Y
@@ -53,6 +53,13 @@ PK_C0 = (-25.0, 15.0)
 PK_C1 = (-13.0, 31.0)
 PK_TOP_R = 15.0
 CROWN_H = 7.0              # каменные зубцы вокруг гнезда курильницы
+SHIELD_H = 13.0            # щиток со стороны горловины: прикрывает цветы от тлеющего конуса
+
+# каскад дыма: полочки-ванночки вдоль русла (высоты) и «озеро» у основания
+CASCADE_Z = (178.0, 128.0, 80.0)
+SHELF_OUT = 7.0            # вынос полочки из стены
+POOL_DEPTH = 3.5           # глубина ванночки (дым копится и переливается через кромку)
+LAKE_OUT, LAKE_H = 20.0, 16.0
 
 # внутренняя полость (горшок)
 WALL = 16.5                # стенка спереди, где рельеф (глубокий рельеф → стенка ≥ 7 мм)
@@ -235,6 +242,10 @@ def field(X, Y, Z):
     # «корона»: зубцы скалы вокруг гнезда, сама площадка под шайбу — на H_TOP
     ang = np.arctan2(Y - PK_C1[1], X - PK_C1[0])
     teeth = CROWN_H * np.clip(np.sin(5 * ang + 0.7) * 0.8 + 0.45 * np.sin(11 * ang + 2.0) + 0.25, 0, 1)
+    # со стороны горловины зубцы сливаются в щиток — прикрывают цветы от конуса
+    a_neck = math.atan2(NECK[1] - PK_C1[1], NECK[0] - PK_C1[0])
+    da = np.degrees(np.abs((ang - a_neck + np.pi) % (2 * np.pi) - np.pi))
+    teeth = np.maximum(teeth, SHIELD_H * (1 - smoothstep(45, 75, da)))
     top_local = H_TOP + teeth * smoothstep(WASHER_R + 1.2, WASHER_R + 3.0, dp)
     f_pk = np.maximum(peak(X, Y, Z, L), Z - top_local)
     f_rock = smin(f_fr, f_pk, 12.0)
@@ -295,7 +306,7 @@ def mc_manifold(vol, xs, ys, zs, sigma):
 def build_body():
     xs = np.arange(-84.137, 84 + 1e-9, VOX)
     ys = np.arange(-74.071, 74 + 1e-9, VOX)
-    zs = np.arange(-2.213, H_TOP + CROWN_H + 4 + 1e-9, VOX)
+    zs = np.arange(-2.213, H_TOP + max(CROWN_H, SHIELD_H) + 4 + 1e-9, VOX)
     X2, Y2 = np.meshgrid(xs, ys, indexing="ij")
     X2 = X2.astype(np.float32); Y2 = Y2.astype(np.float32)
     vol = np.empty((len(xs), len(ys), len(zs)), np.float32)
@@ -378,20 +389,57 @@ def build_smoke(grid):
     cuts.append(capsule_chain([tuple(p) for p in tube], [SMOKE_TUBE_R] * len(tube), 20))
     gp = [tuple(entry)] + [tuple(p) for p in groove[::2]]
     cuts.append(capsule_chain(gp, [GROOVE_R] * len(gp), 20))
-    end, th = groove[-1], pts[-1, 3]
-    bc = (end[0] + 7 * math.cos(th), end[1] + 7 * math.sin(th), 10.5)
-    cuts.append(Manifold.sphere(1.0, 48).scale((14, 14, 5.5)).translate(bc))
-    # светлое только дно русла: облицовка смещена вглубь, края остаются «каменными»
-    nrm = lambda p, th: (p[0] - 1.8 * math.cos(th), p[1] - 1.8 * math.sin(th), p[2])
-    ths = list(np.interp(np.arange(len(groove))[::2], np.arange(len(pts)), pts[:, 3]))
-    lp = [nrm(entry, th0)] + [nrm(p, t) for p, t in zip(groove[::2], ths)]
-    lining = union([capsule_chain(lp, [GROOVE_R + 0.5] * len(lp), 20),
-                    Manifold.sphere(1.0, 48).scale((14.9, 14.9, 6.4)).translate(bc)])
-    # «запретная зона» для полости: русло, канал и чаша + 5 мм стенки
+    adds, pools = [], []
+
+    def frame(z):
+        i = int(np.argmin(np.abs(pts[:, 2] - z)))
+        cx, cy, zz, th, r = pts[i]
+        n = np.array([math.cos(th), math.sin(th), 0.0])
+        t = np.array([-math.sin(th), math.cos(th), 0.0])
+        return np.array([cx + r * n[0], cy + r * n[1], zz]), n, t, th
+
+    # каскад: полочка с острой кромкой и ванночкой. Дым копится и переливается «водопадом».
+    # Низ полочки уходит в стену под 45° — печатается без поддержек.
+    jr = np.random.default_rng(21)
+    for k, zc in enumerate(CASCADE_Z):
+        S, n, t, th = frame(zc)
+        P = lambda a, b, dz: tuple(S + n * a + t * b + np.array([0, 0, dz]))
+        w = 10.0 + 2.0 * k                       # ниже — шире
+        j = lambda v: v + jr.uniform(-1.6, 1.6)
+        # «каменная» плита: неровная кромка (верх плоский — там ванночка)
+        top = [P(-4, -w - 1, 0), P(-4, w + 1, 0)] + \
+              [P(j(SHELF_OUT) * (0.75 + 0.25 * math.cos(u)), w * math.sin(u), 0) for u in np.linspace(-1.35, 1.35, 7)]
+        low = [P(SHELF_OUT * 0.9 * (0.75 + 0.25 * math.cos(u)), (w - 1) * math.sin(u), -j(3.0)) for u in np.linspace(-1.2, 1.2, 5)]
+        root = [P(-4, -w + 1, -3 - SHELF_OUT - 4), P(-4, w - 1, -3 - SHELF_OUT - 4)]
+        adds.append(Manifold.hull_points(top + low + root))
+        pools.append(Manifold.sphere(1.0, 40).scale((5.0, 8.0, POOL_DEPTH)).rotate((0, 0, math.degrees(th)))
+                     .translate(tuple(S + n * 0.5)).translate((0, 0, zc)))
+    # «озеро» у основания: широкая чаша с бортиком, стоит на столе
+    S, n, t, th = frame(groove[-1][2])
+    S[2] = 0.0
+    # неровный каменный бортик, стенка чуть наклонена внутрь
+    base, topr = [], []
+    for k in range(19):
+        a = -math.pi / 2 + math.pi * k / 18
+        rr = 1.0 + 0.08 * math.sin(3 * a + 1.3) + 0.05 * math.sin(7 * a)
+        base.append(S + n * (LAKE_OUT * rr * math.cos(a) + 1.5) + t * (19.0 * rr * math.sin(a)))
+        topr.append(S + n * (LAKE_OUT * rr * math.cos(a) - 1.0) + t * (17.0 * rr * math.sin(a)) + np.array([0, 0, LAKE_H]))
+    base += [S - n * 6 + t * 19, S - n * 6 - t * 19]
+    topr += [S - n * 6 + t * 17 + np.array([0, 0, LAKE_H]), S - n * 6 - t * 17 + np.array([0, 0, LAKE_H])]
+    adds.append(Manifold.hull_points([tuple(p) for p in base + topr]))
+    lake_c = S + n * 4.5
+    pools.append(Manifold.sphere(1.0, 56).scale((13.0, 15.0, 7.0)).rotate((0, 0, math.degrees(th)))
+                 .translate((lake_c[0], lake_c[1], LAKE_H)))
+    cuts += pools
+    lining = capsule_chain(gp, [GROOVE_R + 0.5] * len(gp), 20)
+    # «запретная зона» для полости: русло, канал, ванночки и озеро + 5 мм стенки
     keepout = union([capsule_chain(gp, [GROOVE_R + 1.6 + 5.0] * len(gp), 16),
-                     capsule_chain([tuple(p) for p in tube], [SMOKE_TUBE_R + 5.0] * len(tube), 16),
-                     Manifold.sphere(1.0, 40).scale((20.6, 20.6, 13.6)).translate(bc)])
-    return union(cuts), lining, groove, keepout
+                     capsule_chain([tuple(p) for p in tube], [SMOKE_TUBE_R + 5.0] * len(tube), 16)] +
+                    [Manifold.sphere(1.0, 32).scale((10.0, 13.0, 8.5)).rotate((0, 0, math.degrees(frame(z)[3])))
+                     .translate(tuple(frame(z)[0] + frame(z)[1] * 0.5)) for z in CASCADE_Z] +
+                    [Manifold.sphere(1.0, 40).scale((18.0, 20.0, 12.0)).rotate((0, 0, math.degrees(th)))
+                     .translate((lake_c[0], lake_c[1], LAKE_H))])
+    return union(cuts), union(adds), groove, keepout
 # ---------------------------------------------------------------- утилиты
 def to_manifold(verts, faces):
     m = Manifold(Mesh(vert_properties=np.ascontiguousarray(verts, np.float32),
@@ -685,14 +733,16 @@ def main():
     print(f"  козёл стоит на уступах, зазор до скалы ≥ {GOAT_CLEAR} мм")
 
     print("3/4 горшок, курильница, русло дыма", flush=True)
-    smoke_cut, lining, groove, keepout = build_smoke(grid)
+    smoke_cut, cascade, groove, keepout = build_smoke(grid)
     inner = inner - keepout
     g_sm = inner.min_gap(smoke_cut, 30.0)
     print(f"  стенка полость↔дымовой тракт: {g_sm:.1f} мм")
     funnel = build_funnel() ^ rock
     pipe_wall, pipe_cut = build_pipe()
     dowels = union([Manifold.cylinder(DOWEL_LEDGE + 0.01, DOWEL_R, DOWEL_R, 20).translate((x, y, z - DOWEL_LEDGE)) for x, y, z in hooves])
-    body = rock - inner - smoke_cut - dowels
+    g_cas = goat.min_gap(cascade, 10.0)
+    print(f"  зазор козёл↔каскад: {g_cas:.1f} мм")
+    body = rock + cascade - inner - smoke_cut - dowels
     body = body + funnel + pipe_wall - pipe_cut
     keep = lambda m: union([p for p in m.decompose() if p.volume() > 5.0])
     vase = keep(body)
@@ -720,6 +770,10 @@ def main():
     report["Мин. стенка вазы, мм"] = round(wmin, 1)
     report["Стенка полость↔дымовой тракт, мм"] = round(g_sm, 1)
     report["Горловина, внутр. Ø мм"] = NECK_IN * 2
+    seat_to_opening = math.hypot(PK_C1[0] - NECK[0], PK_C1[1] - NECK[1]) - NECK_IN
+    report["От центра гнезда до края горловины, мм"] = round(seat_to_opening, 1)
+    report["Гнездо выше края горловины, мм"] = round(H_TOP - RIM_Z, 1)
+    report["Высота щитка над гнездом, мм"] = SHIELD_H
     report["smoke_path"] = [[PK_C1[0], PK_C1[1], H_TOP + 6], [PK_C1[0], PK_C1[1], H_TOP - WASHER_T - 11]] + groove[::5].round(1).tolist()
     print(json.dumps({k: v for k, v in report.items() if k != "smoke_path"}, ensure_ascii=False, indent=1))
     with open(os.path.join(OUT, "report.json"), "w") as fh:
