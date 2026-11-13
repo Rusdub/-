@@ -1,6 +1,6 @@
 """
 Готовый проект Flash Studio / OrcaSlicer для Flashforge Creator 5 Pro (сопло 0,4):
-  стол 1 — корпус, синий PETG;  стол 2 — вставка и подвеска, зелёный PLA.
+  стол 1 — корпус, синий PETG;  стол 2 — вставка, зелёный PLA;  стол 3 — амулет (отдельно).
 На каждом столе один пластик: ни смен головки, ни черновой башни.
 Запуск: python3 lily_vase/flashforge_project.py [путь к resources/profiles OrcaSlicer]
 """
@@ -34,7 +34,7 @@ PENDANT = {"wall_loops": "2", "sparse_infill_density": "100%"}
 
 if __name__ == "__main__":
     ffp.build([("Корпус — синий PETG", os.path.join(OUT, "corpus_blue_PETG.stl"), 1, 1, {}, None),
-               ("Вставка — зелёный PLA", os.path.join(OUT, "liner_green_PLA.stl"), 2, 2, LINER, (110.0, 128.0)),
-               ("Подвеска — зелёный PLA", os.path.join(OUT, "pendant_green_PLA.stl"), 2, 2, PENDANT, (205.0, 128.0))],
-              {1: "Корпус — синий PETG", 2: "Вставка и подвеска — зелёный PLA"},
+               ("Вставка — зелёный PLA", os.path.join(OUT, "liner_green_PLA.stl"), 2, 2, LINER, None),
+               ("Амулет — PLA, любой цвет", os.path.join(OUT, "amulet_green_PLA.stl"), 2, 3, PENDANT, None)],
+              {1: "Корпус — синий PETG", 2: "Вставка — зелёный PLA", 3: "Амулет — отдельно, любой цвет"},
               os.path.join(OUT, "lily_vase_Creator5Pro_FlashStudio.3mf"), "Ваза Лилия — Creator 5 Pro")

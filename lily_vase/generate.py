@@ -6,7 +6,8 @@
   * liner   — зелёный PLA: вставка-сосуд для воды и цветов. Проходит через горловину,
               висит на краю корпуса, сверху выходит зелёной каймой по лепесткам;
               видна сквозь ажурные окна.
-  * pendant — зелёный PLA: медальон с кистью, плоская деталь, вешается на крючок.
+  * amulet  — зелёный PLA: медальон с кистью, отдельная плоская вещь с петлёй под шнурок
+              (на горловину вазы, ключи и т. п.). На вазе нет крючка — ничего не выступает.
 
 PLA и PETG между собой почти не склеиваются, поэтому цвета не печатаются вместе:
 детали соединяются механически. Ноль смен головки, ноль черновой башни.
@@ -342,7 +343,7 @@ def main():
     paths = ribbon_paths()
     ribbons = union([sweep_ribbon(fn) for fn in paths])
     top_cut = polar_surface_below(body_cut_surface)
-    corpus = (solid + ribbons + build_hook()) ^ top_cut
+    corpus = (solid + ribbons) ^ top_cut          # без крючка: амулет — отдельная вещь
     corpus = corpus - inner
     print("ажур…", flush=True)
     corpus = corpus - build_lattice_holes(paths)
@@ -352,7 +353,7 @@ def main():
     pendant = build_pendant()
 
     rep = {}
-    for name, m in (("corpus", corpus), ("liner", liner), ("pendant", pendant)):
+    for name, m in (("corpus", corpus), ("liner", liner), ("amulet", pendant)):
         bb = m.bounding_box()
         rep[name] = dict(volume_cm3=round(m.volume() / 1000, 1), area_cm2=round(m.surface_area() / 100),
                          size_mm=[round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)],
@@ -366,14 +367,9 @@ def main():
 
     write_stl(os.path.join(OUT, "corpus_blue_PETG.stl"), corpus)
     write_stl(os.path.join(OUT, "liner_green_PLA.stl"), liner)
-    write_stl(os.path.join(OUT, "pendant_green_PLA.stl"), pendant)
-    # для превью: подвеска на крючке
-    th = -math.pi / 2
-    p, n = surface_frame(th, HOOK_Z)
-    pb = pendant.bounding_box()
-    hang = pendant.translate((0, 0, -PENDANT_T / 2)).rotate((90, 0, 0)) \
-        .translate((p[0], p[1] - 7.5, HOOK_Z - 24.5 - 1.0))
-    write_stl(os.path.join(OUT, "_preview_pendant.stl"), hang)
+    write_stl(os.path.join(OUT, "amulet_green_PLA.stl"), pendant)
+    # для превью: амулет лежит рядом с вазой — отдельная вещь
+    write_stl(os.path.join(OUT, "_preview_amulet.stl"), pendant.rotate((0, 0, -25)).translate((78.0, -62.0, 0)))
     print("готово:", OUT)
 
 

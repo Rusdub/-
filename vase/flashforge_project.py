@@ -14,6 +14,7 @@
 Запуск:  python3 vase/flashforge_project.py [путь к resources/profiles OrcaSlicer]
 """
 import json
+import math
 import os
 import sys
 import uuid
@@ -161,8 +162,14 @@ def build(parts, plate_names, out_name, title):
                          f'    <component p:path="{sub_path}" objectid="{sub_id}" p:UUID="{uuid.uuid4()}" '
                          f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n   </components>\n  </object>')
         px, py = pos if pos else (bed_w / 2, bed_d / 2)
-        tx = (plate - 1) * stride + px
-        ty = py
+        # столы в Orca идут сеткой: столбцов = ceil(√n) (как compute_colum_count), шаг — стол × 1,2
+        n_pl = max(p[3] for p in parts)
+        cols = int(round(math.sqrt(n_pl)))
+        if math.sqrt(n_pl) > cols:
+            cols += 1
+        row, col = (plate - 1) // cols, (plate - 1) % cols
+        tx = col * stride + px
+        ty = -row * bed_d * 1.2 + py
         tr = f"1 0 0 0 1 0 0 0 1 {tx:.3f} {ty:.3f} 0"
         items.append(f'  <item objectid="{obj_id}" p:UUID="{uuid.uuid4()}" transform="{tr}" printable="1"/>')
         meta = [f'    <metadata key="name" value="{name}"/>', f'    <metadata key="extruder" value="{ext}"/>']

@@ -1,7 +1,7 @@
 {
  "corpus": {
-  "volume_cm3": 139.7,
-  "area_cm2": 1316,
+  "volume_cm3": 139.6,
+  "area_cm2": 1315,
   "size_mm": [
    119.8,
    122.7,
@@ -9,7 +9,7 @@
   ],
   "shells": 1,
   "pinch_edges": 0,
-  "tris": 214050
+  "tris": 214028
  },
  "liner": {
   "volume_cm3": 80.8,
@@ -23,7 +23,7 @@
   "pinch_edges": 0,
   "tris": 87706
  },
- "pendant": {
+ "amulet": {
   "volume_cm3": 1.5,
   "area_cm2": 18,
   "size_mm": [
