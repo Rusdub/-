@@ -142,19 +142,16 @@ def mesh_xml(path, obj_id):
     return xml, m
 
 
-def main():
+def build(parts, plate_names, out_name, title):
+    """parts: [(имя, stl, филамент, стол, настройки объекта, (x, y) на столе или None — центр)]"""
     idx = load_index()
     cfg, machine = build_project_settings(idx)
     bed_w = float(machine["printable_area"][1].split("x")[0])
     bed_d = float(machine["printable_area"][2].split("x")[1])
     stride = bed_w * 1.2                   # шаг столов в Orca (зазор 1/5 ширины стола)
 
-    parts = [  # (имя, stl, филамент, стол, настройки объекта)
-        ("Ваза", os.path.join(OUT, "vase.stl"), 1, 1, {}),
-        ("Козёл", os.path.join(OUT, "goat.stl"), 2, 2, GOAT_OVERRIDES),
-    ]
     files, objs_main, items, cfg_objs, plates, assemble, rels = {}, [], [], [], {}, [], []
-    for i, (name, stl, ext, plate, overrides) in enumerate(parts):
+    for i, (name, stl, ext, plate, overrides, pos) in enumerate(parts):
         sub_id, obj_id = 1, i + 2 + len(parts)        # id сетки в своём файле и id объекта-сборки
         sub_path = f"/3D/Objects/object_{i + 1}.model"
         xml, m = mesh_xml(stl, sub_id)
@@ -163,8 +160,9 @@ def main():
         objs_main.append(f'  <object id="{obj_id}" p:UUID="{uuid.uuid4()}" type="model">\n   <components>\n'
                          f'    <component p:path="{sub_path}" objectid="{sub_id}" p:UUID="{uuid.uuid4()}" '
                          f'transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n   </components>\n  </object>')
-        tx = (plate - 1) * stride + bed_w / 2
-        ty = bed_d / 2
+        px, py = pos if pos else (bed_w / 2, bed_d / 2)
+        tx = (plate - 1) * stride + px
+        ty = py
         tr = f"1 0 0 0 1 0 0 0 1 {tx:.3f} {ty:.3f} 0"
         items.append(f'  <item objectid="{obj_id}" p:UUID="{uuid.uuid4()}" transform="{tr}" printable="1"/>')
         meta = [f'    <metadata key="name" value="{name}"/>', f'    <metadata key="extruder" value="{ext}"/>']
@@ -178,7 +176,6 @@ def main():
         plates.setdefault(plate, []).append((obj_id, 1000 + i))
         assemble.append(f'   <assemble_item object_id="{obj_id}" instance_id="0" transform="{tr}" offset="0 0 0"/>')
 
-    plate_names = {1: "Ваза — ASA", 2: "Козёл — PLA, любой цвет"}
     plate_xml = []
     for p, insts in sorted(plates.items()):
         s = (f'  <plate>\n    <metadata key="plater_id" value="{p}"/>\n'
@@ -195,7 +192,7 @@ def main():
                   'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n'
                   ' <metadata name="Application">BambuStudio-02.03.01.51</metadata>\n'
                   ' <metadata name="BambuStudio:3mfVersion">1</metadata>\n'
-                  ' <metadata name="Title">Ваза Козёл на скале — Creator 5 Pro</metadata>\n'
+                  f' <metadata name="Title">{title}</metadata>\n'
                   ' <metadata name="Designer"></metadata>\n'
                   ' <resources>\n' + "\n".join(objs_main) + '\n </resources>\n'
                   f' <build p:UUID="{uuid.uuid4()}">\n' + "\n".join(items) + '\n </build>\n</model>\n')
@@ -213,7 +210,7 @@ def main():
                   "".join(f' <Relationship Target="{r}" Id="rel-{k + 1}" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n'
                           for k, r in enumerate(rels)) + '</Relationships>\n')
 
-    out = os.path.join(OUT, "goat_vase_Creator5Pro_FlashStudio.3mf")
+    out = out_name
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", ctypes)
         z.writestr("_rels/.rels", root_rels)
@@ -226,6 +223,13 @@ def main():
     print("готово:", out)
     print("  принтер:", PRINTER, "| печать:", PROCESS, "| пластики:", [n for n, _ in FILAMENTS])
     print("  ключей в project_settings:", len(cfg))
+
+
+def main():
+    build([("Ваза", os.path.join(OUT, "vase.stl"), 1, 1, {}, None),
+           ("Козёл", os.path.join(OUT, "goat.stl"), 2, 2, GOAT_OVERRIDES, None)],
+          {1: "Ваза — ASA", 2: "Козёл — PLA, любой цвет"},
+          os.path.join(OUT, "goat_vase_Creator5Pro_FlashStudio.3mf"), "Ваза Козёл на скале — Creator 5 Pro")
 
 
 if __name__ == "__main__":

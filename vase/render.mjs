@@ -22,18 +22,18 @@ await page.route('**/*', (route) => {
   if (!fs.existsSync(file)) return route.fulfill({ status: 404 });
   route.fulfill({ body: fs.readFileSync(file), contentType: types[path.extname(file)] || 'application/octet-stream' });
 });
-await page.goto('http://local.test/vase/viewer.html');
+await page.goto('http://local.test/' + (process.env.VIEWER || 'vase/viewer.html'));
 await page.waitForFunction(() => window.__ready, null, { timeout: 120000 });
 await page.addStyleTag({ content: '#ui,#hint{display:none}' });
 const shots = [
-  ['front', 0.25, 0.12, 370, false, false],
-  ['frontleft', -0.75, 0.18, 370, false, false],
-  ['backright', 2.3, 0.15, 370, false, false],
-  ['right', 1.4, 0.15, 370, false, false],
-  ['left', -1.45, 0.15, 370, false, false],
-  ['back', Math.PI + 0.3, 0.15, 370, false, false],
+  ['front', 0.25, 0.12, 400, false, false],
+  ['frontleft', -0.75, 0.18, 400, false, false],
+  ['backright', 2.3, 0.15, 400, false, false],
+  ['right', 1.4, 0.15, 400, false, false],
+  ['left', -1.45, 0.15, 400, false, false],
+  ['back', Math.PI + 0.3, 0.15, 400, false, false],
   ['top', 0.2, 1.1, 340, false, false],
-  ['cut', 0.0, 0.1, 370, true, false],
+  ['cut', 0.0, 0.1, 400, true, false],
   ['explode', 0.4, 0.3, 440, false, true],
 ];
 for (const [name, az, el, d, cut, ex] of shots) {

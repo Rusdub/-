@@ -1,0 +1,40 @@
+{
+ "corpus": {
+  "volume_cm3": 139.7,
+  "area_cm2": 1316,
+  "size_mm": [
+   119.8,
+   122.7,
+   207.9
+  ],
+  "shells": 1,
+  "pinch_edges": 0,
+  "tris": 214050
+ },
+ "liner": {
+  "volume_cm3": 80.8,
+  "area_cm2": 1008,
+  "size_mm": [
+   107.5,
+   107.5,
+   204.9
+  ],
+  "shells": 1,
+  "pinch_edges": 0,
+  "tris": 87706
+ },
+ "pendant": {
+  "volume_cm3": 1.5,
+  "area_cm2": 18,
+  "size_mm": [
+   27.4,
+   57.7,
+   3.0
+  ],
+  "shells": 1,
+  "pinch_edges": 0,
+  "tris": 2228
+ },
+ "зазор вставка↔корпус, мм": 0.27,
+ "вода во вставке до 150 мм, мл": 482
+}
