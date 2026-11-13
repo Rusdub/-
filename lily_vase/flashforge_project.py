@@ -1,10 +1,10 @@
 """
-Готовый проект Flash Studio / OrcaSlicer для Flashforge Creator 5 Pro (сопло 0,4).
+Готовый проект Flash Studio / OrcaSlicer для Flashforge Creator 5 Pro (сопло 0,4) — ВСЁ НА ОДНОМ СТОЛЕ:
+  ваза (синий PETG + зелёный PLA, за один заход на двух головках) и амулет (зелёный PLA).
+Ваза сама держит землю и воду — вкладыш не нужен.
 
-  стол 1 — ваза: одна деталь из двух частей (синий PETG + зелёный PLA), печать за один заход
-           на двух головках; включено межматериальное «зацепление» (interlocking_beam).
-  стол 2 — горшок-вкладыш для растения: дно-«горка» с дренажом, резервуар, трубка уровня воды.
-  стол 3 — амулет (отдельно, любой цвет).
+Экономия: черновая башня уменьшена (15 мм³ на смену вместо 40, ширина 20 мм),
+защита от подтекания простаивающей головки включена (из профиля Creator 5 Pro).
 
 Запуск: python3 lily_vase/flashforge_project.py [путь к resources/profiles OrcaSlicer]
 """
@@ -22,23 +22,24 @@ ffp.FILAMENTS = [
     ("Flashforge PLA Basic @FF C5P", "#46A35A"),   # 2 — зелёный («золото»)
 ]
 ffp.PROCESS_OVERRIDES = {
-    "wall_loops": "2",                  # стенка вазы 2 мм — две линии с каждой стороны
-    "sparse_infill_density": "15%",
+    "wall_loops": "2",                  # стенка 2–2,6 мм: по 2 линии с каждой стороны — герметично
+    "sparse_infill_density": "10%",
     "sparse_infill_pattern": "gyroid",
     "top_shell_layers": "4",
-    "bottom_shell_layers": "4",
+    "bottom_shell_layers": "5",         # дно 2 мм — держит воду
     "enable_support": "0",
     "brim_type": "no_brim",
     "interlocking_beam": "1",           # зацепление PLA↔PETG на стыках цветов
+    "enable_prime_tower": "1",
+    "prime_volume": "15",               # было 40 мм³ на смену — меньше отхода
+    "prime_tower_width": "20",
 }
-PLANTER = {"wall_loops": "3", "bottom_shell_layers": "6", "top_shell_layers": "4"}   # стенка 1,3 мм — держит воду
 AMULET = {"wall_loops": "2", "sparse_infill_density": "100%"}
 
 if __name__ == "__main__":
     ffp.build(
         [("Ваза «Лилия»", [("Корпус — синий PETG", os.path.join(OUT, "vase_blue_PETG.stl"), 1),
-                           ("Ленты, край, фон — зелёный PLA", os.path.join(OUT, "vase_green_PLA.stl"), 2)], 1, 1, {}, None),
-         ("Горшок-вкладыш", os.path.join(OUT, "planter.stl"), 2, 2, PLANTER, None),
-         ("Амулет", os.path.join(OUT, "amulet.stl"), 2, 3, AMULET, None)],
-        {1: "Ваза — синий PETG + зелёный PLA", 2: "Горшок-вкладыш — PLA", 3: "Амулет — любой цвет"},
+                           ("Ленты, край, ниши — зелёный PLA", os.path.join(OUT, "vase_green_PLA.stl"), 2)], 1, 1, {}, (100.0, 128.0)),
+         ("Амулет", os.path.join(OUT, "amulet.stl"), 2, 1, AMULET, (215.0, 128.0))],
+        {1: "Ваза + амулет — синий PETG и зелёный PLA"},
         os.path.join(OUT, "lily_vase_Creator5Pro_FlashStudio.3mf"), "Ваза Лилия — Creator 5 Pro")

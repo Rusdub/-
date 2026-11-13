@@ -2,18 +2,15 @@
 Ваза «Лилия» для Flashforge Creator 5 Pro — по референсу (амфора, тюльпанный край,
 широкие золотые ленты, ажурная вязь на золотом фоне, медальон с кистью).
 
-Синий PETG — корпус, зелёный PLA — «золото».
+Синий PETG — корпус, зелёный PLA — «золото». Ваза сама — горшок для живых растений.
 
-Детали:
-  * vase_blue_PETG.stl + vase_green_PLA.stl — ОДНА ваза из двух частей, печатается одним
-    заходом на 4-головочном Creator 5 Pro. Зелёное: ленты, валик по краю лепестков и фон
-    за ажуром. PLA к PETG почти не прилипает, поэтому зелёные части заперты механически:
-    ленты обвивают пузо (соскочить не могут), валик охватывает край, фон заперт в тулове.
-    В проекте включено межматериальное «зацепление» (interlocking_beam).
-  * planter.stl — горшок-вкладыш для живых растений: глухой стакан с перфорированным дном-воронкой
-    (земля сверху, лишняя вода стекает в резервуар внизу), трубкой уровня воды и поливом снизу.
-    Ажурная ваза с водой и землёй не соприкасается. Вкладыш вынимается вместе с растением.
-  * amulet.stl — медальон с кистью, отдельная вещь со своей петлёй.
+Экономичная версия для продажи — всё на одном столе:
+  * vase_blue_PETG.stl + vase_green_PLA.stl — ОДНА ваза из двух частей, печать за один заход
+    на Creator 5 Pro. Синяя стенка сплошная (2,6 мм) — держит землю и воду, вкладыш не нужен.
+    Зелёный только там, где его видно: ленты, валик по краю лепестков и тонкое дно ниш ажура
+    (ажур — неглубокие ниши, не насквозь).
+  * amulet.stl — медальон с кистью, на том же столе.
+Дренаж — слой керамзита 2–3 см на дне, как в любом кашпо без отверстий.
 
 Единицы — мм. Z вверх, фронт смотрит в −Y.
 """
@@ -35,16 +32,18 @@ PROFILE = [(0, 47.0), (4.5, 47.0), (5.5, 45.5), (6.5, 40.5), (15, 42.0), (45, 56
 # горловина внутри ≈ Ø74 мм — проходит ком земли с корнями
 R = PchipInterpolator([p[0] for p in PROFILE], [p[1] for p in PROFILE])
 dR = R.derivative()
-WALL = 2.0
+WALL = 2.0                             # сплошная синяя стенка — ваза сама держит землю и воду
+WALL_POCKET = 2.6                      # в поясе ниш стенка толще, чтобы за нишей осталось 1,2 мм
+POCKET_Z = (26.0, 124.0)
 FLOOR = 2.0
 NOTCH_Z, LOBE_H = 186.0, 25.0          # вырезы между лепестками и высота лепестков
 BEAD_R = 2.3                           # валик по краю
-BACK_Z = (24.0, 126.0)                 # пояс зелёного фона за ажуром
-BACK_T = 1.0                           # зелёный фон: видно только сквозь окна
-BACK_OVER = 0.3
+POCKET = 1.4                           # ажур — ниши глубиной 1,4 мм (не насквозь)
+GREEN_FLOOR = 0.8                      # зелёное дно ниш: зелёный только там, где его видно
+LOCK = 0.6                             # дно ниши шире входа на 0,6 мм — «ласточкин хвост», не выпадет
 
 # ленты: (ширина, высота над стенкой, сдвиг поперёк ленты) — три ступенчатых слоя
-STRANDS = [(17.0, 3.0, 0.0, 1.10), (13.0, 2.2, 13.5, 0.85), (9.5, 1.5, 23.5, 0.62)]   # + глубина корня (разная — без «слипания»)
+STRANDS = [(17.0, 2.4, 0.0, 0.90), (13.0, 1.8, 13.5, 0.70), (9.5, 1.2, 23.5, 0.50)]   # + глубина корня (разная — без «слипания»)
 RIB_ROOT = 1.1                         # «корень» ленты в стенке
 RIB_TH0, RIB_TH1 = math.radians(-8), math.radians(-133)   # от правого бока через фронт в левый передний лепесток
 
@@ -64,6 +63,13 @@ TUBE_R, TUBE_WALL = 3.7, 1.2           # трубка уровня воды: в�
 def smoothstep(a, b, x):
     t = min(max((x - a) / (b - a), 0.0), 1.0)
     return t * t * (3 - 2 * t)
+
+
+def wall_at(z):
+    """Толщина стенки: в поясе ниш 2,6 мм, выше и ниже — 2 мм (плавный переход под 45°)."""
+    a, b = POCKET_Z
+    k = min(smoothstep(a - 3, a + 3, z), 1 - smoothstep(b - 3, b + 3, z))
+    return WALL + (WALL_POCKET - WALL) * k
 
 
 def lobe_top(th):
@@ -227,7 +233,7 @@ def build_ribbons(extra=0.0, root_mask=None):
     return union(parts)
 
 
-DRAPE = dict(offset=-36.0, w=38.0, h=1.3, root=0.5)
+DRAPE = dict(offset=-36.0, w=38.0, h=1.0, root=0.5)
 
 
 def build_drape(extra=0.0, root_mask=None):
@@ -324,7 +330,8 @@ def motif():
     return union2d(keep_), outer
 
 
-def radial_prism(cs, thc, zc):
+def radial_prism(cs, thc, zc, d0=-POCKET, d1=6.0):
+    """2D-контур (дуга, высота), выдавленный по радиусу от R+d0 до R+d1."""
     pr = cs.extrude(1.0)
 
     def warp(v):
@@ -333,21 +340,24 @@ def radial_prism(cs, thc, zc):
         z = zc + y
         r = R(z)
         th = thc + u / r
-        rr = r + (-WALL + BACK_OVER - 0.5) + w * (WALL + 6.0)    # на 0,5 мм в зелёный фон и до +6 мм снаружи
+        rr = r + d0 + w * (d1 - d0)
         return np.stack([rr * np.cos(th), rr * np.sin(th), z], 1)
     return pr.refine_to_length(2.5).warp_batch(warp)                # мелкая сетка — стенки окна идут по кривизне вазы
 
 
-def build_windows(mask):
+def build_windows(mask, d0=-POCKET, d1=6.0, grow=0.0):
     win2d, _ = motif()
+    if grow:
+        win2d = win2d.offset(grow)
     holes = []
     n = int(round(2 * math.pi * float(R(FRAME_ZC)) / (FRAME_W + 6.0)))
     for k in range(n):
         thc = -math.pi / 2 + 2 * math.pi * (k + 0.5) / n
-        holes.append(radial_prism(win2d, thc, FRAME_ZC))
+        holes.append(radial_prism(win2d, thc, FRAME_ZC, d0, d1))
         # звёздочки между рамками сверху и снизу
         for dz in (-FRAME_H / 2 + 6, FRAME_H / 2 - 8):
-            holes.append(radial_prism(CrossSection([star(4.2, 1.4)]), thc + math.pi / n, FRAME_ZC + dz))
+            st = CrossSection([star(4.2, 1.4)])
+            holes.append(radial_prism(st.offset(grow) if grow else st, thc + math.pi / n, FRAME_ZC + dz, d0, d1))
     return union(holes) - mask
 
 
@@ -460,53 +470,45 @@ def main():
     zs = np.linspace(0, PROFILE[-1][0], 300)
     shell_out = revolve([(0.0, 0.0)] + [(float(R(z)), float(z)) for z in zs] + [(0.0, float(zs[-1]))])
     zi = np.linspace(FLOOR, PROFILE[-1][0] + 4, 300)
-    cavity = revolve([(0.0, FLOOR)] + [(float(R(min(z, PROFILE[-1][0]))) - WALL, float(z)) for z in zi] + [(0.0, float(zi[-1]))])
+    cavity = revolve([(0.0, FLOOR)] + [(float(R(min(z, PROFILE[-1][0]))) - wall_at(z), float(z)) for z in zi] + [(0.0, float(zi[-1]))])
     top_cut = polar_below(lambda x, y: lobe_top(np.arctan2(y, x)))
     shell = (shell_out - cavity) ^ top_cut
-    # зелёный фон за ажуром: слой изнутри, концы скошены под 45°
-    zb = np.linspace(BACK_Z[0], BACK_Z[1], 160)
-    back_out = [(float(R(z)) - WALL + BACK_OVER, float(z)) for z in zb]     # фон заходит в стенку на 0,3 мм — без «слипания»
-    back_in = [(float(R(z)) - WALL - BACK_T * min(1, (z - BACK_Z[0]) / BACK_T, (BACK_Z[1] - z) / BACK_T), float(z)) for z in zb[::-1]]
-    backing = revolve(back_out + back_in)
-
     print("ленты и край…", flush=True)
     ribbons = build_ribbons() ^ top_cut
     drape = build_drape() ^ top_cut
     mask = build_ribbons(extra=7.0, root_mask=WALL + 3.0) + build_drape(extra=6.0, root_mask=WALL + 3.0)   # под лентами и складкой окон нет
     bead = build_bead()
     print("вязь…", flush=True)
-    windows = build_windows(mask)
+    floors = build_windows(mask, -POCKET, -POCKET + GREEN_FLOOR, grow=LOCK)   # зелёное дно ниш, шире входа
+    windows = build_windows(mask, -POCKET + 0.2) + floors                    # ниша + «замок» под бортиком (без совпадающих граней)
 
     # части собираются напрямую из деталей (а не вырезаются из целого) — так сетки чистые
     rim_band = Manifold.cylinder(300, 90, 90, 64).translate((0, 0, -10)) - polar_below(lambda x, y: lobe_top(np.arctan2(y, x)) - 2.6, shift=0.17)
     rim = shell ^ rim_band
-    green = keep(union([ribbons, bead, backing, rim]) - windows)
-    blue = keep((shell + drape) - rim_band - ribbons - bead - backing - windows)
+    green = keep(union([ribbons, bead, rim, floors]), 0.5)
+    blue = keep((shell + drape) - rim_band - ribbons - bead - windows)
     body = union([blue, green])
-    print("горшок-вкладыш и амулет…", flush=True)
-    liner, soil_ml, res_ml = build_planter()
+    print("амулет…", flush=True)
     amulet = build_amulet()
+    soil = cavity ^ Manifold.cylinder(NOTCH_Z - 8, 100, 100, 64)
 
     rep = {}
-    for name, m in (("vase_blue_PETG", blue), ("vase_green_PLA", green), ("planter", liner), ("amulet", amulet)):
+    for name, m in (("vase_blue_PETG", blue), ("vase_green_PLA", green), ("amulet", amulet)):
         bb = m.bounding_box()
         rep[name] = dict(volume_cm3=round(m.volume() / 1000, 1), size_mm=[round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)],
                          shells=len(m.decompose()), pinch_edges=pinch_edges(m), tris=m.num_tri())
-    rep["зазор вкладыш↔ваза, мм"] = round(liner.min_gap(body, 5.0), 2)
     rep["горловина внутри, Ø мм"] = round(2 * neck_inner(), 1)
-    rep["земля во вкладыше, мл"] = soil_ml
-    rep["резервуар под воронкой, мл"] = res_ml
+    rep["объём под землю (до 8 мм под вырезами), мл"] = round(soil.volume() / 1000)
+    rep["синяя стенка за нишами, мм"] = round(WALL_POCKET - POCKET, 1)
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     json.dump(rep, open(os.path.join(OUT, "report.json"), "w"), ensure_ascii=False, indent=1)
 
-    for old in ("liner.stl", "corpus_blue_PETG.stl", "liner_green_PLA.stl", "amulet_green_PLA.stl", "_preview_amulet.stl",
+    for old in ("planter.stl", "_preview_planter.stl", "liner.stl", "corpus_blue_PETG.stl", "liner_green_PLA.stl", "amulet_green_PLA.stl", "_preview_amulet.stl",
                 "pendant_green_PLA.stl", "_preview_pendant.stl", "lily_vase_Creator5Pro_FlashStudio.3mf"):
         if os.path.exists(os.path.join(OUT, old)):
             os.remove(os.path.join(OUT, old))
     write_stl(os.path.join(OUT, "vase_blue_PETG.stl"), blue)
     write_stl(os.path.join(OUT, "vase_green_PLA.stl"), green)
-    write_stl(os.path.join(OUT, "planter.stl"), liner)
-    write_stl(os.path.join(OUT, "_preview_planter.stl"), liner)
     write_stl(os.path.join(OUT, "amulet.stl"), amulet)
     write_stl(os.path.join(OUT, "_preview_amulet.stl"), amulet.rotate((0, 0, -20)).translate((88.0, -60.0, 0)))
     print("готово:", OUT)
