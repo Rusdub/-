@@ -39,6 +39,7 @@ const PARTS = [
   ['body_terracotta.stl', 0xc4643f],
   ['body_red.stl', 0x8f2a26],
   ['stripe_beige.stl', 0xe7d5b8],
+  ['smoke_channel_beige.stl', 0xe7d5b8],
   ['line_ochre.stl', 0xc98a3c],
   ['goat_beige.stl', 0xeadcc4],
 ];
@@ -85,7 +86,7 @@ const meshes = [];
 const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.0, flatShading: false,
   clippingPlanes: [clip], side: THREE.DoubleSide });
 
-const geos = await Promise.all([...PARTS.map(([f]) => load(f)), load('_preview_liner_in_place.stl')]);
+const geos = await Promise.all(PARTS.map(([f]) => load(f)));
 geos.forEach((g, i) => {
   g.computeVertexNormals();
   const color = i < PARTS.length ? PARTS[i][1] : 0x7f9a6a;
@@ -93,7 +94,7 @@ geos.forEach((g, i) => {
   m.castShadow = m.receiveShadow = true;
   root.add(m); meshes.push(m);
 });
-const liner = meshes[meshes.length - 1];
+const liner = new THREE.Object3D();   // вкладыша больше нет: горшок встроен в вазу
 document.getElementById('load').remove();
 
 const box = new THREE.Box3().setFromObject(root);
