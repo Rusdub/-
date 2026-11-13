@@ -38,7 +38,8 @@ const shots = [
 ];
 const only = (process.env.SHOTS || '').split(',').filter(Boolean);
 for (const [name, az, el, d, cut, ex] of shots.filter((s) => !only.length || only.includes(s[0]))) {
-  await page.evaluate(([az, el, d, cut, ex]) => { window.__view(az, el, d); window.__cut(cut); window.__explode(ex); }, [az, el, d, cut, ex]);
+  const ds = Number(process.env.DSCALE || 1);
+  await page.evaluate(([az, el, d, cut, ex]) => { window.__view(az, el, d); window.__cut(cut); window.__explode(ex); }, [az, el, d * ds, cut, ex]);
   await page.waitForTimeout(400);
   await page.screenshot({ path: path.join(outDir, `${prefix}-${name}.png`), timeout: 240000 });
 }

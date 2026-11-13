@@ -54,5 +54,5 @@
 ```bash
 python3 bud_vase/generate.py
 python3 bud_vase/flashforge_project.py
-VIEWER=bud_vase/viewer.html node vase/render.mjs bud bud_vase/preview
+DSCALE=1.35 VIEWER=bud_vase/viewer.html node vase/render.mjs bud bud_vase/preview
 ```
