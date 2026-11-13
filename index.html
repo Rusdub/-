@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D-робот</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14171d; overflow: hidden; font-family: system-ui, sans-serif; }
+  #hud { position: fixed; left: 16px; bottom: 16px; color: #cfd6e0; font-size: 13px; line-height: 1.5; }
+  button { background: #ff6b35; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; font-size: 13px; cursor: pointer; margin-right: 6px; }
+  button.secondary { background: #2b2f38; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud">
+  <div style="margin-bottom:8px">ЛКМ — вращать · колесо — масштаб · ПКМ — сдвиг</div>
+  <button id="anim">Пауза</button><button id="dl" class="secondary">Скачать .glb</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { createRobot } from './src/robot.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14171d);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(3.6, 2.8, 5.4);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.5, 0);
+controls.enableDamping = true;
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(4, 7, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 4, bottom: -1 });
+scene.add(sun, new THREE.HemisphereLight(0xbfd8ff, 0x202020, 0.5));
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(4, 64),
+  new THREE.MeshStandardMaterial({ color: 0x1e222b, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const robot = createRobot();
+scene.add(robot);
+const head = robot.getObjectByName('Head');
+const armL = robot.getObjectByName('ArmL'), armR = robot.getObjectByName('ArmR');
+
+let playing = true;
+document.getElementById('anim').onclick = (e) => {
+  playing = !playing;
+  e.target.textContent = playing ? 'Пауза' : 'Анимация';
+};
+document.getElementById('dl').onclick = () => {
+  new GLTFExporter().parse(robot, (buf) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'model/gltf-binary' }));
+    a.download = 'robot.glb';
+    a.click();
+  }, console.error, { binary: true });
+};
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const t = clock.getElapsedTime();
+  if (playing) {
+    robot.position.y = Math.sin(t * 2) * 0.03;
+    head.rotation.y = Math.sin(t * 0.8) * 0.4;
+    armL.rotation.x = Math.sin(t * 1.5) * 0.3;
+    armR.rotation.x = -Math.sin(t * 1.5) * 0.3;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+});
+window.__ready = true;
+</script>
+</body>
+</html>
