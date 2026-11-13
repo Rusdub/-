@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Козёл на скале</title>
+<style>
+  :root { --bg: #2a2a2c; --fg: #e9e6e1; --muted: #a9a49c; --btn: #3a3a3d; --accent: #c8613f; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden; font-family: system-ui, sans-serif; }
+  #ui { position: fixed; left: 16px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #ui button { background: var(--btn); color: var(--fg); border: 0; border-radius: 8px; padding: 9px 13px; font-size: 14px; cursor: pointer; }
+  #ui button.on { background: var(--accent); }
+  #hint { position: fixed; left: 16px; top: 14px; font-size: 13px; color: var(--muted); }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="load">Загрузка модели…</div>
+<div id="hint">Вращать — палец/ЛКМ · масштаб — щипок/колесо</div>
+<div id="ui">
+  <button id="cut">Разрез</button>
+  <button id="liner" class="on">Вкладыш</button>
+  <button id="explode">Разобрать</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const base = (window.MODEL_BASE ?? 'out/');
+const PARTS = [
+  ['outer_burgundy.stl', 0x7c1d2b],
+  ['outer_gold.stl', 0xd1a24a],
+  ['_preview_inner.stl', 0xcfc4ae],
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.localClippingEnabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x77706a);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 1, 5000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const sun = new THREE.DirectionalLight(0xfff3e6, 2.6);
+sun.position.set(-250, 420, 300);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -200, right: 200, top: 260, bottom: -60, far: 1200 });
+sun.shadow.bias = -0.0005;
+scene.add(sun, new THREE.HemisphereLight(0xdfe6ff, 0x3a3030, 0.6));
+
+const plinth = new THREE.Mesh(new THREE.BoxGeometry(420, 40, 320),
+  new THREE.MeshStandardMaterial({ color: 0x9a9894, roughness: 0.85 }));
+plinth.position.y = -20; plinth.receiveShadow = true;
+scene.add(plinth);
+
+const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e4);   // разрез через ось колодца, убирает переднюю половину
+const root = new THREE.Group();
+root.rotation.x = -Math.PI / 2;           // Z-up (печать) → Y-up (three.js)
+scene.add(root);
+
+const loader = new STLLoader();
+const load = (f) => new Promise((res, rej) => loader.load(base + f, res, undefined, rej));
+const meshes = [];
+const mat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0.0, flatShading: false,
+  clippingPlanes: [clip], side: THREE.DoubleSide });
+
+const geos = await Promise.all(PARTS.map(([f]) => load(f)));
+geos.forEach((g, i) => {
+  g.computeVertexNormals();
+  const color = i < PARTS.length ? PARTS[i][1] : 0x7f9a6a;
+  const m = new THREE.Mesh(g, mat(color));
+  m.castShadow = m.receiveShadow = true;
+  root.add(m); meshes.push(m);
+});
+const liner = new THREE.Object3D();   // вкладыша больше нет: горшок встроен в вазу
+document.getElementById('load').remove();
+
+const box = new THREE.Box3().setFromObject(root);
+const c = box.getCenter(new THREE.Vector3());
+controls.target.set(c.x, c.y * 0.95, c.z);
+camera.position.set(c.x + 150, c.y + 90, c.z + 470);
+
+const toggle = (id, fn) => { const b = document.getElementById(id); b.onclick = () => b.classList.toggle('on', fn()); };
+let cut = false, exploded = false;
+toggle('cut', () => { cut = !cut; clip.constant = cut ? 4 : 1e4; return cut; });
+toggle('liner', () => (liner.visible = !liner.visible));
+toggle('explode', () => {
+  exploded = !exploded;
+  liner.position.z = exploded ? 150 : 0;
+  return exploded;
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+window.__ready = true;
+window.__view = (az, el, dist) => {   // для скриншотов
+  const t = controls.target;
+  camera.position.set(t.x + dist * Math.sin(az) * Math.cos(el), t.y + dist * Math.sin(el), t.z + dist * Math.cos(az) * Math.cos(el));
+  controls.update();
+};
+window.__cut = (on) => { cut = on; clip.constant = on ? 4 : 1e4; };
+window.__explode = (on) => { exploded = on; liner.position.z = on ? 150 : 0; };
+</script>
+</body>
+</html>
