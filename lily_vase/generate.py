@@ -226,10 +226,11 @@ def build_drape(extra=0.0, root_mask=None):
     parts = []
     for phase in (0.0, math.pi):
         def sec(t):
-            tw = smoothstep(0.05, 0.25, t) * (1 - smoothstep(0.8, 0.97, t))
+            tw = smoothstep(0.05, 0.25, t) * (1 - smoothstep(0.58, 0.74, t))      # кончается на шее, до раструба
             return band_section((DRAPE["w"] + extra) * (0.35 + 0.65 * tw), DRAPE["h"] * (0.05 + 0.95 * tw) + extra,
                                 root_mask or DRAPE["root"], ss=7.0, m=44)
-        parts.append(sweep(strand_path(phase, DRAPE["offset"], gather=False), sec, n=300, name="drape"))
+        full = strand_path(phase, DRAPE["offset"], gather=False)
+        parts.append(sweep(lambda t, full=full: full(t * 0.76), lambda t: sec(t * 0.76), n=240, name="drape"))
     return union(parts)
 
 
