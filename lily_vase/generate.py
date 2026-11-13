@@ -10,8 +10,9 @@
     за ажуром. PLA к PETG почти не прилипает, поэтому зелёные части заперты механически:
     ленты обвивают пузо (соскочить не могут), валик охватывает край, фон заперт в тулове.
     В проекте включено межматериальное «зацепление» (interlocking_beam).
-  * liner.stl — стакан для воды, вставляется в горловину (ваза с ажуром воду не держит).
-    Печать в режиме «спиральная ваза» — быстро и мало пластика.
+  * planter.stl — горшок-вкладыш для живых растений: глухой стакан с перфорированным дном-воронкой
+    (земля сверху, лишняя вода стекает в резервуар внизу), трубкой уровня воды и поливом снизу.
+    Ажурная ваза с водой и землёй не соприкасается. Вкладыш вынимается вместе с растением.
   * amulet.stl — медальон с кистью, отдельная вещь со своей петлёй.
 
 Единицы — мм. Z вверх, фронт смотрит в −Y.
@@ -30,7 +31,8 @@ SEG = 256
 
 # ---------------------------------------------------------------- силуэт (z, наружный радиус)
 PROFILE = [(0, 47.0), (4.5, 47.0), (5.5, 45.5), (6.5, 40.5), (15, 42.0), (45, 56.0), (75, 61.0),
-           (105, 56.5), (135, 44.0), (160, 33.5), (175, 34.5), (190, 41.5), (203, 50.5), (214, 58.0), (224, 63.0)]
+           (105, 57.0), (135, 47.5), (160, 39.0), (175, 40.0), (190, 45.5), (203, 52.0), (214, 58.5), (224, 63.0)]
+# горловина внутри ≈ Ø74 мм — проходит ком земли с корнями
 R = PchipInterpolator([p[0] for p in PROFILE], [p[1] for p in PROFILE])
 dR = R.derivative()
 WALL = 2.0
@@ -52,7 +54,11 @@ FRAME_ZC = 75.0
 STROKE = 2.7                           # ширина перемычек вязи
 
 # стакан для воды
-LINER_CLEAR, LINER_WALL, LINER_Z0, LINER_TOP = 1.0, 1.2, 4.0, 180.0
+# горшок-вкладыш
+INS_CLEAR, INS_WALL, INS_BOTTOM = 1.0, 1.3, 1.6
+INS_Z0 = FLOOR + 2.0                   # вкладыш висит на раструбе горловины, дно над полом вазы
+FUN_APEX, FUN_T = 40.0, 2.6            # вершина дна-«горки» над дном вкладыша, толщина по вертикали
+TUBE_R, TUBE_WALL = 3.7, 1.2           # трубка уровня воды: внутри Ø5 — под шпажку
 
 
 def lobe_top(th):
@@ -89,8 +95,8 @@ def revolve(pts):
     return Manifold.revolve(CrossSection([pts]), SEG)
 
 
-def polar_below(fn, rmax=82.0, step=0.5, zb=-5.0):
-    xs = np.arange(-rmax, rmax + 1e-9, step)
+def polar_below(fn, rmax=82.0, step=0.5, zb=-5.0, shift=0.0):
+    xs = np.arange(-rmax + shift, rmax + 1e-9, step)
     nx = len(xs)
     GX, GY = np.meshgrid(xs, xs, indexing="ij")
     top = fn(GX, GY)
@@ -165,7 +171,7 @@ def band_section(w, h, root, ss=4.0, m=36):
 # ---------------------------------------------------------------- ленты
 def ribbon_center(t, phase):
     """Средняя линия связки: снизу справа через пузо вверх в лепесток (как на фото)."""
-    z0, z1 = 7.0, float(lobe_top(RIB_TH1 + phase)) - 2.0
+    z0, z1 = 7.0, float(lobe_top(RIB_TH1 + phase)) - 3.5
     z = z0 + (z1 - z0) * t
     s = t * t * (3 - 2 * t)
     th = phase + RIB_TH0 + (RIB_TH1 - RIB_TH0) * (0.25 * t + 0.75 * s)
@@ -311,16 +317,45 @@ def build_windows(mask):
 
 
 # ---------------------------------------------------------------- стакан и амулет
-def build_liner():
-    zs = np.linspace(LINER_Z0, LINER_TOP, 60)
-    rmin = min(float(R(z)) - WALL for z in np.linspace(140, 175, 60)) - LINER_CLEAR
-    outer = []
-    for z in zs:
-        rr = rmin if z < 165 else min(float(R(z)) - WALL - LINER_CLEAR, rmin + (z - 165) * 0.9)
-        outer.append((rr, float(z)))
-    inner = [(r - LINER_WALL, z) for r, z in outer[::-1]]
-    pts = [(0.0, LINER_Z0)] + outer + inner[:-1] + [(outer[0][0] - LINER_WALL, LINER_Z0 + 1.6), (0.0, LINER_Z0 + 1.6)]
-    return revolve(pts)
+def neck_inner():
+    return min(float(R(z)) - WALL for z in np.linspace(140, 182, 90))
+
+
+def build_planter():
+    """Горшок-вкладыш: глухой стакан + перфорированное дно-«горка» (конус остриём вверх, 45° —
+    печать без поддержек) + трубка уровня воды. Под горкой — кольцевой резервуар для лишней воды."""
+    rn = neck_inner() - INS_CLEAR
+    z_top = NOTCH_Z - 4.0
+    z_w = 172.0
+    zs = np.linspace(INS_Z0, z_top, 80)
+    outer = [(rn if z < z_w else min(float(R(z)) - WALL - INS_CLEAR, rn + (z - z_w) * 0.95), float(z)) for z in zs]
+    plug = revolve([(0.0, INS_Z0)] + outer + [(0.0, z_top)])
+    inner = revolve([(0.0, INS_Z0 + INS_BOTTOM)] + [(r - INS_WALL, max(z, INS_Z0 + INS_BOTTOM)) for r, z in outer] + [(0.0, z_top + 5)])   # дно сплошное до стенки
+    cup = plug - inner
+    # дно-«горка» с отверстиями: вода стекает к краям в кольцевой резервуар
+    apex = INS_Z0 + INS_BOTTOM + FUN_APEX
+    hill = lambda z0: Manifold.cylinder(120, 120.0, 0.0, 96).translate((0, 0, z0 - 120))   # конус остриём вверх
+    funnel = (hill(apex + FUN_T) - hill(apex)) ^ plug
+    holes = []
+    for rr, n in ((6, 5), (13, 9), (20, 13), (27, 16), (32.5, 20)):        # без отверстия в самом острие
+        for k in range(n):
+            a = 2 * math.pi * k / n + rr * 0.1
+            holes.append(Manifold.cylinder(14, 1.8, 1.8, 20).translate((rr * math.cos(a), rr * math.sin(a), apex - rr - 7)))
+    funnel = funnel - union(holes)
+    # трубка уровня воды у задней стенки
+    tx, ty = 0.0, rn - INS_WALL - TUBE_R - 0.2
+    h = z_top - (INS_Z0 + INS_BOTTOM)
+    tube = Manifold.cylinder(h, TUBE_R, TUBE_R, 40).translate((tx, ty, INS_Z0 + INS_BOTTOM))
+    bore = Manifold.cylinder(h + 4, TUBE_R - TUBE_WALL, TUBE_R - TUBE_WALL, 32).translate((tx, ty, INS_Z0 + INS_BOTTOM))
+    # прорези внизу трубки — только вбок, вдоль стенки (стенку вкладыша не задевают)
+    notch = Manifold.cube((9.0, 2.6, 5.5)).translate((-4.5, -1.3, -0.5)).translate((tx, ty, INS_Z0 + INS_BOTTOM))
+    planter = (cup + funnel + tube) - bore - notch
+    # объёмы
+    free = inner - funnel - tube
+    below_hill = hill(apex)
+    soil = (free - hill(apex + FUN_T)) ^ Manifold.cube((300, 300, z_top - 6 - INS_Z0)).translate((-150, -150, INS_Z0))
+    res = free ^ below_hill
+    return planter, round(soil.volume() / 1000), round(res.volume() / 1000)
 
 
 def build_amulet():
@@ -407,33 +442,35 @@ def main():
     windows = build_windows(mask)
 
     # части собираются напрямую из деталей (а не вырезаются из целого) — так сетки чистые
-    rim_band = Manifold.cylinder(300, 90, 90, 64).translate((0, 0, -10)) - polar_below(lambda x, y: lobe_top(np.arctan2(y, x)) - 2.6)
+    rim_band = Manifold.cylinder(300, 90, 90, 64).translate((0, 0, -10)) - polar_below(lambda x, y: lobe_top(np.arctan2(y, x)) - 2.6, shift=0.17)
     rim = shell ^ rim_band
     green = keep(union([ribbons, bead, backing, rim]) - windows)
     blue = keep(shell - rim_band - ribbons - bead - backing - windows)
     body = union([blue, green])
-    print("стакан и амулет…", flush=True)
-    liner = build_liner()
+    print("горшок-вкладыш и амулет…", flush=True)
+    liner, soil_ml, res_ml = build_planter()
     amulet = build_amulet()
 
     rep = {}
-    for name, m in (("vase_blue_PETG", blue), ("vase_green_PLA", green), ("liner", liner), ("amulet", amulet)):
+    for name, m in (("vase_blue_PETG", blue), ("vase_green_PLA", green), ("planter", liner), ("amulet", amulet)):
         bb = m.bounding_box()
         rep[name] = dict(volume_cm3=round(m.volume() / 1000, 1), size_mm=[round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)],
                          shells=len(m.decompose()), pinch_edges=pinch_edges(m), tris=m.num_tri())
-    rep["зазор стакан↔ваза, мм"] = round(liner.min_gap(body, 5.0), 2)
-    rmin = min(float(R(z)) - WALL for z in np.linspace(140, 175, 60)) - LINER_CLEAR - LINER_WALL
-    rep["вода в стакане до 160 мм, мл"] = round(math.pi * rmin ** 2 * (160 - LINER_Z0) / 1000)
+    rep["зазор вкладыш↔ваза, мм"] = round(liner.min_gap(body, 5.0), 2)
+    rep["горловина внутри, Ø мм"] = round(2 * neck_inner(), 1)
+    rep["земля во вкладыше, мл"] = soil_ml
+    rep["резервуар под воронкой, мл"] = res_ml
     print(json.dumps(rep, ensure_ascii=False, indent=1))
     json.dump(rep, open(os.path.join(OUT, "report.json"), "w"), ensure_ascii=False, indent=1)
 
-    for old in ("corpus_blue_PETG.stl", "liner_green_PLA.stl", "amulet_green_PLA.stl", "_preview_amulet.stl",
+    for old in ("liner.stl", "corpus_blue_PETG.stl", "liner_green_PLA.stl", "amulet_green_PLA.stl", "_preview_amulet.stl",
                 "pendant_green_PLA.stl", "_preview_pendant.stl", "lily_vase_Creator5Pro_FlashStudio.3mf"):
         if os.path.exists(os.path.join(OUT, old)):
             os.remove(os.path.join(OUT, old))
     write_stl(os.path.join(OUT, "vase_blue_PETG.stl"), blue)
     write_stl(os.path.join(OUT, "vase_green_PLA.stl"), green)
-    write_stl(os.path.join(OUT, "liner.stl"), liner)
+    write_stl(os.path.join(OUT, "planter.stl"), liner)
+    write_stl(os.path.join(OUT, "_preview_planter.stl"), liner)
     write_stl(os.path.join(OUT, "amulet.stl"), amulet)
     write_stl(os.path.join(OUT, "_preview_amulet.stl"), amulet.rotate((0, 0, -20)).translate((88.0, -60.0, 0)))
     print("готово:", OUT)
