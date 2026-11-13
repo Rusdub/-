@@ -1,7 +1,8 @@
 """
 Ваза-кашпо «Козёл на скале» с курильницей обратного дыма — генератор модели для 3D-печати.
-Версия в 2 цвета: терракота (корпус) и бежевый (полоса, русло дыма, козёл).
-Скальный рельеф — только спереди; бока и спина — гладкая круглая ваза с плавным переходом.
+Версия в 1 цвет: ваза печатается одним пластиком, выразительный скальный рельеф спереди
+(пласт-полоса — врезанный рельефом, с тонкими слоями), бока и спина — гладкий конус.
+Козёл — отдельная деталь любого цвета: ставится на уступы на шпильки из филамента 1,75 мм.
 
 Форма повторяет референс: вытянутая конусная ваза-скала, круглая горловина с ровным
 краем справа сверху, за ней острый пик. Крупные гладкие грани «стекают» по диагонали,
@@ -54,7 +55,7 @@ PK_TOP_R = 15.0
 CROWN_H = 7.0              # каменные зубцы вокруг гнезда курильницы
 
 # внутренняя полость (горшок)
-WALL = 14.0                # стенка спереди, где рельеф (рельеф ±6 → стенка ≥ 7 мм)
+WALL = 16.5                # стенка спереди, где рельеф (глубокий рельеф → стенка ≥ 7 мм)
 WALL_BACK = 6.5            # стенка сзади и по бокам: поверхность гладкая, рельефа нет
 # рельеф только спереди: полный до FRONT_ANG[0] от фронта, к FRONT_ANG[1] плавно сходит на нет
 FRONT_ANG = (62.0, 112.0)
@@ -78,7 +79,16 @@ GOAT_X, GOAT_Z, GOAT_STEP = 4.0, 132.0, 9.0
 # цветовые пласты: граница поднимается вправо (как на фото, наклон ≈ 2:1)
 def S1(x, y):
     return 98.0 + 1.97 * x + 5.0 * np.sin(x / 17.0 + 0.4) + 0.5 * y + 3.0 * np.sin(y / 15.0)
-BAND = 26.0                # бежевая полоса (толщина по вертикали)
+BAND = 26.0                # пласт-полоса (толщина по вертикали)
+BAND_INSET = 3.0           # полоса врезана в скалу на 3 мм
+STRATA_STEP = 3.2          # тонкие слои внутри пласта
+
+# козёл — отдельная деталь
+LEDGE_OUT = 18.0           # насколько уступы выступают из скалы
+GOAT_CLEAR = 1.0           # зазор между козлом и скалой (кроме копыт)
+DOWEL_R = 1.05             # отверстия Ø2,1 под шпильку из филамента 1,75 мм
+DOWEL_GOAT = 4.5           # глубина в копыте
+DOWEL_LEDGE = 6.0          # глубина в уступе
 
 
 def smoothstep(a, b, x):
@@ -120,7 +130,7 @@ def perlin(x, y, z):
 # ---------------------------------------------------------------- форма
 def ridged(pu, pw, pr, su, sw, off):
     n = perlin(pu / su + off, pw / sw + off * 0.37, pr / 40.0 + off * 0.71)
-    return (1.0 - np.abs(n) * 1.8).clip(0, 1) ** 1.15
+    return (1.0 - np.abs(n) * 1.8).clip(0, 1) ** 1.0
 
 
 def surface_detail(X, Y, Z, theta):
@@ -133,8 +143,9 @@ def surface_detail(X, Y, Z, theta):
     pu = s * ca + Z * sa          # вдоль потока
     pw = -s * sa + Z * ca         # поперёк
     pr = np.hypot(X, Y)
-    d = 7.0 * ridged(pu, pw, pr, 130.0, 34.0, 0.0)
-    d += 3.4 * ridged(pu, pw, pr, 60.0, 15.0, 23.1)
+    d = 9.5 * ridged(pu, pw, pr, 130.0, 34.0, 0.0)
+    d += 4.6 * ridged(pu, pw, pr, 60.0, 15.0, 23.1)
+    d += 1.2 * ridged(pu, pw, pr, 28.0, 7.0, 47.3)
     return d
 
 
@@ -145,7 +156,7 @@ def displacement(X, Y, Z):
     w = smoothstep(np.pi * 0.35, np.pi * 0.65, np.abs(th))
     d = surface_detail(X, Y, Z, th) * (1 - w) + surface_detail(X, Y, Z, th2) * w
     d += 2.5 * perlin(X / 70 + 3.3, Y / 70 + 1.1, Z / 70)   # мягкая неровность силуэта
-    return d - 5.0
+    return d - 6.5
 
 
 def smin(a, b, k):
@@ -206,9 +217,11 @@ def ledges_field(X, Y, Z):
     """Каменные уступы под копытами: плоский верх, низ уходит в скалу под 45°."""
     f = np.full_like(X, 1e3)
     for x0, x1, zt in LEDGES:
-        yf = front_y((x0 + x1) / 2, zt) - 11.0
+        yf = front_y((x0 + x1) / 2, zt) - LEDGE_OUT
         yfw = yf + 2.5 * np.sin(X / 4.0 + zt)          # неровный передний край
-        fs = np.maximum.reduce([x0 - X, X - x1, Z - zt, yfw - Y, (zt - 12.0 + (Y - yf)) - Z])
+        # низ: толщина 6 мм у края и растёт к стене под 45° — печатается без поддержек
+        fs = np.maximum.reduce([x0 - X, X - x1, Z - zt, yfw - Y, (zt - 6.0 - (Y - yf)) - Z,
+                                Y - (yf + LEDGE_OUT + 6.0)])          # уходит в стену лишь на 6 мм
         f = np.minimum(f, fs)
     return f
 
@@ -230,9 +243,22 @@ def field(X, Y, Z):
     dn = np.hypot(X - nx, Y - ny)
     calm_rim = smoothstep(RIM_Z - 16, RIM_Z - 4, Z) * (1 - smoothstep(NECK_R - 1, NECK_R + 5, dn))
     calm_top = smoothstep(H_TOP - 6, H_TOP - 1, Z) * (1 - smoothstep(WASHER_R + 1, WASHER_R + 3, dp))
-    calm_led = 0.75 * (1 - smoothstep(0.0, 4.0, f_led)) * smoothstep(-3.0, 0.0, Z - np.where(X < GOAT_X - 4, GOAT_Z + GOAT_STEP, GOAT_Z) + 2.0)
+    # верх уступов строго плоский (на нём стоят копыта), бока уступов — с рельефом
+    calm_led = (1 - smoothstep(0.0, 4.0, f_led)) * smoothstep(-4.0, -0.5, Z - np.where(X < GOAT_X - 4, GOAT_Z + GOAT_STEP, GOAT_Z))
     wf = front_weight(X, Y, Z)
-    disp = displacement(X, Y, Z) * wf * (1 - 0.92 * np.maximum(np.maximum(calm_rim, calm_top), calm_led))
+    disp = displacement(X, Y, Z) * wf * (1 - 0.92 * np.maximum(calm_rim, calm_top)) * (1 - calm_led)
+    # ниша за козлом: рельеф мягче и на 2,5 мм глубже — козёл стоит близко к скале и читается на фоне
+    wg = (1 - smoothstep(26, 36, np.abs(X - GOAT_X))) * smoothstep(GOAT_Z - 10, GOAT_Z - 2, Z) \
+        * (1 - smoothstep(GOAT_Z + 50, GOAT_Z + 62, Z)) * (1 - smoothstep(30, 55, np.degrees(np.abs(np.arctan2(X, -Y)))))
+    wg = wg * smoothstep(1.0, 6.0, f_led)          # уступы нишей не трогаем
+    disp = disp * (1 - 0.85 * wg) - 2.5 * wg
+    # пласт-полоса: врезан в скалу, внутри — тонкие слои; верхний край скошен (без нависания)
+    bt = Z - S1(X, Y)
+    band = smoothstep(-1.0, 1.0, bt) * (1 - smoothstep(BAND - 3.5, BAND + 0.5, bt))
+    a_s = np.degrees(np.abs(np.arctan2(X, -Y)))
+    ws = 1 - smoothstep(STRIPE_ANG - 15, STRIPE_ANG, a_s)
+    strata = 0.8 * np.abs(np.sin(np.pi * bt / STRATA_STEP))
+    disp = disp - (BAND_INSET - strata) * band * ws * (1 - calm_led)
     f_neck = np.maximum(dn - NECK_R, np.maximum(Z - RIM_Z, 150 - Z))
     f = smin(f_rock - disp, f_neck, 5.0)
     f = np.maximum(f, np.where((dn < NECK_R + 0.5) & (f_pk > 4), Z - RIM_Z, -1e3))
@@ -586,61 +612,105 @@ def wall_report(grid, inner_vol_fn):
     return best
 
 
+# ---------------------------------------------------------------- козёл отдельно
+HOOVES_LOCAL = [(-11.0, -4.0, 0.0), (-11.0, 4.0, 0.0), (14.0, -4.0, 9.0), (17.5, 4.0, 9.0)]
+
+
+def place_goat(rock, grid):
+    """Ставит козла на уступы (морда влево, к курильнице) так, чтобы он нигде,
+    кроме копыт, не касался скалы. Возвращает (козёл с отверстиями, копыта в мире)."""
+    goat, _ = build_goat()
+    goat = goat.rotate((0, 0, 180))
+    hooves = [(-x, -y, z) for x, y, z in HOOVES_LOCAL]
+    # для проверки зазора убираем копыта (они стоят на уступе)
+    hoof_zone = union([Manifold.cylinder(3.5, 4.2, 4.2, 24).translate((x, y, z - 0.5)) for x, y, z in hooves])
+    body_only = goat - hoof_zone
+    gz = GOAT_Z - 0.4                    # верх уступа после сглаживания сетки чуть ниже расчётного
+    gy = column_front_y(grid, GOAT_X, GOAT_Z + 22) + 1.5
+    for _ in range(80):
+        if rock.min_gap(body_only.translate((GOAT_X, gy, gz)), 5.0) >= GOAT_CLEAR:
+            break
+        gy -= 0.5
+    world = [(x + GOAT_X, y + gy, z + gz) for x, y, z in hooves]
+    # каждое копыто должно стоять на уступе
+    for (x, y, z) in world:
+        probe = Manifold.cube((2, 2, 1)).translate((x - 1, y - 1, z - 2.0))
+        if (rock ^ probe).volume() < 3.6:
+            raise RuntimeError(f"копыто {x:.1f},{y:.1f},{z:.1f} не на уступе — увеличьте LEDGE_OUT")
+    holes = union([Manifold.cylinder(DOWEL_GOAT, DOWEL_R, DOWEL_R, 20).translate((x, y, z - 0.01)) for x, y, z in hooves])
+    goat = goat - holes
+    return goat.translate((GOAT_X, gy, gz)), world, gy
+
+
+def write_3mf_objects(path, objects, title):
+    """Несколько отдельных объектов на одном столе: [(имя, Manifold, филамент, (x, y))]."""
+    objs, items, cfg = [], [], []
+    for i, (name, m, ext, (tx, ty)) in enumerate(objects, start=1):
+        v, f = mesh_arrays(m)
+        vs = "".join(f'<vertex x="{a:.4f}" y="{b:.4f}" z="{c:.4f}"/>' for a, b, c in v)
+        ts = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in f)
+        objs.append(f'<object id="{i}" name="{name}" type="model"><mesh><vertices>{vs}</vertices>'
+                    f'<triangles>{ts}</triangles></mesh></object>')
+        items.append(f'<item objectid="{i}" transform="1 0 0 0 1 0 0 0 1 {tx:.3f} {ty:.3f} 0"/>')
+        cfg.append(f'  <object id="{i}">\n    <metadata key="name" value="{name}"/>\n'
+                   f'    <metadata key="extruder" value="{ext}"/>\n  </object>')
+    model = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+             '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n'
+             f'<metadata name="Title">{title}</metadata>\n<resources>\n' + "\n".join(objs) +
+             '\n</resources>\n<build>' + "".join(items) + '</build>\n</model>\n')
+    ctypes = ('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+              '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+              '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+              '<Default Extension="config" ContentType="text/xml"/></Types>')
+    rels = ('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+            '</Relationships>')
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", ctypes)
+        z.writestr("_rels/.rels", rels)
+        z.writestr("3D/3dmodel.model", model)
+        z.writestr("Metadata/model_settings.config",
+                   '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n' + "\n".join(cfg) + '\n</config>\n')
+
+
 # ---------------------------------------------------------------- сборка
 def main():
-    print("1/5 ваза-скала и полость", flush=True)
+    print("1/4 ваза-скала и полость", flush=True)
     rock, inner, grid = build_body()
     wmin, wpos = wall_report(grid, interior_field)
     print(f"  мин. стенка вазы: {wmin:.1f} мм в точке {wpos}")
 
-    print("2/5 козёл и уступ", flush=True)
-    goat, _ = build_goat()
-    goat = goat.rotate((0, 0, 180))       # морда влево — идёт вверх к курильнице
-    GX, GZ, step = GOAT_X, GOAT_Z, GOAT_STEP
-    gy = column_front_y(grid, GX, GZ + 22) + 1.5
-    goat = goat.translate((GX, gy, GZ - 0.6))   # копыта утоплены в уступ на 0,6 мм
+    print("2/4 козёл (отдельная деталь)", flush=True)
+    goat, hooves, gy = place_goat(rock, grid)
+    print(f"  козёл стоит на уступах, зазор до скалы ≥ {GOAT_CLEAR} мм")
 
-    print("3/5 горшок, курильница, русло дыма", flush=True)
+    print("3/4 горшок, курильница, русло дыма", flush=True)
     smoke_cut, lining, groove, keepout = build_smoke(grid)
     inner = inner - keepout
     g_sm = inner.min_gap(smoke_cut, 30.0)
-    g_goat = inner.min_gap(goat, 30.0)
-    print(f"  стенка полость↔дымовой тракт: {g_sm:.1f} мм, полость↔козёл: {g_goat:.1f} мм")
+    print(f"  стенка полость↔дымовой тракт: {g_sm:.1f} мм")
     funnel = build_funnel() ^ rock
     pipe_wall, pipe_cut = build_pipe()
-    body = rock - inner - smoke_cut
+    dowels = union([Manifold.cylinder(DOWEL_LEDGE + 0.01, DOWEL_R, DOWEL_R, 20).translate((x, y, z - DOWEL_LEDGE)) for x, y, z in hooves])
+    body = rock - inner - smoke_cut - dowels
     body = body + funnel + pipe_wall - pipe_cut
     keep = lambda m: union([p for p in m.decompose() if p.volume() > 5.0])
-    single = keep(body + goat)
-    body = body - goat
+    vase = keep(body)
+    g_dw = inner.min_gap(dowels, 20.0)
+    print(f"  стенка под отверстиями шпилек: {g_dw:.1f} мм")
 
-    print("4/5 цветовые зоны", flush=True)
-    # бежевая полоса — только на лицевой стороне (клин ±STRIPE_ANG от фронта)
-    H2 = heightfield_below(S1)
-    H3 = heightfield_below(lambda x, y: S1(x, y) + BAND)
-    a = math.radians(STRIPE_ANG)
-    wedge = Manifold.hull_points([(0, 0, -20), (0, 0, 300)] +
-                                 [(300 * math.sin(s * a), -300 * math.cos(s * a), z) for s in (-1, 1) for z in (-20, 300)] +
-                                 [(0, -300, -20), (0, -300, 300)])
-    vein = keep(body ^ lining)                    # светлое дно русла дыма
-    rest = body - lining
-    band = (H3 - H2) ^ wedge
-    stripe = keep(rest ^ band)
-    terracotta = keep(rest - band)
-
-    print("5/5 экспорт", flush=True)
-    parts = [("Корпус — терракота", terracotta, 1), ("Полоса — бежевый", stripe, 2),
-             ("Русло дыма — бежевый", vein, 2), ("Козёл — бежевый", goat, 2)]
+    print("4/4 экспорт", flush=True)
+    goat_print = goat.translate((0, 0, -goat.bounding_box()[2]))
+    gb = goat_print.bounding_box()
+    goat_print = goat_print.translate((-(gb[0] + gb[3]) / 2, -(gb[1] + gb[4]) / 2, 0))
     report = {}
-    for pname, m, _ in parts:
-        bb = m.bounding_box()
-        report[pname] = dict(tris=m.num_tri(), volume_cm3=round(m.volume() / 1000, 1),
-                             stl_pinch_edges=pinch_edges(m), bbox=[round(c, 1) for c in bb])
-    bb = single.bounding_box()
-    report["Одноцветный корпус"] = dict(shells=len(single.decompose()), stl_pinch_edges=pinch_edges(single),
-                                        volume_cm3=round(single.volume() / 1000))
-    report["Габариты, мм"] = [round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)]
-    # объёмы: всё, что в полости выше воронки, — земля; ниже — резервуар
+    bb = vase.bounding_box()
+    report["Ваза"] = dict(tris=vase.num_tri(), volume_cm3=round(vase.volume() / 1000), shells=len(vase.decompose()),
+                          stl_pinch_edges=pinch_edges(vase))
+    report["Козёл"] = dict(tris=goat_print.num_tri(), volume_cm3=round(goat_print.volume() / 1000, 1),
+                           shells=len(goat_print.decompose()), stl_pinch_edges=pinch_edges(goat_print),
+                           size_mm=[round(gb[3] - gb[0], 1), round(gb[4] - gb[1], 1), round(gb[5] - gb[2], 1)])
+    report["Габариты вазы, мм"] = [round(bb[3] - bb[0], 1), round(bb[4] - bb[1], 1), round(bb[5] - bb[2], 1)]
     above = Manifold.cylinder(300, 0.0, 300.0, 96).translate((0, 0, FUNNEL_APEX + FUNNEL_T))
     cavity_free = inner - funnel - pipe_wall
     soil = (cavity_free ^ above) ^ Manifold.cube((400, 400, RIM_Z - 10)).translate((-200, -200, 0))
@@ -656,14 +726,18 @@ def main():
         json.dump(report, fh, ensure_ascii=False, indent=1)
 
     for f in ("goat_planter_liner.3mf", "liner.stl", "_preview_liner_in_place.stl",
-              "goat_planter_multicolor.3mf", "body_single_color.stl",
-              "goat_vase_multicolor.3mf", "body_red.stl", "line_ochre.stl"):   # файлы прошлых версий
+              "goat_planter_multicolor.3mf", "body_single_color.stl", "goat_vase_multicolor.3mf",
+              "body_red.stl", "line_ochre.stl", "goat_vase_2color.3mf", "goat_vase_single_color.stl",
+              "body_terracotta.stl", "stripe_beige.stl", "smoke_channel_beige.stl", "goat_beige.stl"):
         if os.path.exists(os.path.join(OUT, f)):
             os.remove(os.path.join(OUT, f))
-    write_3mf(os.path.join(OUT, "goat_vase_2color.3mf"), parts, "Ваза Козёл на скале")
-    for (pname, m, _), fn in zip(parts, ["body_terracotta", "stripe_beige", "smoke_channel_beige", "goat_beige"]):
-        write_stl(os.path.join(OUT, f"{fn}.stl"), m)
-    write_stl(os.path.join(OUT, "goat_vase_single_color.stl"), single)
+    # на столе 256×256: ваза в центре-слева, козёл справа
+    write_3mf_objects(os.path.join(OUT, "goat_vase_plate.3mf"),
+                      [("Ваза", vase, 1, (110.0, 128.0)), ("Козёл", goat_print, 2, (222.0, 128.0))],
+                      "Ваза Козёл на скале")
+    write_stl(os.path.join(OUT, "vase.stl"), vase)
+    write_stl(os.path.join(OUT, "goat.stl"), goat_print)
+    write_stl(os.path.join(OUT, "_preview_goat_in_place.stl"), goat)
     print("готово:", OUT)
 
 
