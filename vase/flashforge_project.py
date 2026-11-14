@@ -118,6 +118,7 @@ def build_project_settings(idx):
     cfg["printer_settings_id"] = PRINTER
     cfg["printer_model"] = machine.get("printer_model", "Flashforge Creator 5 Pro")
     cfg["printer_technology"] = "FFF"
+    cfg["curr_bed_type"] = "Textured PEI Plate"   # штатная пластина; с «Cool Plate» PETG не нарезается (стол 0 °C)
     # [печать, пластик 1, пластик 2, принтер] — какие ключи изменены относительно системных профилей
     cfg["different_settings_to_system"] = [";".join(sorted(PROCESS_OVERRIDES))] + [""] * len(FILAMENTS) + [""]
     cfg["inherits_group"] = [""] * (len(FILAMENTS) + 2)
