@@ -73,7 +73,8 @@ def check_mesh(path, material="PETG"):
 
 def slice_project(project, plate=1, out_dir=None, arrange=False):
     """Нарезка проекта в слайсере. Возвращает время, граммы и путь к простому .gcode (его принтер принимает по сети)."""
-    out_dir = out_dir or os.path.join(HERE, "out")
+    out_dir = os.path.abspath(out_dir or os.path.join(HERE, "out"))
+    project = os.path.abspath(project)
     tmp = os.path.join(out_dir, "_slice")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)

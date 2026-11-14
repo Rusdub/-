@@ -50,7 +50,7 @@ class Scene:
         d /= np.linalg.norm(d, axis=-1, keepdims=True)
         return np.broadcast_to(eye, d.shape).reshape(-1, 3).copy(), d.reshape(-1, 3)
 
-    def render(self, az=0, el=8, fov=24, size=(540, 720), dist=None, shade=True, bg=(126, 120, 114), floor=True, ss=2):
+    def render(self, az=0, el=8, fov=24, size=(540, 720), dist=None, shade=True, bg=(126, 120, 114), floor=True, ss=2, floor_rgb=(196, 193, 188)):
         """→ (rgb uint8 [h,w,3], part [h,w] int: −1 фон, иначе номер детали)"""
         w, h = size[0] * ss, size[1] * ss
         o, d = self.rays(az, el, fov, (w, h), dist)
@@ -68,7 +68,7 @@ class Scene:
             hitf = (d[:, 2] < 0) & (tf > 0) & (part < 0)
             pf = o[hitf] + d[hitf] * tf[hitf, None]
             sh = self.rt.intersects_any(pf + [0, 0, 0.05], np.tile(key, (len(pf), 1)))
-            img[hitf] = np.array([196, 193, 188]) * np.where(sh, 0.72, 1.0)[:, None]
+            img[hitf] = np.array(floor_rgb, float) * np.where(sh, 0.72, 1.0)[:, None]
         n = self.mesh.face_normals[tri]
         n = np.where((np.einsum("ij,ij->i", n, d[ray]) > 0)[:, None], -n, n)          # нормаль к камере
         lit = self.rt.intersects_any(loc + n * 0.05, np.tile(key, (len(loc), 1)))
