@@ -1,0 +1,18 @@
+{
+ "name": "bud_vase",
+ "title": "Ваза «Капля»",
+ "ref": "bud_vase/ref/photo.jpg",
+ "build": ["python3 bud_vase/generate.py", "python3 bud_vase/flashforge_project.py"],
+ "project": "bud_vase/out/bud_vase_Creator5Pro_FlashStudio.3mf",
+ "plates": [1, 2],
+ "print_parts": [
+  {"file": "bud_vase/out/outer_burgundy.stl", "material": "PETG"},
+  {"file": "bud_vase/out/outer_gold.stl", "material": "PETG"},
+  {"file": "bud_vase/out/inner_champagne.stl", "material": "PETG"}
+ ],
+ "compare_parts": [
+  {"file": "bud_vase/out/outer_burgundy.stl", "color": "#7C1D2B", "name": "бордовый"},
+  {"file": "bud_vase/out/outer_gold.stl", "color": "#D1A24A", "name": "золото"},
+  {"file": "bud_vase/out/_preview_inner.stl", "color": "#CFC4AE", "name": "сосуд"}
+ ]
+}
