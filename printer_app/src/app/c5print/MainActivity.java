@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
     /** Файл, открытый из чата или «Поделиться». */
     private void handleIntent(Intent i) {
         if (i == null) return;
+        if (i.getBooleanExtra("askStop", false)) { i.removeExtra("askStop"); confirmStop(); return; }
         Uri u = null;
         if (Intent.ACTION_VIEW.equals(i.getAction())) u = i.getData();
         else if (Intent.ACTION_SEND.equals(i.getAction())) u = i.getParcelableExtra(Intent.EXTRA_STREAM);
@@ -100,30 +101,40 @@ public class MainActivity extends Activity {
     private TextView text(String s, float sp, int color, boolean bold) {
         TextView t = new TextView(this);
         t.setText(s); t.setTextSize(sp); t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
 
-    private LinearLayout card() {
+    private GradientDrawable shape(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(px(radius));
+        return g;
+    }
+
+    private LinearLayout card(String title) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD); g.setCornerRadius(px(14));
-        l.setBackground(g);
-        l.setPadding(px(16), px(14), px(16), px(14));
+        l.setBackground(shape(CARD, 20));
+        l.setPadding(px(18), px(16), px(18), px(18));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.setMargins(0, 0, 0, px(12));
         l.setLayoutParams(p);
+        if (title != null) {
+            TextView t = text(title.toUpperCase(Locale.ROOT), 11.5f, DIM, true);
+            t.setLetterSpacing(0.08f);
+            t.setPadding(0, 0, 0, px(8));
+            l.addView(t);
+        }
         return l;
     }
 
     private Button button(String s, int color) {
         Button b = new Button(this);
         b.setText(s); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(15);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color); g.setCornerRadius(px(10));
-        b.setBackground(g);
-        b.setMinHeight(px(48)); b.setMinimumHeight(px(48));
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setBackground(shape(color, 14));
+        b.setStateListAnimator(null);
+        b.setMinHeight(px(50)); b.setMinimumHeight(px(50));
         return b;
     }
 
@@ -132,11 +143,19 @@ public class MainActivity extends Activity {
         r.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < vs.length; i++) {
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-            p.setMargins(i == 0 ? 0 : px(8), px(8), 0, 0);
+            p.setMargins(i == 0 ? 0 : px(8), px(10), 0, 0);
             r.addView(vs[i], p);
         }
         return r;
     }
+
+    private static final String[] MODES = {"quiet", "normal", "fast", "auto"};
+    private static final String[] MODE_NAMES = {"Тихий", "Средний", "Быстрый", "Авто"};
+    private static final int[] MODE_SPEED = {60, 100, 130, 0};
+    private final Button[] bMode = new Button[4];
+    private TextView tvPct, tvSpeedHint, tvDot;
+    private LinearLayout speedCard, camHolder;
+    private Button bWatch;
 
     private void buildUi() {
         getWindow().setStatusBarColor(BG);
@@ -144,37 +163,68 @@ public class MainActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
         sv.setFillViewport(true);
+        sv.setFitsSystemWindows(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(px(14), px(14), px(14), px(24));
+        root.setPadding(px(14), px(10), px(14), px(28));
         sv.addView(root);
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Creator 5 Pro", 22, FG, true);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button set = button("Настройки", 0xFF2C313A);
+        LinearLayout hl = new LinearLayout(this);
+        hl.setOrientation(LinearLayout.VERTICAL);
+        hl.addView(text("Creator 5 Pro", 24, FG, true));
+        tvSub = text("", 12.5f, DIM, false);
+        hl.addView(tvSub);
+        head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
+        Button set = button("Настройки", 0xFF262B33);
+        set.setTextSize(13.5f);
+        set.setMinHeight(px(40)); set.setMinimumHeight(px(40));
         set.setOnClickListener(v -> settings());
         head.addView(set);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.setMargins(0, 0, 0, px(12));
+        hp.setMargins(px(4), px(4), 0, px(14));
         root.addView(head, hp);
 
-        LinearLayout st = card();
-        tvState = text("Подключение…", 20, FG, true);
-        tvFile = text("", 14, DIM, false);
+        // --- состояние
+        LinearLayout st = card(null);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tl = new LinearLayout(this);
+        tl.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout sr = new LinearLayout(this);
+        sr.setGravity(Gravity.CENTER_VERTICAL);
+        tvDot = new TextView(this);
+        tvDot.setBackground(shape(DIM, 6));
+        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(11), px(11));
+        dl.setMargins(0, px(2), px(9), 0);
+        sr.addView(tvDot, dl);
+        tvState = text("Подключение…", 21, FG, true);
+        sr.addView(tvState);
+        tl.addView(sr);
+        tvFile = text("", 13.5f, DIM, false);
+        tvFile.setPadding(0, px(3), 0, 0);
+        tl.addView(tvFile);
+        top.addView(tl, new LinearLayout.LayoutParams(0, -2, 1));
+        tvPct = text("", 38, FG, true);
+        top.addView(tvPct);
+        st.addView(top);
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1000);
-        tvProg = text("", 14, FG, false);
+        android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(shape(ACCENT, 6), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(0xFF2C323B, 6), fill});
+        ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(ld);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(10));
+        bp.setMargins(0, px(14), 0, px(10));
+        st.addView(bar, bp);
+        tvProg = text("", 14.5f, FG, false);
+        tvProg.setLineSpacing(px(3), 1f);
         tvErr = text("", 14, BAD, false);
         tvErr.setVisibility(View.GONE);
-        st.addView(tvState); st.addView(tvFile);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-        bp.setMargins(0, px(8), 0, px(4));
-        st.addView(bar, bp);
         st.addView(tvProg); st.addView(tvErr);
-        bPause = button("Пауза", 0xFF3A4150);
-        bStop = button("Стоп", BAD);
+        bPause = button("Пауза", 0xFF333A46);
+        bStop = button("Стоп", 0xFFC64545);
         bPause.setOnClickListener(v -> pauseResume());
         bStop.setOnClickListener(v -> confirmStop());
         st.addView(row(bPause, bStop));
@@ -182,44 +232,132 @@ public class MainActivity extends Activity {
 
         bSend = button("Выбрать файл и напечатать", ACCENT);
         bSend.setTextSize(17);
-        bSend.setMinHeight(px(58)); bSend.setMinimumHeight(px(58));
+        bSend.setMinHeight(px(60)); bSend.setMinimumHeight(px(60));
         bSend.setOnClickListener(v -> pick());
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.setMargins(0, 0, 0, px(12));
         root.addView(bSend, sp);
 
-        LinearLayout tc = card();
-        tc.addView(text("Температуры", 13, DIM, false));
-        tvTemps = text("—", 15, FG, false);
-        tc.addView(tvTemps);
-        root.addView(tc);
+        // --- скорость (видна только во время печати)
+        speedCard = card("Режим печати");
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(shape(0xFF14171C, 14));
+        seg.setPadding(px(4), px(4), px(4), px(4));
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            Button b = new Button(this);
+            b.setText(MODE_NAMES[i]); b.setAllCaps(false); b.setTextSize(13.5f); b.setTextColor(FG);
+            b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null);
+            b.setMinHeight(px(44)); b.setMinimumHeight(px(44)); b.setMinWidth(0); b.setMinimumWidth(0);
+            b.setOnClickListener(v -> setMode(k));
+            bMode[i] = b;
+            seg.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        speedCard.addView(seg);
+        tvSpeedHint = text("", 13, DIM, false);
+        tvSpeedHint.setPadding(0, px(10), 0, 0);
+        speedCard.addView(tvSpeedHint);
+        speedCard.setVisibility(View.GONE);
+        root.addView(speedCard);
 
-        LinearLayout sc = card();
-        sc.addView(text("Катушки в слотах", 13, DIM, false));
+        // --- камера и слежение
+        LinearLayout cc = card("Камера и слежение");
+        camHolder = new LinearLayout(this);
+        camHolder.setBackground(shape(0xFF0E1013, 14));
+        camHolder.setClipToOutline(true);
+        cam = new ImageView(this);
+        cam.setAdjustViewBounds(true);
+        camHolder.addView(cam, new LinearLayout.LayoutParams(-1, -2));
+        camHolder.setVisibility(View.GONE);
+        cc.addView(camHolder, new LinearLayout.LayoutParams(-1, -2));
+        bCam = button("Показать камеру", 0xFF333A46);
+        bLight = button("Свет", 0xFF333A46);
+        bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
+        bLight.setOnClickListener(v -> toggleLight());
+        cc.addView(row(bCam, bLight));
+        bWatch = button("", 0xFF333A46);
+        bWatch.setOnClickListener(v -> toggleWatch());
+        cc.addView(row(bWatch));
+        TextView wh = text("Слежение работает в фоне: прогресс и кнопки «Пауза» и «Стоп» в шторке, громкое уведомление при ошибке принтера, остановке и по окончании печати.", 12.5f, DIM, false);
+        wh.setPadding(0, px(10), 0, 0);
+        cc.addView(wh);
+        root.addView(cc);
+
+        LinearLayout sc = card("Катушки в слотах");
         slotsRow = new LinearLayout(this);
         slotsRow.setOrientation(LinearLayout.HORIZONTAL);
         sc.addView(slotsRow);
         root.addView(sc);
 
-        LinearLayout cc = card();
-        cam = new ImageView(this);
-        cam.setAdjustViewBounds(true);
-        cam.setVisibility(View.GONE);
-        cc.addView(cam, new LinearLayout.LayoutParams(-1, -2));
-        bCam = button("Камера", 0xFF3A4150);
-        bLight = button("Свет", 0xFF3A4150);
-        bFiles = button("Файлы на принтере", 0xFF3A4150);
-        bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
-        bLight.setOnClickListener(v -> toggleLight());
-        bFiles.setOnClickListener(v -> storedFiles());
-        cc.addView(row(bCam, bLight));
-        cc.addView(row(bFiles));
-        root.addView(cc);
+        LinearLayout tc = card("Температуры");
+        tvTemps = text("—", 15, FG, false);
+        tvTemps.setLineSpacing(px(4), 1f);
+        tc.addView(tvTemps);
+        root.addView(tc);
 
-        root.addView(text("Работает только в одной сети Wi-Fi с принтером, режим LAN на принтере включён.", 12, DIM, false));
+        bFiles = button("Файлы на принтере", 0xFF262B33);
+        bFiles.setOnClickListener(v -> storedFiles());
+        root.addView(bFiles, new LinearLayout.LayoutParams(-1, -2));
+        TextView foot = text("Телефон и принтер должны быть в одной сети Wi-Fi.", 12, DIM, false);
+        foot.setPadding(px(4), px(14), 0, 0);
+        root.addView(foot);
         setContentView(sv);
+        renderWatch();
         render(null, null);
     }
+
+    // ------------------------------------------------------------------ режим печати и слежение
+    private void setMode(int k) {
+        prefs.edit().putString("speedMode", MODES[k]).apply();
+        if (MODE_SPEED[k] > 0) send(c -> c.speed(MODE_SPEED[k]), null);
+        else if (!prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
+        ensureWatch();
+        renderModes(last);
+    }
+
+    private void renderModes(JSONObject d) {
+        String mode = prefs.getString("speedMode", "normal");
+        int speed = d == null ? 100 : (int) Math.round(d.optDouble("printSpeedAdjust", 100));
+        for (int i = 0; i < 4; i++) {
+            boolean on = MODES[i].equals(mode);
+            bMode[i].setBackground(on ? shape(ACCENT, 11) : null);
+            bMode[i].setTextColor(on ? Color.WHITE : DIM);
+        }
+        String h;
+        switch (mode) {
+            case "quiet": h = "Тише и аккуратнее, печать дольше."; break;
+            case "fast": h = "Быстрее, но шумнее; на тонких деталях качество может упасть."; break;
+            case "auto": h = "Приложение само меняет скорость: мелкие быстрые слои печатает медленнее, чтобы успевали остыть, длинные — быстрее. Нужно включённое слежение."; break;
+            default: h = "Скорости как заданы в файле при нарезке.";
+        }
+        tvSpeedHint.setText("Сейчас " + speed + "%. " + h);
+    }
+
+    private void renderWatch() {
+        boolean on = prefs.getBoolean("watch", true);
+        bWatch.setText(on ? "Слежение за печатью: включено" : "Слежение за печатью: выключено");
+        bWatch.setBackground(shape(on ? 0xFF24523A : 0xFF333A46, 14));
+    }
+
+    private void toggleWatch() {
+        boolean on = !prefs.getBoolean("watch", true);
+        prefs.edit().putBoolean("watch", on).apply();
+        renderWatch();
+        if (on) ensureWatch();
+        else if (WatchService.running) startService(new Intent(this, WatchService.class).setAction(WatchService.ACT_QUIT));
+    }
+
+    /** Запустить фоновое слежение, если идёт печать и оно разрешено. */
+    private void ensureWatch() {
+        if (!prefs.getBoolean("watch", true) || WatchService.running || last == null || !busy(last)) return;
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!askedNotif) { askedNotif = true; requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7); }
+        }
+        try { WatchService.start(this); } catch (Throwable ignored) { }
+    }
+
+    private boolean askedNotif;
+    private TextView tvSub;
 
     // ------------------------------------------------------------------ настройки
     private boolean configured() {
@@ -288,7 +426,7 @@ public class MainActivity extends Activity {
         return !(s.isEmpty() || s.equals("ready") || s.equals("completed") || s.equals("cancel") || s.equals("error"));
     }
 
-    private static String stateRu(JSONObject d) {
+    static String stateRu(JSONObject d) {
         String s = status(d);
         boolean job = !d.optString("printFileName", "").isEmpty();
         switch (s) {
@@ -326,7 +464,7 @@ public class MainActivity extends Activity {
         if (err != null) {
             tvErr.setText(FfClient.explain(err));
             tvErr.setVisibility(View.VISIBLE);
-            if (last == null) { tvState.setText("Нет связи"); tvState.setTextColor(BAD); }
+            if (last == null) { tvState.setText("Нет связи"); tvState.setTextColor(BAD); tvDot.setBackground(shape(BAD, 6)); }
         } else if (d != null) tvErr.setVisibility(View.GONE);
         JSONObject s = d != null ? d : last;
         boolean has = s != null;
@@ -336,43 +474,64 @@ public class MainActivity extends Activity {
         bPause.setEnabled(has && (paused || st.equals("printing")));
         bPause.setText(paused ? "Продолжить" : "Пауза");
         bStop.setEnabled(printing);
-        bPause.setAlpha(bPause.isEnabled() ? 1f : 0.4f);
-        bStop.setAlpha(bStop.isEnabled() ? 1f : 0.4f);
+        bPause.setAlpha(bPause.isEnabled() ? 1f : 0.35f);
+        bStop.setAlpha(bStop.isEnabled() ? 1f : 0.35f);
+        bPause.setVisibility(printing ? View.VISIBLE : View.GONE);
+        bStop.setVisibility(printing ? View.VISIBLE : View.GONE);
+        bSend.setVisibility(printing ? View.GONE : View.VISIBLE);
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
-        if (!has) { bar.setProgress(0); tvProg.setText(""); return; }
+        if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); speedCard.setVisibility(View.GONE); return; }
         if (d == null) return;
 
+        tvSub.setText(d.optString("ipAddr", prefs.getString("ip", Defaults.IP)) + (d.optString("firmwareVersion", "").isEmpty() ? "" : " · прошивка " + d.optString("firmwareVersion", "")));
+        boolean bad = st.equals("error") || !d.optString("errorCode", "").isEmpty();
+        int sc = bad ? BAD : paused ? WARN : st.equals("ready") || st.equals("completed") ? OK : printing ? ACCENT : FG;
         tvState.setText(stateRu(d));
-        tvState.setTextColor(st.equals("error") || !d.optString("errorCode", "").isEmpty() ? BAD
-                : paused ? WARN : st.equals("ready") || st.equals("completed") ? OK : FG);
+        tvState.setTextColor(bad || paused ? sc : FG);
+        tvDot.setBackground(shape(sc, 6));
         String file = d.optString("printFileName", "");
         String ec = d.optString("errorCode", "");
-        tvFile.setText((file.isEmpty() ? "" : file) + (ec.isEmpty() ? "" : (file.isEmpty() ? "" : "\n") + "Код ошибки принтера: " + ec));
+        tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
 
-        if (printing && sane(d)) {
+        boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
+        if (printing && sane(d) && (extruding || paused)) {
             double p = d.optDouble("printProgress", 0);
+            bar.setVisibility(View.VISIBLE);
             bar.setProgress((int) Math.round(p * 1000));
+            tvPct.setText(String.format(Locale.ROOT, "%.0f%%", p * 100));
             int dur = (int) d.optDouble("printDuration", 0);
-            String left = p >= 0.02 && dur > 0 ? " · осталось примерно " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "";
-            tvProg.setText(String.format(Locale.ROOT, "%.0f%%", p * 100) + " · слой " + d.optInt("printLayer", 0) + " из "
-                    + d.optInt("targetPrintLayer", 0) + " · идёт " + SliceInfo.hms(dur) + left);
-        } else { bar.setProgress(0); tvProg.setText(""); }
+            String t = "Слой " + d.optInt("printLayer", 0) + " из " + d.optInt("targetPrintLayer", 0) + " · идёт " + SliceInfo.hms(dur);
+            if (p >= 0.02 && dur > 0) {
+                int left = (int) (dur * (1 - p) / p);
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                c.add(java.util.Calendar.SECOND, left);
+                t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+            }
+            tvProg.setText(t);
+        } else {
+            bar.setVisibility(printing ? View.VISIBLE : View.GONE);
+            bar.setProgress(0); tvPct.setText("");
+            tvProg.setText(printing ? "Нагрев и подготовка — первый слой начнётся через несколько минут." : "");
+        }
+        speedCard.setVisibility(extruding || paused ? View.VISIBLE : View.GONE);
+        renderModes(d);
+        if (printing) ensureWatch();
 
         StringBuilder t = new StringBuilder();
         JSONArray nt = d.optJSONArray("nozzleTemps"), ntt = d.optJSONArray("nozzleTargetTemps");
         if (nt != null) for (int i = 0; i < nt.length(); i++) {
-            t.append("Сопло ").append(i + 1).append(": ").append(Math.round(nt.optDouble(i, 0))).append("°");
+            t.append("Сопло ").append(i + 1).append(":  ").append(Math.round(nt.optDouble(i, 0))).append("°");
             int tg = ntt == null ? 0 : (int) Math.round(ntt.optDouble(i, 0));
             if (tg > 0) t.append(" → ").append(tg).append("°");
-            t.append(i % 2 == 0 ? "     " : "\n");
+            t.append("\n");
         }
-        t.append("Стол: ").append(Math.round(d.optDouble("platTemp", 0))).append("°");
+        t.append("Стол:  ").append(Math.round(d.optDouble("platTemp", 0))).append("°");
         if (d.optDouble("platTargetTemp", 0) > 0) t.append(" → ").append(Math.round(d.optDouble("platTargetTemp", 0))).append("°");
-        t.append("     Камера: ").append(Math.round(d.optDouble("chamberTemp", 0))).append("°");
+        t.append("\nВоздух внутри:  ").append(Math.round(d.optDouble("chamberTemp", 0))).append("°");
         if (d.optString("doorStatus", "").equals("open")) t.append("\nДверца открыта");
         tvTemps.setText(t);
-        bLight.setText(d.optString("lightStatus", "").equals("open") ? "Свет: вкл" : "Свет: выкл");
+        bLight.setText(d.optString("lightStatus", "").equals("open") ? "Свет: включён" : "Свет: выключен");
 
         slotsRow.removeAllViews();
         for (Slot sl : slots(d)) {
@@ -383,14 +542,17 @@ public class MainActivity extends Activity {
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
             g.setColor(sl.has ? color(sl.color, 0xFF777777) : 0x00000000);
-            g.setStroke(px(2), 0xFF5A6068);
+            g.setStroke(px(2), 0xFF4A5059);
             dot.setBackground(g);
-            LinearLayout.LayoutParams dpn = new LinearLayout.LayoutParams(px(34), px(34));
-            dpn.setMargins(0, px(8), 0, px(4));
+            LinearLayout.LayoutParams dpn = new LinearLayout.LayoutParams(px(38), px(38));
+            dpn.setMargins(0, px(4), 0, px(6));
             c.addView(dot, dpn);
-            TextView n = text(sl.id + ": " + (sl.has ? (sl.material.isEmpty() ? "?" : sl.material) : "пусто"), 13, sl.has ? FG : DIM, false);
+            TextView n = text(sl.has ? (sl.material.isEmpty() ? "?" : sl.material) : "пусто", 13.5f, sl.has ? FG : DIM, sl.has);
             n.setGravity(Gravity.CENTER);
             c.addView(n);
+            TextView k = text("слот " + sl.id, 11.5f, DIM, false);
+            k.setGravity(Gravity.CENTER);
+            c.addView(k);
             slotsRow.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         }
     }
@@ -441,6 +603,7 @@ public class MainActivity extends Activity {
             toast("Пока идёт нагрев и калибровка, принтер паузу не выполняет. Нажмите ещё раз, когда начнётся печать.");
             return;
         }
+        if (!paused) prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).apply();
         send(c -> c.job(paused ? "continue" : "pause"), paused ? "Команда «продолжить» отправлена" : "Команда «пауза» отправлена — принтер остановится через несколько секунд");
     }
 
@@ -461,8 +624,8 @@ public class MainActivity extends Activity {
         String url = last == null ? "" : last.optString("cameraStreamUrl", "");
         if (url.isEmpty()) url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
         final String u = url;
-        cam.setVisibility(View.VISIBLE);
-        bCam.setText("Камера: выключить");
+        camHolder.setVisibility(View.VISIBLE);
+        bCam.setText("Скрыть камеру");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         Thread t = new Thread(() -> {
             HttpURLConnection c = null;
@@ -505,9 +668,9 @@ public class MainActivity extends Activity {
         Thread t = camThread;
         camThread = null;
         if (t != null) t.interrupt();
-        cam.setVisibility(View.GONE);
+        camHolder.setVisibility(View.GONE);
         cam.setImageBitmap(null);
-        bCam.setText("Камера");
+        bCam.setText("Показать камеру");
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
@@ -616,7 +779,26 @@ public class MainActivity extends Activity {
 
         final List<Spinner> spins = new ArrayList<>();
         final TextView warn = text("", 14, WARN, false);
-        if (!tools.isEmpty() && !sl.isEmpty()) {
+        final String fixedWarn[] = {""};
+        final boolean fixed = !isStored && !si.is3mf;      // простой .gcode: принтер сам берёт пластик N из слота N
+        if (fixed && !tools.isEmpty()) {
+            TextView h = text("Пластик берётся из слота с тем же номером", 13, DIM, false);
+            h.setPadding(0, px(12), 0, 0);
+            l.addView(h);
+            StringBuilder w = new StringBuilder();
+            for (SliceInfo.Filament t : tools) {
+                Slot s = null;
+                for (Slot x : sl) if (x.id == t.id) s = x;
+                l.addView(text("Пластик " + t.id + " (" + t.type + String.format(Locale.ROOT, ", %.0f г", t.grams) + ") ← слот " + t.id
+                        + (s == null ? "" : ": " + (s.has ? s.material : "пусто")), 14, FG, false));
+                if (s != null && !s.has) w.append("Слот ").append(t.id).append(" пуст — печать не пойдёт.\n");
+                else if (s != null && !sameMaterial(t.type, s.material))
+                    w.append("Файл нарезан под ").append(t.type).append(", а в слоте ").append(t.id).append(" — ").append(s.material).append(".\n");
+            }
+            fixedWarn[0] = w.toString().trim();
+            warn.setText(fixedWarn[0]);
+            l.addView(warn);
+        } else if (!tools.isEmpty() && !sl.isEmpty()) {
             TextView h = text("Какой пластик из какого слота", 13, DIM, false);
             h.setPadding(0, px(12), 0, 0);
             l.addView(h);
@@ -688,7 +870,7 @@ public class MainActivity extends Activity {
                 for (int j = 0; j < i; j++) if (spins.get(j).getSelectedItemPosition() == spins.get(i).getSelectedItemPosition()) dup = true;
             }
             if (dup) w.append("Два пластика назначены на один слот.\n");
-            warn.setText(w.toString().trim());
+            warn.setText(spins.isEmpty() ? fixedWarn[0] : w.toString().trim());
             Button ok = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
             if (ok != null) ok.setEnabled(clean.isChecked() && !dup);
         };
@@ -761,6 +943,7 @@ public class MainActivity extends Activity {
                 stage = "запуск печати";
                 ui.post(() -> { msg.setText("Запускаю печать…"); pb.setIndeterminate(true); });
                 c.printGcode(name, lev, flow, lapse, maps);
+                prefs.edit().putString("speedMode", "normal").apply();
                 ui.post(() -> { dlg.dismiss(); toast("Печать запущена"); poll(); });
             } catch (Throwable e) {
                 final String s = stage;

@@ -39,7 +39,7 @@ public class SliceInfo {
     public static SliceInfo read(File f, String name) {
         SliceInfo s = new SliceInfo();
         String low = name.toLowerCase();
-        if (low.endsWith(".gcode") || low.endsWith(".g") || low.endsWith(".gx")) { s.sliced = true; s.plates = 1; return s; }
+        if (low.endsWith(".gcode") || low.endsWith(".g") || low.endsWith(".gx")) { s.sliced = true; s.plates = 1; readGcode(f, s); return s; }
         if (!low.endsWith(".3mf")) return s;
         s.is3mf = true;
         try (ZipFile z = new ZipFile(f)) {
@@ -78,6 +78,42 @@ public class SliceInfo {
             s.sliced = false;
         }
         return s;
+    }
+
+    private static String find(String text, String re) {
+        Matcher m = Pattern.compile(re, Pattern.MULTILINE).matcher(text);
+        return m.find() ? m.group(1).trim() : "";
+    }
+
+    /** Простой .gcode: время, вес и пластики — из комментариев слайсера в начале и в конце файла. */
+    private static void readGcode(File f, SliceInfo s) {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            byte[] head = new byte[(int) Math.min(8192, r.length())];
+            r.readFully(head);
+            int tl = (int) Math.min(400_000, r.length());
+            byte[] tail = new byte[tl];
+            r.seek(r.length() - tl);
+            r.readFully(tail);
+            String h = new String(head, StandardCharsets.UTF_8), t = new String(tail, StandardCharsets.UTF_8), all = h + "\n" + t;
+            Matcher m = Pattern.compile("estimated printing time \\(normal mode\\) = (?:(\\d+)d )?(?:(\\d+)h )?(?:(\\d+)m )?(\\d+)s").matcher(all);
+            if (m.find()) s.seconds = (int) (num(m.group(1) == null ? "0" : m.group(1)) * 86400 + num(m.group(2) == null ? "0" : m.group(2)) * 3600
+                    + num(m.group(3) == null ? "0" : m.group(3)) * 60 + num(m.group(4)));
+            s.grams = num(find(all, "^; total filament used \\[g\\] = ([\\d.]+)"));
+            s.printerModel = find(t, "^; printer_model = (.*)$");
+            String[] types = find(t, "^; filament_type = (.*)$").split(";");
+            String[] cols = find(t, "^; filament_colour = (.*)$").split(";");
+            String[] used = find(t, "^; filament used \\[g\\] = (.*)$").split(",");
+            String ids = find(h, "^; filament: ([\\d, ]+)$");
+            if (!ids.isEmpty()) for (String id : ids.split(",")) {
+                Filament fl = new Filament();
+                fl.id = (int) num(id);
+                if (fl.id <= 0) continue;
+                if (fl.id <= types.length) fl.type = types[fl.id - 1].trim();
+                if (fl.id <= cols.length) fl.color = cols[fl.id - 1].trim();
+                if (fl.id <= used.length) fl.grams = num(used[fl.id - 1]);
+                s.filaments.add(fl);
+            }
+        } catch (Exception ignored) { }
     }
 
     private static String text(InputStream in) throws java.io.IOException {

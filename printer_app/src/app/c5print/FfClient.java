@@ -113,6 +113,14 @@ public class FfClient {
         catch (org.json.JSONException e) { throw new IOException(e); }
     }
 
+    /** Скорость печати в процентах (остальные поля -200 = «не менять»). Работает только во время печати. */
+    public void speed(int percent) throws IOException {
+        try {
+            control("printerCtl_cmd", new JSONObject().put("zAxisCompensation", -200.0).put("speed", percent)
+                    .put("chamberFan", -200).put("coolingFan", -200));
+        } catch (org.json.JSONException e) { throw new IOException(e); }
+    }
+
     /** Файлы на принтере: имена + (если прошивка отдаёт) время, вес, инструменты. */
     public JSONObject gcodeList() throws IOException { return post("gcodeList", creds(), 15000); }
 

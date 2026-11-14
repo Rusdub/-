@@ -48,6 +48,11 @@ public class ClientTest {
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(proj))) { z.putNextEntry(new ZipEntry("3D/3dmodel.model")); z.write(1); z.closeEntry(); }
         check("проект без нарезки отклоняется", !SliceInfo.read(proj, "x.3mf").sliced);
 
+        if (a.length > 1) {
+            SliceInfo g = SliceInfo.read(new File(a[1]), "x.gcode");
+            check("простой .gcode: " + SliceInfo.hms(g.seconds) + ", " + g.grams + " г, пластик " + (g.filaments.isEmpty() ? "?" : g.filaments.get(0).id + " " + g.filaments.get(0).type + " " + g.filaments.get(0).color),
+                    g.sliced && g.seconds > 0 && g.grams > 0 && g.filaments.size() == 1 && g.filaments.get(0).type.equals("PETG"));
+        }
         final long[] last = {0};
         try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), name, (s, t) -> last[0] = s); }
         check("загрузка дошла целиком (" + f.length() + " байт)", last[0] == f.length());
@@ -66,6 +71,7 @@ public class ClientTest {
         try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), "second.gcode.3mf", null); check("во время печати загрузка отклонена", false); }
         catch (FfClient.ApiException e) { check("во время печати загрузка отклонена", e.code == 2 && FfClient.explain(e).contains("занят")); }
         c.job("cancel");  check("стоп", c.detail().optString("status").equals("cancel"));
+        c.speed(60);      check("скорость 60%", c.detail().optInt("printSpeedAdjust") == 60);
         c.light(true);    check("свет", c.detail().optString("lightStatus").equals("open"));
         System.out.println(fails == 0 ? "ВСЕ ПРОВЕРКИ ПРОШЛИ" : "ОШИБОК: " + fails);
         System.exit(fails == 0 ? 0 : 1);

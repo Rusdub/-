@@ -4,14 +4,14 @@
 import json, sys, re
 from http.server import BaseHTTPRequestHandler, HTTPServer
 SN, CODE = "SNTEST0000001", "AbCd1234"
-state = {"status": "ready", "files": {}, "printed": None, "light": "close", "log": []}
+state = {"status": "ready", "files": {}, "printed": None, "light": "close", "speed": 100, "log": []}
 
 def detail():
     return {"status": state["status"], "printFileName": state["printed"] or "", "printProgress": 0.25 if state["printed"] else 0.0,
             "printDuration": 600 if state["printed"] else 0, "printLayer": 10 if state["printed"] else 0, "targetPrintLayer": 100,
             "errorCode": "", "doorStatus": "close", "lightStatus": state["light"], "nozzleTemps": [28, 29, 29, 29],
             "nozzleTargetTemps": [0, 0, 0, 0], "platTemp": 27, "platTargetTemp": 0, "chamberTemp": 27,
-            "cameraStreamUrl": "", "matlStationInfo": {"slotCnt": " 4", "slotInfos": [
+            "cameraStreamUrl": "", "printSpeedAdjust": state["speed"], "matlStationInfo": {"slotCnt": " 4", "slotInfos": [
                 {"slotId": 1, "hasFilament": True, "materialName": "PETG", "materialColor": "#7C1D2B"},
                 {"slotId": "2", "hasFilament": True, "materialName": "PETG", "materialColor": "#D1A24A"},
                 {"slotId": 3, "hasFilament": False, "materialName": "", "materialColor": ""},
@@ -55,6 +55,7 @@ class H(BaseHTTPRequestHandler):
             p = j.get("payload", {}); a = p.get("args", {})
             if p.get("cmd") == "jobCtl_cmd":
                 state["status"] = {"pause": "pause", "continue": "printing", "cancel": "cancel"}.get(a.get("action"), state["status"])
+            if p.get("cmd") == "printerCtl_cmd" and a.get("speed", -200) != -200: state["speed"] = a["speed"]
             if p.get("cmd") == "lightControl_cmd": state["light"] = a.get("status")
             return self.reply({"code": 0, "message": "Success"})      # как настоящая прошивка: «успех» на любую команду
         if ep == "_state": return self.reply({"code": 0, "status": state["status"], "printed": state["printed"], "log": state["log"],

@@ -6,7 +6,7 @@ T=$(mktemp -d); PORT=18898
 [ -f json.jar ] || curl -sSL -o json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
 javac -encoding UTF-8 -nowarn -cp json.jar -d $T ../src/app/c5print/FfClient.java ../src/app/c5print/SliceInfo.java ClientTest.java
 python3 mock_printer.py $PORT & M=$!; trap "kill $M" EXIT; sleep 1
-java -Dstdout.encoding=UTF-8 -cp $T:json.jar ClientTest $PORT
+java -Dstdout.encoding=UTF-8 -cp $T:json.jar ClientTest $PORT ${GCODE:-}
 curl -s -X POST -d '{"serialNumber":"SNTEST0000001","checkCode":"AbCd1234"}' http://127.0.0.1:$PORT/_state | python3 -c "
 import sys,json; s=json.load(sys.stdin); up=[l for l in s['log'] if l[0]=='upload']; pr=[l for l in s['log'] if l[0]=='print']
 print('  сервер: загрузка printNow =',up[0][1],'| привязки в загрузке =',up[0][2],'| запуск с привязками =',[(m['toolId'],m['slotId']) for m in pr[0][1]['materialMappings']], '| выравнивание =',pr[0][1]['levelingBeforePrint'])"
