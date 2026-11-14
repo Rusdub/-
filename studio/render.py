@@ -50,7 +50,7 @@ class Scene:
         d /= np.linalg.norm(d, axis=-1, keepdims=True)
         return np.broadcast_to(eye, d.shape).reshape(-1, 3).copy(), d.reshape(-1, 3)
 
-    def render(self, az=0, el=8, fov=24, size=(540, 720), dist=None, shade=True, bg=(126, 120, 114), floor=True, ss=2, floor_rgb=(196, 193, 188)):
+    def render(self, az=0, el=8, fov=24, size=(540, 720), dist=None, shade=True, bg=(126, 120, 114), floor=True, ss=2, floor_rgb=(196, 193, 188), rim=0.0, gloss=0.25, gradient=None):
         """→ (rgb uint8 [h,w,3], part [h,w] int: −1 фон, иначе номер детали)"""
         w, h = size[0] * ss, size[1] * ss
         o, d = self.rays(az, el, fov, (w, h), dist)
@@ -60,6 +60,9 @@ class Scene:
         if not shade:
             return None, part.reshape(h, w)[::ss, ::ss]
         img = np.tile(np.array(bg, float), (w * h, 1))
+        if gradient:                                            # фон-градиент сверху вниз
+            t = np.repeat(np.linspace(0, 1, h), w)[:, None]
+            img = np.array(gradient[0], float) * (1 - t) + np.array(gradient[1], float) * t
         key = np.array([-0.45, -0.75, 0.65]); key /= np.linalg.norm(key)
         fill = np.array([0.7, -0.4, 0.3]); fill /= np.linalg.norm(fill)
         if floor:                                                    # пол z = низ модели, с тенью
@@ -75,8 +78,9 @@ class Scene:
         dk = np.clip(n @ key, 0, 1) * np.where(lit, 0.25, 1.0)
         df = np.clip(n @ fill, 0, 1)
         hv = key - d[ray]; hv /= np.linalg.norm(hv, axis=1, keepdims=True)
-        spec = np.clip(np.einsum("ij,ij->i", n, hv), 0, 1) ** 40 * np.where(lit, 0, 0.25)
-        k = 0.30 + 0.62 * dk + 0.22 * df
+        spec = np.clip(np.einsum("ij,ij->i", n, hv), 0, 1) ** 28 * np.where(lit, 0, gloss)
+        rimk = rim * np.clip(1 - np.abs(np.einsum("ij,ij->i", n, -d[ray])), 0, 1) ** 3
+        k = 0.30 + 0.62 * dk + 0.22 * df + rimk
         img[ray] = np.clip(self.colors[self.face_part[tri]] * k[:, None] + 255 * spec[:, None], 0, 255)
         img = img.reshape(h, w, 3)
         if ss > 1:
