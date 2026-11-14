@@ -222,6 +222,9 @@ public class CatalogActivity extends Activity {
         items.addAll(load(this));
         Map<String, Integer> cats = new LinkedHashMap<>();
         cats.put("Все", items.size());
+        int sellCount = 0;
+        for (JSONObject it : items) if (it.optBoolean("sell_ok", true)) sellCount++;
+        cats.put("Можно продавать", sellCount);
         for (JSONObject it : items) { String c = it.optString("category", "Разное"); cats.put(c, cats.getOrDefault(c, 0) + 1); }
         if (!cats.containsKey(category)) category = "Все";
         chips.removeAllViews();
@@ -240,7 +243,8 @@ public class CatalogActivity extends Activity {
         LinearLayout row = null;
         int n = 0;
         for (JSONObject it : items) {
-            if (!category.equals("Все") && !category.equals(it.optString("category"))) continue;
+            if (category.equals("Можно продавать")) { if (!it.optBoolean("sell_ok", true)) continue; }
+            else if (!category.equals("Все") && !category.equals(it.optString("category"))) continue;
             if (n % 2 == 0) {
                 row = new LinearLayout(this);
                 grid.addView(row);
@@ -300,6 +304,13 @@ public class CatalogActivity extends Activity {
         c.addView(name);
         c.addView(text(SliceInfo.hms(it.optInt("seconds")) + String.format(Locale.ROOT, " · %.0f г", it.optDouble("grams", 0)), 13, DIM, false));
         c.addView(dots(it));
+        boolean sell = it.optBoolean("sell_ok", true);
+        TextView lic = text(sell ? "можно продавать" : "только для себя", 11.5f, sell ? 0xFF7FD6A0 : 0xFFE0A030, true);
+        lic.setPadding(px(8), px(3), px(8), px(3));
+        lic.setBackground(shape(sell ? 0xFF1E3A2B : 0xFF3A2E1A, 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, px(6), 0, 0);
+        c.addView(lic, lp);
         c.setOnClickListener(v -> details(it));
         return c;
     }

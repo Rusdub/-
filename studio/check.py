@@ -71,13 +71,14 @@ def check_mesh(path, material="PETG"):
     return r
 
 
-def slice_project(project, plate=1, out_dir=None):
+def slice_project(project, plate=1, out_dir=None, arrange=False):
     """Нарезка проекта в слайсере. Возвращает время, граммы и путь к простому .gcode (его принтер принимает по сети)."""
     out_dir = out_dir or os.path.join(HERE, "out")
     tmp = os.path.join(out_dir, "_slice")
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
-    p = subprocess.run([SLICER, "--slice", str(plate), "--outputdir", tmp, project], capture_output=True, text=True, timeout=1800)
+    p = subprocess.run([SLICER] + (["--arrange", "1"] if arrange else []) + ["--slice", str(plate), "--outputdir", tmp, project],
+                       capture_output=True, text=True, timeout=1800, cwd=tmp)
     res = json.load(open(os.path.join(tmp, "result.json"))) if os.path.exists(os.path.join(tmp, "result.json")) else {}
     g = os.path.join(tmp, "plate_%d.gcode" % plate)
     if res.get("return_code") != 0 or not os.path.exists(g):

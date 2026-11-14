@@ -129,7 +129,7 @@ def item(key, name, cat, descr, proj, plate, parts, chk=None):
     size = find(r"^; max_z_height: (.*)$", head)
     return {"id": key, "name": name, "category": cat, "description": descr, "file": key + ".gcode", "thumb": key + ".png",
             "seconds": sec, "grams": round(sum(used), 1), "filaments": fil, "tool_changes": sl["смен_головки"],
-            "size_mm": chk["размер_мм"] if chk else None, "height_mm": float(size) if size else None, "license": "собственная модель"}
+            "size_mm": chk["размер_мм"] if chk else None, "height_mm": float(size) if size else None, "license": "собственная модель — можно продавать", "sell_ok": True}
 
 
 def main(only=None):
