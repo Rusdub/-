@@ -1,0 +1,64 @@
+"""Имитация локального интерфейса Creator 5 Pro (порт 8898) для проверки клиента без принтера.
+Ведёт себя как описано сообществом: учётные данные в теле (а при загрузке — в заголовках),
+ответ {"code":0,...}, загрузка multipart с полем gcodeFile, запуск через printGcode."""
+import json, sys, re
+from http.server import BaseHTTPRequestHandler, HTTPServer
+SN, CODE = "SNTEST0000001", "AbCd1234"
+state = {"status": "ready", "files": {}, "printed": None, "light": "close", "log": []}
+
+def detail():
+    return {"status": state["status"], "printFileName": state["printed"] or "", "printProgress": 0.25 if state["printed"] else 0.0,
+            "printDuration": 600 if state["printed"] else 0, "printLayer": 10 if state["printed"] else 0, "targetPrintLayer": 100,
+            "errorCode": "", "doorStatus": "close", "lightStatus": state["light"], "nozzleTemps": [28, 29, 29, 29],
+            "nozzleTargetTemps": [0, 0, 0, 0], "platTemp": 27, "platTargetTemp": 0, "chamberTemp": 27,
+            "cameraStreamUrl": "", "matlStationInfo": {"slotCnt": " 4", "slotInfos": [
+                {"slotId": 1, "hasFilament": True, "materialName": "PETG", "materialColor": "#7C1D2B"},
+                {"slotId": "2", "hasFilament": True, "materialName": "PETG", "materialColor": "#D1A24A"},
+                {"slotId": 3, "hasFilament": False, "materialName": "", "materialColor": ""},
+                {"slotId": 4, "hasFilament": True, "materialName": "PLA", "materialColor": "#FFFFFF"}]}}
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def reply(self, obj, http=200):
+        b = json.dumps(obj).encode()
+        self.send_response(http); self.send_header("Content-Type", "appliation/json"); self.send_header("Content-Length", str(len(b)))
+        self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        ep = self.path.strip("/")
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if ep == "uploadGcode":
+            h = self.headers
+            if h.get("serialNumber") != SN or h.get("checkCode") != CODE: return self.reply({"code": 3, "message": "Unauthorized"})
+            if state["status"] != "ready": return self.reply({"code": 2, "message": "Printer is busy"})
+            m = re.search(rb'name="gcodeFile"; filename="([^"]+)"\r\n.*?\r\n\r\n', raw, re.S)
+            bnd = re.search(r"boundary=(.+)", h.get("Content-Type", "")).group(1).encode()
+            if not m: return self.reply({"code": -1, "message": "no gcodeFile"})
+            body = raw[m.end():raw.rindex(b"\r\n--" + bnd + b"--")]
+            if len(body) != int(h.get("fileSize", -1)): return self.reply({"code": -1, "message": "size mismatch"})
+            state["log"].append(("upload", h.get("printNow"), h.get("materialMappings")))
+            state["files"][m.group(1).decode()] = body
+            return self.reply({"code": 0, "message": "Success"})
+        try: j = json.loads(raw)
+        except Exception: return self.reply({"code": -1, "message": "bad json"})
+        if j.get("serialNumber") != SN or j.get("checkCode") != CODE: return self.reply({"code": "3", "message": "Unauthorized"})
+        if ep == "detail": return self.reply({"code": 0, "message": "Success", "detail": detail()})
+        if ep == "gcodeList":
+            return self.reply({"code": 0, "gcodeList": list(state["files"]), "gcodeListDetail": [
+                {"gcodeFileName": n, "printingTime": 3600, "totalFilamentWeight": 12.5, "gcodeToolCnt": 1,
+                 "gcodeToolDatas": [{"toolId": 0, "slotId": 1, "materialName": "PETG", "materialColor": "#7C1D2B", "filamentWeight": 12.5}]}
+                for n in state["files"]]})
+        if ep == "printGcode":
+            if j.get("fileName") not in state["files"] or "levelingBeforePrint" not in j: return self.reply({"code": -1, "message": "bad request"})
+            state["printed"], state["status"] = j["fileName"], "printing"; state["log"].append(("print", j))
+            return self.reply({"code": 0, "message": "Success"})
+        if ep == "control":
+            p = j.get("payload", {}); a = p.get("args", {})
+            if p.get("cmd") == "jobCtl_cmd":
+                state["status"] = {"pause": "pause", "continue": "printing", "cancel": "cancel"}.get(a.get("action"), state["status"])
+            if p.get("cmd") == "lightControl_cmd": state["light"] = a.get("status")
+            return self.reply({"code": 0, "message": "Success"})      # как настоящая прошивка: «успех» на любую команду
+        if ep == "_state": return self.reply({"code": 0, "status": state["status"], "printed": state["printed"], "log": state["log"],
+                                              "sizes": {k: len(v) for k, v in state["files"].items()}})
+        self.reply({"code": 404}, 404)
+
+HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()

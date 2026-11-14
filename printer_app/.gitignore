@@ -1,0 +1,4 @@
+build/
+out/
+local.properties
+test/json.jar
