@@ -155,7 +155,7 @@ public class MainActivity extends Activity {
     private final Button[] bMode = new Button[4];
     private TextView tvPct, tvSpeedHint, tvDot;
     private LinearLayout speedCard, camHolder;
-    private Button bWatch;
+    private Button bWatch, bSharp, bLapse, bAi;
 
     private void buildUi() {
         getWindow().setStatusBarColor(BG);
@@ -275,10 +275,18 @@ public class MainActivity extends Activity {
         bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
         bLight.setOnClickListener(v -> toggleLight());
         cc.addView(row(bCam, bLight));
+        bSharp = button("", 0xFF333A46);
+        bSharp.setOnClickListener(v -> { prefs.edit().putBoolean("sharp", !prefs.getBoolean("sharp", true)).apply(); applySharp(); });
+        bLapse = button("", 0xFF333A46);
+        bLapse.setOnClickListener(v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
+        cc.addView(row(bSharp, bLapse));
         bWatch = button("", 0xFF333A46);
         bWatch.setOnClickListener(v -> toggleWatch());
         cc.addView(row(bWatch));
-        TextView wh = text("Слежение работает в фоне: прогресс и кнопки «Пауза» и «Стоп» в шторке, громкое уведомление при ошибке принтера, остановке и по окончании печати.", 12.5f, DIM, false);
+        bAi = button("", 0xFF333A46);
+        bAi.setOnClickListener(v -> aiSettings());
+        cc.addView(row(bAi));
+        TextView wh = text("Слежение работает в фоне: прогресс и кнопки в шторке, уведомления при ошибке, остановке и по окончании. Таймлапс снимается, пока слежение включено, и после печати появляется в галерее.", 12.5f, DIM, false);
         wh.setPadding(0, px(10), 0, 0);
         cc.addView(wh);
         root.addView(cc);
@@ -303,6 +311,8 @@ public class MainActivity extends Activity {
         root.addView(foot);
         setContentView(sv);
         renderWatch();
+        renderExtras();
+        applySharp();
         render(null, null);
     }
 
@@ -623,55 +633,103 @@ public class MainActivity extends Activity {
     private void startCam() {
         String url = last == null ? "" : last.optString("cameraStreamUrl", "");
         if (url.isEmpty()) url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
-        final String u = url;
         camHolder.setVisibility(View.VISIBLE);
         bCam.setText("Скрыть камеру");
+        camOn = true;
+        applySharp();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        Thread t = new Thread(() -> {
-            HttpURLConnection c = null;
-            try {
-                c = (HttpURLConnection) new URL(u).openConnection();
-                c.setConnectTimeout(6000); c.setReadTimeout(15000);
-                InputStream in = new java.io.BufferedInputStream(c.getInputStream(), 65536);
-                java.io.ByteArrayOutputStream frame = new java.io.ByteArrayOutputStream(200000);
-                int prev = -1, b;
-                boolean inside = false;
-                long shown = 0;
-                while (camThread == Thread.currentThread() && (b = in.read()) >= 0) {
-                    if (!inside) {
-                        if (prev == 0xFF && b == 0xD8) { inside = true; frame.reset(); frame.write(0xFF); frame.write(0xD8); }
-                    } else {
-                        frame.write(b);
-                        if (prev == 0xFF && b == 0xD9) {
-                            inside = false;
-                            long now = System.currentTimeMillis();
-                            if (now - shown >= 150) {
-                                shown = now;
-                                byte[] jpg = frame.toByteArray();
-                                Bitmap bm = BitmapFactory.decodeByteArray(jpg, 0, jpg.length);
-                                if (bm != null) ui.post(() -> { if (camThread != null) cam.setImageBitmap(bm); });
-                            }
-                        } else if (frame.size() > 4_000_000) inside = false;
-                    }
-                    prev = b;
-                }
-            } catch (Throwable e) {
-                if (camThread == Thread.currentThread())
-                    ui.post(() -> { toast("Камера недоступна. Её может смотреть другое приложение — принтер показывает её только одному."); stopCam(); });
-            } finally { if (c != null) c.disconnect(); }
+        final BitmapFactory.Options opt = new BitmapFactory.Options();
+        CameraHub.watch(url, new CameraHub.Listener() {
+            private volatile boolean busyDecode;
+            @Override public void onFrame(byte[] jpg) {
+                if (busyDecode) return;                       // экран не успевает — пропускаем кадр, а не копим задержку
+                busyDecode = true;
+                final Bitmap bm = BitmapFactory.decodeByteArray(jpg, 0, jpg.length, opt);
+                ui.post(() -> { if (camOn && bm != null) cam.setImageBitmap(bm); busyDecode = false; });
+            }
+            @Override public void onError(Throwable e) {
+                ui.post(() -> { if (camOn) { toast("Камера недоступна. Её может смотреть другое приложение — принтер показывает её только одному."); stopCam(); } });
+            }
         });
-        camThread = t;
-        t.start();
+        camThread = Thread.currentThread();                    // признак «камера включена» для кнопки
+    }
+
+    private boolean camOn;
+
+    /** «Чётче»: больше контраста и насыщенности — деталь лучше видно на тёмном кадре. Сам кадр камеры лучше не станет. */
+    private void applySharp() {
+        boolean on = prefs.getBoolean("sharp", true);
+        if (on) {
+            float c = 1.35f, t = (1 - c) * 128 + 12;
+            android.graphics.ColorMatrix m = new android.graphics.ColorMatrix(new float[]{c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0});
+            android.graphics.ColorMatrix sat = new android.graphics.ColorMatrix();
+            sat.setSaturation(1.25f);
+            m.preConcat(sat);
+            cam.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+        } else cam.clearColorFilter();
+        bSharp.setText(on ? "Чётче: вкл" : "Чётче: выкл");
     }
 
     private void stopCam() {
-        Thread t = camThread;
+        camOn = false;
         camThread = null;
-        if (t != null) t.interrupt();
+        CameraHub.unwatch();
         camHolder.setVisibility(View.GONE);
         cam.setImageBitmap(null);
         bCam.setText("Показать камеру");
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    // ------------------------------------------------------------------ таймлапс и слежение камерой
+    private void renderExtras() {
+        bLapse.setText(prefs.getBoolean("lapse2", true) ? "Таймлапс: вкл" : "Таймлапс: выкл");
+        boolean ai = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
+        bAi.setText(ai ? "Слежение камерой (ИИ): включено" : "Слежение камерой (ИИ): настроить");
+        bAi.setBackground(shape(ai ? 0xFF24523A : 0xFF333A46, 14));
+    }
+
+    private void aiSettings() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text("Раз в несколько минут приложение отправляет кадр с камеры нейросети Claude. Если она дважды подряд видит явный брак, приходит уведомление с кнопкой «Остановить печать».\n\nНужен ключ Claude API (console.anthropic.com) — это отдельная платная услуга. Кадры уходят в интернет.", 13, DIM, false));
+        final CheckBox on = new CheckBox(this);
+        on.setText("Включить слежение камерой");
+        on.setChecked(prefs.getBoolean("aiOn", false));
+        l.addView(on);
+        final EditText key = field(l, "Ключ Claude API", prefs.getString("aiKey", ""), "sk-ant-…");
+        l.addView(text("Модель", 13, DIM, false));
+        final Spinner model = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"Opus 5.5 — точнее, дороже", "Haiku 5.5 — дешевле, проще"});
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        model.setAdapter(ad);
+        model.setSelection(AiWatch.HAIKU.equals(prefs.getString("aiModel", AiWatch.OPUS)) ? 1 : 0);
+        l.addView(model);
+        l.addView(text("Проверять каждые", 13, DIM, false));
+        final Spinner every = new Spinner(this);
+        final int[] mins = {2, 5, 10, 15};
+        ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"2 минуты", "5 минут", "10 минут", "15 минут"});
+        ae.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        every.setAdapter(ae);
+        int cur = prefs.getInt("aiMin", 5);
+        for (int i = 0; i < mins.length; i++) if (mins[i] == cur) every.setSelection(i);
+        l.addView(every);
+        final CheckBox pause = new CheckBox(this);
+        pause.setText("При браке сразу ставить печать на паузу");
+        pause.setChecked(prefs.getBoolean("aiPause", false));
+        l.addView(pause);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Слежение камерой").setView(sv)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    prefs.edit().putBoolean("aiOn", on.isChecked()).putString("aiKey", key.getText().toString().trim())
+                            .putString("aiModel", model.getSelectedItemPosition() == 1 ? AiWatch.HAIKU : AiWatch.OPUS)
+                            .putInt("aiMin", mins[every.getSelectedItemPosition()]).putBoolean("aiPause", pause.isChecked()).apply();
+                    if (on.isChecked() && !prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
+                    renderExtras();
+                    ensureWatch();
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     // ------------------------------------------------------------------ выбор и проверка файла

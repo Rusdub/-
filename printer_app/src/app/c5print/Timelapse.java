@@ -1,0 +1,185 @@
+package app.c5print;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.Image;
+import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+/** Свой таймлапс: кадры с камеры по слоям → ролик MP4 в галерее (Видео/PechatC5). */
+final class Timelapse {
+    static final int FPS = 24;
+
+    private Timelapse() { }
+
+    static File newDir(Context c) {
+        File root = new File(c.getFilesDir(), "timelapse");
+        File[] old = root.listFiles();
+        if (old != null) for (File d : old) { File[] fs = d.listFiles(); if (fs != null) for (File f : fs) f.delete(); d.delete(); }
+        File d = new File(root, Long.toString(System.currentTimeMillis()));
+        d.mkdirs();
+        return d;
+    }
+
+    static void save(File dir, int index, byte[] jpeg) throws java.io.IOException {
+        try (OutputStream os = new FileOutputStream(new File(dir, String.format(java.util.Locale.ROOT, "%05d.jpg", index)))) { os.write(jpeg); }
+    }
+
+    /** Собрать ролик. Возвращает адрес видео в галерее или null, если кадров мало. */
+    static Uri build(Context ctx, File dir, String title) throws Exception {
+        File[] frames = dir.listFiles((d, n) -> n.endsWith(".jpg"));
+        if (frames == null || frames.length < 12) return null;
+        Arrays.sort(frames);
+        Bitmap first = BitmapFactory.decodeFile(frames[0].getPath());
+        if (first == null) return null;
+        int w = first.getWidth() / 16 * 16, h = first.getHeight() / 16 * 16;      // кодеру нужны «ровные» размеры
+        first.recycle();
+        if (w < 160 || h < 120) return null;
+
+        MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+        fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(3_000_000, w * h * 8));
+        fmt.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        MediaCodec enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        File out = new File(ctx.getCacheDir(), "timelapse.mp4");
+        MediaMuxer mux = null;
+        try {
+            enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            enc.start();
+            mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int[] px = new int[w * h];
+            int[] state = {-1, 0};                         // дорожка, запущен ли муксер
+            int total = frames.length + FPS * 2;           // последний кадр держим 2 секунды
+            Bitmap bm = null;
+            for (int i = 0; i <= total; i++) {
+                boolean eos = i == total;
+                if (!eos && i < frames.length) {
+                    Bitmap b = BitmapFactory.decodeFile(frames[i].getPath());
+                    if (b != null && b.getWidth() >= w && b.getHeight() >= h) { if (bm != null) bm.recycle(); bm = b; }
+                    else if (b != null) b.recycle();
+                    if (bm != null) bm.getPixels(px, 0, w, (bm.getWidth() - w) / 2, (bm.getHeight() - h) / 2, w, h);
+                }
+                int in;
+                long guard = System.currentTimeMillis();
+                while ((in = enc.dequeueInputBuffer(10000)) < 0) {
+                    drain(enc, mux, info, state, false);
+                    if (System.currentTimeMillis() - guard > 20000) throw new java.io.IOException("кодер видео не отвечает");
+                }
+                long pts = i * 1_000_000L / FPS;
+                if (eos) enc.queueInputBuffer(in, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                else {
+                    Image img = enc.getInputImage(in);
+                    if (img == null) throw new java.io.IOException("кодер видео не даёт кадр");
+                    fill(img, px, w, h);
+                    enc.queueInputBuffer(in, 0, w * h * 3 / 2, pts, 0);
+                }
+                drain(enc, mux, info, state, false);
+            }
+            if (bm != null) bm.recycle();
+            drain(enc, mux, info, state, true);
+            if (state[1] == 0) throw new java.io.IOException("видео не записалось");
+        } finally {
+            try { enc.stop(); } catch (Throwable ignored) { }
+            enc.release();
+            if (mux != null) { try { mux.stop(); } catch (Throwable ignored) { } mux.release(); }
+        }
+        return publish(ctx, out, title);
+    }
+
+    private static void drain(MediaCodec enc, MediaMuxer mux, MediaCodec.BufferInfo info, int[] state, boolean toEnd) throws java.io.IOException {
+        long guard = System.currentTimeMillis();
+        while (true) {
+            int o = enc.dequeueOutputBuffer(info, toEnd ? 10000 : 0);
+            if (o == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (!toEnd) return;
+                if (System.currentTimeMillis() - guard > 30000) throw new java.io.IOException("кодер видео завис");
+            } else if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (state[1] == 0) { state[0] = mux.addTrack(enc.getOutputFormat()); mux.start(); state[1] = 1; }
+            } else if (o >= 0) {
+                ByteBuffer buf = enc.getOutputBuffer(o);
+                if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) info.size = 0;
+                if (info.size > 0 && state[1] == 1 && buf != null) {
+                    buf.position(info.offset); buf.limit(info.offset + info.size);
+                    mux.writeSampleData(state[0], buf, info);
+                }
+                boolean end = (info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+                enc.releaseOutputBuffer(o, false);
+                if (end) return;
+            }
+        }
+    }
+
+    /** ARGB → YUV 4:2:0 в тот формат плоскостей, который дал кодер (шаги строк и пикселей у телефонов разные). */
+    private static void fill(Image img, int[] px, int w, int h) {
+        Image.Plane[] p = img.getPlanes();
+        ByteBuffer yb = p[0].getBuffer(), ub = p[1].getBuffer(), vb = p[2].getBuffer();
+        int ys = p[0].getRowStride(), us = p[1].getRowStride(), up = p[1].getPixelStride(), vs = p[2].getRowStride(), vp = p[2].getPixelStride();
+        byte[] row = new byte[w];
+        for (int y = 0; y < h; y++) {
+            int o = y * w;
+            for (int x = 0; x < w; x++) {
+                int c = px[o + x], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                row[x] = (byte) (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
+            }
+            yb.position(y * ys);
+            yb.put(row, 0, w);
+        }
+        for (int y = 0; y < h / 2; y++) {
+            for (int x = 0; x < w / 2; x++) {
+                int c = px[y * 2 * w + x * 2], r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+                ub.put(y * us + x * up, (byte) (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128));
+                vb.put(y * vs + x * vp, (byte) (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128));
+            }
+        }
+    }
+
+    private static Uri publish(Context ctx, File mp4, String title) throws Exception {
+        String name = "Печать " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm", java.util.Locale.ROOT).format(new java.util.Date())
+                + (title.isEmpty() ? "" : " " + title.replaceAll("[^A-Za-z0-9А-Яа-я._ -]", "_")) + ".mp4";
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+            v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+            v.put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/PechatC5");
+            v.put(MediaStore.Video.Media.IS_PENDING, 1);
+            Uri u = ctx.getContentResolver().insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
+            if (u == null) throw new java.io.IOException("галерея не приняла видео");
+            try (InputStream in = new FileInputStream(mp4); OutputStream os = ctx.getContentResolver().openOutputStream(u)) {
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) os.write(b, 0, n);
+            }
+            v.clear();
+            v.put(MediaStore.Video.Media.IS_PENDING, 0);
+            ctx.getContentResolver().update(u, v, null, null);
+            mp4.delete();
+            return u;
+        }
+        File dir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
+        File dst = new File(dir, name);
+        try (InputStream in = new FileInputStream(mp4); OutputStream os = new FileOutputStream(dst)) {
+            byte[] b = new byte[65536];
+            int n;
+            while ((n = in.read(b)) > 0) os.write(b, 0, n);
+        }
+        mp4.delete();
+        return Uri.fromFile(dst);
+    }
+}

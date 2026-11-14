@@ -40,6 +40,21 @@ class H(BaseHTTPRequestHandler):
             return self.reply({"code": 0, "message": "Success"})
         try: j = json.loads(raw)
         except Exception: return self.reply({"code": -1, "message": "bad json"})
+        if ep == "v1/messages":        # имитация Claude API: проверяем форму запроса
+            h = self.headers
+            if h.get("x-api-key") != "sk-test": return self.reply({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}, 401)
+            c = j["messages"][0]["content"]
+            ok = (h.get("anthropic-version") == "2026-10-21" and c[0]["type"] == "image" and c[0]["source"]["media_type"] == "image/jpeg"
+                  and len(c[0]["source"]["data"]) > 10 and j["output_config"]["format"]["type"] == "json_schema" and j["output_config"]["effort"] == "low"
+                  and "thinking" not in j and "temperature" not in j
+                  and ((j["model"] == "claude-opus-5-5" and j.get("fallbacks") == "default" and h.get("anthropic-beta") == "server-side-fallback-2026-07-01")
+                       or (j["model"] == "claude-haiku-5-5" and "fallbacks" not in j)))
+            if not ok: return self.reply({"type": "error", "error": {"type": "invalid_request_error", "message": "bad shape"}}, 400)
+            import base64
+            spag = b"SPAGHETTI" in base64.b64decode(c[0]["source"]["data"])
+            return self.reply({"id": "msg_1", "type": "message", "role": "assistant", "model": j["model"], "stop_reason": "end_turn",
+                               "content": [{"type": "thinking", "thinking": "", "signature": "x"},
+                                           {"type": "text", "text": json.dumps({"problem": spag, "confidence": 0.9 if spag else 0.1, "reason": "лапша на столе" if spag else "деталь на месте"})}]})
         if j.get("serialNumber") != SN or j.get("checkCode") != CODE: return self.reply({"code": "3", "message": "Unauthorized"})
         if ep == "detail": return self.reply({"code": 0, "message": "Success", "detail": detail()})
         if ep == "gcodeList":

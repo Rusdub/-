@@ -1,5 +1,7 @@
 import app.c5print.FfClient;
 import app.c5print.SliceInfo;
+import app.c5print.CameraHub;
+import app.c5print.AiWatch;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
@@ -8,6 +10,14 @@ import java.util.zip.*;
 public class ClientTest {
     static int fails = 0;
     static void check(String what, boolean ok) { System.out.println((ok ? "  ok   " : "  FAIL ") + what); if (!ok) fails++; }
+
+    static byte[] jpeg(int n, int seed) {          // «кадр»: маркеры начала и конца, внутри без 0xFF
+        byte[] b = new byte[n];
+        java.util.Random r = new java.util.Random(seed);
+        for (int i = 0; i < n; i++) b[i] = (byte) r.nextInt(200);
+        b[0] = (byte) 0xFF; b[1] = (byte) 0xD8; b[n - 2] = (byte) 0xFF; b[n - 1] = (byte) 0xD9;
+        return b;
+    }
 
     public static void main(String[] a) throws Exception {
         String host = "127.0.0.1:" + a[0];
@@ -73,6 +83,36 @@ public class ClientTest {
         c.job("cancel");  check("стоп", c.detail().optString("status").equals("cancel"));
         c.speed(60);      check("скорость 60%", c.detail().optInt("printSpeedAdjust") == 60);
         c.light(true);    check("свет", c.detail().optString("lightStatus").equals("open"));
+        // камера: поток MJPEG с Content-Length и без него, кадры режутся на границах чтения
+        byte[] f1 = jpeg(5000, 1), f2 = jpeg(70000, 2), f3 = jpeg(900, 3);
+        for (boolean withLen : new boolean[]{true, false}) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            for (byte[] fr : new byte[][]{f1, f2, f3}) {
+                bo.write(("--boundarydonotcross\r\nContent-Type: image/jpeg\r\n" + (withLen ? "Content-Length: " + fr.length + "\r\n" : "") + "X-Timestamp: 1.0\r\n\r\n").getBytes("ISO-8859-1"));
+                bo.write(fr); bo.write("\r\n".getBytes());
+            }
+            final java.util.List<byte[]> got = new java.util.ArrayList<>();
+            final byte[] all = bo.toByteArray();
+            InputStream dribble = new InputStream() {           // отдаём по 1000 байт, как сеть
+                int pos = 0;
+                @Override public int read() { return pos < all.length ? all[pos++] & 0xFF : -1; }
+                @Override public int read(byte[] b, int o, int l) { if (pos >= all.length) return -1; int n = Math.min(Math.min(l, 1000), all.length - pos); System.arraycopy(all, pos, b, o, n); pos += n; return n; }
+            };
+            try { CameraHub.parse(dribble, j -> { got.add(j); return got.size() < 3; }); } catch (IOException e) { }
+            check("камера: 3 кадра разобраны " + (withLen ? "по Content-Length" : "по маркерам"),
+                    got.size() == 3 && java.util.Arrays.equals(got.get(0), f1) && java.util.Arrays.equals(got.get(1), f2) && java.util.Arrays.equals(got.get(2), f3));
+        }
+        // слежение камерой: запрос к Claude API (имитация проверяет заголовки и форму тела)
+        AiWatch.BASE = "http://" + host;
+        AiWatch.Result r1 = AiWatch.check("sk-test", AiWatch.OPUS, f1, "40%, слой 200 из 496");
+        check("ИИ (Opus): нормальный кадр → брака нет: " + r1.reason, !r1.unknown && !r1.problem);
+        byte[] bad = java.util.Arrays.copyOf(f1, f1.length + 9);
+        System.arraycopy("SPAGHETTI".getBytes(), 0, bad, f1.length, 9);
+        AiWatch.Result r2 = AiWatch.check("sk-test", AiWatch.HAIKU, bad, "40%");
+        check("ИИ (Haiku): плохой кадр → брак, уверенность " + r2.confidence + ": " + r2.reason, r2.problem && r2.confidence >= 0.6);
+        try { AiWatch.check("sk-wrong", AiWatch.OPUS, f1, "x"); check("ИИ: неверный ключ → ошибка", false); }
+        catch (IOException e) { check("ИИ: неверный ключ → понятная ошибка", e.getMessage().contains("ключ")); }
+
         System.out.println(fails == 0 ? "ВСЕ ПРОВЕРКИ ПРОШЛИ" : "ОШИБОК: " + fails);
         System.exit(fails == 0 ? 0 : 1);
     }

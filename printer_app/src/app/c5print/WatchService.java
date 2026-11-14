@@ -27,7 +27,7 @@ public class WatchService extends Service {
     static final String ACT_PAUSE = "app.c5print.PAUSE", ACT_RESUME = "app.c5print.RESUME",
             ACT_STOP = "app.c5print.STOP", ACT_QUIT = "app.c5print.QUIT";
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
-    private static final int ID_WATCH = 1, ID_ALERT = 2;
+    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4;
     static volatile boolean running;
 
     private volatile Thread loop;
@@ -88,7 +88,7 @@ public class WatchService extends Service {
             try {
                 if (ACT_PAUSE.equals(act)) { prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).apply(); c.job("pause"); }
                 else if (ACT_RESUME.equals(act)) c.job("continue");
-                else if (ACT_STOP.equals(act)) { c.job("cancel"); nm.cancel(ID_ALERT); }
+                else if (ACT_STOP.equals(act)) { c.job("cancel"); nm.cancel(ID_ALERT); nm.cancel(ID_AI); }
             } catch (Throwable e) { alert("Команда не дошла до принтера", FfClient.explain(e), false); }
         }).start();
     }
@@ -120,6 +120,11 @@ public class WatchService extends Service {
         int lastLayer = -1;
         long lastLayerAt = 0;
         double layerSec = 0;          // сглаженное время слоя, приведённое к скорости 100 %
+        java.io.File tlDir = null;    // кадры таймлапса этой печати
+        int tlCount = 0, tlLayer = -1000;
+        long tlAt = 0, aiAt = 0, aiRecheckAt = 0, aiMutedUntil = 0;
+        boolean aiErrShown = false;
+        String camUrl = "";
         while (loop == Thread.currentThread()) {
             long sleep = 5000;
             try {
@@ -138,6 +143,8 @@ public class WatchService extends Service {
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
 
                 if (act) { wasPrinting = true; idleSince = now; }
+                String cu = d.optString("cameraStreamUrl", "");
+                camUrl = cu.isEmpty() ? "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream" : cu;
                 String err = d.optString("errorCode", "");
                 if ((!err.isEmpty() || s.equals("error")) && !err.equals(alertedError)) {
                     alertedError = err.isEmpty() ? "error" : err;
@@ -165,12 +172,61 @@ public class WatchService extends Service {
                         if (speed == 120 && layerSec > 40) want = 120;
                         if (want != speed) { try { client().speed(want); } catch (Throwable ignored) { } }
                     }
+
+                    // свой таймлапс: кадр раз в несколько слоёв, не чаще раза в 8 секунд, всего около 400 кадров
+                    int totalLayers = Math.max(1, d.optInt("targetPrintLayer", 1));
+                    if (prefs.getBoolean("lapse2", true)) {
+                        int step = Math.max(1, (int) Math.ceil(totalLayers / 400.0));
+                        if (layer - tlLayer >= step && now - tlAt >= 8000) {
+                            byte[] jpg = CameraHub.grab(camUrl, 6000);
+                            if (jpg != null) {
+                                if (tlDir == null) { tlDir = Timelapse.newDir(this); tlCount = 0; }
+                                try { Timelapse.save(tlDir, tlCount++, jpg); tlLayer = layer; tlAt = now; } catch (Throwable ignored) { }
+                            } else tlAt = now - 4000;
+                        }
+                    }
+
+                    // слежение камерой: кадр на проверку нейросети; тревога только после двух подряд «брак»
+                    String key = prefs.getString("aiKey", "");
+                    if (prefs.getBoolean("aiOn", false) && !key.isEmpty() && layer > 5 && now > aiMutedUntil) {
+                        long every = Math.max(1, prefs.getInt("aiMin", 5)) * 60000L;
+                        boolean recheck = aiRecheckAt > 0 && now >= aiRecheckAt;
+                        if (recheck || (aiRecheckAt == 0 && now - aiAt >= every)) {
+                            aiAt = now;
+                            byte[] jpg = CameraHub.grab(camUrl, 6000);
+                            if (jpg != null) try {
+                                AiWatch.Result r = AiWatch.check(key, prefs.getString("aiModel", AiWatch.OPUS), jpg,
+                                        String.format(Locale.ROOT, "%.0f%%, слой %d из %d, файл %s", p * 100, layer, totalLayers, file));
+                                aiErrShown = false;
+                                boolean bad = !r.unknown && r.problem && r.confidence >= 0.6;
+                                if (bad && !recheck) aiRecheckAt = now + 45000;             // перепроверим свежим кадром
+                                else if (bad) {
+                                    aiRecheckAt = 0; aiMutedUntil = now + 15 * 60000L;
+                                    if (prefs.getBoolean("aiPause", false)) {
+                                        prefs.edit().putLong("pauseAsked", now).apply();
+                                        try { client().job("pause"); } catch (Throwable ignored) { }
+                                    }
+                                    note(ID_AI, "Похоже на брак печати", r.reason + (prefs.getBoolean("aiPause", false) ? " Печать поставлена на паузу." : " Посмотрите камеру."), true);
+                                } else aiRecheckAt = 0;
+                            } catch (Throwable e) {
+                                aiRecheckAt = 0;
+                                if (!aiErrShown) { aiErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
+                            }
+                        }
+                    }
                 } else if (!act) { lastLayer = -1; layerSec = 0; }
 
                 if (!act && wasPrinting) {
                     boolean ok = s.equals("completed") || s.equals("ready");
                     alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
                             (file.isEmpty() ? "" : "«" + file + "». ") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : ""), false);
+                    if (tlDir != null && tlCount >= 12) {
+                        nm.notify(ID_WATCH, watchNote("Собираю таймлапс…", tlCount + " кадров", 0, false, false));
+                        try {
+                            android.net.Uri u = Timelapse.build(this, tlDir, file.replaceAll("\\.gcode(\\.3mf)?$", ""));
+                            if (u != null) lapseNote(u, tlCount);
+                        } catch (Throwable e) { note(ID_LAPSE, "Таймлапс не собрался", String.valueOf(e.getMessage()), false); }
+                    }
                     shutdown();
                     return;
                 }
@@ -226,8 +282,17 @@ public class WatchService extends Service {
         return b.build();
     }
 
+    private void alert(String title, String text, boolean withStop) { note(ID_ALERT, title, text, withStop); }
+
+    private void lapseNote(android.net.Uri video, int frames) {
+        Intent v = new Intent(Intent.ACTION_VIEW).setDataAndType(video, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(this, 30, v, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+        nm.notify(ID_LAPSE, builder(CH_ALERT).setSmallIcon(android.R.drawable.ic_menu_slideshow).setContentTitle("Таймлапс готов")
+                .setContentText(frames + " кадров · лежит в галерее, папка PechatC5. Нажмите, чтобы посмотреть.").setAutoCancel(true).setContentIntent(pi).build());
+    }
+
     /** Громкое уведомление; при идущей печати — с кнопками «Пауза» и «Остановить печать». */
-    private void alert(String title, String text, boolean withStop) {
+    private void note(int id, String title, String text, boolean withStop) {
         Notification.Builder b = builder(CH_ALERT).setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
                 .setAutoCancel(true).setContentIntent(app(false, 12));
@@ -236,6 +301,6 @@ public class WatchService extends Service {
             b.addAction(new Notification.Action.Builder(null, "Остановить печать", svc(ACT_STOP, 23)).build());
             b.addAction(new Notification.Action.Builder(null, "Открыть", app(false, 13)).build());
         }
-        nm.notify(ID_ALERT, b.build());
+        nm.notify(id, b.build());
     }
 }
