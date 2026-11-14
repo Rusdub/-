@@ -50,7 +50,7 @@ import java.util.concurrent.Executors;
 
 /** Один экран: состояние принтера, управление печатью, камера, отправка нарезанного файла. */
 public class MainActivity extends Activity {
-    private static final int PICK = 1;
+    private static final int PICK = 1, CATALOG = 3;
     private static final int BG = 0xFF14161A, CARD = 0xFF1F2329, FG = 0xFFE8EAED, DIM = 0xFF9AA0A6,
             ACCENT = 0xFF4C8DFF, OK = 0xFF46B36A, WARN = 0xFFE0A030, BAD = 0xFFE05252;
 
@@ -89,7 +89,12 @@ public class MainActivity extends Activity {
         Uri u = null;
         if (Intent.ACTION_VIEW.equals(i.getAction())) u = i.getData();
         else if (Intent.ACTION_SEND.equals(i.getAction())) u = i.getParcelableExtra(Intent.EXTRA_STREAM);
-        if (u != null) { i.setAction(null); prepare(u); }
+        if (u != null) {
+            i.setAction(null);
+            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip"))          // пакет каталога
+                CatalogActivity.doImport(this, u, () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+            else prepare(u);
+        }
     }
 
     @Override protected void onResume() { super.onResume(); resumed = true; poll(); }
@@ -155,7 +160,7 @@ public class MainActivity extends Activity {
     private final Button[] bMode = new Button[4];
     private TextView tvPct, tvSpeedHint, tvDot;
     private LinearLayout speedCard, camHolder;
-    private Button bWatch, bSharp, bLapse, bAi;
+    private Button bWatch, bSharp, bLapse, bAi, bCatalog;
 
     private void buildUi() {
         getWindow().setStatusBarColor(BG);
@@ -237,6 +242,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.setMargins(0, 0, 0, px(12));
         root.addView(bSend, sp);
+        bCatalog = button("Каталог моделей", 0xFF2F6E4F);
+        bCatalog.setTextSize(16);
+        bCatalog.setMinHeight(px(54)); bCatalog.setMinimumHeight(px(54));
+        bCatalog.setOnClickListener(v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.setMargins(0, 0, 0, px(12));
+        root.addView(bCatalog, cp);
 
         // --- скорость (видна только во время печати)
         speedCard = card("Режим печати");
@@ -489,6 +501,7 @@ public class MainActivity extends Activity {
         bPause.setVisibility(printing ? View.VISIBLE : View.GONE);
         bStop.setVisibility(printing ? View.VISIBLE : View.GONE);
         bSend.setVisibility(printing ? View.GONE : View.VISIBLE);
+        bCatalog.setVisibility(printing ? View.GONE : View.VISIBLE);
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
         if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); speedCard.setVisibility(View.GONE); return; }
         if (d == null) return;
@@ -743,7 +756,16 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int rq, int rc, Intent data) {
         super.onActivityResult(rq, rc, data);
-        if (rq == PICK && rc == RESULT_OK && data != null && data.getData() != null) prepare(data.getData());
+        if (rq == PICK && rc == RESULT_OK && data != null && data.getData() != null) {
+            Uri u = data.getData();
+            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) CatalogActivity.doImport(this, u, null);
+            else prepare(u);
+        }
+        if (rq == CATALOG && rc == RESULT_OK && data != null) {
+            File f = new File(data.getStringExtra(CatalogActivity.EXTRA_FILE));
+            String name = data.getStringExtra(CatalogActivity.EXTRA_NAME);
+            printDialog(f, name, SliceInfo.read(f, name), null);
+        }
     }
 
     private String displayName(Uri u) {

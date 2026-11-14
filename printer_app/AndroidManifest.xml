@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print"
-    android:versionCode="3" android:versionName="1.2">
+    android:versionCode="4" android:versionName="1.3">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -27,8 +27,10 @@
                 <data android:scheme="content" android:mimeType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />
                 <data android:scheme="content" android:mimeType="model/3mf" />
                 <data android:scheme="content" android:mimeType="text/x.gcode" />
+                <data android:scheme="content" android:mimeType="application/zip" />
             </intent-filter>
         </activity>
+        <activity android:name=".CatalogActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name=".WatchService" android:exported="false" />
     </application>
 </manifest>
