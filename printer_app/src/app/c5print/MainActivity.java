@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -162,95 +163,115 @@ public class MainActivity extends Activity {
     private LinearLayout speedCard, camHolder;
     private Button bWatch, bSharp, bLapse, bAi, bCatalog;
 
+    // ------------------------------------------------------------------ новый экран: 4 вкладки
+    private final LinearLayout[] pages = new LinearLayout[4];
+    private final ScrollView[] scrolls = new ScrollView[4];
+    private final TextView[] tabs = new TextView[4];
+    private RingView ring;
+    private TextView tvChip, tvTempsMini, tvPlans, tvBridge, tvAiLast;
+    private LinearLayout heatRows, nozzleSel, plansBox;
+    private final int[] heatTarget = {-1, -1, -1, -1, -1, -1};   // сопла 1–4, стол, камера: что выставить (−1 — не трогать)
+    private int heatNozzle = 0;
+    private Button bBridge, bRef;
+
+    private LinearLayout page(int k) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(14), px(8), px(14), px(24));
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.addView(l);
+        pages[k] = l; scrolls[k] = sv;
+        return l;
+    }
+
+    private TextView title(String t, String sub) {
+        TextView v = text(t, 26, FG, true);
+        v.setPadding(px(4), px(10), 0, sub == null ? px(12) : 0);
+        return v;
+    }
+
+    private Button big(String label, String sub, int color, View.OnClickListener l) {
+        Button b = button(label + (sub == null ? "" : "\n" + sub), color);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(px(18), px(12), px(18), px(12));
+        b.setTextSize(16);
+        b.setLineSpacing(px(2), 1f);
+        b.setMinHeight(px(64)); b.setMinimumHeight(px(64));
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, px(10));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void showTab(int k) {
+        for (int i = 0; i < 4; i++) {
+            scrolls[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
+            tabs[i].setTextColor(i == k ? Color.WHITE : DIM);
+            tabs[i].setBackground(i == k ? shape(0xFF2A3446, 16) : null);
+        }
+        prefs.edit().putInt("tab", k).apply();
+        if (k == 1) renderPlans();
+        if (k == 3) renderMore();
+    }
+
     private void buildUi() {
         getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(BG);
-        sv.setFillViewport(true);
-        sv.setFitsSystemWindows(true);
+        getWindow().setNavigationBarColor(0xFF101216);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(px(14), px(10), px(14), px(28));
-        sv.addView(root);
+        root.setBackgroundColor(BG);
+        root.setFitsSystemWindows(true);
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        // ===== вкладка «Принтер»
+        LinearLayout home = page(0);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout hl = new LinearLayout(this);
         hl.setOrientation(LinearLayout.VERTICAL);
-        hl.addView(text("Creator 5 Pro", 24, FG, true));
+        hl.addView(text("Creator 5 Pro", 26, FG, true));
         tvSub = text("", 12.5f, DIM, false);
         hl.addView(tvSub);
         head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
-        Button set = button("Настройки", 0xFF262B33);
-        set.setTextSize(13.5f);
-        set.setMinHeight(px(40)); set.setMinimumHeight(px(40));
-        set.setOnClickListener(v -> settings());
-        head.addView(set);
+        tvChip = text("…", 13, FG, true);
+        tvChip.setPadding(px(12), px(6), px(12), px(6));
+        tvChip.setBackground(shape(0xFF262B33, 14));
+        head.addView(tvChip);
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.setMargins(px(4), px(4), 0, px(14));
-        root.addView(head, hp);
+        hp.setMargins(px(4), px(10), 0, px(12));
+        home.addView(head, hp);
 
-        // --- состояние
-        LinearLayout st = card(null);
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout tl = new LinearLayout(this);
-        tl.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout sr = new LinearLayout(this);
-        sr.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hero = card(null);
+        ring = new RingView(this);
+        hero.addView(ring, new LinearLayout.LayoutParams(-1, -2));
         tvDot = new TextView(this);
-        tvDot.setBackground(shape(DIM, 6));
-        LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(11), px(11));
-        dl.setMargins(0, px(2), px(9), 0);
-        sr.addView(tvDot, dl);
         tvState = text("Подключение…", 21, FG, true);
-        sr.addView(tvState);
-        tl.addView(sr);
+        tvState.setGravity(Gravity.CENTER);
+        tvState.setPadding(0, px(6), 0, 0);
+        hero.addView(tvState);
         tvFile = text("", 13.5f, DIM, false);
-        tvFile.setPadding(0, px(3), 0, 0);
-        tl.addView(tvFile);
-        top.addView(tl, new LinearLayout.LayoutParams(0, -2, 1));
-        tvPct = text("", 38, FG, true);
-        top.addView(tvPct);
-        st.addView(top);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(shape(ACCENT, 6), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(0xFF2C323B, 6), fill});
-        ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
-        bar.setProgressDrawable(ld);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(10));
-        bp.setMargins(0, px(14), 0, px(10));
-        st.addView(bar, bp);
-        tvProg = text("", 14.5f, FG, false);
+        tvFile.setGravity(Gravity.CENTER);
+        hero.addView(tvFile);
+        tvProg = text("", 14, FG, false);
+        tvProg.setGravity(Gravity.CENTER);
         tvProg.setLineSpacing(px(3), 1f);
+        tvProg.setPadding(0, px(6), 0, 0);
+        hero.addView(tvProg);
         tvErr = text("", 14, BAD, false);
         tvErr.setVisibility(View.GONE);
-        st.addView(tvProg); st.addView(tvErr);
+        hero.addView(tvErr);
+        tvPct = new TextView(this);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bPause = button("Пауза", 0xFF333A46);
         bStop = button("Стоп", 0xFFC64545);
         bPause.setOnClickListener(v -> pauseResume());
         bStop.setOnClickListener(v -> confirmStop());
-        st.addView(row(bPause, bStop));
-        root.addView(st);
+        hero.addView(row(bPause, bStop));
+        home.addView(hero);
 
-        bSend = button("Выбрать файл и напечатать", ACCENT);
-        bSend.setTextSize(17);
-        bSend.setMinHeight(px(60)); bSend.setMinimumHeight(px(60));
-        bSend.setOnClickListener(v -> pick());
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.setMargins(0, 0, 0, px(12));
-        root.addView(bSend, sp);
-        bCatalog = button("Каталог моделей", 0xFF2F6E4F);
-        bCatalog.setTextSize(16);
-        bCatalog.setMinHeight(px(54)); bCatalog.setMinimumHeight(px(54));
-        bCatalog.setOnClickListener(v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
-        cp.setMargins(0, 0, 0, px(12));
-        root.addView(bCatalog, cp);
-
-        // --- скорость (видна только во время печати)
         speedCard = card("Режим печати");
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(shape(0xFF14171C, 14));
@@ -269,11 +290,12 @@ public class MainActivity extends Activity {
         tvSpeedHint = text("", 13, DIM, false);
         tvSpeedHint.setPadding(0, px(10), 0, 0);
         speedCard.addView(tvSpeedHint);
+        tvAiLast = text("", 12.5f, 0xFF8AB4F8, false);
+        speedCard.addView(tvAiLast);
         speedCard.setVisibility(View.GONE);
-        root.addView(speedCard);
+        home.addView(speedCard);
 
-        // --- камера и слежение
-        LinearLayout cc = card("Камера и слежение");
+        LinearLayout cc = card("Камера");
         camHolder = new LinearLayout(this);
         camHolder.setBackground(shape(0xFF0E1013, 14));
         camHolder.setClipToOutline(true);
@@ -282,50 +304,369 @@ public class MainActivity extends Activity {
         camHolder.addView(cam, new LinearLayout.LayoutParams(-1, -2));
         camHolder.setVisibility(View.GONE);
         cc.addView(camHolder, new LinearLayout.LayoutParams(-1, -2));
-        bCam = button("Показать камеру", 0xFF333A46);
+        bCam = button("Показать", 0xFF333A46);
         bLight = button("Свет", 0xFF333A46);
+        bSharp = button("", 0xFF333A46);
         bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
         bLight.setOnClickListener(v -> toggleLight());
-        cc.addView(row(bCam, bLight));
-        bSharp = button("", 0xFF333A46);
         bSharp.setOnClickListener(v -> { prefs.edit().putBoolean("sharp", !prefs.getBoolean("sharp", true)).apply(); applySharp(); });
-        bLapse = button("", 0xFF333A46);
-        bLapse.setOnClickListener(v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
-        cc.addView(row(bSharp, bLapse));
-        bWatch = button("", 0xFF333A46);
-        bWatch.setOnClickListener(v -> toggleWatch());
-        cc.addView(row(bWatch));
-        bAi = button("", 0xFF333A46);
-        bAi.setOnClickListener(v -> aiSettings());
-        cc.addView(row(bAi));
-        TextView wh = text("Слежение работает в фоне: прогресс и кнопки в шторке, уведомления при ошибке, остановке и по окончании. Таймлапс снимается, пока слежение включено, и после печати появляется в галерее.", 12.5f, DIM, false);
-        wh.setPadding(0, px(10), 0, 0);
-        cc.addView(wh);
-        root.addView(cc);
+        cc.addView(row(bCam, bLight, bSharp));
+        home.addView(cc);
 
-        LinearLayout sc = card("Катушки в слотах");
+        LinearLayout sc = card("Катушки");
         slotsRow = new LinearLayout(this);
         slotsRow.setOrientation(LinearLayout.HORIZONTAL);
         sc.addView(slotsRow);
-        root.addView(sc);
+        tvTempsMini = text("", 13.5f, DIM, false);
+        tvTempsMini.setPadding(0, px(10), 0, 0);
+        sc.addView(tvTempsMini);
+        home.addView(sc);
+        tvTemps = new TextView(this);
 
-        LinearLayout tc = card("Температуры");
-        tvTemps = text("—", 15, FG, false);
-        tvTemps.setLineSpacing(px(4), 1f);
-        tc.addView(tvTemps);
-        root.addView(tc);
+        // ===== вкладка «Печать»
+        LinearLayout pr = page(1);
+        pr.addView(title("Печать", null));
+        bSend = big("📂  Файл с телефона", "нарезанный .gcode или .gcode.3mf", ACCENT, v -> pick());
+        bCatalog = big("🗂  Каталог моделей", "свои модели и бесплатные с Printables", 0xFF2F6E4F, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+        bFiles = big("🖨  Файлы на принтере", "запустить ещё раз то, что уже загружено", 0xFF333A46, v -> storedFiles());
+        Button bPlan = big("⏰  Запланировать печать", "как будильник: за 5 минут предупредит, проверит стол камерой", 0xFF6B4BD6, v -> planSource());
+        pr.addView(bSend); pr.addView(bCatalog); pr.addView(bFiles); pr.addView(bPlan);
+        LinearLayout pc = card("Запланировано");
+        plansBox = new LinearLayout(this);
+        plansBox.setOrientation(LinearLayout.VERTICAL);
+        pc.addView(plansBox);
+        tvPlans = text("", 12.5f, DIM, false);
+        tvPlans.setPadding(0, px(8), 0, 0);
+        pc.addView(tvPlans);
+        pr.addView(pc);
 
-        bFiles = button("Файлы на принтере", 0xFF262B33);
-        bFiles.setOnClickListener(v -> storedFiles());
-        root.addView(bFiles, new LinearLayout.LayoutParams(-1, -2));
-        TextView foot = text("Телефон и принтер должны быть в одной сети Wi-Fi.", 12, DIM, false);
-        foot.setPadding(px(4), px(14), 0, 0);
-        root.addView(foot);
-        setContentView(sv);
+        // ===== вкладка «Нагрев»
+        LinearLayout ht = page(2);
+        ht.addView(title("Нагрев", null));
+        LinearLayout mc = card("Нагреть под материал");
+        nozzleSel = new LinearLayout(this);
+        mc.addView(text("Какое сопло греть:", 13, DIM, false));
+        mc.addView(nozzleSel);
+        LinearLayout m1 = new LinearLayout(this), m2 = new LinearLayout(this);
+        for (int k = 0; k < Materials.NAMES.length; k++) {
+            final int mk = k;
+            Button b = button(Materials.NAMES[k] + "\n" + Materials.NOZZLE[k] + "° / " + Materials.BED[k] + "°", 0xFF3A2E2A);
+            b.setTextSize(13.5f);
+            b.setOnClickListener(v -> preheat(mk));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(k % 3 == 0 ? 0 : px(8), px(8), 0, 0);
+            (k < 3 ? m1 : m2).addView(b, lp);
+        }
+        mc.addView(m1); mc.addView(m2);
+        Button cool = button("❄  Остудить всё", 0xFF1F4E6B);
+        cool.setOnClickListener(v -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
+        mc.addView(row(cool));
+        ht.addView(mc);
+        LinearLayout man = card("Вручную");
+        heatRows = new LinearLayout(this);
+        heatRows.setOrientation(LinearLayout.VERTICAL);
+        man.addView(heatRows);
+        Button apply = button("Применить", ACCENT);
+        apply.setOnClickListener(v -> applyHeat());
+        man.addView(row(apply));
+        ht.addView(man);
+
+        // ===== вкладка «Ещё»
+        LinearLayout more = page(3);
+        more.addView(title("Ещё", null));
+        more.addView(big("🔌  Подключение к принтеру", "IP, серийный номер, код доступа", 0xFF333A46, v -> settings()));
+        bBridge = big("🌍  Удалённое управление (Telegram)", "", 0xFF1F5F8B, v -> bridgeSettings());
+        more.addView(bBridge);
+        bAi = big("", null, 0xFF333A46, v -> aiSettings());
+        more.addView(bAi);
+        bWatch = big("", null, 0xFF333A46, v -> toggleWatch());
+        more.addView(bWatch);
+        bLapse = big("", null, 0xFF333A46, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
+        more.addView(bLapse);
+        bRef = big("📸  Запомнить пустой стол", "эталон для проверки стола без нейросети", 0xFF333A46, v -> rememberBed());
+        more.addView(bRef);
+        tvBridge = text("", 12.5f, DIM, false);
+        more.addView(tvBridge);
+
+        for (ScrollView sv : scrolls) content.addView(sv, new android.widget.FrameLayout.LayoutParams(-1, -1));
+
+        // нижняя панель вкладок
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackgroundColor(0xFF101216);
+        nav.setPadding(px(8), px(6), px(8), px(8));
+        String[] labels = {"◉\nПринтер", "▶\nПечать", "♨\nНагрев", "⋯\nЕщё"};
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            TextView t = text(labels[i], 12.5f, DIM, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, px(6), 0, px(6));
+            t.setOnClickListener(v -> showTab(k));
+            tabs[i] = t;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(px(4), 0, px(4), 0);
+            nav.addView(t, lp);
+        }
+        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+        setContentView(root);
+        showTab(prefs.getInt("tab", 0));
         renderWatch();
         renderExtras();
         applySharp();
         render(null, null);
+    }
+
+    // ------------------------------------------------------------------ нагрев
+    private void preheat(int k) {
+        int[] n = {-200, -200, -200, -200};
+        n[heatNozzle] = Materials.NOZZLE[k];
+        send(c -> c.temperature(n, Materials.BED[k], -200),
+                "Грею под " + Materials.NAMES[k] + ": сопло " + (heatNozzle + 1) + " → " + Materials.NOZZLE[k] + "°, стол → " + Materials.BED[k] + "°");
+    }
+
+    private void applyHeat() {
+        int[] n = new int[4];
+        for (int i = 0; i < 4; i++) n[i] = heatTarget[i] < 0 ? -200 : heatTarget[i];
+        int bed = heatTarget[4] < 0 ? -200 : heatTarget[4], ch = heatTarget[5] < 0 ? -200 : heatTarget[5];
+        java.util.Arrays.fill(heatTarget, -1);
+        send(c -> c.temperature(n, bed, ch), "Температуры отправлены");
+    }
+
+    private void renderHeat(JSONObject d) {
+        if (heatRows == null || d == null) return;
+        heatRows.removeAllViews();
+        JSONArray nt = d.optJSONArray("nozzleTemps"), ntt = d.optJSONArray("nozzleTargetTemps");
+        List<Slot> sl = slots(d);
+        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Камера"};
+        int[] max = {300, 300, 300, 300, 110, 60};
+        for (int i = 0; i < 6; i++) {
+            final int k = i;
+            double cur = i < 4 ? (nt == null ? 0 : nt.optDouble(i)) : i == 4 ? d.optDouble("platTemp") : d.optDouble("chamberTemp");
+            int tgt = i < 4 ? (ntt == null ? 0 : (int) Math.round(ntt.optDouble(i))) : i == 4 ? (int) Math.round(d.optDouble("platTargetTemp")) : (int) Math.round(d.optDouble("chamberTargetTemp"));
+            int show = heatTarget[i] >= 0 ? heatTarget[i] : tgt;
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, px(6), 0, px(6));
+            String label = names[i];
+            if (i < 4) for (Slot s0 : sl) if (s0.id == i + 1 && s0.has) label += " · " + s0.material;
+            LinearLayout lv = new LinearLayout(this);
+            lv.setOrientation(LinearLayout.VERTICAL);
+            lv.addView(text(label, 14.5f, FG, true));
+            lv.addView(text(Math.round(cur) + "° сейчас", 12.5f, cur > 50 ? 0xFFFFB067 : DIM, false));
+            r.addView(lv, new LinearLayout.LayoutParams(0, -2, 1));
+            Button minus = button("−", 0xFF2A2F38), plus = button("+", 0xFF2A2F38);
+            minus.setMinWidth(px(46)); minus.setMinimumWidth(px(46)); plus.setMinWidth(px(46)); plus.setMinimumWidth(px(46));
+            TextView val = text((show > 0 ? show + "°" : "выкл"), 16, heatTarget[i] >= 0 ? 0xFF8AB4F8 : FG, true);
+            val.setGravity(Gravity.CENTER);
+            val.setMinWidth(px(64));
+            minus.setOnClickListener(v -> { heatTarget[k] = Math.max(0, (heatTarget[k] >= 0 ? heatTarget[k] : show) - 5); renderHeat(last); });
+            plus.setOnClickListener(v -> { heatTarget[k] = Math.min(max[k], Math.max(heatTarget[k] >= 0 ? heatTarget[k] : show, k < 4 ? 170 : k == 4 ? 40 : 30) + (show > 0 || heatTarget[k] >= 0 ? 5 : 0)); renderHeat(last); });
+            r.addView(minus); r.addView(val); r.addView(plus);
+            heatRows.addView(r);
+        }
+        nozzleSel.removeAllViews();
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            String mat = "";
+            for (Slot s0 : sl) if (s0.id == i + 1 && s0.has) mat = s0.material;
+            TextView t = text((i + 1) + (mat.isEmpty() ? "" : " · " + mat), 13.5f, heatNozzle == i ? Color.WHITE : FG, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(px(6), px(8), px(6), px(8));
+            t.setBackground(shape(heatNozzle == i ? ACCENT : 0xFF2A2F38, 12));
+            t.setOnClickListener(v -> { heatNozzle = k; renderHeat(last); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMargins(i == 0 ? 0 : px(6), px(6), 0, 0);
+            nozzleSel.addView(t, lp);
+        }
+    }
+
+    // ------------------------------------------------------------------ планы
+    private static final int PICK_PLAN = 5, CATALOG_PLAN = 6;
+
+    private void planSource() {
+        new AlertDialog.Builder(this).setTitle("Что напечатать по плану?")
+                .setItems(new String[]{"Файл с телефона", "Из каталога", "Файл на принтере"}, (d, w) -> {
+                    if (w == 0) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                        startActivityForResult(i, PICK_PLAN);
+                    } else if (w == 1) startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG_PLAN);
+                    else planStored();
+                }).show();
+    }
+
+    private void planStored() {
+        final FfClient c = client();
+        net.execute(() -> {
+            try {
+                JSONArray names = c.gcodeList().optJSONArray("gcodeList");
+                final List<String> ns = new ArrayList<>();
+                if (names != null) for (int i = 0; i < names.length(); i++) {
+                    Object o = names.opt(i);
+                    ns.add(o instanceof JSONObject ? ((JSONObject) o).optString("gcodeFileName", "") : String.valueOf(o));
+                }
+                ui.post(() -> new AlertDialog.Builder(this).setTitle("Файл на принтере")
+                        .setItems(ns.toArray(new String[0]), (d, w) -> planWhen(ns.get(w), null, ns.get(w))).show());
+            } catch (Throwable e) { ui.post(() -> toast(FfClient.explain(e))); }
+        });
+    }
+
+    /** Файл для плана копируется к себе, чтобы он был на месте и через сутки. */
+    private void planFromFile(File src, String name) {
+        File dir = new File(getFilesDir(), "plans");
+        dir.mkdirs();
+        File dst = new File(dir, System.currentTimeMillis() + "_" + SliceInfo.safeName(name));
+        work.execute(() -> {
+            try (InputStream in = new FileInputStream(src); OutputStream os = new FileOutputStream(dst)) {
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                ui.post(() -> planWhen(name, dst, null));
+            } catch (Throwable e) { ui.post(() -> toast("Не удалось подготовить файл: " + e.getMessage())); }
+        });
+    }
+
+    private void planWhen(String name, File file, String stored) {
+        final String[] opts = {"Через 30 минут", "Через 1 час", "Через 2 часа", "Через 4 часа", "Завтра в 8:00", "Выбрать время…"};
+        new AlertDialog.Builder(this).setTitle("Когда печатать «" + name + "»?").setItems(opts, (d, w) -> {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            if (w <= 3) { cal.add(java.util.Calendar.MINUTE, new int[]{30, 60, 120, 240}[w]); planOptions(name, file, stored, cal.getTimeInMillis()); }
+            else if (w == 4) {
+                cal.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 8); cal.set(java.util.Calendar.MINUTE, 0); cal.set(java.util.Calendar.SECOND, 0);
+                planOptions(name, file, stored, cal.getTimeInMillis());
+            } else new android.app.TimePickerDialog(this, (tp, h, m) -> {
+                java.util.Calendar c2 = java.util.Calendar.getInstance();
+                c2.set(java.util.Calendar.HOUR_OF_DAY, h); c2.set(java.util.Calendar.MINUTE, m); c2.set(java.util.Calendar.SECOND, 0);
+                if (c2.getTimeInMillis() < System.currentTimeMillis() + 60000) c2.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                planOptions(name, file, stored, c2.getTimeInMillis());
+            }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), true).show();
+        }).show();
+    }
+
+    private void planOptions(String name, File file, String stored, long at) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text(String.format(Locale.ROOT, "Начало: %td.%<tm в %<tH:%<tM. За 5 минут придёт напоминание с кнопкой «Отменить».", at), 14, 0xFF202124, false));
+        final CheckBox lev = new CheckBox(this), beside = new CheckBox(this);
+        lev.setText("Выровнять стол перед печатью");
+        lev.setChecked(prefs.getBoolean("lev", true));
+        beside.setText("Если стол занят — печатать рядом с предметом, если влезает (нужен ключ нейросети; выравнивание тогда отключится)");
+        beside.setChecked(false);
+        beside.setEnabled(file != null && !prefs.getString("aiKey", "").isEmpty());
+        l.addView(lev); l.addView(beside);
+        TextView hint = text(prefs.getString("aiKey", "").isEmpty()
+                ? (prefs.getString("bedRef", "").isEmpty() ? "Внимание: нет ключа нейросети и снимка пустого стола — без проверки стола печать не начнётся. Ещё → «Запомнить пустой стол»."
+                : "Стол будет проверен по снимку пустого стола.") : "Стол проверит нейросеть по кадру камеры.", 12.5f, 0xFF5F6368, false);
+        l.addView(hint);
+        new AlertDialog.Builder(this).setTitle("Запланировать").setView(l)
+                .setPositiveButton("Запланировать", (d, w) -> {
+                    if (Build.VERSION.SDK_INT >= 31 && !((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).canScheduleExactAlarms())
+                        toast("Разрешите приложению точные будильники — иначе печать может начаться с опозданием до 10 минут.");
+                    Plans.add(this, at, name, file == null ? "" : file.getPath(), stored, lev.isChecked(), beside.isChecked() && beside.isEnabled());
+                    renderPlans();
+                    toast("Запланировано");
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    private void renderPlans() {
+        if (plansBox == null) return;
+        plansBox.removeAllViews();
+        List<JSONObject> l = Plans.list(this);
+        for (JSONObject p : l) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, px(6), 0, px(6));
+            LinearLayout lv = new LinearLayout(this);
+            lv.setOrientation(LinearLayout.VERTICAL);
+            lv.addView(text(String.format(Locale.ROOT, "%td.%<tm  %<tH:%<tM", p.optLong("at")), 16, FG, true));
+            lv.addView(text(p.optString("name"), 13, DIM, false));
+            r.addView(lv, new LinearLayout.LayoutParams(0, -2, 1));
+            Button del = button("Отменить", 0xFF4A2A2A);
+            del.setOnClickListener(v -> { Plans.remove(this, p.optString("id")); renderPlans(); });
+            r.addView(del);
+            plansBox.addView(r);
+        }
+        tvPlans.setText(l.isEmpty() ? "Планов нет." : "План выполняет устройство, которое в это время дома в одной сети с принтером"
+                + (prefs.getBoolean("bridge", false) ? " (это устройство — мост)." : "."));
+    }
+
+    // ------------------------------------------------------------------ снимок пустого стола
+    private void rememberBed() {
+        String url = last == null ? "" : last.optString("cameraStreamUrl", "");
+        if (url.isEmpty()) url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
+        final String u = url;
+        work.execute(() -> {
+            byte[] j = CameraHub.grab(u, 8000);
+            int[] g = j == null ? null : PlanService.gray(j);
+            ui.post(() -> {
+                if (g == null) { toast("Камера не дала кадр"); return; }
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < g.length; i++) { if (i > 0) sb.append(','); sb.append(g[i]); }
+                prefs.edit().putString("bedRef", sb.toString()).apply();
+                toast("Снимок пустого стола сохранён. Стол на снимке должен быть пустым и в нижнем положении, как после печати.");
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ мост (Telegram)
+    private void renderMore() {
+        if (bBridge == null) return;
+        boolean on = prefs.getBoolean("bridge", false);
+        boolean paired = prefs.getLong("tgChat", 0) != 0;
+        bBridge.setText("🌍  Удалённое управление (Telegram)\n" + (on ? (paired ? "мост работает, чат привязан" : "мост включён, ждёт привязки") :
+                paired ? "уведомления в Telegram включены" : "выключено"));
+        tvBridge.setText(BridgeService.lastError.isEmpty() ? "" : "Мост: " + BridgeService.lastError);
+    }
+
+    private void bridgeSettings() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text("Принтер виден только из домашней сети. Чтобы управлять им из любого места, дома должно остаться устройство-мост: старый Android-телефон или планшет на зарядке в Wi-Fi с этим приложением. Мост связывается с вашим Telegram-ботом — им вы и управляете.\n\n"
+                + "1. В Telegram откройте @BotFather → /newbot → получите токен.\n2. Вставьте токен ниже на устройстве-мосте и включите «Это устройство — мост».\n3. Напишите своему боту код привязки.\n\n"
+                + "На основном телефоне можно ввести тот же токен без галочки моста — тогда уведомления о браке будут приходить и в Telegram.", 13, 0xFF3C4043, false));
+        final EditText token = field(l, "Токен бота", prefs.getString("tgToken", ""), "123456:ABC…");
+        final CheckBox isBridge = new CheckBox(this);
+        isBridge.setText("Это устройство — мост (оставлю дома)");
+        isBridge.setChecked(prefs.getBoolean("bridge", false));
+        l.addView(isBridge);
+        String code = prefs.getString("tgCode", "");
+        if (code.isEmpty()) { code = String.format(Locale.ROOT, "%06d", new java.util.Random().nextInt(1000000)); prefs.edit().putString("tgCode", code).apply(); }
+        final TextView info = text((prefs.getLong("tgChat", 0) != 0 ? "Чат привязан. " : "") + "Код привязки: " + code, 15, 0xFF1A73E8, true);
+        info.setPadding(0, px(8), 0, 0);
+        l.addView(info);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Удалённое управление").setView(sv)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    String t = token.getText().toString().trim();
+                    boolean changed = !t.equals(prefs.getString("tgToken", ""));
+                    SharedPreferences.Editor e = prefs.edit().putString("tgToken", t).putBoolean("bridge", isBridge.isChecked() && !t.isEmpty());
+                    if (changed) e.putLong("tgChat", 0).putLong("tgOffset", 0);
+                    e.apply();
+                    if (isBridge.isChecked() && !t.isEmpty()) {
+                        BridgeService.start(this);
+                        askBattery();
+                        work.execute(() -> {
+                            try {
+                                String bot = new Telegram(t).botName();
+                                ui.post(() -> toast("Мост включён. Напишите боту @" + bot + " код " + prefs.getString("tgCode", "")));
+                            } catch (Throwable ex) { ui.post(() -> toast(String.valueOf(ex.getMessage()))); }
+                        });
+                    } else if (BridgeService.running) startService(new Intent(this, BridgeService.class).setAction(BridgeService.ACT_STOP));
+                    renderMore();
+                })
+                .setNeutralButton("Отвязать чат", (d, w) -> { prefs.edit().putLong("tgChat", 0).apply(); renderMore(); })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    /** Мост должен работать круглосуточно — просим не усыплять приложение. */
+    private void askBattery() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            if (!pm.isIgnoringBatteryOptimizations(getPackageName()))
+                startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        } catch (Throwable ignored) { }
     }
 
     // ------------------------------------------------------------------ режим печати и слежение
@@ -357,7 +698,7 @@ public class MainActivity extends Activity {
 
     private void renderWatch() {
         boolean on = prefs.getBoolean("watch", true);
-        bWatch.setText(on ? "Слежение за печатью: включено" : "Слежение за печатью: выключено");
+        bWatch.setText("🔔  Фоновое слежение\n" + (on ? "включено: прогресс и кнопки в шторке, тревоги" : "выключено"));
         bWatch.setBackground(shape(on ? 0xFF24523A : 0xFF333A46, 14));
     }
 
@@ -578,6 +919,33 @@ public class MainActivity extends Activity {
             c.addView(k);
             slotsRow.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         }
+        renderHero(d);
+        renderHeat(d);
+    }
+
+    /** Кольцо прогресса, значок состояния, температуры в одну строку. */
+    private void renderHero(JSONObject d) {
+        String st = status(d);
+        boolean printing = busy(d), paused = st.equals("pause") || st.equals("paused");
+        boolean bad = st.equals("error") || !d.optString("errorCode", "").isEmpty();
+        boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
+        double p = d.optDouble("printProgress", 0);
+        int from = bad ? 0xFFE05252 : paused ? 0xFFE0A030 : 0xFF4C8DFF, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFD27A : 0xFF9B6BFF;
+        if (printing && sane(d) && (extruding || paused)) {
+            int dur = (int) d.optDouble("printDuration", 0);
+            String sub = p >= 0.02 && dur > 0 ? "осталось " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer");
+            ring.set((float) p, String.format(Locale.ROOT, "%.0f%%", p * 100), sub, from, to);
+        } else if (printing) ring.set(0.0f, "♨", "нагрев и подготовка", from, to);
+        else ring.set(-1, st.equals("ready") ? "✓" : st.equals("completed") ? "✓" : "•", stateRu(d), 0xFF46B36A, 0xFF46B36A);
+        tvChip.setText(stateRu(d));
+        tvChip.setBackground(shape(bad ? 0xFF5A2323 : paused ? 0xFF5A4520 : printing ? 0xFF22365A : 0xFF1F3D2B, 14));
+        JSONArray nt = d.optJSONArray("nozzleTemps");
+        StringBuilder t = new StringBuilder();
+        if (nt != null) for (int i = 0; i < nt.length(); i++) t.append("С").append(i + 1).append(' ').append(Math.round(nt.optDouble(i))).append("°   ");
+        t.append("Стол ").append(Math.round(d.optDouble("platTemp"))).append('°');
+        tvTempsMini.setText(t);
+        String ai = prefs.getString("aiLast", "");
+        tvAiLast.setText("auto".equals(prefs.getString("speedMode", "")) && !ai.isEmpty() ? "Нейросеть: " + ai : "");
     }
 
     private static int color(String hex, int def) {
@@ -695,9 +1063,9 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ таймлапс и слежение камерой
     private void renderExtras() {
-        bLapse.setText(prefs.getBoolean("lapse2", true) ? "Таймлапс: вкл" : "Таймлапс: выкл");
+        bLapse.setText("🎞  Таймлапс\n" + (prefs.getBoolean("lapse2", true) ? "снимается, после печати — ролик в галерее" : "выключен"));
         boolean ai = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
-        bAi.setText(ai ? "Слежение камерой (ИИ): включено" : "Слежение камерой (ИИ): настроить");
+        bAi.setText("🤖  Слежение камерой (ИИ)\n" + (ai ? "включено, проверка каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "брак, скорость в «Авто», проверка стола — настроить"));
         bAi.setBackground(shape(ai ? 0xFF24523A : 0xFF333A46, 14));
     }
 
@@ -705,7 +1073,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
-        l.addView(text("Раз в несколько минут приложение отправляет кадр с камеры нейросети Claude. Если она дважды подряд видит явный брак, приходит уведомление с кнопкой «Остановить печать».\n\nНужен ключ Claude API (console.anthropic.com) — это отдельная платная услуга. Кадры уходят в интернет.", 13, DIM, false));
+        l.addView(text("Приложение отправляет кадр с камеры нейросети Claude. Она ищет брак (тревога — если брак виден два раза подряд) и в режиме «Авто» подсказывает скорость: медленнее, если видны дефекты, быстрее — если печать чистая. Она же проверяет, пуст ли стол, перед печатью по плану.\n\nНужен ключ Claude API (console.anthropic.com) — отдельная платная услуга. Кадры уходят в интернет. Проверка каждые 20 секунд — это 180 запросов в час: для неё берите Haiku (примерно 3–5 центов в час), Opus выйдет около доллара в час.", 13, 0xFF3C4043, false));
         final CheckBox on = new CheckBox(this);
         on.setText("Включить слежение камерой");
         on.setChecked(prefs.getBoolean("aiOn", false));
@@ -720,11 +1088,11 @@ public class MainActivity extends Activity {
         l.addView(model);
         l.addView(text("Проверять каждые", 13, DIM, false));
         final Spinner every = new Spinner(this);
-        final int[] mins = {2, 5, 10, 15};
-        ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"2 минуты", "5 минут", "10 минут", "15 минут"});
+        final int[] mins = {20, 60, 120, 300, 600};
+        ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"20 секунд", "1 минуту", "2 минуты", "5 минут", "10 минут"});
         ae.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         every.setAdapter(ae);
-        int cur = prefs.getInt("aiMin", 5);
+        int cur = prefs.getInt("aiSec", 60);
         for (int i = 0; i < mins.length; i++) if (mins[i] == cur) every.setSelection(i);
         l.addView(every);
         final CheckBox pause = new CheckBox(this);
@@ -737,7 +1105,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Сохранить", (d, w) -> {
                     prefs.edit().putBoolean("aiOn", on.isChecked()).putString("aiKey", key.getText().toString().trim())
                             .putString("aiModel", model.getSelectedItemPosition() == 1 ? AiWatch.HAIKU : AiWatch.OPUS)
-                            .putInt("aiMin", mins[every.getSelectedItemPosition()]).putBoolean("aiPause", pause.isChecked()).apply();
+                            .putInt("aiSec", mins[every.getSelectedItemPosition()]).putBoolean("aiPause", pause.isChecked()).apply();
                     if (on.isChecked() && !prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
                     renderExtras();
                     ensureWatch();
@@ -761,6 +1129,25 @@ public class MainActivity extends Activity {
             if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) CatalogActivity.doImport(this, u, null);
             else prepare(u);
         }
+        if (rq == PICK_PLAN && rc == RESULT_OK && data != null && data.getData() != null) {
+            Uri u = data.getData();
+            String nm = displayName(u);
+            File tmp = new File(getCacheDir(), "plan_src");
+            work.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(u); OutputStream os = new FileOutputStream(tmp)) {
+                    byte[] b = new byte[65536];
+                    int n;
+                    while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                    SliceInfo si = SliceInfo.read(tmp, nm);
+                    ui.post(() -> {
+                        if (!si.sliced) toast("Это не нарезанный файл — принтер его не напечатает.");
+                        else planFromFile(tmp, nm);
+                    });
+                } catch (Throwable e) { ui.post(() -> toast("Не удалось прочитать файл: " + e.getMessage())); }
+            });
+        }
+        if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
+            planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
         if (rq == CATALOG && rc == RESULT_OK && data != null) {
             File f = new File(data.getStringExtra(CatalogActivity.EXTRA_FILE));
             String name = data.getStringExtra(CatalogActivity.EXTRA_NAME);
@@ -987,50 +1374,26 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(16), px(20), px(8));
-        final TextView msg = text(f == null ? "Запускаю печать…" : "Отправляю файл на принтер…", 15, FG, false);
+        final TextView msg = text(f == null ? "Запускаю печать…" : "Отправляю файл на принтер…", 15, 0xFF202124, false);
         final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(1000);
         l.addView(msg); l.addView(pb);
         final AlertDialog dlg = new AlertDialog.Builder(this).setView(l).setCancelable(false).show();
         final FfClient c = client();
+        final String[] stage = {""};
         work.execute(() -> {
-            String stage = "проверка принтера";
             try {
-                JSONObject d = c.detail();
-                String st = status(d);
-                if (!st.equals("ready"))
-                    throw new FfClient.ApiException(2, "busy");
-                if (f != null) {
-                    stage = "отправка файла";
-                    final long size = f.length();
-                    try (InputStream in = new FileInputStream(f)) {
-                        c.upload(in, size, name, (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))));
-                    }
-                    stage = "проверка файла на принтере";
-                    ui.post(() -> { msg.setText("Файл отправлен. Проверяю…"); pb.setIndeterminate(true); });
-                    boolean found = false;
-                    for (int k = 0; k < 6 && !found; k++) {
-                        JSONArray list = c.gcodeList().optJSONArray("gcodeList");
-                        if (list != null) for (int i = 0; i < list.length(); i++) {
-                            Object o = list.opt(i);
-                            String n = o instanceof JSONObject ? ((JSONObject) o).optString("gcodeFileName", "") : String.valueOf(o);
-                            if (n.equals(name)) found = true;
-                        }
-                        if (!found) Thread.sleep(1000);
-                    }
-                    if (!found) throw new java.io.IOException("файл загружен, но принтер не показывает его в списке. Печать не запущена.");
-                }
-                stage = "запуск печати";
-                ui.post(() -> { msg.setText("Запускаю печать…"); pb.setIndeterminate(true); });
-                c.printGcode(name, lev, flow, lapse, maps);
+                PrintJob.run(c, f, name, lev, flow, lapse, maps,
+                        (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),
+                        st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
                 prefs.edit().putString("speedMode", "normal").apply();
-                ui.post(() -> { dlg.dismiss(); toast("Печать запущена"); poll(); });
+                ui.post(() -> { dlg.dismiss(); toast("Печать запущена"); showTab(0); poll(); });
             } catch (Throwable e) {
-                final String s = stage;
+                final String s0 = stage[0];
                 ui.post(() -> {
                     dlg.dismiss();
-                    new AlertDialog.Builder(this).setTitle("Не получилось: " + s)
-                            .setMessage(FfClient.explain(e) + (s.equals("запуск печати") ? "\n\nФайл уже лежит на принтере — его можно запустить с экрана принтера или из «Файлы на принтере»." : ""))
+                    new AlertDialog.Builder(this).setTitle("Не получилось: " + s0)
+                            .setMessage(FfClient.explain(e) + (s0.equals("запуск печати") ? "\n\nФайл уже лежит на принтере — его можно запустить с экрана принтера или из «Файлы на принтере»." : ""))
                             .setPositiveButton("Понятно", null).show();
                     poll();
                 });

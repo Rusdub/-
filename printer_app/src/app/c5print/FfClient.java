@@ -113,6 +113,19 @@ public class FfClient {
         catch (org.json.JSONException e) { throw new IOException(e); }
     }
 
+    /**
+     * Температуры: nozzles — 4 значения (головки 1–4), platform — стол, chamber — камера (только Pro).
+     * −200 — «не менять», 0 — выключить.
+     */
+    public void temperature(int[] nozzles, int platform, int chamber) throws IOException {
+        try {
+            JSONArray n = new JSONArray();
+            for (int i = 0; i < 4; i++) n.put(nozzles != null && i < nozzles.length ? nozzles[i] : -200);
+            control("temperatureCtl_cmd", new JSONObject().put("nozzles", n).put("platform", platform).put("chamber", chamber)
+                    .put("rightNozzle", -200).put("leftNozzle", -200));
+        } catch (org.json.JSONException e) { throw new IOException(e); }
+    }
+
     /** Скорость печати в процентах (остальные поля -200 = «не менять»). Работает только во время печати. */
     public void speed(int percent) throws IOException {
         try {

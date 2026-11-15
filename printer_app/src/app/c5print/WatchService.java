@@ -166,7 +166,8 @@ public class WatchService extends Service {
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
                     }
                     if (layer != lastLayer) { lastLayer = layer; lastLayerAt = now; }
-                    if ("auto".equals(prefs.getString("speedMode", "normal")) && layerSec > 0 && layer > 3) {
+                    boolean aiSpeed = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
+                    if ("auto".equals(prefs.getString("speedMode", "normal")) && !aiSpeed && layerSec > 0 && layer > 3) {
                         int want = layerSec < 15 ? 80 : layerSec > 45 ? 120 : 100;
                         if (speed == 80 && layerSec < 18) want = 80;          // без дёрганья на границе
                         if (speed == 120 && layerSec > 40) want = 120;
@@ -189,17 +190,24 @@ public class WatchService extends Service {
                     // слежение камерой: кадр на проверку нейросети; тревога только после двух подряд «брак»
                     String key = prefs.getString("aiKey", "");
                     if (prefs.getBoolean("aiOn", false) && !key.isEmpty() && layer > 5 && now > aiMutedUntil) {
-                        long every = Math.max(1, prefs.getInt("aiMin", 5)) * 60000L;
+                        long every = Math.max(20, prefs.getInt("aiSec", 60)) * 1000L;
                         boolean recheck = aiRecheckAt > 0 && now >= aiRecheckAt;
                         if (recheck || (aiRecheckAt == 0 && now - aiAt >= every)) {
                             aiAt = now;
                             byte[] jpg = CameraHub.grab(camUrl, 6000);
                             if (jpg != null) try {
-                                AiWatch.Result r = AiWatch.check(key, prefs.getString("aiModel", AiWatch.OPUS), jpg,
-                                        String.format(Locale.ROOT, "%.0f%%, слой %d из %d, файл %s", p * 100, layer, totalLayers, file));
+                                AiWatch.Quality r = AiWatch.quality(key, prefs.getString("aiModel", AiWatch.OPUS), jpg,
+                                        String.format(Locale.ROOT, "%.0f%%, слой %d из %d, скорость %d%%, файл %s", p * 100, layer, totalLayers, speed, file));
                                 aiErrShown = false;
-                                boolean bad = !r.unknown && r.problem && r.confidence >= 0.6;
-                                if (bad && !recheck) aiRecheckAt = now + 45000;             // перепроверим свежим кадром
+                                // «Авто» по камере: совет нейросети шагом 10 %, в пределах 60–130 %
+                                if ("auto".equals(prefs.getString("speedMode", "normal")) && !r.problem) {
+                                    int want = speed + ("slower".equals(r.speed) ? -10 : "faster".equals(r.speed) ? 10 : 0);
+                                    want = Math.max(60, Math.min(130, want));
+                                    if (want != speed) { try { client().speed(want); } catch (Throwable ignored) { } }
+                                    prefs.edit().putString("aiLast", r.speed + ": " + r.reason).apply();
+                                }
+                                boolean bad = r.problem && r.confidence >= 0.6;
+                                if (bad && !recheck) aiRecheckAt = now + 20000;             // перепроверим свежим кадром
                                 else if (bad) {
                                     aiRecheckAt = 0; aiMutedUntil = now + 15 * 60000L;
                                     if (prefs.getBoolean("aiPause", false)) {
@@ -302,5 +310,8 @@ public class WatchService extends Service {
             b.addAction(new Notification.Action.Builder(null, "Открыть", app(false, 13)).build());
         }
         nm.notify(id, b.build());
+        if (id == ID_AI)                                                                   // брак — ещё и в Telegram (паузу и конец шлёт мост)
+            Bridge.say(this, "⚠️ <b>" + Telegram.esc(title) + "</b>\n" + Telegram.esc(text),
+                    Telegram.keyboard(new String[][][]{{{"📷 Фото", "photo"}, {"⏸ Пауза", "pause"}, {"⏹ Стоп", "stop"}}}));
     }
 }

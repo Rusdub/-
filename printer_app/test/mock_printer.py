@@ -26,6 +26,19 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         ep = self.path.strip("/")
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if ep.startswith("botTOKEN/"):                              # имитация Telegram Bot API
+            m = ep.split("/", 1)[1]
+            if m == "sendPhoto":
+                ok = b'name="photo"' in raw and b"\xff\xd8" in raw and b'name="chat_id"' in raw
+                state["log"].append(("tg", m, ok)); return self.reply({"ok": ok, "result": {"message_id": 7}})
+            j = json.loads(raw or b"{}"); state["log"].append(("tg", m, j))
+            if m == "getUpdates":
+                return self.reply({"ok": True, "result": [{"update_id": 5, "message": {"chat": {"id": 42}, "text": "123456"}},
+                                                          {"update_id": 6, "callback_query": {"id": "c1", "data": "status", "message": {"chat": {"id": 42}}}}]})
+            if m == "getMe": return self.reply({"ok": True, "result": {"username": "my_printer_bot"}})
+            return self.reply({"ok": True, "result": {"message_id": 7}})
+        if ep.startswith("bot"):
+            return self.reply({"ok": False, "description": "Unauthorized"}, 401)
         if ep == "uploadGcode":
             h = self.headers
             if h.get("serialNumber") != SN or h.get("checkCode") != CODE: return self.reply({"code": 3, "message": "Unauthorized"})
@@ -70,10 +83,12 @@ class H(BaseHTTPRequestHandler):
             p = j.get("payload", {}); a = p.get("args", {})
             if p.get("cmd") == "jobCtl_cmd":
                 state["status"] = {"pause": "pause", "continue": "printing", "cancel": "cancel"}.get(a.get("action"), state["status"])
+            if p.get("cmd") == "temperatureCtl_cmd":
+                state["temps"] = a
             if p.get("cmd") == "printerCtl_cmd" and a.get("speed", -200) != -200: state["speed"] = a["speed"]
             if p.get("cmd") == "lightControl_cmd": state["light"] = a.get("status")
             return self.reply({"code": 0, "message": "Success"})      # как настоящая прошивка: «успех» на любую команду
-        if ep == "_state": return self.reply({"code": 0, "status": state["status"], "printed": state["printed"], "log": state["log"],
+        if ep == "_state": return self.reply({"code": 0, "temps": state.get("temps"), "status": state["status"], "printed": state["printed"], "log": state["log"],
                                               "sizes": {k: len(v) for k, v in state["files"].items()}})
         self.reply({"code": 404}, 404)
 

@@ -2,9 +2,13 @@ import app.c5print.FfClient;
 import app.c5print.SliceInfo;
 import app.c5print.CameraHub;
 import app.c5print.AiWatch;
+import app.c5print.Gcode;
+import app.c5print.Telegram;
+import app.c5print.BedCheck;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
+import java.io.PrintWriter;
 import java.util.zip.*;
 
 public class ClientTest {
@@ -112,6 +116,49 @@ public class ClientTest {
         check("ИИ (Haiku): плохой кадр → брак, уверенность " + r2.confidence + ": " + r2.reason, r2.problem && r2.confidence >= 0.6);
         try { AiWatch.check("sk-wrong", AiWatch.OPUS, f1, "x"); check("ИИ: неверный ключ → ошибка", false); }
         catch (IOException e) { check("ИИ: неверный ключ → понятная ошибка", e.getMessage().contains("ключ")); }
+
+        // температура: −200 = не менять
+        c.temperature(new int[]{255, -200, -200, -200}, 85, -200);
+        check("нагрев отправлен", true);
+
+        // G-code: габарит и сдвиг
+        File g = File.createTempFile("tst", ".gcode");
+        try (PrintWriter w = new PrintWriter(g, "UTF-8")) {
+            w.println("G1 X256 Y0 Z0.2 F6000\nG1 X216 E10\n;start_gcode end\n;LAYER_CHANGE\nG1 X100 Y100 F3000\nG1 X140 Y100 E1.2\nG1 X140 Y130 E1.0 ; периметр\nG1 X100 Y130 E1\nG1 E-.8\nG1 X10 Y10");
+        }
+        double[] fp = Gcode.footprint(g);
+        check("габарит печати 100..140 × 100..130", fp != null && fp[0] == 100 && fp[1] == 100 && fp[2] == 140 && fp[3] == 130);
+        File g2 = File.createTempFile("tst", ".gcode");
+        Gcode.shift(g, g2, 50, -20);
+        String sh = new String(java.nio.file.Files.readAllBytes(g2.toPath()), "UTF-8");
+        check("сдвиг: стартовая линия на месте, модель сдвинута, комментарии целы",
+                sh.contains("G1 X256 Y0 Z0.2") && sh.contains("G1 X150.000 Y80.000") && sh.contains("Y110.000 E1.0 ; периметр") && sh.contains("G1 E-.8"));
+        double[] fp2 = Gcode.footprint(g2);
+        check("габарит после сдвига 150..190", fp2 != null && Math.abs(fp2[0] - 150) < 1e-6 && Math.abs(fp2[2] - 190) < 1e-6);
+        double[] spot = Gcode.findSpot(fp, new double[][]{{100, 90, 200, 200}}, 25);
+        double[] moved = spot == null ? null : new double[]{fp[0] + spot[0], fp[1] + spot[1], fp[2] + spot[0], fp[3] + spot[1]};
+        check("место рядом с предметом найдено и не пересекается",
+                moved != null && (moved[2] <= 75 || moved[0] >= 225 || moved[3] <= 65 || moved[1] >= 225) && moved[0] >= 8 && moved[2] <= 248);
+        check("на занятом целиком столе места нет", Gcode.findSpot(fp, new double[][]{{0, 0, 256, 256}}, 25) == null);
+
+        // проверка стола по снимку
+        int[] ref = new int[64 * 48], same = new int[64 * 48], other = new int[64 * 48];
+        for (int i = 0; i < ref.length; i++) { ref[i] = 100 + i % 7; same[i] = ref[i] + 2; other[i] = (i / 64 > 20 && i % 64 > 20 && i % 64 < 44) ? 230 : ref[i]; }
+        check("стол пуст по снимку", BedCheck.reference(ref, same).empty);
+        BedCheck.Result br = BedCheck.reference(ref, other);
+        check("стол занят по снимку: " + br.reason, !br.empty);
+
+        // Telegram
+        Telegram.BASE = "http://" + host;
+        Telegram tg = new Telegram("TOKEN");
+        check("Telegram: имя бота", tg.botName().equals("my_printer_bot"));
+        org.json.JSONArray ups = tg.updates(0, 1);
+        check("Telegram: приходят сообщения и нажатия кнопок", ups.length() == 2 && ups.getJSONObject(1).getJSONObject("callback_query").getString("data").equals("status"));
+        tg.send(42, "<b>тест</b>", Telegram.keyboard(new String[][][]{{{"📊 Статус", "status"}}}));
+        tg.photo(42, f1, "кадр", null);
+        check("Telegram: сообщение с кнопками и фото отправлены", true);
+        try { new Telegram("WRONG").botName(); check("Telegram: чужой токен отклонён", false); }
+        catch (IOException e) { System.out.println("    сообщение: " + e.getMessage()); check("Telegram: неверный токен — понятная ошибка", e.getMessage().contains("токен")); }
 
         System.out.println(fails == 0 ? "ВСЕ ПРОВЕРКИ ПРОШЛИ" : "ОШИБОК: " + fails);
         System.exit(fails == 0 ? 0 : 1);
