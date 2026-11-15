@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
         dp = getResources().getDisplayMetrics().density;
         buildUi();
         if (!configured()) settings();
+        Plans.rearm(this);                                                   // будильники планов после перезагрузки телефона
         handleIntent(getIntent());
     }
 
@@ -613,12 +614,21 @@ public class MainActivity extends Activity {
         if (bBridge == null) return;
         boolean on = prefs.getBoolean("bridge", false);
         boolean paired = prefs.getLong("tgChat", 0) != 0;
-        bBridge.setText("🌍  Удалённое управление (Telegram)\n" + (on ? (paired ? "мост работает, чат привязан" : "мост включён, ждёт привязки") :
-                paired ? "уведомления в Telegram включены" : "выключено"));
+        bBridge.setText("🌍  Удалённое управление (Telegram)\n" + (!Defaults.BRIDGE ? "через приложение «Печать C5 Мост» дома" :
+                on ? (paired ? "мост работает, чат привязан" : "мост включён, ждёт привязки") : "выключено"));
         tvBridge.setText(BridgeService.lastError.isEmpty() ? "" : "Мост: " + BridgeService.lastError);
     }
 
     private void bridgeSettings() {
+        if (!Defaults.BRIDGE) {
+            new AlertDialog.Builder(this).setTitle("Удалённое управление")
+                    .setMessage("Принтер виден только из домашней сети. Для управления из любого места нужно второе устройство дома — "
+                            + "старый Android-телефон или планшет на зарядке в Wi-Fi — с приложением «Печать C5 Мост». "
+                            + "Оно связывается с вашим Telegram-ботом: статус, фото, пауза, стоп, нагрев, планы печати и уведомления — прямо в Telegram.\n\n"
+                            + "В это приложение Telegram не встроен: так оно остаётся простым и не тревожит защиту телефона.")
+                    .setPositiveButton("Понятно", null).show();
+            return;
+        }
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);

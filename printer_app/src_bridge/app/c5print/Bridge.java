@@ -10,11 +10,13 @@ public final class Bridge {
     private Bridge() { }
 
     static boolean ready(Context c) {
+        if (!Defaults.BRIDGE) return false;
         SharedPreferences p = c.getSharedPreferences("printer", Context.MODE_PRIVATE);
         return !p.getString("tgToken", "").isEmpty() && p.getLong("tgChat", 0) != 0;
     }
 
     public static void say(Context c, String html, JSONObject markup) {
+        if (!Defaults.BRIDGE) return;                                        // на телефоне Telegram нет — только в «Мосте»
         SharedPreferences p = c.getSharedPreferences("printer", Context.MODE_PRIVATE);
         String token = p.getString("tgToken", "");
         long chat = p.getLong("tgChat", 0);
@@ -23,6 +25,7 @@ public final class Bridge {
     }
 
     public static void photo(Context c, byte[] jpg, String caption) {
+        if (!Defaults.BRIDGE) return;
         SharedPreferences p = c.getSharedPreferences("printer", Context.MODE_PRIVATE);
         String token = p.getString("tgToken", "");
         long chat = p.getLong("tgChat", 0);
