@@ -170,9 +170,12 @@ public class MainActivity extends Activity {
     private Button bWatch, bSharp, bLapse, bAi, bCatalog;
 
     // ------------------------------------------------------------------ новый экран: 4 вкладки
-    private final LinearLayout[] pages = new LinearLayout[4];
-    private final ScrollView[] scrolls = new ScrollView[4];
-    private final TextView[] tabs = new TextView[4];
+    private static final int NTAB = 2;
+    private final LinearLayout[] pages = new LinearLayout[NTAB];
+    private final ScrollView[] scrolls = new ScrollView[NTAB];
+    private final TextView[] tabs = new TextView[NTAB];
+    private final TextView[] tempCur = new TextView[6], tempTgt = new TextView[6];
+    private Button bPlanTile, bTheme, bPrinter;
     private RingView ring;
     private TextView tvChip, tvTempsMini, tvPlans, tvBridge, tvAiLast;
     private LinearLayout heatRows, nozzleSel, plansBox;
@@ -213,14 +216,14 @@ public class MainActivity extends Activity {
     }
 
     private void showTab(int k) {
-        for (int i = 0; i < 4; i++) {
+        if (k < 0 || k >= NTAB) k = 0;
+        for (int i = 0; i < NTAB; i++) {
             scrolls[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
             tabs[i].setTextColor(i == k ? T.navOnFg : DIM);
             tabs[i].setBackground(i == k ? shape(T.navOn, 16) : null);
         }
         prefs.edit().putInt("tab", k).apply();
-        if (k == 1) renderPlans();
-        if (k == 3) renderMore();
+        if (k == 1) { renderPlans(); renderMore(); renderExtras(); renderWatch(); }
     }
 
     private void buildUi() {
@@ -236,69 +239,32 @@ public class MainActivity extends Activity {
 
         buildHome(page(0));
 
-        // ===== вкладка «Печать»
-        LinearLayout pr = page(1);
-        pr.addView(title("Печать", null));
-        bSend = big("📂  Файл с телефона", "нарезанный .gcode или .gcode.3mf", ACCENT, v -> pick());
-        bCatalog = big("🗂  Каталог моделей", "свои модели и бесплатные с Printables", T.catalog, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
-        bFiles = big("🖨  Файлы на принтере", "запустить ещё раз то, что уже загружено", T.btn, v -> storedFiles());
-        Button bPlan = big("⏰  Запланировать печать", "как будильник: за 5 минут предупредит, проверит стол камерой", T.plan, v -> planSource());
-        pr.addView(bSend); pr.addView(bCatalog); pr.addView(bFiles); pr.addView(bPlan);
-        LinearLayout pc = card("Запланировано");
+        // ===== вкладка «Ещё»: настройки плитками + планы
+        LinearLayout more = page(1);
+        more.addView(title("Ещё", null));
+        bTheme = gtile("🎨", "Оформление", T.name, T.accent, v -> pickTheme());
+        bPrinter = gtile("🔌", "Принтер", prefs.getString("ip", Defaults.IP), T.btn, v -> settings());
+        more.addView(hrow(10, bTheme, bPrinter));
+        bBridge = gtile("🌍", "Telegram", "", T.remote, v -> bridgeSettings());
+        bAi = gtile("🤖", "ИИ-слежение", "", T.btn, v -> aiSettings());
+        more.addView(hrow(10, bBridge, bAi));
+        bWatch = gtile("🔔", "Слежение", "", T.btn, v -> toggleWatch());
+        bLapse = gtile("🎞", "Таймлапс", "", T.btn, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
+        more.addView(hrow(10, bWatch, bLapse));
+        bRef = gtile("📸", "Пустой стол", "", T.btn, v -> rememberBed());
+        Button bAbout = gtile("ℹ", "Версия", "3.1 · каталог, стол, планы", T.btn2, v -> toast("«Печать C5» 3.1"));
+        more.addView(hrow(10, bRef, bAbout));
+        LinearLayout pc = card("Запланированная печать");
         plansBox = new LinearLayout(this);
         plansBox.setOrientation(LinearLayout.VERTICAL);
         pc.addView(plansBox);
         tvPlans = text("", 12.5f, DIM, false);
         tvPlans.setPadding(0, px(8), 0, 0);
         pc.addView(tvPlans);
-        pr.addView(pc);
-
-        // ===== вкладка «Нагрев»
-        LinearLayout ht = page(2);
-        ht.addView(title("Нагрев", null));
-        LinearLayout mc = card("Нагреть под материал");
-        nozzleSel = new LinearLayout(this);
-        mc.addView(text("Какое сопло греть:", 13, DIM, false));
-        mc.addView(nozzleSel);
-        LinearLayout m1 = new LinearLayout(this), m2 = new LinearLayout(this);
-        for (int k = 0; k < Materials.NAMES.length; k++) {
-            final int mk = k;
-            Button b = button(Materials.NAMES[k] + "\n" + Materials.NOZZLE[k] + "° / " + Materials.BED[k] + "°", T.warm);
-            b.setTextSize(13.5f);
-            b.setOnClickListener(v -> preheat(mk));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(k % 3 == 0 ? 0 : px(8), px(8), 0, 0);
-            (k < 3 ? m1 : m2).addView(b, lp);
-        }
-        mc.addView(m1); mc.addView(m2);
-        Button cool = button("❄  Остудить всё", T.cool);
-        cool.setOnClickListener(v -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
-        mc.addView(row(cool));
-        ht.addView(mc);
-        LinearLayout man = card("Вручную");
-        heatRows = new LinearLayout(this);
-        heatRows.setOrientation(LinearLayout.VERTICAL);
-        man.addView(heatRows);
-        Button apply = button("Применить", ACCENT);
-        apply.setOnClickListener(v -> applyHeat());
-        man.addView(row(apply));
-        ht.addView(man);
-
-        // ===== вкладка «Ещё»
-        LinearLayout more = page(3);
-        more.addView(title("Ещё", null));
-        more.addView(big("🎨  Оформление: " + T.name, T.hint + " — нажмите, чтобы сменить", T.accent, v -> pickTheme()));
-        more.addView(big("🔌  Подключение к принтеру", "IP, серийный номер, код доступа", T.btn, v -> settings()));
-        bBridge = big("🌍  Удалённое управление (Telegram)", "", T.remote, v -> bridgeSettings());
-        more.addView(bBridge);
-        bAi = big("", null, T.btn, v -> aiSettings());
-        more.addView(bAi);
-        bWatch = big("", null, T.btn, v -> toggleWatch());
-        more.addView(bWatch);
-        bLapse = big("", null, T.btn, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
-        more.addView(bLapse);
-        bRef = big("📸  Запомнить пустой стол", "эталон для проверки стола без нейросети", T.btn, v -> rememberBed());
-        more.addView(bRef);
+        Button addPlan = button("⏰  Запланировать печать", T.plan);
+        addPlan.setOnClickListener(v -> planSource());
+        pc.addView(row(addPlan));
+        more.addView(pc);
         tvBridge = text("", 12.5f, DIM, false);
         more.addView(tvBridge);
 
@@ -308,8 +274,8 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setBackgroundColor(T.nav);
         nav.setPadding(px(8), px(6), px(8), px(8));
-        String[] labels = {"◉\nПринтер", "▶\nПечать", "♨\nНагрев", "⋯\nЕщё"};
-        for (int i = 0; i < 4; i++) {
+        String[] labels = {"◉\nГлавная", "⋯\nЕщё"};
+        for (int i = 0; i < NTAB; i++) {
             final int k = i;
             TextView t = text(labels[i], 12.5f, DIM, true);
             t.setGravity(Gravity.CENTER);
@@ -323,6 +289,8 @@ public class MainActivity extends Activity {
         root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         showTab(prefs.getInt("tab", 0));
+        renderPlans();
+        renderMore();
         renderWatch();
         renderExtras();
         applySharp();
@@ -424,7 +392,7 @@ public class MainActivity extends Activity {
         bPause.setOnClickListener(v -> pauseResume());
         bStop.setOnClickListener(v -> confirmStop());
         bLight = button("💡", T.btn);
-        bSharp = button("", T.btn);
+        bSharp = button("✨", T.btn);
         bCam = button("📷", T.btn);
         bLight.setOnClickListener(v -> toggleLight());
         bSharp.setOnClickListener(v -> { prefs.edit().putBoolean("sharp", !prefs.getBoolean("sharp", true)).apply(); applySharp(); });
@@ -464,10 +432,6 @@ public class MainActivity extends Activity {
             home.addView(ov, op);
         }
 
-        // температуры плитками
-        LinearLayout t1 = tile("Сопло 1", "—"); tvTNoz = tileValue;
-        LinearLayout t2 = tile("Стол", "—"); tvTBed = tileValue;
-        LinearLayout t3 = tile("Камера", "—"); tvTCh = tileValue;
 
         ring = new RingView(this);
         ring.style(T.track, FG, DIM, T.nums());
@@ -496,7 +460,6 @@ public class MainActivity extends Activity {
                 pc.addView(tvErr);
                 pc.addView(row(bPause, bStop));
                 home.addView(pc);
-                home.addView(hrow(10, t1, t2, t3));
                 break;
             }
             case "bento": {                                       // «Плитки»
@@ -510,13 +473,10 @@ public class MainActivity extends Activity {
                 hero.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
                 LinearLayout col = new LinearLayout(this);
                 col.setOrientation(LinearLayout.VERTICAL);
-                col.addView(camBlock(120, false), lpBottom(10));
-                col.addView(t1, new LinearLayout.LayoutParams(-1, -2));
+                col.addView(camBlock(214, false));
                 home.addView(hrow(10, hero, col));
-                Button bp = bPause, bs = bStop;
-                bp.setMinHeight(px(84)); bs.setMinHeight(px(84));
-                home.addView(hrow(10, t2, bp));
-                home.addView(hrow(10, bs, t3));
+                bPause.setMinHeight(px(64)); bStop.setMinHeight(px(64));
+                home.addView(hrow(10, bPause, bStop));
                 LinearLayout lay = card(null);
                 lay.addView(tvState);
                 LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(8));
@@ -550,7 +510,6 @@ public class MainActivity extends Activity {
                 bl.setMargins(0, px(10), 0, px(10));
                 sh.addView(hBar, bl);
                 sh.addView(tvErr);
-                sh.addView(hrow(10, t1, t2, t3));
                 bPause.setText("⏸  Пауза");
                 LinearLayout acts = new LinearLayout(this);
                 LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(px(58), -2), a2 = new LinearLayout.LayoutParams(0, -2, 1), a3 = new LinearLayout.LayoutParams(px(58), -2);
@@ -567,24 +526,30 @@ public class MainActivity extends Activity {
                 home = pad;
                 break;
             }
-            default: {                                            // «Графит», «Неон», «Ою»: большое кольцо
+            default: {                                            // «Графит», «Неон», «Ою»: кольцо слева, сведения справа
                 LinearLayout hero = card(null);
-                hero.addView(ring, new LinearLayout.LayoutParams(-1, -2));
-                tvState.setGravity(Gravity.CENTER);
-                tvState.setPadding(0, px(6), 0, 0);
-                hero.addView(tvState);
-                tvFile.setGravity(Gravity.CENTER);
-                hero.addView(tvFile);
-                tvProg.setGravity(Gravity.CENTER);
-                tvProg.setLineSpacing(px(3), 1f);
-                tvProg.setPadding(0, px(6), 0, 0);
-                hero.addView(tvProg);
+                LinearLayout hr = new LinearLayout(this);
+                hr.setGravity(Gravity.CENTER_VERTICAL);
+                hr.addView(ring, new LinearLayout.LayoutParams(px(132), px(132)));
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                info.setPadding(px(14), 0, 0, 0);
+                tvState.setTextSize(19);
+                info.addView(tvState);
+                info.addView(tvFile);
+                tvProg.setTextSize(13);
+                tvProg.setLineSpacing(px(2), 1f);
+                tvProg.setPadding(0, px(4), 0, 0);
+                info.addView(tvProg);
+                hr.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+                hero.addView(hr);
                 hero.addView(tvErr);
                 hero.addView(row(bPause, bStop));
                 home.addView(hero);
-                home.addView(hrow(10, t1, t2, t3));
             }
         }
+        tempWidget(home);
+        actionWidget(home);
 
         // режим скорости
         speedCard = card("Режим печати");
@@ -653,6 +618,8 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ нагрев
     private void preheat(int k) {
         int[] n = {-200, -200, -200, -200};
+        heatNozzle = 0;
+        for (Slot s0 : slots(last)) if (s0.has && Materials.index(s0.material) == k) { heatNozzle = Math.max(0, Math.min(3, s0.id - 1)); break; }
         n[heatNozzle] = Materials.NOZZLE[k];
         send(c -> c.temperature(n, Materials.BED[k], -200),
                 "Грею под " + Materials.NAMES[k] + ": сопло " + (heatNozzle + 1) + " → " + Materials.NOZZLE[k] + "°, стол → " + Materials.BED[k] + "°");
@@ -667,51 +634,135 @@ public class MainActivity extends Activity {
     }
 
     private void renderHeat(JSONObject d) {
-        if (heatRows == null || d == null) return;
-        heatRows.removeAllViews();
+        if (d == null || tempCur[0] == null) return;
         JSONArray nt = d.optJSONArray("nozzleTemps"), ntt = d.optJSONArray("nozzleTargetTemps");
-        List<Slot> sl = slots(d);
-        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Камера"};
-        int[] max = {300, 300, 300, 300, 110, 60};
         for (int i = 0; i < 6; i++) {
-            final int k = i;
             double cur = i < 4 ? (nt == null ? 0 : nt.optDouble(i)) : i == 4 ? d.optDouble("platTemp") : d.optDouble("chamberTemp");
             int tgt = i < 4 ? (ntt == null ? 0 : (int) Math.round(ntt.optDouble(i))) : i == 4 ? (int) Math.round(d.optDouble("platTargetTemp")) : (int) Math.round(d.optDouble("chamberTargetTemp"));
-            int show = heatTarget[i] >= 0 ? heatTarget[i] : tgt;
-            LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, px(6), 0, px(6));
-            String label = names[i];
-            if (i < 4) for (Slot s0 : sl) if (s0.id == i + 1 && s0.has) label += " · " + s0.material;
-            LinearLayout lv = new LinearLayout(this);
-            lv.setOrientation(LinearLayout.VERTICAL);
-            lv.addView(text(label, 14.5f, FG, true));
-            lv.addView(text(Math.round(cur) + "° сейчас", 12.5f, cur > 50 ? 0xFFFFB067 : DIM, false));
-            r.addView(lv, new LinearLayout.LayoutParams(0, -2, 1));
-            Button minus = button("−", T.btn), plus = button("+", T.btn);
-            minus.setMinWidth(px(46)); minus.setMinimumWidth(px(46)); plus.setMinWidth(px(46)); plus.setMinimumWidth(px(46));
-            TextView val = text((show > 0 ? show + "°" : "выкл"), 16, heatTarget[i] >= 0 ? T.accentSoft : FG, true);
-            val.setGravity(Gravity.CENTER);
-            val.setMinWidth(px(64));
-            minus.setOnClickListener(v -> { heatTarget[k] = Math.max(0, (heatTarget[k] >= 0 ? heatTarget[k] : show) - 5); renderHeat(last); });
-            plus.setOnClickListener(v -> { heatTarget[k] = Math.min(max[k], Math.max(heatTarget[k] >= 0 ? heatTarget[k] : show, k < 4 ? 170 : k == 4 ? 40 : 30) + (show > 0 || heatTarget[k] >= 0 ? 5 : 0)); renderHeat(last); });
-            r.addView(minus); r.addView(val); r.addView(plus);
-            heatRows.addView(r);
+            tempCur[i].setText(Math.round(cur) + "°");
+            tempCur[i].setTextColor(tgt > 0 && Math.abs(cur - tgt) > 3 ? 0xFFFFB067 : FG);
+            tempTgt[i].setText(tgt > 0 ? "→ " + tgt + "°" : "выкл");
+            tempTgt[i].setTextColor(tgt > 0 ? T.accentSoft : DIM);
         }
-        nozzleSel.removeAllViews();
-        for (int i = 0; i < 4; i++) {
+    }
+
+    // ------------------------------------------------------------------ виджеты главного экрана
+    /** Плитка-кнопка: значок, заголовок, строка состояния. */
+    private Button gtile(String icon, String title, String status, int color, View.OnClickListener l) {
+        Button b = button(icon + "  " + title + "\n" + status, color);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(px(14), px(10), px(12), px(10));
+        b.setTextSize(14);
+        b.setMaxLines(3);
+        b.setLineSpacing(px(2), 1f);
+        b.setMinHeight(px(72)); b.setMinimumHeight(px(72));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    static void setTile(Button b, String icon, String title, String status) { if (b != null) b.setText(icon + "  " + title + "\n" + status); }
+
+    private void tempWidget(LinearLayout home) {
+        LinearLayout tc = card("Температура · нажмите, чтобы задать");
+        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Камера"};
+        LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
+        for (int i = 0; i < 6; i++) {
             final int k = i;
-            String mat = "";
-            for (Slot s0 : sl) if (s0.id == i + 1 && s0.has) mat = s0.material;
-            TextView t = text((i + 1) + (mat.isEmpty() ? "" : " · " + mat), 13.5f, heatNozzle == i ? Color.WHITE : FG, true);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(px(6), px(8), px(6), px(8));
-            t.setBackground(shape(heatNozzle == i ? ACCENT : T.btn, 12));
-            t.setOnClickListener(v -> { heatNozzle = k; renderHeat(last); });
+            LinearLayout t = new LinearLayout(this);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.setBackground(shape(T.btn2, 16));
+            t.setPadding(px(12), px(10), px(10), px(10));
+            TextView n = text(names[i], 12, DIM, false);
+            tempCur[i] = text("—", 22, FG, true);
+            tempCur[i].setTypeface(T.nums());
+            tempTgt[i] = text("", 12.5f, DIM, false);
+            t.addView(n); t.addView(tempCur[i]); t.addView(tempTgt[i]);
+            t.setOnClickListener(v -> editTemp(k));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(i == 0 ? 0 : px(6), px(6), 0, 0);
-            nozzleSel.addView(t, lp);
+            lp.setMargins(i % 3 == 0 ? 0 : px(8), 0, 0, 0);
+            (i < 3 ? r1 : r2).addView(t, lp);
         }
+        tc.addView(r1);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(-1, -2);
+        l2.setMargins(0, px(8), 0, 0);
+        tc.addView(r2, l2);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(this);
+        for (int k = 0; k < Materials.NAMES.length; k++) {
+            final int mk = k;
+            TextView c = text("🔥 " + Materials.NAMES[k], 13.5f, T.on(T.warm), true);
+            c.setPadding(px(14), px(9), px(14), px(9));
+            c.setBackground(shape(T.warm, 14));
+            c.setOnClickListener(v -> preheat(mk));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, 0, px(8), 0);
+            chips.addView(c, lp);
+        }
+        TextView cool = text("❄ Остудить", 13.5f, T.on(T.cool), true);
+        cool.setPadding(px(14), px(9), px(14), px(9));
+        cool.setBackground(shape(T.cool, 14));
+        cool.setOnClickListener(v -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
+        chips.addView(cool);
+        hs.addView(chips);
+        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-1, -2);
+        hl.setMargins(0, px(12), 0, 0);
+        tc.addView(hs, hl);
+        home.addView(tc);
+    }
+
+    private void actionWidget(LinearLayout home) {
+        LinearLayout ac = card("Печать");
+        bSend = gtile("📂", "Файл", "с телефона", ACCENT, v -> pick());
+        bCatalog = gtile("🗂", "Каталог", "модели по категориям", T.catalog, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+        bFiles = gtile("🖨", "На принтере", "запустить снова", T.btn, v -> storedFiles());
+        bPlanTile = gtile("⏰", "План", "печать по времени", T.plan, v -> planSource());
+        LinearLayout r1 = hrow(8, bSend, bCatalog), r2 = hrow(8, bFiles, bPlanTile);
+        ((LinearLayout.LayoutParams) r2.getLayoutParams()).setMargins(0, 0, 0, 0);
+        ac.addView(r1); ac.addView(r2);
+        home.addView(ac);
+    }
+
+    /** Ручной ввод температуры: сейчас → цель, число с клавиатуры или быстрый выбор. */
+    private void editTemp(int i) {
+        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Камера"};
+        int[][] presets = {{0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280},
+                {0, 55, 60, 85, 100, 110}, {0, 35, 45, 60}};
+        int max = i < 4 ? 300 : i == 4 ? 120 : 65;
+        String mat = "";
+        if (i < 4) for (Slot s0 : slots(last)) if (s0.id == i + 1 && s0.has) mat = s0.material;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        String now = tempCur[i] == null ? "—" : tempCur[i].getText().toString(), tg = tempTgt[i] == null ? "" : tempTgt[i].getText().toString();
+        l.addView(text("Сейчас " + now + (tg.isEmpty() ? "" : ", цель " + tg.replace("→ ", "")) + (mat.isEmpty() ? "" : " · в слоте " + mat)
+                + (i < 4 && Materials.index(mat) >= 0 ? " (рекомендуется " + Materials.NOZZLE[Materials.index(mat)] + "°)" : ""), 14, 0xFF3C4043, false));
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setHint("градусы, 0 — выключить (до " + max + "°)");
+        e.setTextSize(22);
+        l.addView(e);
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(3);
+        for (int v : presets[i]) {
+            Button b = new Button(this);
+            b.setText(v == 0 ? "выкл" : v + "°"); b.setAllCaps(false);
+            b.setOnClickListener(x -> e.setText(String.valueOf(v)));
+            g.addView(b);
+        }
+        l.addView(g);
+        new AlertDialog.Builder(this).setTitle(names[i]).setView(l)
+                .setPositiveButton("Установить", (d, w) -> {
+                    int v;
+                    try { v = Integer.parseInt(e.getText().toString().trim()); } catch (Exception ex) { toast("Введите число"); return; }
+                    if (v < 0 || v > max) { toast("Допустимо 0–" + max + "°"); return; }
+                    int[] n = {-200, -200, -200, -200};
+                    int bed = -200, ch = -200;
+                    if (i < 4) n[i] = v; else if (i == 4) bed = v; else ch = v;
+                    final int fb = bed, fc = ch;
+                    send(c -> c.temperature(n, fb, fc), names[i] + ": " + (v == 0 ? "выключено" : "цель " + v + "°"));
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     // ------------------------------------------------------------------ планы
@@ -821,6 +872,7 @@ public class MainActivity extends Activity {
             r.addView(del);
             plansBox.addView(r);
         }
+        setTile(bPlanTile, "⏰", "План", l.isEmpty() ? "печать по времени" : l.size() + " запланировано");
         tvPlans.setText(l.isEmpty() ? "Планов нет." : "План выполняет устройство, которое в это время дома в одной сети с принтером"
                 + (prefs.getBoolean("bridge", false) ? " (это устройство — мост)." : "."));
     }
@@ -848,8 +900,8 @@ public class MainActivity extends Activity {
         if (bBridge == null) return;
         boolean on = prefs.getBoolean("bridge", false);
         boolean paired = prefs.getLong("tgChat", 0) != 0;
-        bBridge.setText("🌍  Удалённое управление (Telegram)\n" + (!Defaults.BRIDGE ? "через приложение «Печать C5 Мост» дома" :
-                on ? (paired ? "мост работает, чат привязан" : "мост включён, ждёт привязки") : "выключено"));
+        setTile(bBridge, "🌍", "Telegram", !Defaults.BRIDGE ? "через «Мост» дома" : on ? (paired ? "работает" : "ждёт привязки") : "выключено");
+        setTile(bPrinter, "🔌", "Принтер", prefs.getString("ip", Defaults.IP));
         tvBridge.setText(BridgeService.lastError.isEmpty() ? "" : "Мост: " + BridgeService.lastError);
     }
 
@@ -942,8 +994,9 @@ public class MainActivity extends Activity {
 
     private void renderWatch() {
         boolean on = prefs.getBoolean("watch", true);
-        bWatch.setText("🔔  Фоновое слежение\n" + (on ? "включено: прогресс и кнопки в шторке, тревоги" : "выключено"));
+        setTile(bWatch, "🔔", "Слежение", on ? "включено" : "выключено");
         bWatch.setBackground(shape(on ? T.okBg : T.btn, 14));
+        bWatch.setTextColor(T.on(on ? T.okBg : T.btn));
     }
 
     private void toggleWatch() {
@@ -1304,7 +1357,7 @@ public class MainActivity extends Activity {
             m.preConcat(sat);
             cam.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
         } else cam.clearColorFilter();
-        bSharp.setText(on ? "Чётче: вкл" : "Чётче: выкл");
+        bSharp.setText(on ? "✨ вкл" : "✨ выкл");
     }
 
     private void stopCam() {
@@ -1319,10 +1372,14 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ таймлапс и слежение камерой
     private void renderExtras() {
-        bLapse.setText("🎞  Таймлапс\n" + (prefs.getBoolean("lapse2", true) ? "снимается, после печати — ролик в галерее" : "выключен"));
+        setTile(bLapse, "🎞", "Таймлапс", prefs.getBoolean("lapse2", true) ? "включён" : "выключен");
+        bLapse.setBackground(shape(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn, 14));
+        bLapse.setTextColor(T.on(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn));
+        setTile(bRef, "📸", "Пустой стол", prefs.getString("bedRef", "").isEmpty() ? "снимок не сделан" : "снимок сохранён");
         boolean ai = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
-        bAi.setText("🤖  Слежение камерой (ИИ)\n" + (ai ? "включено, проверка каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "брак, скорость в «Авто», проверка стола — настроить"));
+        setTile(bAi, "🤖", "ИИ-слежение", ai ? "каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "выключено");
         bAi.setBackground(shape(ai ? T.okBg : T.btn, 14));
+        bAi.setTextColor(T.on(ai ? T.okBg : T.btn));
     }
 
     private void aiSettings() {
