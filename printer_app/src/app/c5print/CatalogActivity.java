@@ -40,7 +40,8 @@ import java.util.zip.ZipInputStream;
 /** Каталог готовых моделей: пакеты (zip с index.json, .gcode и картинками), разбитые по категориям. */
 public class CatalogActivity extends Activity {
     static final String EXTRA_FILE = "catalogFile", EXTRA_NAME = "catalogName";
-    private static final int BG = 0xFF14161A, CARD = 0xFF1F2329, FG = 0xFFE8EAED, DIM = 0xFF9AA0A6, ACCENT = 0xFF4C8DFF;
+    private Theme T;
+    private int BG, CARD, FG, DIM, ACCENT;
     private static final int PICK = 2;
 
     private float dp;
@@ -141,7 +142,7 @@ public class CatalogActivity extends Activity {
 
     private Button button(String s, int color) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(14);
+        b.setText(s); b.setAllCaps(false); b.setTextColor(T.on(color)); b.setTextSize(14);
         b.setBackground(shape(color, 14)); b.setStateListAnimator(null);
         b.setMinHeight(px(44)); b.setMinimumHeight(px(44));
         return b;
@@ -151,6 +152,9 @@ public class CatalogActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         dp = getResources().getDisplayMetrics().density;
+        T = Theme.current(this);
+        BG = T.bg; CARD = T.card; FG = T.fg; DIM = T.dim; ACCENT = T.accent;
+        if (T.light) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         LinearLayout root = new LinearLayout(this);
@@ -162,7 +166,7 @@ public class CatalogActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(px(16), px(12), px(14), px(6));
         head.addView(text("Каталог моделей", 22, FG, true), new LinearLayout.LayoutParams(0, -2, 1));
-        Button add = button("Добавить пакет", 0xFF262B33);
+        Button add = button("Добавить пакет", T.btn2);
         add.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, PICK);
@@ -229,9 +233,9 @@ public class CatalogActivity extends Activity {
         if (!cats.containsKey(category)) category = "Все";
         chips.removeAllViews();
         for (Map.Entry<String, Integer> e : cats.entrySet()) {
-            TextView c = text(e.getKey() + "  " + e.getValue(), 14, e.getKey().equals(category) ? Color.WHITE : FG, true);
+            TextView c = text(e.getKey() + "  " + e.getValue(), 14, e.getKey().equals(category) ? T.on(ACCENT) : FG, true);
             c.setPadding(px(14), px(8), px(14), px(8));
-            c.setBackground(shape(e.getKey().equals(category) ? ACCENT : 0xFF262B33, 18));
+            c.setBackground(shape(e.getKey().equals(category) ? ACCENT : T.btn2, 18));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.setMargins(px(4), 0, px(4), 0);
             final String k = e.getKey();

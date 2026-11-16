@@ -23,6 +23,18 @@ public class ClientTest {
         return b;
     }
 
+    static double sumE(File f) throws IOException {          // сумма выдавливания на ходах с X/Y внутри модели
+        double s = 0; boolean body = false;
+        for (String l : java.nio.file.Files.readAllLines(f.toPath())) {
+            if (l.startsWith(";start_gcode end") || l.startsWith(";LAYER_CHANGE")) body = true;
+            if (l.startsWith(";end_gcode")) break;
+            if (!body || !l.startsWith("G1 ") || !(l.contains(" X") || l.contains(" Y"))) continue;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(" E(-?[\\d.]+)").matcher(l);
+            if (m.find()) { double v = Double.parseDouble(m.group(1)); if (v > 0) s += v; }
+        }
+        return s;
+    }
+
     public static void main(String[] a) throws Exception {
         String host = "127.0.0.1:" + a[0];
         FfClient c = new FfClient(host, "SNTEST0000001", "AbCd1234");
@@ -66,6 +78,24 @@ public class ClientTest {
             SliceInfo g = SliceInfo.read(new File(a[1]), "x.gcode");
             check("простой .gcode: " + SliceInfo.hms(g.seconds) + ", " + g.grams + " г, пластик " + (g.filaments.isEmpty() ? "?" : g.filaments.get(0).id + " " + g.filaments.get(0).type + " " + g.filaments.get(0).color),
                     g.sliced && g.seconds > 0 && g.grams > 0 && g.filaments.size() == 1 && g.filaments.get(0).type.equals("PETG"));
+        }
+        if (a.length > 1) {                                       // перенос/поворот/масштаб настоящей нарезки
+            File src = new File(a[1]);
+            Gcode.Model m0 = Gcode.parse(src, 400000);
+            File dst = File.createTempFile("trf", ".gcode");
+            Gcode.transform(src, dst, m0.cx(), m0.cy(), 30, -20, 90, 1.2);
+            Gcode.Model m1 = Gcode.parse(dst, 400000);
+            double[] box = Gcode.transformedBox(m0, 30, -20, 90, 1.2);
+            check(String.format("нарезка разобрана: %d слоёв, %d отрезков, габарит %.0f×%.0f, высота %.1f", m0.layers.size(), m0.segments, m0.x1 - m0.x0, m0.y1 - m0.y0, m0.zmax),
+                    m0.layers.size() > 400 && m0.zmax > 90);
+            check(String.format("после поворота 90° и 120%%: габарит %.0f×%.0f (ждём %.0f×%.0f), высота %.1f (ждём %.1f)", m1.x1 - m1.x0, m1.y1 - m1.y0,
+                    (m0.y1 - m0.y0) * 1.2, (m0.x1 - m0.x0) * 1.2, m1.zmax, m0.zmax * 1.2),
+                    Math.abs((m1.x1 - m1.x0) - (m0.y1 - m0.y0) * 1.2) < 1.5 && Math.abs((m1.y1 - m1.y0) - (m0.x1 - m0.x0) * 1.2) < 1.5
+                            && Math.abs(m1.zmax - m0.zmax * 1.2) < 0.3 && Math.abs(m1.x0 - box[0]) < 1.5 && Math.abs(m1.y1 - box[3]) < 1.5);
+            double e0 = sumE(src), e1 = sumE(dst);
+            check(String.format("выдавливание ×1,44: было %.0f мм, стало %.0f мм", e0, e1), Math.abs(e1 / e0 - 1.44) < 0.03);
+            String head = new String(java.nio.file.Files.readAllBytes(dst.toPath()), "UTF-8").substring(0, 3000);
+            check("стартовая линия прочистки не сдвинута", head.contains("G1 X256 Y0 Z0.2 F6000") && head.contains("G1 X216 E10"));
         }
         final long[] last = {0};
         try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), name, (s, t) -> last[0] = s); }

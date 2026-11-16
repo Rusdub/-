@@ -24,6 +24,165 @@ public final class Gcode {
 
     private Gcode() { }
 
+    /** Нарезка для просмотра: по слоям — отрезки с выдавливанием (x1,y1,x2,y2), прореженные до ~0,4 мм. */
+    public static class Model {
+        public final java.util.List<float[]> layers = new java.util.ArrayList<>();
+        public final java.util.List<Float> z = new java.util.ArrayList<>();
+        public double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, zmax;
+        public long segments;
+
+        public double cx() { return (x0 + x1) / 2; }
+        public double cy() { return (y0 + y1) / 2; }
+    }
+
+    private static boolean isBodyStart(String l) { return l.startsWith(";start_gcode end") || l.startsWith(";LAYER_CHANGE"); }
+
+    private static boolean isBodyEnd(String l) { return l.startsWith(";end_gcode") || l.startsWith("; EXECUTABLE_BLOCK_END") || l.startsWith(";TYPE:Custom") && false; }
+
+    /** Разбор файла для просмотра. maxSeg — предел отрезков (большие файлы прореживаются сильнее). */
+    public static Model parse(File f, long maxSeg) throws IOException {
+        Model m = new Model();
+        double x = 0, y = 0, zc = 0, lx = 0, ly = 0;
+        boolean body = false;
+        double minStep = Math.max(0.4, Math.sqrt(f.length() / 4e6) * 0.5);   // шаг прореживания
+        float[] buf = new float[4096];
+        int n = 0;
+        double layerZ = 0;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16)) {
+            String l;
+            while ((l = r.readLine()) != null) {
+                if (!body) { if (isBodyStart(l)) body = true; else continue; }
+                if (isBodyEnd(l)) break;
+                if (l.startsWith(";LAYER_CHANGE") || l.startsWith(";Z:")) {
+                    if (l.startsWith(";Z:")) {
+                        try { layerZ = Double.parseDouble(l.substring(3).trim()); } catch (NumberFormatException ignored) { }
+                        if (n > 0) { m.layers.add(java.util.Arrays.copyOf(buf, n)); m.z.add((float) zc); n = 0; }
+                        zc = layerZ;
+                    }
+                    continue;
+                }
+                if (!(l.startsWith("G1 ") || l.startsWith("G0 ") || l.startsWith("G2 ") || l.startsWith("G3 "))) continue;
+                int c = l.indexOf(';');
+                String cmd = c >= 0 ? l.substring(0, c) : l;
+                double nx = x, ny = y;
+                boolean e = false, xy = false;
+                for (String t : cmd.split(" ")) {
+                    if (t.isEmpty()) continue;
+                    char k = t.charAt(0);
+                    try {
+                        if (k == 'X') { nx = Double.parseDouble(t.substring(1)); xy = true; }
+                        else if (k == 'Y') { ny = Double.parseDouble(t.substring(1)); xy = true; }
+                        else if (k == 'E') e = Double.parseDouble(t.substring(1)) > 0;
+                    } catch (NumberFormatException ignored) { }
+                }
+                if (xy && e) {
+                    m.x0 = Math.min(m.x0, Math.min(x, nx)); m.x1 = Math.max(m.x1, Math.max(x, nx));
+                    m.y0 = Math.min(m.y0, Math.min(y, ny)); m.y1 = Math.max(m.y1, Math.max(y, ny));
+                    m.zmax = Math.max(m.zmax, zc);
+                    if (Math.hypot(nx - lx, ny - ly) >= minStep || n == 0) {
+                        if (n + 4 > buf.length) buf = java.util.Arrays.copyOf(buf, buf.length * 2);
+                        buf[n++] = (float) lx; buf[n++] = (float) ly; buf[n++] = (float) nx; buf[n++] = (float) ny;
+                        m.segments++;
+                        lx = nx; ly = ny;
+                    }
+                } else if (xy) { lx = nx; ly = ny; }
+                x = nx; y = ny;
+                if (m.segments > maxSeg) minStep *= 1.5;
+            }
+        }
+        if (n > 0) { m.layers.add(java.util.Arrays.copyOf(buf, n)); m.z.add((float) zc); }
+        return m;
+    }
+
+    /**
+     * Перенос, поворот и масштаб готовой нарезки (относительно центра модели cx, cy):
+     * X/Y (и дуги I/J) поворачиваются и масштабируются, Z слоёв умножается на scale, выдавливание на ходах — на scale²
+     * (высота слоя растёт вместе с размером, ширина линии остаётся). Стартовая линия прочистки и конец файла не трогаются.
+     * Разумные пределы масштаба — 0,7…1,3: толщина стенок и число периметров при этом не меняются.
+     */
+    public static void transform(File in, File out, double cx, double cy, double dx, double dy, double rotDeg, double scale) throws IOException {
+        double a = Math.toRadians(rotDeg), ca = Math.cos(a) * scale, sa = Math.sin(a) * scale;
+        double eK = scale * scale;
+        boolean body = false, ended = false;
+        double x = 0, y = 0;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(in), StandardCharsets.UTF_8), 1 << 16);
+             BufferedWriter w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8), 1 << 16)) {
+            String l;
+            while ((l = r.readLine()) != null) {
+                if (!body && isBodyStart(l)) body = true;
+                if (body && !ended && isBodyEnd(l)) ended = true;
+                boolean move = l.startsWith("G1 ") || l.startsWith("G0 ") || l.startsWith("G2 ") || l.startsWith("G3 ");
+                if (!body || ended || !move) {
+                    if (body && !ended && scale != 1 && l.startsWith(";Z:")) {
+                        try { l = ";Z:" + fmt(Double.parseDouble(l.substring(3).trim()) * scale); } catch (NumberFormatException ignored) { }
+                    }
+                    w.write(l); w.write('\n');
+                    continue;
+                }
+                int c = l.indexOf(';');
+                String cmd = c >= 0 ? l.substring(0, c).trim() : l.trim(), tail = c >= 0 ? " " + l.substring(c) : "";
+                String[] t = cmd.split("\\s+");
+                Double nx = null, ny = null, ii = null, jj = null;
+                for (String q : t) {
+                    if (q.length() < 2) continue;
+                    try {
+                        switch (q.charAt(0)) {
+                            case 'X': nx = Double.parseDouble(q.substring(1)); break;
+                            case 'Y': ny = Double.parseDouble(q.substring(1)); break;
+                            case 'I': ii = Double.parseDouble(q.substring(1)); break;
+                            case 'J': jj = Double.parseDouble(q.substring(1)); break;
+                            default:
+                        }
+                    } catch (NumberFormatException ignored) { }
+                }
+                boolean xy = nx != null || ny != null;
+                double px = nx != null ? nx : x, py = ny != null ? ny : y;
+                double ux = px - cx, uy = py - cy;
+                double qx = cx + dx + ux * ca - uy * sa, qy = cy + dy + ux * sa + uy * ca;
+                StringBuilder sb = new StringBuilder(t[0]);
+                for (int k = 1; k < t.length; k++) {
+                    String q = t[k];
+                    if (q.isEmpty()) continue;
+                    char ch = q.charAt(0);
+                    sb.append(' ');
+                    try {
+                        if (ch == 'X' || ch == 'Y') continue;                    // допишем ниже парой
+                        else if (ch == 'I' || ch == 'J') continue;
+                        else if (ch == 'Z' && scale != 1) sb.append('Z').append(fmt(Double.parseDouble(q.substring(1)) * scale));
+                        else if (ch == 'E' && xy && eK != 1) sb.append('E').append(fmt5(Double.parseDouble(q.substring(1)) * eK));
+                        else sb.append(q);
+                    } catch (NumberFormatException ex) { sb.append(q); }
+                }
+                String s2 = sb.toString().replaceAll("\\s+", " ").trim();
+                StringBuilder o = new StringBuilder(t[0]);
+                if (xy) o.append(" X").append(fmt(qx)).append(" Y").append(fmt(qy));
+                if (ii != null || jj != null) {
+                    double vi = ii == null ? 0 : ii, vj = jj == null ? 0 : jj;
+                    o.append(" I").append(fmt(vi * ca - vj * sa)).append(" J").append(fmt(vi * sa + vj * ca));
+                }
+                String rest = s2.length() > t[0].length() ? s2.substring(t[0].length()) : "";
+                w.write(o + rest + tail);
+                w.write('\n');
+                x = px; y = py;
+            }
+        }
+    }
+
+    private static String fmt(double v) { return String.format(Locale.ROOT, "%.3f", v); }
+
+    private static String fmt5(double v) { return String.format(Locale.ROOT, "%.5f", v); }
+
+    /** Габарит модели после переноса/поворота/масштаба — по прямоугольнику исходного габарита. */
+    public static double[] transformedBox(Model m, double dx, double dy, double rotDeg, double scale) {
+        double a = Math.toRadians(rotDeg), ca = Math.cos(a) * scale, sa = Math.sin(a) * scale;
+        double cx = m.cx(), cy = m.cy(), x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (double[] p : new double[][]{{m.x0, m.y0}, {m.x1, m.y0}, {m.x0, m.y1}, {m.x1, m.y1}}) {
+            double ux = p[0] - cx, uy = p[1] - cy, qx = cx + dx + ux * ca - uy * sa, qy = cy + dy + ux * sa + uy * ca;
+            x0 = Math.min(x0, qx); x1 = Math.max(x1, qx); y0 = Math.min(y0, qy); y1 = Math.max(y1, qy);
+        }
+        return new double[]{x0, y0, x1, y1};
+    }
+
     /** [xmin, ymin, xmax, ymax] по ходам с выдавливанием после стартового кода; null — не удалось. */
     public static double[] footprint(File f) throws IOException {
         double x = 0, y = 0, x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

@@ -52,8 +52,9 @@ import java.util.concurrent.Executors;
 /** Один экран: состояние принтера, управление печатью, камера, отправка нарезанного файла. */
 public class MainActivity extends Activity {
     private static final int PICK = 1, CATALOG = 3;
-    private static final int BG = 0xFF14161A, CARD = 0xFF1F2329, FG = 0xFFE8EAED, DIM = 0xFF9AA0A6,
-            ACCENT = 0xFF4C8DFF, OK = 0xFF46B36A, WARN = 0xFFE0A030, BAD = 0xFFE05252;
+    private Theme T = Theme.get("grafit");
+    private int BG = T.bg, CARD = T.card, FG = T.fg, DIM = T.dim, ACCENT = T.accent;
+    private static final int OK = 0xFF46B36A, WARN = 0xFFE0A030, BAD = 0xFFE05252;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();    // команды и опрос — по очереди
@@ -75,6 +76,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
         dp = getResources().getDisplayMetrics().density;
+        T = Theme.current(this);
+        BG = T.bg; CARD = T.card; FG = T.fg; DIM = T.dim; ACCENT = T.accent;
         buildUi();
         if (!configured()) settings();
         Plans.rearm(this);                                                   // будильники планов после перезагрузки телефона
@@ -121,7 +124,9 @@ public class MainActivity extends Activity {
     private LinearLayout card(String title) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(shape(CARD, 20));
+        GradientDrawable cg = shape(CARD, T.radius);
+        if (T.stroke != 0) cg.setStroke(Math.max(1, px(1)), T.stroke);
+        l.setBackground(cg);
         l.setPadding(px(18), px(16), px(18), px(18));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.setMargins(0, 0, 0, px(12));
@@ -137,7 +142,7 @@ public class MainActivity extends Activity {
 
     private Button button(String s, int color) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setTextColor(Color.WHITE); b.setTextSize(15);
+        b.setText(s); b.setAllCaps(false); b.setTextColor(T.on(color)); b.setTextSize(15);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setBackground(shape(color, 14));
         b.setStateListAnimator(null);
@@ -188,6 +193,7 @@ public class MainActivity extends Activity {
 
     private TextView title(String t, String sub) {
         TextView v = text(t, 26, FG, true);
+        v.setTypeface(T.head());
         v.setPadding(px(4), px(10), 0, sub == null ? px(12) : 0);
         return v;
     }
@@ -209,8 +215,8 @@ public class MainActivity extends Activity {
     private void showTab(int k) {
         for (int i = 0; i < 4; i++) {
             scrolls[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
-            tabs[i].setTextColor(i == k ? Color.WHITE : DIM);
-            tabs[i].setBackground(i == k ? shape(0xFF2A3446, 16) : null);
+            tabs[i].setTextColor(i == k ? T.navOnFg : DIM);
+            tabs[i].setBackground(i == k ? shape(T.navOn, 16) : null);
         }
         prefs.edit().putInt("tab", k).apply();
         if (k == 1) renderPlans();
@@ -219,118 +225,24 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(0xFF101216);
+        getWindow().setNavigationBarColor(T.nav);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
         root.setFitsSystemWindows(true);
+        if (T.light) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        // ===== вкладка «Принтер»
-        LinearLayout home = page(0);
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout hl = new LinearLayout(this);
-        hl.setOrientation(LinearLayout.VERTICAL);
-        hl.addView(text("Creator 5 Pro", 26, FG, true));
-        tvSub = text("", 12.5f, DIM, false);
-        hl.addView(tvSub);
-        head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
-        tvChip = text("…", 13, FG, true);
-        tvChip.setPadding(px(12), px(6), px(12), px(6));
-        tvChip.setBackground(shape(0xFF262B33, 14));
-        head.addView(tvChip);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.setMargins(px(4), px(10), 0, px(12));
-        home.addView(head, hp);
-
-        LinearLayout hero = card(null);
-        ring = new RingView(this);
-        hero.addView(ring, new LinearLayout.LayoutParams(-1, -2));
-        tvDot = new TextView(this);
-        tvState = text("Подключение…", 21, FG, true);
-        tvState.setGravity(Gravity.CENTER);
-        tvState.setPadding(0, px(6), 0, 0);
-        hero.addView(tvState);
-        tvFile = text("", 13.5f, DIM, false);
-        tvFile.setGravity(Gravity.CENTER);
-        hero.addView(tvFile);
-        tvProg = text("", 14, FG, false);
-        tvProg.setGravity(Gravity.CENTER);
-        tvProg.setLineSpacing(px(3), 1f);
-        tvProg.setPadding(0, px(6), 0, 0);
-        hero.addView(tvProg);
-        tvErr = text("", 14, BAD, false);
-        tvErr.setVisibility(View.GONE);
-        hero.addView(tvErr);
-        tvPct = new TextView(this);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bPause = button("Пауза", 0xFF333A46);
-        bStop = button("Стоп", 0xFFC64545);
-        bPause.setOnClickListener(v -> pauseResume());
-        bStop.setOnClickListener(v -> confirmStop());
-        hero.addView(row(bPause, bStop));
-        home.addView(hero);
-
-        speedCard = card("Режим печати");
-        LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(shape(0xFF14171C, 14));
-        seg.setPadding(px(4), px(4), px(4), px(4));
-        for (int i = 0; i < 4; i++) {
-            final int k = i;
-            Button b = new Button(this);
-            b.setText(MODE_NAMES[i]); b.setAllCaps(false); b.setTextSize(13.5f); b.setTextColor(FG);
-            b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null);
-            b.setMinHeight(px(44)); b.setMinimumHeight(px(44)); b.setMinWidth(0); b.setMinimumWidth(0);
-            b.setOnClickListener(v -> setMode(k));
-            bMode[i] = b;
-            seg.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        speedCard.addView(seg);
-        tvSpeedHint = text("", 13, DIM, false);
-        tvSpeedHint.setPadding(0, px(10), 0, 0);
-        speedCard.addView(tvSpeedHint);
-        tvAiLast = text("", 12.5f, 0xFF8AB4F8, false);
-        speedCard.addView(tvAiLast);
-        speedCard.setVisibility(View.GONE);
-        home.addView(speedCard);
-
-        LinearLayout cc = card("Камера");
-        camHolder = new LinearLayout(this);
-        camHolder.setBackground(shape(0xFF0E1013, 14));
-        camHolder.setClipToOutline(true);
-        cam = new ImageView(this);
-        cam.setAdjustViewBounds(true);
-        camHolder.addView(cam, new LinearLayout.LayoutParams(-1, -2));
-        camHolder.setVisibility(View.GONE);
-        cc.addView(camHolder, new LinearLayout.LayoutParams(-1, -2));
-        bCam = button("Показать", 0xFF333A46);
-        bLight = button("Свет", 0xFF333A46);
-        bSharp = button("", 0xFF333A46);
-        bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
-        bLight.setOnClickListener(v -> toggleLight());
-        bSharp.setOnClickListener(v -> { prefs.edit().putBoolean("sharp", !prefs.getBoolean("sharp", true)).apply(); applySharp(); });
-        cc.addView(row(bCam, bLight, bSharp));
-        home.addView(cc);
-
-        LinearLayout sc = card("Катушки");
-        slotsRow = new LinearLayout(this);
-        slotsRow.setOrientation(LinearLayout.HORIZONTAL);
-        sc.addView(slotsRow);
-        tvTempsMini = text("", 13.5f, DIM, false);
-        tvTempsMini.setPadding(0, px(10), 0, 0);
-        sc.addView(tvTempsMini);
-        home.addView(sc);
-        tvTemps = new TextView(this);
+        buildHome(page(0));
 
         // ===== вкладка «Печать»
         LinearLayout pr = page(1);
         pr.addView(title("Печать", null));
         bSend = big("📂  Файл с телефона", "нарезанный .gcode или .gcode.3mf", ACCENT, v -> pick());
-        bCatalog = big("🗂  Каталог моделей", "свои модели и бесплатные с Printables", 0xFF2F6E4F, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
-        bFiles = big("🖨  Файлы на принтере", "запустить ещё раз то, что уже загружено", 0xFF333A46, v -> storedFiles());
-        Button bPlan = big("⏰  Запланировать печать", "как будильник: за 5 минут предупредит, проверит стол камерой", 0xFF6B4BD6, v -> planSource());
+        bCatalog = big("🗂  Каталог моделей", "свои модели и бесплатные с Printables", T.catalog, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+        bFiles = big("🖨  Файлы на принтере", "запустить ещё раз то, что уже загружено", T.btn, v -> storedFiles());
+        Button bPlan = big("⏰  Запланировать печать", "как будильник: за 5 минут предупредит, проверит стол камерой", T.plan, v -> planSource());
         pr.addView(bSend); pr.addView(bCatalog); pr.addView(bFiles); pr.addView(bPlan);
         LinearLayout pc = card("Запланировано");
         plansBox = new LinearLayout(this);
@@ -351,7 +263,7 @@ public class MainActivity extends Activity {
         LinearLayout m1 = new LinearLayout(this), m2 = new LinearLayout(this);
         for (int k = 0; k < Materials.NAMES.length; k++) {
             final int mk = k;
-            Button b = button(Materials.NAMES[k] + "\n" + Materials.NOZZLE[k] + "° / " + Materials.BED[k] + "°", 0xFF3A2E2A);
+            Button b = button(Materials.NAMES[k] + "\n" + Materials.NOZZLE[k] + "° / " + Materials.BED[k] + "°", T.warm);
             b.setTextSize(13.5f);
             b.setOnClickListener(v -> preheat(mk));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -359,7 +271,7 @@ public class MainActivity extends Activity {
             (k < 3 ? m1 : m2).addView(b, lp);
         }
         mc.addView(m1); mc.addView(m2);
-        Button cool = button("❄  Остудить всё", 0xFF1F4E6B);
+        Button cool = button("❄  Остудить всё", T.cool);
         cool.setOnClickListener(v -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
         mc.addView(row(cool));
         ht.addView(mc);
@@ -375,16 +287,17 @@ public class MainActivity extends Activity {
         // ===== вкладка «Ещё»
         LinearLayout more = page(3);
         more.addView(title("Ещё", null));
-        more.addView(big("🔌  Подключение к принтеру", "IP, серийный номер, код доступа", 0xFF333A46, v -> settings()));
-        bBridge = big("🌍  Удалённое управление (Telegram)", "", 0xFF1F5F8B, v -> bridgeSettings());
+        more.addView(big("🎨  Оформление: " + T.name, T.hint + " — нажмите, чтобы сменить", T.accent, v -> pickTheme()));
+        more.addView(big("🔌  Подключение к принтеру", "IP, серийный номер, код доступа", T.btn, v -> settings()));
+        bBridge = big("🌍  Удалённое управление (Telegram)", "", T.remote, v -> bridgeSettings());
         more.addView(bBridge);
-        bAi = big("", null, 0xFF333A46, v -> aiSettings());
+        bAi = big("", null, T.btn, v -> aiSettings());
         more.addView(bAi);
-        bWatch = big("", null, 0xFF333A46, v -> toggleWatch());
+        bWatch = big("", null, T.btn, v -> toggleWatch());
         more.addView(bWatch);
-        bLapse = big("", null, 0xFF333A46, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
+        bLapse = big("", null, T.btn, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
         more.addView(bLapse);
-        bRef = big("📸  Запомнить пустой стол", "эталон для проверки стола без нейросети", 0xFF333A46, v -> rememberBed());
+        bRef = big("📸  Запомнить пустой стол", "эталон для проверки стола без нейросети", T.btn, v -> rememberBed());
         more.addView(bRef);
         tvBridge = text("", 12.5f, DIM, false);
         more.addView(tvBridge);
@@ -393,7 +306,7 @@ public class MainActivity extends Activity {
 
         // нижняя панель вкладок
         LinearLayout nav = new LinearLayout(this);
-        nav.setBackgroundColor(0xFF101216);
+        nav.setBackgroundColor(T.nav);
         nav.setPadding(px(8), px(6), px(8), px(8));
         String[] labels = {"◉\nПринтер", "▶\nПечать", "♨\nНагрев", "⋯\nЕщё"};
         for (int i = 0; i < 4; i++) {
@@ -414,6 +327,327 @@ public class MainActivity extends Activity {
         renderExtras();
         applySharp();
         render(null, null);
+    }
+
+    // ------------------------------------------------------------------ главный экран в 4 раскладках
+    private ProgressBar hBar;
+    private TextView tvBig, tvTNoz, tvTBed, tvTCh, camHint;
+
+    private TextView tileValue;
+
+    /** Плитка «подпись / значение»; значение — в tileValue. */
+    private LinearLayout tile(String label, String value) {
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = shape(CARD, T.radius - 4);
+        if (T.stroke != 0) g.setStroke(Math.max(1, px(1)), T.stroke);
+        t.setBackground(g);
+        t.setPadding(px(14), px(12), px(14), px(12));
+        TextView l = text(T.mono ? label.toUpperCase(Locale.ROOT) : label, T.mono ? 10.5f : 12, DIM, T.mono);
+        if (T.mono) l.setTypeface(Typeface.MONOSPACE);
+        tileValue = text(value, 22, T.serif ? T.accent : FG, true);
+        tileValue.setTypeface(T.nums());
+        t.addView(T.light || T.layout.equals("bento") ? l : tileValue);
+        t.addView(T.light || T.layout.equals("bento") ? tileValue : l);
+        return t;
+    }
+
+    private LinearLayout hrow(int gap, View... vs) {
+        LinearLayout r = new LinearLayout(this);
+        for (int i = 0; i < vs.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1);
+            p.setMargins(i == 0 ? 0 : px(gap), 0, 0, 0);
+            r.addView(vs[i], p);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, px(12));
+        r.setLayoutParams(lp);
+        return r;
+    }
+
+    private ProgressBar themedBar(int h) {
+        ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        b.setMax(1000);
+        GradientDrawable fillD = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, T.accent2});
+        fillD.setCornerRadius(px(h));
+        android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(fillD, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(T.track, h), fill});
+        ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
+        b.setProgressDrawable(ld);
+        return b;
+    }
+
+    private View camBlock(int heightDp, boolean overlayPct) {
+        android.widget.FrameLayout f = new android.widget.FrameLayout(this);
+        f.setBackground(shape(T.camBg, T.layout.equals("camera") ? 0 : T.radius - 4));
+        f.setClipToOutline(true);
+        cam = new ImageView(this);
+        cam.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        f.addView(cam, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        camHint = text("📷  Нажмите, чтобы включить камеру", 14, 0xFFCFD3DA, true);
+        camHint.setGravity(Gravity.CENTER);
+        f.addView(camHint, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        if (overlayPct) {
+            LinearLayout ov = new LinearLayout(this);
+            ov.setOrientation(LinearLayout.VERTICAL);
+            ov.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+            ov.setPadding(0, 0, 0, px(18));
+            tvBig = text("", 64, Color.WHITE, true);
+            tvBig.setShadowLayer(px(10), 0, px(2), 0xAA000000);
+            ov.addView(tvBig);
+            tvProg = text("", 14, Color.WHITE, false);
+            tvProg.setShadowLayer(px(8), 0, px(1), 0xAA000000);
+            tvProg.setGravity(Gravity.CENTER);
+            ov.addView(tvProg);
+            f.addView(ov, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        }
+        f.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
+        camHolder = new LinearLayout(this);                     // для совместимости: виден всегда
+        camHolder.addView(f, new LinearLayout.LayoutParams(-1, px(heightDp)));
+        return camHolder;
+    }
+
+    private void buildHome(LinearLayout home) {
+        // общие элементы
+        tvDot = new TextView(this);
+        tvPct = new TextView(this);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        tvTemps = new TextView(this);
+        tvState = text("Подключение…", 21, FG, true);
+        tvState.setTypeface(T.head());
+        tvFile = text("", 13.5f, DIM, false);
+        if (tvProg == null) tvProg = text("", 14, FG, false);
+        tvErr = text("", 14, BAD, false);
+        tvErr.setVisibility(View.GONE);
+        bPause = button("⏸  Пауза", T.btn);
+        bStop = button("⏹  Стоп", T.danger);
+        bPause.setOnClickListener(v -> pauseResume());
+        bStop.setOnClickListener(v -> confirmStop());
+        bLight = button("💡", T.btn);
+        bSharp = button("", T.btn);
+        bCam = button("📷", T.btn);
+        bLight.setOnClickListener(v -> toggleLight());
+        bSharp.setOnClickListener(v -> { prefs.edit().putBoolean("sharp", !prefs.getBoolean("sharp", true)).apply(); applySharp(); });
+        bCam.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
+
+        // шапка
+        boolean camLayout = T.layout.equals("camera");
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hl = new LinearLayout(this);
+        hl.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text(T.mono ? "CREATOR 5 PRO" : "Creator 5 Pro", T.mono ? 21 : 26, FG, true);
+        title.setTypeface(T.mono ? Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) : T.head());
+        if (T.mono) title.setLetterSpacing(0.08f);
+        hl.addView(title);
+        tvSub = text("", 12.5f, DIM, false);
+        hl.addView(tvSub);
+        head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView pal = text("🎨", 18, FG, false);
+        pal.setPadding(px(10), px(6), px(10), px(6));
+        pal.setBackground(shape(T.btn2, 14));
+        pal.setOnClickListener(v -> pickTheme());
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2);
+        pp.setMargins(0, 0, px(8), 0);
+        head.addView(pal, pp);
+        tvChip = text("…", 13, FG, true);
+        tvChip.setPadding(px(12), px(6), px(12), px(6));
+        tvChip.setBackground(shape(T.btn2, 14));
+        head.addView(tvChip);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.setMargins(px(4), px(10), 0, px(12));
+        home.addView(head, hp);
+        if (T.ornament) {
+            OrnamentView ov = new OrnamentView(this, T.accent);
+            LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, px(26));
+            op.setMargins(-px(14), 0, -px(14), px(12));
+            home.addView(ov, op);
+        }
+
+        // температуры плитками
+        LinearLayout t1 = tile("Сопло 1", "—"); tvTNoz = tileValue;
+        LinearLayout t2 = tile("Стол", "—"); tvTBed = tileValue;
+        LinearLayout t3 = tile("Камера", "—"); tvTCh = tileValue;
+
+        ring = new RingView(this);
+        ring.style(T.track, FG, DIM, T.nums());
+        hBar = themedBar(6);
+
+        switch (T.layout) {
+            case "bar": {                                         // «Светлый»: камера сверху, полоса прогресса
+                home.addView(camBlock(190, false), lpBottom(12));
+                LinearLayout pc = card(null);
+                LinearLayout r1 = new LinearLayout(this);
+                r1.setGravity(Gravity.BOTTOM);
+                LinearLayout c1 = new LinearLayout(this);
+                c1.setOrientation(LinearLayout.VERTICAL);
+                tvState.setTextSize(13); tvState.setTextColor(DIM); tvState.setTypeface(Typeface.DEFAULT);
+                c1.addView(tvFile); c1.addView(tvState);
+                tvFile.setTextSize(18); tvFile.setTextColor(FG); tvFile.setTypeface(T.head());
+                r1.addView(c1, new LinearLayout.LayoutParams(0, -2, 1));
+                tvBig = text("", 38, T.accent, true);
+                tvBig.setTypeface(T.nums());
+                r1.addView(tvBig);
+                pc.addView(r1);
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(10));
+                bl.setMargins(0, px(12), 0, px(8));
+                pc.addView(hBar, bl);
+                pc.addView(tvProg);
+                pc.addView(tvErr);
+                pc.addView(row(bPause, bStop));
+                home.addView(pc);
+                home.addView(hrow(10, t1, t2, t3));
+                break;
+            }
+            case "bento": {                                       // «Плитки»
+                LinearLayout hero = card(null);
+                hero.setGravity(Gravity.CENTER_HORIZONTAL);
+                hero.addView(ring, new LinearLayout.LayoutParams(-1, px(150)));
+                tvFile.setGravity(Gravity.CENTER); tvFile.setTextColor(FG); tvFile.setTypeface(T.head());
+                hero.addView(tvFile);
+                tvProg.setGravity(Gravity.CENTER); tvProg.setTextSize(12.5f); tvProg.setTextColor(DIM);
+                hero.addView(tvProg);
+                hero.setLayoutParams(new LinearLayout.LayoutParams(-1, -1));
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.addView(camBlock(120, false), lpBottom(10));
+                col.addView(t1, new LinearLayout.LayoutParams(-1, -2));
+                home.addView(hrow(10, hero, col));
+                Button bp = bPause, bs = bStop;
+                bp.setMinHeight(px(84)); bs.setMinHeight(px(84));
+                home.addView(hrow(10, t2, bp));
+                home.addView(hrow(10, bs, t3));
+                LinearLayout lay = card(null);
+                lay.addView(tvState);
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(8));
+                bl.setMargins(0, px(10), 0, 0);
+                lay.addView(hBar, bl);
+                lay.addView(tvErr);
+                home.addView(lay);
+                break;
+            }
+            case "camera": {                                      // «Камера»: картинка на весь верх, шторка снизу
+                home.setPadding(0, home.getPaddingTop(), 0, home.getPaddingBottom());
+                head.setPadding(px(14), 0, px(14), 0);
+                home.addView(camBlock(330, true), lpBottom(0));
+                LinearLayout sh = new LinearLayout(this);
+                sh.setOrientation(LinearLayout.VERTICAL);
+                GradientDrawable sg = new GradientDrawable();
+                sg.setColor(CARD);
+                sg.setCornerRadii(new float[]{px(28), px(28), px(28), px(28), 0, 0, 0, 0});
+                sh.setBackground(sg);
+                sh.setPadding(px(18), px(12), px(18), px(16));
+                View grab = new View(this);
+                grab.setBackground(shape(T.stroke2, 3));
+                LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(px(40), px(5));
+                gl.gravity = Gravity.CENTER_HORIZONTAL;
+                gl.setMargins(0, 0, 0, px(12));
+                sh.addView(grab, gl);
+                tvState.setTextSize(16);
+                sh.addView(tvState);
+                sh.addView(tvFile);
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(8));
+                bl.setMargins(0, px(10), 0, px(10));
+                sh.addView(hBar, bl);
+                sh.addView(tvErr);
+                sh.addView(hrow(10, t1, t2, t3));
+                bPause.setText("⏸  Пауза");
+                LinearLayout acts = new LinearLayout(this);
+                LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(px(58), -2), a2 = new LinearLayout.LayoutParams(0, -2, 1), a3 = new LinearLayout.LayoutParams(px(58), -2);
+                a2.setMargins(px(10), 0, px(10), 0);
+                Button stopSmall = bStop;
+                stopSmall.setText("⏹");
+                acts.addView(bLight, a1); acts.addView(bPause, a2); acts.addView(stopSmall, a3);
+                sh.addView(acts);
+                home.addView(sh);
+                LinearLayout pad = new LinearLayout(this);
+                pad.setOrientation(LinearLayout.VERTICAL);
+                pad.setPadding(px(14), px(12), px(14), 0);
+                home.addView(pad);
+                home = pad;
+                break;
+            }
+            default: {                                            // «Графит», «Неон», «Ою»: большое кольцо
+                LinearLayout hero = card(null);
+                hero.addView(ring, new LinearLayout.LayoutParams(-1, -2));
+                tvState.setGravity(Gravity.CENTER);
+                tvState.setPadding(0, px(6), 0, 0);
+                hero.addView(tvState);
+                tvFile.setGravity(Gravity.CENTER);
+                hero.addView(tvFile);
+                tvProg.setGravity(Gravity.CENTER);
+                tvProg.setLineSpacing(px(3), 1f);
+                tvProg.setPadding(0, px(6), 0, 0);
+                hero.addView(tvProg);
+                hero.addView(tvErr);
+                hero.addView(row(bPause, bStop));
+                home.addView(hero);
+                home.addView(hrow(10, t1, t2, t3));
+            }
+        }
+
+        // режим скорости
+        speedCard = card("Режим печати");
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(shape(T.seg, 14));
+        seg.setPadding(px(4), px(4), px(4), px(4));
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            Button b = new Button(this);
+            b.setText(MODE_NAMES[i]); b.setAllCaps(false); b.setTextSize(13.5f); b.setTextColor(FG);
+            b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null); b.setBackground(null);
+            b.setMinHeight(px(44)); b.setMinimumHeight(px(44)); b.setMinWidth(0); b.setMinimumWidth(0);
+            b.setOnClickListener(v -> setMode(k));
+            bMode[i] = b;
+            seg.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        speedCard.addView(seg);
+        tvSpeedHint = text("", 13, DIM, false);
+        tvSpeedHint.setPadding(0, px(10), 0, 0);
+        speedCard.addView(tvSpeedHint);
+        tvAiLast = text("", 12.5f, T.accentSoft, false);
+        speedCard.addView(tvAiLast);
+        speedCard.setVisibility(View.GONE);
+        home.addView(speedCard);
+
+        // камера (если не встроена в раскладку)
+        if (T.layout.equals("ring")) {
+            LinearLayout cc = card("Камера");
+            cc.addView(camBlock(200, false));
+            cc.addView(row(bCam, bLight, bSharp));
+            home.addView(cc);
+        } else {
+            LinearLayout cc = card(null);
+            cc.addView(row(bCam, T.layout.equals("camera") ? new View(this) : bLight, bSharp));
+            home.addView(cc);
+        }
+
+        LinearLayout sc = card("Катушки");
+        slotsRow = new LinearLayout(this);
+        slotsRow.setOrientation(LinearLayout.HORIZONTAL);
+        sc.addView(slotsRow);
+        tvTempsMini = text("", 13, DIM, false);
+        tvTempsMini.setPadding(0, px(10), 0, 0);
+        sc.addView(tvTempsMini);
+        home.addView(sc);
+    }
+
+    private LinearLayout.LayoutParams lpBottom(int m) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(0, 0, 0, px(m));
+        return p;
+    }
+
+    private void pickTheme() {
+        String[] names = new String[Theme.IDS.length];
+        for (int i = 0; i < names.length; i++) { Theme t = Theme.get(Theme.IDS[i]); names[i] = t.name + " — " + t.hint; }
+        int cur = java.util.Arrays.asList(Theme.IDS).indexOf(T.id);
+        new AlertDialog.Builder(this).setTitle("Оформление").setSingleChoiceItems(names, cur, (d, w) -> {
+            prefs.edit().putString("theme", Theme.IDS[w]).apply();
+            d.dismiss();
+            stopCam();
+            recreate();
+        }).show();
     }
 
     // ------------------------------------------------------------------ нагрев
@@ -454,9 +688,9 @@ public class MainActivity extends Activity {
             lv.addView(text(label, 14.5f, FG, true));
             lv.addView(text(Math.round(cur) + "° сейчас", 12.5f, cur > 50 ? 0xFFFFB067 : DIM, false));
             r.addView(lv, new LinearLayout.LayoutParams(0, -2, 1));
-            Button minus = button("−", 0xFF2A2F38), plus = button("+", 0xFF2A2F38);
+            Button minus = button("−", T.btn), plus = button("+", T.btn);
             minus.setMinWidth(px(46)); minus.setMinimumWidth(px(46)); plus.setMinWidth(px(46)); plus.setMinimumWidth(px(46));
-            TextView val = text((show > 0 ? show + "°" : "выкл"), 16, heatTarget[i] >= 0 ? 0xFF8AB4F8 : FG, true);
+            TextView val = text((show > 0 ? show + "°" : "выкл"), 16, heatTarget[i] >= 0 ? T.accentSoft : FG, true);
             val.setGravity(Gravity.CENTER);
             val.setMinWidth(px(64));
             minus.setOnClickListener(v -> { heatTarget[k] = Math.max(0, (heatTarget[k] >= 0 ? heatTarget[k] : show) - 5); renderHeat(last); });
@@ -472,7 +706,7 @@ public class MainActivity extends Activity {
             TextView t = text((i + 1) + (mat.isEmpty() ? "" : " · " + mat), 13.5f, heatNozzle == i ? Color.WHITE : FG, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(px(6), px(8), px(6), px(8));
-            t.setBackground(shape(heatNozzle == i ? ACCENT : 0xFF2A2F38, 12));
+            t.setBackground(shape(heatNozzle == i ? ACCENT : T.btn, 12));
             t.setOnClickListener(v -> { heatNozzle = k; renderHeat(last); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.setMargins(i == 0 ? 0 : px(6), px(6), 0, 0);
@@ -481,7 +715,7 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ планы
-    private static final int PICK_PLAN = 5, CATALOG_PLAN = 6;
+    private static final int PICK_PLAN = 5, CATALOG_PLAN = 6, PLATE = 7;
 
     private void planSource() {
         new AlertDialog.Builder(this).setTitle("Что напечатать по плану?")
@@ -582,7 +816,7 @@ public class MainActivity extends Activity {
             lv.addView(text(String.format(Locale.ROOT, "%td.%<tm  %<tH:%<tM", p.optLong("at")), 16, FG, true));
             lv.addView(text(p.optString("name"), 13, DIM, false));
             r.addView(lv, new LinearLayout.LayoutParams(0, -2, 1));
-            Button del = button("Отменить", 0xFF4A2A2A);
+            Button del = button("Отменить", T.dangerSoft);
             del.setOnClickListener(v -> { Plans.remove(this, p.optString("id")); renderPlans(); });
             r.addView(del);
             plansBox.addView(r);
@@ -709,7 +943,7 @@ public class MainActivity extends Activity {
     private void renderWatch() {
         boolean on = prefs.getBoolean("watch", true);
         bWatch.setText("🔔  Фоновое слежение\n" + (on ? "включено: прогресс и кнопки в шторке, тревоги" : "выключено"));
-        bWatch.setBackground(shape(on ? 0xFF24523A : 0xFF333A46, 14));
+        bWatch.setBackground(shape(on ? T.okBg : T.btn, 14));
     }
 
     private void toggleWatch() {
@@ -916,7 +1150,7 @@ public class MainActivity extends Activity {
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
             g.setColor(sl.has ? color(sl.color, 0xFF777777) : 0x00000000);
-            g.setStroke(px(2), 0xFF4A5059);
+            g.setStroke(px(2), T.stroke2);
             dot.setBackground(g);
             LinearLayout.LayoutParams dpn = new LinearLayout.LayoutParams(px(38), px(38));
             dpn.setMargins(0, px(4), 0, px(6));
@@ -940,15 +1174,26 @@ public class MainActivity extends Activity {
         boolean bad = st.equals("error") || !d.optString("errorCode", "").isEmpty();
         boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
         double p = d.optDouble("printProgress", 0);
-        int from = bad ? 0xFFE05252 : paused ? 0xFFE0A030 : 0xFF4C8DFF, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFD27A : 0xFF9B6BFF;
+        int from = bad ? 0xFFE05252 : paused ? 0xFFE0A030 : T.accent, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFD27A : T.accent2;
         if (printing && sane(d) && (extruding || paused)) {
             int dur = (int) d.optDouble("printDuration", 0);
             String sub = p >= 0.02 && dur > 0 ? "осталось " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer");
             ring.set((float) p, String.format(Locale.ROOT, "%.0f%%", p * 100), sub, from, to);
         } else if (printing) ring.set(0.0f, "♨", "нагрев и подготовка", from, to);
         else ring.set(-1, st.equals("ready") ? "✓" : st.equals("completed") ? "✓" : "•", stateRu(d), 0xFF46B36A, 0xFF46B36A);
+        if (hBar != null) hBar.setProgress(printing && sane(d) ? (int) Math.round(p * 1000) : 0);
+        if (tvBig != null) tvBig.setText(printing && sane(d) && (extruding || paused) ? String.format(Locale.ROOT, "%.0f%%", p * 100) : "");
+        JSONArray ntv = d.optJSONArray("nozzleTemps"), nttv = d.optJSONArray("nozzleTargetTemps");
+        int act = 0;
+        if (nttv != null) for (int i = 0; i < nttv.length(); i++) if (nttv.optDouble(i) > 0) { act = i; break; }
+        if (tvTNoz != null && ntv != null) {
+            tvTNoz.setText(Math.round(ntv.optDouble(act)) + "°");
+            ((TextView) ((LinearLayout) tvTNoz.getParent()).getChildAt(T.light || T.layout.equals("bento") ? 0 : 1)).setText(T.mono ? "NOZZLE " + (act + 1) : "Сопло " + (act + 1));
+        }
+        if (tvTBed != null) tvTBed.setText(Math.round(d.optDouble("platTemp")) + "°");
+        if (tvTCh != null) tvTCh.setText(Math.round(d.optDouble("chamberTemp")) + "°");
         tvChip.setText(stateRu(d));
-        tvChip.setBackground(shape(bad ? 0xFF5A2323 : paused ? 0xFF5A4520 : printing ? 0xFF22365A : 0xFF1F3D2B, 14));
+        tvChip.setBackground(shape(bad ? T.badBg : paused ? T.warnBg : printing ? T.infoBg : T.okBg, 14));
         JSONArray nt = d.optJSONArray("nozzleTemps");
         StringBuilder t = new StringBuilder();
         if (nt != null) for (int i = 0; i < nt.length(); i++) t.append("С").append(i + 1).append(' ').append(Math.round(nt.optDouble(i))).append("°   ");
@@ -1025,7 +1270,8 @@ public class MainActivity extends Activity {
         String url = last == null ? "" : last.optString("cameraStreamUrl", "");
         if (url.isEmpty()) url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
         camHolder.setVisibility(View.VISIBLE);
-        bCam.setText("Скрыть камеру");
+        if (camHint != null) camHint.setVisibility(View.GONE);
+        bCam.setText("📷 выкл");
         camOn = true;
         applySharp();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1065,9 +1311,9 @@ public class MainActivity extends Activity {
         camOn = false;
         camThread = null;
         CameraHub.unwatch();
-        camHolder.setVisibility(View.GONE);
+        if (camHint != null) camHint.setVisibility(View.VISIBLE);
         cam.setImageBitmap(null);
-        bCam.setText("Показать камеру");
+        bCam.setText("📷");
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
@@ -1076,7 +1322,7 @@ public class MainActivity extends Activity {
         bLapse.setText("🎞  Таймлапс\n" + (prefs.getBoolean("lapse2", true) ? "снимается, после печати — ролик в галерее" : "выключен"));
         boolean ai = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
         bAi.setText("🤖  Слежение камерой (ИИ)\n" + (ai ? "включено, проверка каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "брак, скорость в «Авто», проверка стола — настроить"));
-        bAi.setBackground(shape(ai ? 0xFF24523A : 0xFF333A46, 14));
+        bAi.setBackground(shape(ai ? T.okBg : T.btn, 14));
     }
 
     private void aiSettings() {
@@ -1158,6 +1404,11 @@ public class MainActivity extends Activity {
         }
         if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
             planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
+        if (rq == PLATE && rc == RESULT_OK && data != null) {
+            File f = new File(data.getStringExtra(PlateActivity.EXTRA_FILE));
+            String name = data.getStringExtra(PlateActivity.EXTRA_NAME);
+            printDialog(f, name, SliceInfo.read(f, name), null);
+        }
         if (rq == CATALOG && rc == RESULT_OK && data != null) {
             File f = new File(data.getStringExtra(CatalogActivity.EXTRA_FILE));
             String name = data.getStringExtra(CatalogActivity.EXTRA_NAME);
@@ -1286,7 +1537,7 @@ public class MainActivity extends Activity {
                 r.setGravity(Gravity.CENTER_VERTICAL);
                 View dot = new View(this);
                 GradientDrawable g = new GradientDrawable();
-                g.setShape(GradientDrawable.OVAL); g.setColor(color(t.color, 0xFF777777)); g.setStroke(px(1), 0xFF5A6068);
+                g.setShape(GradientDrawable.OVAL); g.setColor(color(t.color, 0xFF777777)); g.setStroke(px(1), T.stroke2);
                 dot.setBackground(g);
                 LinearLayout.LayoutParams dpn = new LinearLayout.LayoutParams(px(22), px(22));
                 dpn.setMargins(0, 0, px(8), 0);
@@ -1332,8 +1583,12 @@ public class MainActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
-        final AlertDialog dlg = new AlertDialog.Builder(this).setTitle("Печать").setView(sv)
-                .setPositiveButton("Печатать", null).setNegativeButton("Отмена", null).create();
+        AlertDialog.Builder db = new AlertDialog.Builder(this).setTitle("Печать").setView(sv)
+                .setPositiveButton("Печатать", null).setNegativeButton("Отмена", null);
+        if (!isStored && !si.is3mf)                                          // простой G-code можно двигать по столу
+            db.setNeutralButton("Стол и нарезка", (d0, w0) -> startActivityForResult(new Intent(this, PlateActivity.class)
+                    .putExtra(PlateActivity.EXTRA_FILE, f.getPath()).putExtra(PlateActivity.EXTRA_NAME, name), PLATE));
+        final AlertDialog dlg = db.create();
         final Runnable check = () -> {
             StringBuilder w = new StringBuilder();
             boolean dup = false;

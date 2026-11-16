@@ -26,6 +26,12 @@ public class RingView extends View {
         tSmall.setColor(0xFF9AA0A6); tSmall.setTextAlign(Paint.Align.CENTER);
     }
 
+    /** Цвета дорожки и текста, шрифт цифр — под стиль оформления. */
+    public void style(int trackColor, int fg, int dim, android.graphics.Typeface nums) {
+        track.setColor(trackColor); tBig.setColor(fg); tSmall.setColor(dim); tBig.setTypeface(nums);
+        invalidate();
+    }
+
     public void set(float v, String big, String small, int from, int to) {
         this.value = v; this.big = big == null ? "" : big; this.small = small == null ? "" : small; this.c1 = from; this.c2 = to;
         invalidate();
