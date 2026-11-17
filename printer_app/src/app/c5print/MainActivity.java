@@ -717,9 +717,10 @@ public class MainActivity extends Activity {
         bCatalog = gtile("🗂", "Каталог", "модели по категориям", T.catalog, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
         bFiles = gtile("🖨", "На принтере", "запустить снова", T.btn, v -> storedFiles());
         bPlanTile = gtile("⏰", "План", "печать по времени", T.plan, v -> planSource());
-        LinearLayout r1 = hrow(8, bSend, bCatalog), r2 = hrow(8, bFiles, bPlanTile);
-        ((LinearLayout.LayoutParams) r2.getLayoutParams()).setMargins(0, 0, 0, 0);
-        ac.addView(r1); ac.addView(r2);
+        Button bSlice = gtile("✂", "Нарезка", "STL / 3MF в телефоне", T.accent2, v -> openSlicer(null, null));
+        LinearLayout r1 = hrow(8, bSend, bSlice), r2 = hrow(8, bCatalog, bFiles), r3 = hrow(8, bPlanTile);
+        ((LinearLayout.LayoutParams) r3.getLayoutParams()).setMargins(0, 0, 0, 0);
+        ac.addView(r1); ac.addView(r2); ac.addView(r3);
         home.addView(ac);
     }
 
@@ -766,7 +767,18 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ планы
-    private static final int PICK_PLAN = 5, CATALOG_PLAN = 6, PLATE = 7;
+    private static final int PICK_PLAN = 5, CATALOG_PLAN = 6, PLATE = 7, SLICE = 8;
+
+    /** Нарезка на телефоне; file — модель STL/3MF (или null — пустой стол). Пластики и цвета берём из слотов принтера. */
+    private void openSlicer(File file, String name) {
+        Intent i = new Intent(this, SliceActivity.class);
+        if (file != null) i.putExtra(SliceActivity.EXTRA_FILE, file.getPath()).putExtra(SliceActivity.EXTRA_NAME, name);
+        List<Slot> sl = slots(last);
+        String[] mats = new String[4], cols = new String[4];
+        for (Slot s : sl) if (s.id >= 1 && s.id <= 4) { mats[s.id - 1] = s.has ? s.material : null; cols[s.id - 1] = s.has ? s.color : null; }
+        i.putExtra(SliceActivity.EXTRA_MATS, mats).putExtra(SliceActivity.EXTRA_COLORS, cols);
+        startActivityForResult(i, SLICE);
+    }
 
     private void planSource() {
         new AlertDialog.Builder(this).setTitle("Что напечатать по плану?")
@@ -1461,6 +1473,11 @@ public class MainActivity extends Activity {
         }
         if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
             planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
+        if (rq == SLICE && rc == RESULT_OK && data != null) {
+            File f = new File(data.getStringExtra(SliceActivity.RES_FILE));
+            String name = data.getStringExtra(SliceActivity.RES_NAME);
+            printDialog(f, name, SliceInfo.read(f, name), null);
+        }
         if (rq == PLATE && rc == RESULT_OK && data != null) {
             File f = new File(data.getStringExtra(PlateActivity.EXTRA_FILE));
             String name = data.getStringExtra(PlateActivity.EXTRA_NAME);
@@ -1526,8 +1543,17 @@ public class MainActivity extends Activity {
     private void printDialog(File f, String name, SliceInfo si, JSONObject stored) {
         final boolean isStored = f == null;
         if (!isStored && !si.sliced) {
+            String low = name.toLowerCase(Locale.ROOT);
+            boolean model = low.endsWith(".stl") || low.endsWith(".3mf") || si.is3mf;
+            if (model) {
+                new AlertDialog.Builder(this).setTitle("Это модель — нарезать?")
+                        .setMessage("«" + name + "» — модель, а принтер печатает только нарезанный файл.\n\nМожно нарезать прямо здесь, в телефоне: выбрать размер, качество, заполнение и головки.")
+                        .setPositiveButton("✂ Нарезать", (d, w) -> openSlicer(f, name))
+                        .setNegativeButton("Отмена", null).show();
+                return;
+            }
             new AlertDialog.Builder(this).setTitle("Файл не нарезан")
-                    .setMessage("«" + name + "» — это модель или проект, а не задание для принтера.\n\nПринтер печатает только нарезанный файл (.gcode.3mf или .gcode). Попросите Claude прислать файл «для печати».")
+                    .setMessage("«" + name + "» — это не модель и не задание для принтера.\n\nОткройте модель STL или 3MF — её можно нарезать в приложении — или готовый файл .gcode / .gcode.3mf.")
                     .setPositiveButton("Понятно", null).show();
             return;
         }

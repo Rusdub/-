@@ -1,0 +1,316 @@
+package app.c5print;
+
+import org.xml.sax.Attributes;
+import org.xml.sax.helpers.DefaultHandler;
+
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+import javax.xml.parsers.SAXParserFactory;
+
+/** Модели для нарезки: чтение STL (двоичный и текстовый) и 3MF, преобразования, запись двоичного STL. Без Android. */
+public final class MeshIO {
+    public static final class Mesh {
+        public String name = "";
+        public int group;          // части одной детали (из 3MF) двигаются вместе
+        public float[] v;          // x,y,z подряд
+        public int[] t;            // по 3 индекса вершин на треугольник
+
+        public int tris() { return t.length / 3; }
+
+        public float[] bounds() {
+            float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            for (int i = 0; i < v.length; i += 3)
+                for (int k = 0; k < 3; k++) { b[k] = Math.min(b[k], v[i + k]); b[k + 3] = Math.max(b[k + 3], v[i + k]); }
+            return b;
+        }
+
+        /** m — матрица 3×4 по строкам: x' = m0 x + m1 y + m2 z + m3 и т.д. */
+        public Mesh transformed(double[] m) {
+            Mesh o = new Mesh();
+            o.name = name; o.t = t; o.v = new float[v.length];
+            for (int i = 0; i < v.length; i += 3) {
+                double x = v[i], y = v[i + 1], z = v[i + 2];
+                o.v[i] = (float) (m[0] * x + m[1] * y + m[2] * z + m[3]);
+                o.v[i + 1] = (float) (m[4] * x + m[5] * y + m[6] * z + m[7]);
+                o.v[i + 2] = (float) (m[8] * x + m[9] * y + m[10] * z + m[11]);
+            }
+            return o;
+        }
+    }
+
+    private MeshIO() { }
+
+    public static List<Mesh> read(File f, String name) throws IOException {
+        String low = name.toLowerCase(java.util.Locale.ROOT);
+        byte[] mg = new byte[2];
+        try (InputStream in = new FileInputStream(f)) { in.read(mg); }
+        if (low.endsWith(".3mf") || mg[0] == 'P' && mg[1] == 'K') return read3mf(f);   // 3MF — это zip (имя из «Поделиться» бывает без расширения)
+        List<Mesh> l = new ArrayList<>();
+        Mesh m = readStl(f);
+        m.name = name.replaceAll("\\.(stl|STL)$", "");
+        l.add(m);
+        return l;
+    }
+
+    // ------------------------------------------------------------------ STL
+    public static Mesh readStl(File f) throws IOException {
+        long len = f.length();
+        byte[] head = new byte[84];
+        try (InputStream in = new FileInputStream(f)) { int n = in.read(head); if (n < 84) return readAsciiStl(f); }
+        long count = ByteBuffer.wrap(head, 80, 4).order(ByteOrder.LITTLE_ENDIAN).getInt() & 0xFFFFFFFFL;
+        if (84 + count * 50 == len) return readBinaryStl(f, (int) count);
+        return readAsciiStl(f);
+    }
+
+    private static Mesh readBinaryStl(File f, int count) throws IOException {
+        Mesh m = new Mesh();
+        m.v = new float[count * 9];
+        m.t = new int[count * 3];
+        try (InputStream in = new BufferedInputStream(new FileInputStream(f), 1 << 16)) {
+            byte[] rec = new byte[50];
+            readFully(in, new byte[84]);
+            ByteBuffer bb = ByteBuffer.wrap(rec).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < count; i++) {
+                readFully(in, rec);
+                for (int k = 0; k < 9; k++) m.v[i * 9 + k] = bb.getFloat(12 + k * 4);
+                m.t[i * 3] = i * 3; m.t[i * 3 + 1] = i * 3 + 1; m.t[i * 3 + 2] = i * 3 + 2;
+            }
+        }
+        return m;
+    }
+
+    private static void readFully(InputStream in, byte[] b) throws IOException {
+        int o = 0;
+        while (o < b.length) { int n = in.read(b, o, b.length - o); if (n < 0) throw new IOException("файл оборван"); o += n; }
+    }
+
+    private static Mesh readAsciiStl(File f) throws IOException {
+        FloatList pts = new FloatList();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.US_ASCII), 1 << 16)) {
+            String l;
+            while ((l = r.readLine()) != null) {
+                l = l.trim();
+                if (!l.startsWith("vertex")) continue;
+                String[] p = l.split("\\s+");
+                pts.add(Float.parseFloat(p[1])); pts.add(Float.parseFloat(p[2])); pts.add(Float.parseFloat(p[3]));
+            }
+        }
+        Mesh m = new Mesh();
+        m.v = pts.toArray();
+        int n = m.v.length / 3 / 3 * 3;
+        m.t = new int[n];
+        for (int i = 0; i < n; i++) m.t[i] = i;
+        if (n == 0) throw new IOException("в файле нет треугольников");
+        return m;
+    }
+
+    public static void writeStl(Mesh m, File out) throws IOException {
+        try (OutputStream os = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
+            byte[] h = new byte[84];
+            ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).putInt(80, m.tris());
+            os.write(h);
+            ByteBuffer bb = ByteBuffer.allocate(50).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i < m.tris(); i++) {
+                bb.clear();
+                bb.putFloat(0).putFloat(0).putFloat(0);
+                for (int k = 0; k < 3; k++) {
+                    int vi = m.t[i * 3 + k] * 3;
+                    bb.putFloat(m.v[vi]).putFloat(m.v[vi + 1]).putFloat(m.v[vi + 2]);
+                }
+                bb.putShort((short) 0);
+                os.write(bb.array(), 0, 50);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 3MF
+    private static final class Obj {
+        FloatList v = new FloatList();
+        IntList t = new IntList();
+        List<Object[]> comps = new ArrayList<>();      // {путь файла, id, матрица}
+        String name = "";
+    }
+
+    /** 3MF: все детали сцены (build items) с их матрицами; компоненты из других файлов архива разворачиваются. */
+    public static List<Mesh> read3mf(File f) throws IOException {
+        try (ZipFile z = new ZipFile(f)) {
+            Map<String, Map<String, Obj>> files = new HashMap<>();
+            List<Object[]> items = new ArrayList<>();
+            for (java.util.Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
+                ZipEntry ze = e.nextElement();
+                String n = ze.getName();
+                if (!n.toLowerCase(java.util.Locale.ROOT).endsWith(".model")) continue;
+                Map<String, Obj> objs = new HashMap<>();
+                boolean root = n.equalsIgnoreCase("3D/3dmodel.model");
+                parseModel(z.getInputStream(ze), objs, root ? items : null);
+                files.put("/" + n, objs);
+            }
+            Map<String, Obj> main = files.get("/3D/3dmodel.model");
+            if (main == null) throw new IOException("в 3MF нет 3D/3dmodel.model");
+            List<Mesh> out = new ArrayList<>();
+            if (items.isEmpty()) for (String id : main.keySet()) items.add(new Object[]{id, ident()});
+            int g = 0;
+            for (Object[] it : items) {
+                Obj o = main.get((String) it[0]);
+                if (o == null) continue;
+                String base = o.name.isEmpty() ? "деталь " + (g + 1) : o.name;
+                double[] mt = (double[]) it[1];
+                List<Mesh> parts = new ArrayList<>();
+                if (o.t.n > 0) {                                    // своя сетка объекта
+                    Obj only = new Obj(); only.v = o.v; only.t = o.t;
+                    parts.add(flatten(files, "/3D/3dmodel.model", only, mt, 0));
+                }
+                for (Object[] c : o.comps) {                        // каждая часть — отдельно, чтобы назначить свою головку
+                    String p = c[0] == null ? "/3D/3dmodel.model" : (String) c[0];
+                    Map<String, Obj> objs = files.get(p);
+                    Obj co = objs == null ? null : objs.get((String) c[1]);
+                    if (co != null) {
+                        Mesh pm = flatten(files, p, co, mul(mt, (double[]) c[2]), 1);
+                        pm.name = co.name;
+                        parts.add(pm);
+                    }
+                }
+                int k = 0;
+                for (Mesh m : parts) {
+                    if (m.t.length == 0) continue;
+                    m.group = g;
+                    m.name = parts.size() > 1 ? base + (m.name == null || m.name.isEmpty() ? " · часть " + (++k) : " · " + m.name) : base;
+                    out.add(m);
+                }
+                g++;
+            }
+            if (out.isEmpty()) throw new IOException("в 3MF нет деталей");
+            return out;
+        }
+    }
+
+    private static Mesh flatten(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, int depth) throws IOException {
+        FloatList v = new FloatList();
+        IntList t = new IntList();
+        addObj(files, path, o, mtx, v, t, depth);
+        Mesh m = new Mesh();
+        m.v = v.toArray(); m.t = t.toArray();
+        return m;
+    }
+
+    private static void addObj(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, FloatList v, IntList t, int depth) throws IOException {
+        if (depth > 8) return;
+        int base = v.size() / 3;
+        float[] src = o.v.toArray();
+        for (int i = 0; i < src.length; i += 3) {
+            double x = src[i], y = src[i + 1], zz = src[i + 2];
+            v.add((float) (mtx[0] * x + mtx[1] * y + mtx[2] * zz + mtx[3]));
+            v.add((float) (mtx[4] * x + mtx[5] * y + mtx[6] * zz + mtx[7]));
+            v.add((float) (mtx[8] * x + mtx[9] * y + mtx[10] * zz + mtx[11]));
+        }
+        int[] tt = o.t.toArray();
+        for (int i : tt) t.add(base + i);
+        for (Object[] c : o.comps) {
+            String p = c[0] == null ? path : (String) c[0];
+            Map<String, Obj> objs = files.get(p);
+            if (objs == null) continue;
+            Obj co = objs.get((String) c[1]);
+            if (co != null) addObj(files, p, co, mul(mtx, (double[]) c[2]), v, t, depth + 1);
+        }
+    }
+
+    static double[] ident() { return new double[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}; }
+
+    /** 3MF пишет матрицу «m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32» (по строкам, точка — строка-вектор). */
+    static double[] parseTransform(String s) {
+        if (s == null || s.trim().isEmpty()) return ident();
+        String[] p = s.trim().split("\\s+");
+        double[] a = new double[12];
+        for (int i = 0; i < 12 && i < p.length; i++) a[i] = Double.parseDouble(p[i]);
+        return new double[]{a[0], a[3], a[6], a[9], a[1], a[4], a[7], a[10], a[2], a[5], a[8], a[11]};
+    }
+
+    static double[] mul(double[] a, double[] b) {             // a∘b: сначала b, потом a
+        double[] r = new double[12];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j];
+            r[i * 4 + 3] = a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11] + a[i * 4 + 3];
+        }
+        return r;
+    }
+
+    private static void parseModel(InputStream in, Map<String, Obj> objs, List<Object[]> items) throws IOException {
+        try {
+            SAXParserFactory f = SAXParserFactory.newInstance();
+            f.setNamespaceAware(false);
+            f.newSAXParser().parse(new BufferedInputStream(in, 1 << 16), new DefaultHandler() {
+                Obj cur;
+
+                @Override public void startElement(String uri, String local, String q, Attributes a) {
+                    String tag = q.contains(":") ? q.substring(q.indexOf(':') + 1) : q;
+                    switch (tag) {
+                        case "object":
+                            cur = new Obj();
+                            cur.name = a.getValue("name") == null ? "" : a.getValue("name");
+                            objs.put(a.getValue("id"), cur);
+                            break;
+                        case "vertex":
+                            if (cur != null) { cur.v.add(Float.parseFloat(a.getValue("x"))); cur.v.add(Float.parseFloat(a.getValue("y"))); cur.v.add(Float.parseFloat(a.getValue("z"))); }
+                            break;
+                        case "triangle":
+                            if (cur != null) { cur.t.add(Integer.parseInt(a.getValue("v1"))); cur.t.add(Integer.parseInt(a.getValue("v2"))); cur.t.add(Integer.parseInt(a.getValue("v3"))); }
+                            break;
+                        case "component":
+                            if (cur != null) {
+                                String p = null;
+                                for (int i = 0; i < a.getLength(); i++) if (a.getQName(i).endsWith("path")) p = a.getValue(i);
+                                cur.comps.add(new Object[]{p, a.getValue("objectid"), parseTransform(a.getValue("transform"))});
+                            }
+                            break;
+                        case "item":
+                            if (items != null) items.add(new Object[]{a.getValue("objectid"), parseTransform(a.getValue("transform"))});
+                            break;
+                        default:
+                    }
+                }
+            });
+        } catch (Exception e) { throw new IOException("3MF не читается: " + e.getMessage()); }
+    }
+
+    // ------------------------------------------------------------------ растущие массивы без упаковки
+    static final class FloatList {
+        float[] a = new float[1024]; int n;
+        void add(float x) { if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2); a[n++] = x; }
+        int size() { return n; }
+        float[] toArray() { return java.util.Arrays.copyOf(a, n); }
+    }
+
+    static final class IntList {
+        int[] a = new int[1024]; int n;
+        void add(int x) { if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2); a[n++] = x; }
+        int[] toArray() { return java.util.Arrays.copyOf(a, n); }
+    }
+
+    @SuppressWarnings("unused")
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] b = new byte[65536];
+        int n;
+        while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+        return bo.toByteArray();
+    }
+}

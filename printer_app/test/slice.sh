@@ -1,0 +1,8 @@
+#!/bin/bash
+# Нарезка на обычной Java с Linux-сборкой того же движка CuraEngine (что и в телефоне).
+set -euo pipefail
+cd "$(dirname "$0")"
+T=$(mktemp -d)
+ENGINE=${ENGINE:-/home/user/slicer_src/build_linux/CuraEngine}
+javac -encoding UTF-8 -nowarn -cp json.jar -d $T ../src/app/c5print/MeshIO.java ../src/app/c5print/SliceJob.java ../src/app/c5print/SliceInfo.java ../src/app/c5print/Gcode.java SliceTest.java
+java -Dstdout.encoding=UTF-8 -cp $T:json.jar SliceTest $ENGINE "$@"

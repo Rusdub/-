@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print"
-    android:versionCode="9" android:versionName="3.1">
+    android:versionCode="10" android:versionName="4.0">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
-    <application android:label="Печать C5" android:icon="@mipmap/ic_launcher" android:allowBackup="false"
+    <application android:label="Печать C5" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:extractNativeLibs="true"
         android:usesCleartextTraffic="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name="app.c5print.MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
@@ -28,11 +28,17 @@
                 <data android:scheme="content" android:mimeType="application/octet-stream" />
                 <data android:scheme="content" android:mimeType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />
                 <data android:scheme="content" android:mimeType="model/3mf" />
+                <data android:scheme="content" android:mimeType="model/stl" />
+                <data android:scheme="content" android:mimeType="model/x.stl-binary" />
+                <data android:scheme="content" android:mimeType="application/sla" />
+                <data android:scheme="content" android:mimeType="application/vnd.ms-pki.stl" />
                 <data android:scheme="content" android:mimeType="text/x.gcode" />
                 <data android:scheme="content" android:mimeType="application/zip" />
             </intent-filter>
         </activity>
         <activity android:name="app.c5print.PlateActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name="app.c5print.SliceActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name="app.c5print.CatalogActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name="app.c5print.WatchService" android:exported="false" />
         <service android:name="app.c5print.PlanService" android:exported="false" />

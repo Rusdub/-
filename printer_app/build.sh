@@ -20,11 +20,13 @@ package app.c5print;
 final class Defaults { static final String IP = "$IP"; static final String SERIAL = "$SERIAL"; static final boolean BRIDGE = $BRIDGE; }
 J
 "$BT/aapt2" compile --dir res -o $B/res.zip
-"$BT/aapt2" link -o $B/base.apk -I "$JAR" --manifest $MANIFEST $B/res.zip
+"$BT/aapt2" link -o $B/base.apk -I "$JAR" --manifest $MANIFEST -A assets $B/res.zip
 javac -encoding UTF-8 -nowarn -source 11 -target 11 -classpath "$JAR" -d $B/classes src/app/c5print/*.java src_$VARIANT/app/c5print/*.java $B/gen/app/c5print/*.java
 "$BT/d8" --release --min-api 24 --lib "$JAR" --output $B/dex $(find $B/classes -name '*.class')
 cp $B/base.apk $B/unsigned.apk
 (cd $B/dex && zip -q ../unsigned.apk classes.dex)
+# Движок нарезки CuraEngine (arm64) — как «библиотека», чтобы Android распаковал его в папку, откуда разрешён запуск.
+if [ -f native/arm64-v8a/libcuraengine.so ]; then mkdir -p $B/apklib/lib && cp -r native/arm64-v8a $B/apklib/lib/ && (cd $B/apklib && zip -q ../unsigned.apk lib/arm64-v8a/libcuraengine.so); fi
 "$BT/zipalign" -f 4 $B/unsigned.apk $B/aligned.apk
 KS="${KEYSTORE:-$HOME/.c5print.keystore}"
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass c5print -keypass c5print -alias c5 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=c5print" >/dev/null 2>&1

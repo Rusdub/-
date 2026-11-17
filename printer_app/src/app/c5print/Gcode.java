@@ -48,11 +48,17 @@ public final class Gcode {
         float[] buf = new float[4096];
         int n = 0;
         double layerZ = 0;
+        boolean pendingZ = false;                       // Cura: «;LAYER:n», а высота слоя — в следующем ходе с Z
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16)) {
             String l;
             while ((l = r.readLine()) != null) {
                 if (!body) { if (isBodyStart(l)) body = true; else continue; }
                 if (isBodyEnd(l)) break;
+                if (l.startsWith(";LAYER:")) {
+                    if (n > 0) { m.layers.add(java.util.Arrays.copyOf(buf, n)); m.z.add((float) zc); n = 0; }
+                    pendingZ = true;
+                    continue;
+                }
                 if (l.startsWith(";LAYER_CHANGE") || l.startsWith(";Z:")) {
                     if (l.startsWith(";Z:")) {
                         try { layerZ = Double.parseDouble(l.substring(3).trim()); } catch (NumberFormatException ignored) { }
@@ -73,6 +79,7 @@ public final class Gcode {
                         if (k == 'X') { nx = Double.parseDouble(t.substring(1)); xy = true; }
                         else if (k == 'Y') { ny = Double.parseDouble(t.substring(1)); xy = true; }
                         else if (k == 'E') e = Double.parseDouble(t.substring(1)) > 0;
+                        else if (k == 'Z' && pendingZ) { zc = Double.parseDouble(t.substring(1)); pendingZ = false; }
                     } catch (NumberFormatException ignored) { }
                 }
                 if (xy && e) {
