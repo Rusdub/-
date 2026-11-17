@@ -25,9 +25,11 @@ import java.util.Locale;
  */
 public class WatchService extends Service {
     static final String ACT_PAUSE = "app.c5print.PAUSE", ACT_RESUME = "app.c5print.RESUME",
-            ACT_STOP = "app.c5print.STOP", ACT_QUIT = "app.c5print.QUIT";
+            ACT_STOP = "app.c5print.STOP", ACT_QUIT = "app.c5print.QUIT",
+            ACT_AGENT_FIX = "app.c5print.AGENT_FIX", ACT_AGENT_KEEP = "app.c5print.AGENT_KEEP", ACT_AUDIO = "app.c5print.AUDIO";
+    static volatile boolean fixing;                  // агент собирает продолжение — не выключаться, когда печать «закончилась»
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
-    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4;
+    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6;
     static volatile boolean running;
 
     private volatile Thread loop;
@@ -88,7 +90,15 @@ public class WatchService extends Service {
             try {
                 if (ACT_PAUSE.equals(act)) { prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).apply(); c.job("pause"); }
                 else if (ACT_RESUME.equals(act)) c.job("continue");
-                else if (ACT_STOP.equals(act)) { c.job("cancel"); nm.cancel(ID_ALERT); nm.cancel(ID_AI); }
+                else if (ACT_STOP.equals(act)) { c.job("cancel"); nm.cancel(ID_ALERT); nm.cancel(ID_AI); nm.cancel(ID_AGENT); prefs.edit().putLong("agentWaitUntil", 0).apply(); }
+                else if (ACT_AGENT_KEEP.equals(act)) {                     // «продолжить как есть»: агент больше не трогает этот файл
+                    prefs.edit().putLong("agentWaitUntil", 0).putString("agentMutedFile", c.detail().optString("printFileName", "")).apply();
+                    nm.cancel(ID_AGENT);
+                    c.job("continue");
+                    Bridge.say(this, "▶️ Продолжаю как есть. Цвет на этой печати больше не проверяю.", null);
+                }
+                else if (ACT_AGENT_FIX.equals(act)) { prefs.edit().putLong("agentWaitUntil", 0).apply(); nm.cancel(ID_AGENT); agentFix(false); }
+                else if (ACT_AUDIO.equals(act)) recordAudio();
             } catch (Throwable e) { alert("Команда не дошла до принтера", FfClient.explain(e), false); }
         }).start();
     }
@@ -124,6 +134,8 @@ public class WatchService extends Service {
         int tlCount = 0, tlLayer = -1000;
         long tlAt = 0, aiAt = 0, aiRecheckAt = 0, aiMutedUntil = 0;
         boolean aiErrShown = false;
+        long agAt = 0, agRecheckAt = 0;
+        agErr = false;
         String camUrl = "";
         while (loop == Thread.currentThread()) {
             long sleep = 5000;
@@ -222,10 +234,53 @@ public class WatchService extends Service {
                             }
                         }
                     }
+                    // ИИ-агент: брак, цвет и рисунок против задуманного; температуры против файла
+                    if (prefs.getBoolean("agentOn", false) && !key.isEmpty() && layer > 3 && prefs.getLong("agentWaitUntil", 0) == 0
+                            && !file.equals(prefs.getString("agentMutedFile", ""))) {
+                        java.io.File sceneDir = new java.io.File(getFilesDir(), "scene");
+                        boolean ours = SliceInfo.safeName(Scene.output(sceneDir)).equals(file);
+                        if (prefs.getBoolean("agentGuard", true) && ours) guardTemps(d, file);
+                        long every = Math.max(60, prefs.getInt("agentSec", 120)) * 1000L;
+                        boolean recheck = agRecheckAt > 0 && now >= agRecheckAt;
+                        if (recheck || (agRecheckAt == 0 && now - agAt >= every)) {
+                            agAt = now;
+                            byte[] c1 = CameraHub.grab(camUrl, 6000), c2 = Cam2.grab(this, Cam2.url(this), 8000);
+                            if (c1 != null || c2 != null) try {
+                                String colors = ours ? new String(Scene.file(sceneDir, "colors.txt") == null ? new byte[0] : Scene.file(sceneDir, "colors.txt"), java.nio.charset.StandardCharsets.UTF_8) : "";
+                                String info = String.format(Locale.ROOT, "файл %s, %.0f%%, слой %d из %d. %s", file, p * 100, layer, totalLayers,
+                                        ours ? "Задумано: " + colors : "Нарезано не в приложении — цвета сверять не с чем, ищи только брак.");
+                                Agent.Verdict v = Agent.check(key, prefs.getString("aiModel", AiWatch.OPUS), c1, c2,
+                                        ours ? Scene.file(sceneDir, "expected.jpg") : null, ours ? Scene.file(sceneDir, "photo.jpg") : null, info);
+                                prefs.edit().putString("agentLast", (v.failure ? "брак: " : v.mismatch ? "цвет: " : "норма: ") + v.reason).apply();
+                                boolean bad = (v.failure || (v.mismatch && ours)) && v.confidence >= 0.65;
+                                if (bad && !recheck) agRecheckAt = now + 25000;          // перепроверим свежим кадром
+                                else if (bad) { agRecheckAt = 0; agentAlarm(v, c1 != null ? c1 : c2, file); }
+                                else agRecheckAt = 0;
+                            } catch (Throwable e) {
+                                agRecheckAt = 0;
+                                if (!agErr) { agErr = true; note(ID_AGENT, "ИИ-агент не может проверить", String.valueOf(e.getMessage()), false); }
+                            }
+                        }
+                    }
                 } else if (!act) { lastLayer = -1; layerSec = 0; }
 
+                if (fixing) { try { Thread.sleep(5000); } catch (InterruptedException e) { return; } continue; }
+                // ответа нет — агент решает сам (только если разрешено и продолжение уже проверено вручную)
+                long waitUntil = prefs.getLong("agentWaitUntil", 0);
+                if (waitUntil > 0 && now >= waitUntil) {
+                    prefs.edit().putLong("agentWaitUntil", 0).apply();
+                    boolean mism = "mismatch".equals(prefs.getString("agentIssue", ""));
+                    if (mism && prefs.getBoolean("agentAuto", false) && prefs.getBoolean("superVerified", false)) agentFix(true);
+                    else note(ID_AGENT, "Печать ждёт вас", mism ? "Цвет не тот, печать на паузе. Самостоятельное исправление "
+                            + (prefs.getBoolean("superVerified", false) ? "выключено в настройках агента." : "откроется после одной ручной супер-паузы и супер-старта.")
+                            : "Похоже на брак — продолжать сам не буду. Посмотрите камеру.", true);
+                }
                 if (!act && wasPrinting) {
                     boolean ok = s.equals("completed") || s.equals("ready");
+                    if (ok && file.contains("_prodolzhenie") && !prefs.getBoolean("superVerified", false)) {
+                        prefs.edit().putBoolean("superVerified", true).apply();            // продолжение допечаталось — можно доверять автоисправлению
+                        alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);
+                    }
                     alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
                             (file.isEmpty() ? "" : "«" + file + "». ") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : ""), false);
                     if (tlDir != null && tlCount >= 12) {
@@ -258,6 +313,153 @@ public class WatchService extends Service {
             }
             try { Thread.sleep(sleep); } catch (InterruptedException e) { return; }
         }
+    }
+
+    // ------------------------------------------------------------------ ИИ-агент
+    private boolean agErr;
+    private String guardFile = "";
+    private int[] guardExp;
+    private int guardBad;
+
+    /** Пауза + уведомление с выбором; ответа нет — решение по настройкам (см. цикл). */
+    private void agentAlarm(Agent.Verdict v, byte[] jpg, String file) {
+        prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).putString("agentIssue", v.failure ? "failure" : "mismatch")
+                .putLong("agentWaitUntil", System.currentTimeMillis() + prefs.getInt("agentWait", 10) * 60000L).apply();
+        try { client().job("pause"); } catch (Throwable ignored) { }
+        boolean auto = prefs.getBoolean("agentAuto", false) && prefs.getBoolean("superVerified", false) && !v.failure;
+        String title = v.failure ? "ИИ-агент: похоже на брак" : "ИИ-агент: цвет или рисунок не тот";
+        String text = v.reason + " Печать на паузе." + (v.failure ? "" : auto ? " Если не ответите за " + prefs.getInt("agentWait", 10)
+                + " мин — сделаю супер-паузу, разложу цвета по соплам с похожим пластиком и продолжу." : "");
+        Notification.Builder b = builder(CH_ALERT).setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(title).setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(app(false, 14));
+        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
+        if (!v.failure) b.addAction(new Notification.Action.Builder(null, "Исправить", svc(ACT_AGENT_FIX, 24)).build());
+        b.addAction(new Notification.Action.Builder(null, "Как есть", svc(ACT_AGENT_KEEP, 25)).build());
+        if (!Cam2.url(this).isEmpty()) b.addAction(new Notification.Action.Builder(null, "🎙 Звук 30 с", svc(ACT_AUDIO, 26)).build());
+        nm.notify(ID_AGENT, b.build());
+        if (jpg != null) Bridge.photo(this, jpg, "⚠️ " + title);
+        String[][] row1 = v.failure ? new String[][]{{"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}}
+                : new String[][]{{"🛠 Исправить", "agent_fix"}, {"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}};
+        Bridge.say(this, "⚠️ <b>" + Telegram.esc(title) + "</b>\n" + Telegram.esc(text),
+                Telegram.keyboard(new String[][][]{row1, {{"📷 Фото", "photo"}, {"🎙 Звук 30 с", "audio"}}}));
+    }
+
+    /** Температуры против файла: стол ушёл больше чем на 8° или все сопла выключены во время печати — вернуть и сообщить. */
+    private void guardTemps(JSONObject d, String file) {
+        try {
+            if (!file.equals(guardFile)) {
+                java.io.File g = new java.io.File(getFilesDir(), "lastprint.gcode");
+                if (!g.exists() || !file.equals(prefs.getString("lastPrintName", ""))) g = new java.io.File(new java.io.File(getFilesDir(), "sliced"), file);
+                guardExp = g.exists() ? Agent.expectedTemps(g) : null;
+                guardFile = file;
+                guardBad = 0;
+            }
+            if (guardExp == null) return;
+            double bed = d.optDouble("platTargetTemp", -1);
+            org.json.JSONArray nt = d.optJSONArray("nozzleTargetTemps");
+            boolean nozOff = nt != null;
+            int used = 0;
+            for (int k = 0; k < 4 && nt != null; k++) if (guardExp[k + 1] > 0) { used++; if (nt.optDouble(k, 0) > 0) nozOff = false; }
+            boolean bedBad = guardExp[0] > 0 && bed >= 0 && Math.abs(bed - guardExp[0]) > 8;
+            if (!(bedBad || (nozOff && used > 0))) { guardBad = 0; return; }
+            if (++guardBad < 3) return;                                   // три опроса подряд (~12 с)
+            guardBad = 0;
+            int[] n = {-200, -200, -200, -200};
+            if (nozOff) for (int k = 0; k < 4; k++) if (guardExp[k + 1] > 0) n[k] = guardExp[k + 1];
+            client().temperature(n, bedBad ? guardExp[0] : -200, -200);
+            String msg = (bedBad ? String.format(Locale.ROOT, "Стол: было %.0f°, вернул %d° как в файле. ", bed, guardExp[0]) : "")
+                    + (nozOff ? "Сопла оказались выключены — включил обратно по файлу." : "");
+            note(ID_AGENT, "ИИ-агент поправил температуру", msg, false);
+            Bridge.say(this, "🌡 " + Telegram.esc(msg), null);
+        } catch (Throwable ignored) { }
+    }
+
+    /** Супер-пауза → цвета по заправленному пластику → нарезка → продолжение с того же слоя. */
+    private void agentFix(boolean auto) {
+        if (fixing) return;
+        fixing = true;
+        new Thread(() -> {
+            String step = "проверка";
+            try {
+                FfClient c = client();
+                JSONObject d = c.detail();
+                String file = d.optString("printFileName", "");
+                java.io.File sceneDir = new java.io.File(getFilesDir(), "scene");
+                if (!SliceInfo.safeName(Scene.output(sceneDir)).equals(file)) throw new java.io.IOException("этот файл нарезан не в приложении (или до версии 4.4) — стол не сохранён");
+                java.io.File lp = new java.io.File(getFilesDir(), "lastprint.gcode");
+                if (!lp.exists() || !file.equals(prefs.getString("lastPrintName", ""))) lp = new java.io.File(new java.io.File(getFilesDir(), "sliced"), file);
+                java.util.List<Double> zs = Resume.layerZ(lp);
+                int layer = d.optInt("printLayer", 0);
+                if (layer < 1) layer = Resume.layerAt(lp, d.optDouble("printProgress", 0)) + 1;
+                double z = zs.get(Math.min(layer, zs.size()) - 1);
+                boolean tower = Resume.towerBelow(lp, z);
+                prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", file).putBoolean("superTower", tower).apply();
+                Bridge.say(this, String.format(Locale.ROOT, "🛠 %sИсправляю: супер-пауза на слое %d (%.2f мм)…", auto ? "Ответа нет. " : "", layer, z), null);
+                step = "остановка";
+                c.job("cancel");
+                long t0 = System.currentTimeMillis();
+                boolean told = false;
+                while (true) {                                                  // ждём, пока принтер освободится
+                    Thread.sleep(5000);
+                    String st = c.detail().optString("status", "").toLowerCase(Locale.ROOT);
+                    if (st.equals("ready")) break;
+                    if (!told && System.currentTimeMillis() - t0 > 120000) {
+                        told = true;
+                        note(ID_AGENT, "Подтвердите на экране принтера", "Печать остановлена, но принтер ждёт подтверждения. Нажмите «ОК» на экране — сразу продолжу.", false);
+                        Bridge.say(this, "👆 Принтер ждёт подтверждения на экране после остановки. Нажмите там «ОК» — сразу продолжу.", null);
+                    }
+                    if (System.currentTimeMillis() - t0 > 30 * 60000L) throw new java.io.IOException("принтер не освободился за 30 минут");
+                }
+                step = "нарезка";
+                String[] mats = new String[4];
+                int[] slot = Agent.slots(c.detail(), mats);
+                org.json.JSONObject pack;
+                try (java.io.InputStream in = getAssets().open("slicer/pack.json")) {
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] b = new byte[65536]; int n;
+                    while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                    pack = new org.json.JSONObject(new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                }
+                java.io.File outDir = new java.io.File(getFilesDir(), "sliced");
+                outDir.mkdirs();
+                Agent.Fix f = Agent.reslice(sceneDir, new java.io.File(getApplicationInfo().nativeLibraryDir, "libcuraengine.so"), pack, slot, mats, z, !tower, outDir);
+                step = "запуск";
+                java.nio.file.Files.copy(f.file.toPath(), new java.io.File(getFilesDir(), "lastprint.gcode").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                prefs.edit().putString("lastPrintName", f.name).apply();
+                org.json.JSONArray maps = new org.json.JSONArray();
+                SliceInfo si = SliceInfo.read(f.file, f.name);
+                for (SliceInfo.Filament fl : si.filaments) {
+                    int t = fl.id - 1;
+                    maps.put(new JSONObject().put("toolId", t).put("slotId", t + 1).put("materialName", mats[t] == null ? fl.type : mats[t])
+                            .put("toolMaterialColor", fl.color.isEmpty() ? "#FFFFFF" : fl.color)
+                            .put("slotMaterialColor", slot[t] == 0 ? "#FFFFFF" : String.format("#%06X", slot[t] & 0xFFFFFF)));
+                }
+                PrintJob.run(c, f.file, f.name, false, false, false, maps, (a, b) -> { }, st -> { });
+                prefs.edit().remove("superZ").putString("agentMutedFile", "").apply();
+                String msg = String.format(Locale.ROOT, "Продолжаю с %.2f мм. Цвета: %s.", z, f.report);
+                note(ID_AGENT, "ИИ-агент исправил и продолжил", msg, false);
+                Bridge.say(this, "✅ " + Telegram.esc(msg), null);
+            } catch (Throwable e) {
+                String msg = "Не получилось на шаге «" + step + "»: " + FfClient.explain(e);
+                note(ID_AGENT, "ИИ-агент не смог исправить", msg + (step.equals("проверка") ? " Печать на паузе." : " Супер-пауза сохранена — можно продолжить вручную «▶▶ Супер-старт»."), false);
+                Bridge.say(this, "❌ " + Telegram.esc(msg), null);
+            } finally { fixing = false; }
+        }, "agent-fix").start();
+    }
+
+    /** Звук с доп. камеры 30 с — только по вашей команде (кнопка в тревоге или в Telegram). */
+    private void recordAudio() {
+        String u = Cam2.url(this);
+        if (!u.startsWith("rtsp://")) { note(ID_AUDIO, "Звук не записать", "Доп. камера не подключена (нужна RTSP-камера со звуком).", false); return; }
+        new Thread(() -> {
+            try (Rtsp r = new Rtsp(u)) {
+                java.io.File dir = getExternalFilesDir(null);
+                java.io.File f = r.recordAudio(dir == null ? getFilesDir() : dir, "zvuk_" + System.currentTimeMillis() / 1000, 30);
+                if (f == null) { note(ID_AUDIO, "У камеры нет звука", "Камера не отдаёт звук по RTSP.", false); return; }
+                note(ID_AUDIO, "Звук записан (30 с)", "Файл: " + f.getName() + " (Android/data/" + getPackageName() + "/files).", false);
+                Bridge.file(this, f, "🎙 Звук у принтера, 30 с");
+            } catch (Throwable e) { note(ID_AUDIO, "Звук не записался", FfClient.explain(e), false); }
+        }, "audio").start();
     }
 
     // ------------------------------------------------------------------ уведомления

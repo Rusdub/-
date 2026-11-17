@@ -53,8 +53,21 @@ public final class Scene {
         }
         root.put("items", ja);
         Files.write(new File(tmp, "scene.json").toPath(), root.toString().getBytes(StandardCharsets.UTF_8));
+        for (String keep : new String[]{"expected.jpg", "photo.jpg", "colors.txt"}) {        // образцы для агента — переносим
+            File old = new File(dir, keep);
+            if (old.exists()) Files.copy(old.toPath(), new File(tmp, keep).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
         deleteAll(dir);
         if (!tmp.renameTo(dir)) throw new IOException("не сохранился стол");
+    }
+
+    public static void putFile(File dir, String name, byte[] data) {
+        if (data == null) return;
+        try { dir.mkdirs(); Files.write(new File(dir, name).toPath(), data); } catch (IOException ignored) { }
+    }
+
+    public static byte[] file(File dir, String name) {
+        try { File f = new File(dir, name); return f.exists() ? Files.readAllBytes(f.toPath()) : null; } catch (IOException e) { return null; }
     }
 
     public static String output(File dir) {

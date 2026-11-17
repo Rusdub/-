@@ -24,6 +24,15 @@ public final class Bridge {
         new Thread(() -> { try { new Telegram(token).send(chat, html, markup); } catch (Throwable ignored) { } }).start();
     }
 
+    public static void file(Context c, java.io.File f, String caption) {
+        if (!Defaults.BRIDGE) return;
+        SharedPreferences p = c.getSharedPreferences("printer", Context.MODE_PRIVATE);
+        String token = p.getString("tgToken", "");
+        long chat = p.getLong("tgChat", 0);
+        if (token.isEmpty() || chat == 0 || f == null) return;
+        new Thread(() -> { try { new Telegram(token).document(chat, java.nio.file.Files.readAllBytes(f.toPath()), f.getName(), caption); } catch (Throwable ignored) { } }).start();
+    }
+
     public static void photo(Context c, byte[] jpg, String caption) {
         if (!Defaults.BRIDGE) return;
         SharedPreferences p = c.getSharedPreferences("printer", Context.MODE_PRIVATE);

@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); resumed = true; poll(); }
-    @Override protected void onPause() { super.onPause(); resumed = false; stopCam(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; stopCam(); if (cam2View != null) cam2View.stop(); }
 
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
@@ -167,7 +167,9 @@ public class MainActivity extends Activity {
     private final Button[] bMode = new Button[4];
     private TextView tvPct, tvSpeedHint, tvDot;
     private LinearLayout speedCard, camHolder;
-    private Button bWatch, bSharp, bLapse, bAi, bCatalog;
+    private Button bWatch, bSharp, bLapse, bAi, bCatalog, bCam2, bAgent;
+    private Cam2.View cam2View;
+    private static final int QR_PICK = 9, QR_SHOT = 10;
 
     // ------------------------------------------------------------------ новый экран: 4 вкладки
     private static final int NTAB = 2;
@@ -252,8 +254,11 @@ public class MainActivity extends Activity {
         bLapse = gtile("🎞", "Таймлапс", "", T.btn, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
         more.addView(hrow(10, bWatch, bLapse));
         bRef = gtile("📸", "Пустой стол", "", T.btn, v -> rememberBed());
-        Button bAbout = gtile("ℹ", "Версия", "3.1 · каталог, стол, планы", T.btn2, v -> toast("«Печать C5» 3.1"));
-        more.addView(hrow(10, bRef, bAbout));
+        bCam2 = gtile("📹", "Доп. камера", "", T.btn, v -> cam2Settings());
+        more.addView(hrow(10, bRef, bCam2));
+        bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
+        Button bAbout = gtile("ℹ", "Версия", "4.6 · нарезка, агент, камеры", T.btn2, v -> toast("«Печать C5» 4.6"));
+        more.addView(hrow(10, bAgent, bAbout));
         LinearLayout pc = card("Запланированная печать");
         plansBox = new LinearLayout(this);
         plansBox.setOrientation(LinearLayout.VERTICAL);
@@ -371,7 +376,36 @@ public class MainActivity extends Activity {
         }
         f.setOnClickListener(v -> { if (camThread == null) startCam(); else stopCam(); });
         camHolder = new LinearLayout(this);                     // для совместимости: виден всегда
+        camHolder.setOrientation(LinearLayout.VERTICAL);
         camHolder.addView(f, new LinearLayout.LayoutParams(-1, px(heightDp)));
+        String c2 = Cam2.url(this);
+        if (!c2.isEmpty()) {                                      // доп. камера: по нажатию — видео, 🔊 — звук
+            android.widget.FrameLayout f2 = new android.widget.FrameLayout(this);
+            f2.setBackground(shape(T.camBg, T.radius - 4));
+            f2.setClipToOutline(true);
+            cam2View = new Cam2.View(this);
+            f2.addView(cam2View, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            TextView lbl = text("📹 Доп. камера — нажмите, чтобы смотреть", 13, 0xFFCFD3DA, true);
+            lbl.setGravity(Gravity.CENTER);
+            f2.addView(lbl, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            TextView snd = text("🔇", 22, Color.WHITE, false);
+            snd.setPadding(px(12), px(8), px(12), px(8));
+            snd.setBackground(shape(0x66000000, 14));
+            android.widget.FrameLayout.LayoutParams sp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+            sp.setMargins(0, 0, px(8), px(8));
+            f2.addView(snd, sp);
+            cam2View.onState = () -> lbl.setText(cam2View.playing() && cam2View.state.equals("идёт") ? "" : cam2View.state.isEmpty() ? "📹 Доп. камера — нажмите, чтобы смотреть" : "📹 " + cam2View.state);
+            f2.setOnClickListener(v -> { if (cam2View.playing()) cam2View.stop(); else cam2View.play(c2); });
+            snd.setOnClickListener(v -> {
+                boolean on = !cam2View.sound();
+                cam2View.setSound(on);
+                snd.setText(on ? "🔊" : "🔇");
+                if (on && !cam2View.playing()) cam2View.play(c2);
+            });
+            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(-1, px(Math.max(150, heightDp * 3 / 4)));
+            p2.setMargins(0, px(8), 0, 0);
+            camHolder.addView(f2, p2);
+        }
         return camHolder;
     }
 
@@ -1523,7 +1557,169 @@ public class MainActivity extends Activity {
         setTile(bAi, "🤖", "ИИ-слежение", ai ? "каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "выключено");
         bAi.setBackground(shape(ai ? T.okBg : T.btn, 14));
         bAi.setTextColor(T.on(ai ? T.okBg : T.btn));
+        String c2 = Cam2.url(this);
+        setTile(bCam2, "📹", "Доп. камера", c2.isEmpty() ? "не подключена" : "подключена");
+        boolean ag = prefs.getBoolean("agentOn", false);
+        setTile(bAgent, "🧠", "ИИ-агент", !ag ? "выключен" : prefs.getBoolean("agentAuto", false) ? "сам исправляет" : "следит, спрашивает");
+        bAgent.setBackground(shape(ag ? T.okBg : T.btn, 14));
+        bAgent.setTextColor(T.on(ag ? T.okBg : T.btn));
     }
+
+    // ------------------------------------------------------------------ ИИ-агент
+    private void agentSettings() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        boolean verified = prefs.getBoolean("superVerified", false);
+        l.addView(text("Агент смотрит в камеры (принтера и дополнительную) и сверяет печать с задуманным: с картинкой нарезки и фото, "
+                + "по которому красили. Ищет брак и не тот цвет или рисунок. Следит за параметрами: если стол или сопла "
+                + "без вас остыли или нагрелись не так, как в файле, — возвращает как надо и сообщает.\n\n"
+                + "Если цвет не тот: пауза → уведомление (и Telegram, если есть «Мост») с кнопками «Исправить», «Продолжить как есть», «Стоп», «🎙 Звук». "
+                + "«Исправить» = супер-пауза → цвета раскладываются по соплам, где заправлен похожий пластик → нарезка → продолжение с того же слоя.\n\n"
+                + "Нужен ключ Claude API (тот же, что для «ИИ-слежения»).", 13, 0xFF3C4043, false));
+        final CheckBox on = new CheckBox(this);
+        on.setText("Включить агента");
+        on.setChecked(prefs.getBoolean("agentOn", false));
+        l.addView(on);
+        final CheckBox guard = new CheckBox(this);
+        guard.setText("Следить за температурами и возвращать как в файле");
+        guard.setChecked(prefs.getBoolean("agentGuard", true));
+        l.addView(guard);
+        l.addView(text("Смотреть каждые", 13, DIM, false));
+        final Spinner every = new Spinner(this);
+        final int[] secs = {60, 120, 300};
+        ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"1 минуту", "2 минуты", "5 минут"});
+        ae.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        every.setAdapter(ae);
+        for (int i = 0; i < secs.length; i++) if (secs[i] == prefs.getInt("agentSec", 120)) every.setSelection(i);
+        l.addView(every);
+        final CheckBox auto = new CheckBox(this);
+        auto.setText("Если я не отвечаю — исправлять самому (супер-пауза, перенарезка, продолжение)");
+        auto.setChecked(verified && prefs.getBoolean("agentAuto", false));
+        auto.setEnabled(verified);
+        l.addView(auto);
+        if (!verified) {
+            TextView t = text("🔒 Откроется после того, как вы один раз сами сделаете супер-паузу и супер-старт и продолжение допечатается: "
+                    + "так проверим на вашем принтере, что продолжение безопасно (не бьёт сопло о модель).", 12.5f, BAD, false);
+            l.addView(t);
+        }
+        l.addView(text("Ждать моего ответа", 13, DIM, false));
+        final Spinner wait = new Spinner(this);
+        final int[] mins = {5, 10, 20, 30};
+        ArrayAdapter<String> aw = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"5 минут", "10 минут", "20 минут", "30 минут"});
+        aw.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        wait.setAdapter(aw);
+        for (int i = 0; i < mins.length; i++) if (mins[i] == prefs.getInt("agentWait", 10)) wait.setSelection(i);
+        l.addView(wait);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🧠 ИИ-агент").setView(sv)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    if (on.isChecked() && prefs.getString("aiKey", "").isEmpty()) { toast("Сначала введите ключ Claude API в «ИИ-слежение»"); aiSettings(); return; }
+                    prefs.edit().putBoolean("agentOn", on.isChecked()).putBoolean("agentGuard", guard.isChecked())
+                            .putInt("agentSec", secs[every.getSelectedItemPosition()]).putBoolean("agentAuto", auto.isChecked() && auto.isEnabled())
+                            .putInt("agentWait", mins[wait.getSelectedItemPosition()]).apply();
+                    if (on.isChecked() && !prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
+                    renderExtras();
+                    ensureWatch();
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    // ------------------------------------------------------------------ дополнительная камера (RTSP)
+    private void cam2Settings() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text("IP-камера с RTSP рядом с принтером: нейросеть смотрит и в неё, а со звуком можно послушать принтер.\n\n"
+                + "• QR-код с камеры (наклейка или коробка): Ezviz/Hikvision — подключу сам по коду с наклейки. "
+                + "Tapo — сначала в приложении Tapo: Настройки камеры → Учётная запись камеры (логин и пароль), затем введите их ниже.\n"
+                + "• Или QR/адрес вида rtsp://логин:пароль@адрес:554/…", 13, 0xFF3C4043, false));
+        final EditText user = field(l, "Логин камеры (если нет в QR)", prefs.getString("cam2User", "admin"), "admin");
+        final EditText pass = field(l, "Пароль камеры", prefs.getString("cam2Pass", ""), "");
+        final EditText url = field(l, "Адрес (если знаете)", Cam2.url(this), "rtsp://…");
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("📹 Дополнительная камера").setView(sv)
+                .setPositiveButton("Сохранить / найти", (dd, w) -> {
+                    prefs.edit().putString("cam2User", user.getText().toString().trim()).putString("cam2Pass", pass.getText().toString()).apply();
+                    String u = url.getText().toString().trim();
+                    if (!u.isEmpty()) cam2Check(u); else cam2Find(user.getText().toString().trim(), pass.getText().toString());
+                })
+                .setNeutralButton("QR из галереи", (dd, w) -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                    startActivityForResult(i, QR_PICK);
+                })
+                .setNegativeButton("Снять QR", (dd, w) -> {
+                    try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), QR_SHOT); }
+                    catch (Exception e) { toast("Нет приложения камеры — выберите фото QR из галереи"); }
+                }).create();
+        d.show();
+    }
+
+    private void cam2Qr(android.graphics.Bitmap bm) {
+        work.execute(() -> {
+            String t = Cam2.qr(bm);
+            ui.post(() -> {
+                if (t == null) { toast("QR-код не прочитался — снимите ближе и ровнее, или выберите фото из галереи"); return; }
+                Rtsp.Qr q = Rtsp.parseQr(t);
+                if (!q.url.isEmpty()) { cam2Check(q.url); return; }
+                if (q.brand.equals("Ezviz") && !q.pass.isEmpty()) {
+                    toast("Ezviz " + q.serial + ": ищу камеру в сети… (в приложении Ezviz должен быть включён RTSP / «локальный просмотр»)");
+                    prefs.edit().putString("cam2User", "admin").putString("cam2Pass", q.pass).apply();
+                    cam2Find("admin", q.pass);
+                    return;
+                }
+                new AlertDialog.Builder(this).setTitle("QR прочитан").setMessage((q.brand.isEmpty() ? "" : q.brand + ". ")
+                        + "В этом QR нет адреса камеры, он для фирменного облака:\n" + t + "\n\nВведите логин и пароль камеры — найду её в сети сам.")
+                        .setPositiveButton("Ввести", (d, w) -> cam2Settings()).show();
+            });
+        });
+    }
+
+    /** Найти камеру в домашней сети (порт 554) и подобрать адрес потока. */
+    private void cam2Find(String user, String pass) {
+        String ip = prefs.getString("ip", Defaults.IP).trim();
+        int dot = ip.lastIndexOf('.');
+        if (dot < 0) { toast("Сначала укажите адрес принтера — по нему найду домашнюю сеть"); return; }
+        String prefix = ip.substring(0, dot + 1);
+        final AlertDialog wait = new AlertDialog.Builder(this).setMessage("Ищу камеры в сети " + prefix + "*…").setCancelable(false).show();
+        work.execute(() -> {
+            List<String> hosts = Rtsp.scan(prefix, 400);
+            StringBuilder why = new StringBuilder();
+            String found = null;
+            for (String h : hosts) { if (h.equals(ip)) continue; found = Rtsp.findStream(h, 554, user, pass, why); if (found != null) break; }
+            final String f = found;
+            ui.post(() -> {
+                wait.dismiss();
+                if (f != null) { prefs.edit().putString("cam2Url", f).apply(); renderExtras(); rebuildForCam2(); toast("Камера подключена: " + f.replaceAll("//[^@]*@", "//")); }
+                else new AlertDialog.Builder(this).setTitle("Камера не найдена")
+                        .setMessage(hosts.isEmpty() ? "В сети нет устройств с RTSP (порт 554). Включите RTSP в приложении камеры." :
+                                "Камеры с RTSP: " + hosts + ".\n" + (why.length() > 0 ? "Ответ: " + why + "." : "") + " Проверьте логин и пароль камеры.")
+                        .setPositiveButton("Понятно", null).show();
+            });
+        });
+    }
+
+    private void cam2Check(String u) {
+        final AlertDialog wait = new AlertDialog.Builder(this).setMessage("Проверяю камеру…").setCancelable(false).show();
+        work.execute(() -> {
+            String err = null;
+            if (u.startsWith("rtsp://")) { try (Rtsp r = new Rtsp(u)) { r.describe(5000); } catch (Throwable e) { err = e.getMessage(); } }
+            else if (CameraHub.grab(u, 6000) == null) err = "по адресу нет картинки";
+            final String e2 = err;
+            ui.post(() -> {
+                wait.dismiss();
+                if (e2 != null) { toast("Камера не отвечает: " + e2); return; }
+                prefs.edit().putString("cam2Url", u).apply();
+                renderExtras();
+                rebuildForCam2();
+                toast("Доп. камера подключена");
+            });
+        });
+    }
+
+    private void rebuildForCam2() { recreate(); }
 
     private void aiSettings() {
         LinearLayout l = new LinearLayout(this);
@@ -1604,6 +1800,21 @@ public class MainActivity extends Activity {
         }
         if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
             planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
+        if (rq == QR_SHOT && rc == RESULT_OK && data != null && data.getExtras() != null) {
+            Object o = data.getExtras().get("data");
+            if (o instanceof android.graphics.Bitmap) cam2Qr((android.graphics.Bitmap) o);
+        }
+        if (rq == QR_PICK && rc == RESULT_OK && data != null && data.getData() != null) {
+            Uri u = data.getData();
+            work.execute(() -> {
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inSampleSize = 2;
+                    android.graphics.Bitmap bm = BitmapFactory.decodeStream(in, null, o);
+                    ui.post(() -> cam2Qr(bm));
+                } catch (Throwable e) { ui.post(() -> toast("Картинка не открылась")); }
+            });
+        }
         if (rq == SLICE && rc == RESULT_OK && data != null) {
             resumeNext = data.getBooleanExtra(SliceActivity.RES_RESUME, false);
             File f = new File(data.getStringExtra(SliceActivity.RES_FILE));

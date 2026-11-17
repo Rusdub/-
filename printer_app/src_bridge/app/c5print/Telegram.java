@@ -104,6 +104,30 @@ public class Telegram {
         catch (Exception ignored) { }
     }
 
+    public void document(long chat, byte[] data, String name, String caption) throws IOException {
+        String bnd = "----c5tg" + System.nanoTime();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        field(bo, bnd, "chat_id", Long.toString(chat));
+        if (caption != null) field(bo, bnd, "caption", caption);
+        bo.write(("--" + bnd + "\r\nContent-Disposition: form-data; name=\"document\"; filename=\"" + name + "\"\r\nContent-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        bo.write(data);
+        bo.write(("\r\n--" + bnd + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpURLConnection c = (HttpURLConnection) new URL(url("sendDocument")).openConnection();
+        try {
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(120000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + bnd);
+            byte[] d = bo.toByteArray();
+            c.setFixedLengthStreamingMode(d.length);
+            try (OutputStream os = c.getOutputStream()) { os.write(d); }
+            int http = c.getResponseCode();
+            String t = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
+            if (http >= 400) throw new IOException("Telegram: файл не отправлен (" + http + ") " + t);
+        } finally { c.disconnect(); }
+    }
+
     public void photo(long chat, byte[] jpeg, String caption, JSONObject markup) throws IOException {
         String bnd = "----c5tg" + System.nanoTime();
         ByteArrayOutputStream bo = new ByteArrayOutputStream();

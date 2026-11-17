@@ -137,6 +137,12 @@ public class BridgeService extends Service {
         else if (data.equals("resume")) { c.job("continue"); ans = "Продолжаю"; }
         else if (data.equals("stop")) tg().send(chat, "Остановить печать? Продолжить её будет нельзя.",
                 Telegram.keyboard(new String[][][]{{{"Да, остановить", "stop_yes"}, {"Нет", "menu"}}}));
+        else if (data.equals("agent_fix") || data.equals("agent_keep") || data.equals("audio")) {
+            String a = data.equals("agent_fix") ? WatchService.ACT_AGENT_FIX : data.equals("agent_keep") ? WatchService.ACT_AGENT_KEEP : WatchService.ACT_AUDIO;
+            Intent i = new Intent(this, WatchService.class).setAction(a);
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+            ans = data.equals("agent_fix") ? "Исправляю" : data.equals("agent_keep") ? "Продолжаю как есть" : "Пишу звук 30 с";
+        }
         else if (data.equals("stop_yes")) { c.job("cancel"); ans = "Печать остановлена"; reply("⏹ Печать остановлена."); }
         else if (data.equals("light")) { JSONObject d = c.detail(); c.light(!"open".equals(d.optString("lightStatus"))); ans = "Свет переключён"; }
         else if (data.equals("heat")) {

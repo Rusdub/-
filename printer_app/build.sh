@@ -21,8 +21,9 @@ final class Defaults { static final String IP = "$IP"; static final String SERIA
 J
 "$BT/aapt2" compile --dir res -o $B/res.zip
 "$BT/aapt2" link -o $B/base.apk -I "$JAR" --manifest $MANIFEST -A assets $B/res.zip
-javac -encoding UTF-8 -nowarn -source 11 -target 11 -classpath "$JAR" -d $B/classes src/app/c5print/*.java src_$VARIANT/app/c5print/*.java $B/gen/app/c5print/*.java
-"$BT/d8" --release --min-api 24 --lib "$JAR" --output $B/dex $(find $B/classes -name '*.class')
+LIBS=$(ls libs/*.jar 2>/dev/null | tr '\n' ':')
+javac -encoding UTF-8 -nowarn -source 11 -target 11 -classpath "$JAR:$LIBS" -d $B/classes src/app/c5print/*.java src_$VARIANT/app/c5print/*.java $B/gen/app/c5print/*.java
+"$BT/d8" --release --min-api 24 --lib "$JAR" --output $B/dex $(find $B/classes -name '*.class') libs/*.jar
 cp $B/base.apk $B/unsigned.apk
 (cd $B/dex && zip -q ../unsigned.apk classes.dex)
 # Движок нарезки CuraEngine (arm64) — как «библиотека», чтобы Android распаковал его в папку, откуда разрешён запуск.

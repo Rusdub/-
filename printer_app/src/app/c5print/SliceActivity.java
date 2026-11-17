@@ -89,6 +89,7 @@ public class SliceActivity extends Activity {
         byte[] pp;                                   // цветовая группа каждого треугольника
         float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
         Cavity cav;                                  // объём для вычитания (горшок), null — нет
+        byte[] photo;                                // фото, по которому красили (для ИИ-агента)
         Cavity.Shape cavShow;                        // полость для показа (в осях детали с масштабом)
         boolean[] hide;                              // треугольники показа над полостью (крышка) — не рисовать
         String cavKey = "";                          // для чего посчитан показ полости
@@ -100,6 +101,7 @@ public class SliceActivity extends Activity {
             c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
             c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn;
             c.cav = cav == null ? null : cav.copy();
+            c.photo = photo;
             return c;
         }
 
@@ -280,6 +282,25 @@ public class SliceActivity extends Activity {
         return best;
     }
 
+
+    /** Части для движка: детали на столе, цвета → сопла (доп. цвета — оболочками), полости горшков. */
+    static List<SliceJob.Part> partsFor(List<Item> items) {
+        List<SliceJob.Part> parts = new ArrayList<>();
+        for (Item it : items) {
+            double[] m = it.matrix();
+            List<MeshIO.Mesh> placed = new ArrayList<>();
+            for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
+            parts.addAll(it.plan.sliceParts(placed));
+            if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
+                List<MeshIO.Mesh> local = new ArrayList<>();
+                for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));
+                Cavity.Shape sh = it.cav.build(local);
+                int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
+                for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
+            }
+        }
+        return parts;
+    }
 
     /** Выпуклая оболочка (монотонная цепь), точки сдвигаются к центру. */
     static float[] convexHull(float[] p, float ox, float oy) {
@@ -812,6 +833,10 @@ public class SliceActivity extends Activity {
                             try (InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, bo); }
                             if (bm == null) throw new java.io.IOException("картинка не открывается");
                             int bw = 400, bh = Math.max(1, bm.getHeight() * 400 / bm.getWidth());
+                            java.io.ByteArrayOutputStream pj = new java.io.ByteArrayOutputStream();
+                            android.graphics.Bitmap.createScaledBitmap(bm, Math.min(800, bm.getWidth()), Math.max(1, bm.getHeight() * Math.min(800, bm.getWidth()) / bm.getWidth()), true)
+                                    .compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, pj);
+                            it.photo = pj.toByteArray();
                             android.graphics.Bitmap sm = android.graphics.Bitmap.createScaledBitmap(bm, bw, bh, true);
                             int[] px = new int[bw * bh];
                             sm.getPixels(px, 0, bw, 0, 0, bw, bh);
@@ -1120,6 +1145,18 @@ public class SliceActivity extends Activity {
         String base = items.size() == 1 ? items.get(0).name : items.get(0).name + "_i_eshche_" + (items.size() - 1);
         base = base.replaceAll("(?i)\\.(stl|3mf)$", "");
         final String outName = SliceInfo.safeName(base + "_" + opt.layer.replace(".", "") + (locked() ? "_prodolzhenie" : "") + ".gcode");
+        byte[] expected = null;                                // как должно выглядеть — картинка стола для ИИ-агента
+        try {
+            android.graphics.Bitmap eb = android.graphics.Bitmap.createBitmap(Math.max(1, bed.getWidth()), Math.max(1, bed.getHeight()), android.graphics.Bitmap.Config.ARGB_8888);
+            bed.draw(new Canvas(eb));
+            java.io.ByteArrayOutputStream eo = new java.io.ByteArrayOutputStream();
+            eb.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, eo);
+            expected = eo.toByteArray();
+        } catch (Throwable ignored) { }
+        final byte[] expectedJpg = expected;
+        int[] slotInts = new int[4];
+        for (int e = 0; e < 4; e++) slotInts[e] = slotHas[e] ? color(slotColor[e], 0xFF808080) : 0;
+        final String colorsTxt = Agent.colorsInfo(items, slotInts, opt.mats);
 
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -1148,20 +1185,12 @@ public class SliceActivity extends Activity {
         ui.post(tick);
         new Thread(() -> {
             try {
-                for (Item it : snapshot) {
-                    double[] m = it.matrix();
-                    List<MeshIO.Mesh> placed = new ArrayList<>();
-                    for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
-                    parts.addAll(it.plan.sliceParts(placed));               // цвета модели → сопла (доп. цвета — оболочками)
-                    if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
-                        List<MeshIO.Mesh> local = new ArrayList<>();
-                        for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));
-                        Cavity.Shape sh = it.cav.build(local);
-                        int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
-                        for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
-                    }
-                }
-                if (!locked()) Scene.save(new File(getFilesDir(), "scene"), snapshot, opt, outName);   // для «супер-старта»
+                parts.addAll(partsFor(snapshot));
+                File sceneDir = new File(getFilesDir(), "scene");
+                Scene.save(sceneDir, snapshot, opt, outName);        // для «супер-старта» и ИИ-агента
+                Scene.putFile(sceneDir, "expected.jpg", expectedJpg);
+                for (Item it : snapshot) if (it.photo != null) { Scene.putFile(sceneDir, "photo.jpg", it.photo); break; }
+                Scene.putFile(sceneDir, "colors.txt", colorsTxt.getBytes(StandardCharsets.UTF_8));
                 File workDir = new File(getCacheDir(), "slice_work");
                 File[] old = workDir.listFiles();
                 if (old != null) for (File o : old) o.delete();

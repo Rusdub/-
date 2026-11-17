@@ -120,7 +120,7 @@ public class AiWatch {
         } catch (org.json.JSONException e) { throw new IOException("непонятный ответ Claude API", e); }
     }
 
-    private static JSONObject post(String apiKey, JSONObject body, boolean fallback) throws IOException, org.json.JSONException {
+    static JSONObject post(String apiKey, JSONObject body, boolean fallback) throws IOException, org.json.JSONException {
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/v1/messages").openConnection();
         try {
             c.setConnectTimeout(15000);
