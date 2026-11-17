@@ -134,9 +134,9 @@ public final class Agent {
     }
 
     /** Цвета деталей и какой пластик где — строкой для нейросети и сообщений. */
-    public static String colorsInfo(List<SliceActivity.Item> items, int[] slot, String[] mats) {
+    public static String colorsInfo(List<Item> items, int[] slot, String[] mats) {
         StringBuilder sb = new StringBuilder();
-        for (SliceActivity.Item it : items) {
+        for (Item it : items) {
             sb.append(it.name).append(": ");
             for (ColorPlan.Group g : it.plan.groups)
                 sb.append(String.format(Locale.ROOT, "цвет #%06X (%.0f%%) → сопло %d; ", g.rgb & 0xFFFFFF, g.amount / Math.max(1e-9, it.plan.total) * 100, g.ext + 1));
@@ -155,9 +155,9 @@ public final class Agent {
      */
     public static Fix reslice(File sceneDir, File engine, JSONObject pack, int[] slot, String[] mats, double z, boolean noTower, File outDir) throws Exception {
         SliceJob.Options o = new SliceJob.Options();
-        List<SliceActivity.Item> items = Scene.load(sceneDir, o);
+        List<Item> items = Scene.load(sceneDir, o);
         StringBuilder rep = new StringBuilder();
-        for (SliceActivity.Item it : items) {
+        for (Item it : items) {
             int[] before = new int[it.plan.groups.size()];
             for (int i = 0; i < before.length; i++) before[i] = it.plan.groups.get(i).ext;
             int[] after = remap(it.plan.groups, slot);
@@ -167,7 +167,7 @@ public final class Agent {
             }
         }
         for (int e = 0; e < 4; e++) {
-            if (mats != null && mats[e] != null) for (String k : SliceActivity.MATS) if (mats[e].toUpperCase(Locale.ROOT).startsWith(k)) o.mats[e] = k;
+            if (mats != null && mats[e] != null) for (String k : SliceJob.MATS) if (mats[e].toUpperCase(Locale.ROOT).startsWith(k)) o.mats[e] = k;
             if (slot[e] != 0) o.colors[e] = String.format("#%06X", slot[e] & 0xFFFFFF);
         }
         o.noTower = noTower;
@@ -175,7 +175,7 @@ public final class Agent {
         out = SliceInfo.safeName(out);
         File work = new File(outDir, "agent_work");
         work.mkdirs();
-        SliceJob.Result r = SliceJob.run(engine, pack, o, SliceActivity.partsFor(items), work, "full.gcode", null);
+        SliceJob.Result r = SliceJob.run(engine, pack, o, Item.partsFor(items), work, "full.gcode", null);
         Fix f = new Fix();
         f.name = out;
         f.file = new File(outDir, out);

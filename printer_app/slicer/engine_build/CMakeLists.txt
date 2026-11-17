@@ -143,3 +143,7 @@ target_compile_definitions(CuraEngine PRIVATE CURA_ENGINE_VERSION="5.9.0" CURA_E
   FMT_HEADER_ONLY SPDLOG_HEADER_ONLY SPDLOG_FMT_EXTERNAL)
 find_package(Threads REQUIRED)
 target_link_libraries(CuraEngine PRIVATE Threads::Threads ${EXTRA_LIBS})
+
+if(WIN32)
+  target_link_libraries(CuraEngine PRIVATE bcrypt ws2_32)
+endif()

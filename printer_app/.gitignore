@@ -3,3 +3,6 @@ out/
 local.properties
 test/json.jar
 *.apk
+desk/build/
+desk/out/
+*.zip

@@ -235,7 +235,11 @@ public class WatchService extends Service {
                         }
                     }
                     // ИИ-агент: брак, цвет и рисунок против задуманного; температуры против файла
-                    if (prefs.getBoolean("agentOn", false) && !key.isEmpty() && layer > 3 && prefs.getLong("agentWaitUntil", 0) == 0
+                    if (!prefs.getString("deskIp", "").isEmpty() && now - deskCheckAt > 300000) {   // ноутбук-мост на связи — агент там, не дублируем
+                        deskCheckAt = now;
+                        deskUp = Desk.alive(prefs.getString("deskIp", ""));
+                    }
+                    if (prefs.getBoolean("agentOn", false) && !key.isEmpty() && layer > 3 && prefs.getLong("agentWaitUntil", 0) == 0 && !(deskUp && !prefs.getString("deskIp", "").isEmpty())
                             && !file.equals(prefs.getString("agentMutedFile", ""))) {
                         java.io.File sceneDir = new java.io.File(getFilesDir(), "scene");
                         boolean ours = SliceInfo.safeName(Scene.output(sceneDir)).equals(file);
@@ -316,7 +320,8 @@ public class WatchService extends Service {
     }
 
     // ------------------------------------------------------------------ ИИ-агент
-    private boolean agErr;
+    private boolean agErr, deskUp;
+    private long deskCheckAt;
     private String guardFile = "";
     private int[] guardExp;
     private int guardBad;

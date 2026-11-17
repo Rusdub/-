@@ -22,7 +22,7 @@ import java.util.Map;
 public final class Scene {
     private Scene() { }
 
-    public static void save(File dir, List<SliceActivity.Item> items, SliceJob.Options o, String output) throws Exception {
+    public static void save(File dir, List<Item> items, SliceJob.Options o, String output) throws Exception {
         File tmp = new File(dir.getPath() + ".tmp");
         deleteAll(tmp);
         tmp.mkdirs();
@@ -32,7 +32,7 @@ public final class Scene {
         JSONArray ja = new JSONArray();
         Map<MeshIO.Mesh, String> written = new IdentityHashMap<>();
         int n = 0;
-        for (SliceActivity.Item it : items) {
+        for (Item it : items) {
             JSONObject j = new JSONObject().put("name", it.name).put("x", it.x).put("y", it.y).put("rot", it.rot).put("scale", it.scale);
             JSONArray pre = new JSONArray();
             for (double v : it.pre) pre.put(v);
@@ -75,18 +75,18 @@ public final class Scene {
         catch (Exception e) { return ""; }
     }
 
-    public static List<SliceActivity.Item> load(File dir, SliceJob.Options o) throws Exception {
+    public static List<Item> load(File dir, SliceJob.Options o) throws Exception {
         JSONObject root = new JSONObject(new String(Files.readAllBytes(new File(dir, "scene.json").toPath()), StandardCharsets.UTF_8));
         JSONObject jo = root.getJSONObject("opt");
         o.layer = jo.getString("layer"); o.pattern = jo.getString("pattern"); o.support = jo.getString("support"); o.adhesion = jo.getString("adhesion");
         o.infill = jo.getInt("infill"); o.walls = jo.getInt("walls"); o.spiral = jo.getBoolean("spiral");
         for (int i = 0; i < 4; i++) { o.mats[i] = jo.getJSONArray("mats").getString(i); o.colors[i] = jo.getJSONArray("colors").getString(i); }
         Map<String, MeshIO.Mesh> read = new java.util.HashMap<>();
-        List<SliceActivity.Item> out = new ArrayList<>();
+        List<Item> out = new ArrayList<>();
         JSONArray ja = root.getJSONArray("items");
         for (int k = 0; k < ja.length(); k++) {
             JSONObject j = ja.getJSONObject(k);
-            SliceActivity.Item it = new SliceActivity.Item();
+            Item it = new Item();
             it.name = j.getString("name");
             JSONArray parts = j.getJSONArray("parts");
             for (int i = 0; i < parts.length(); i++) {

@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
     private final Button[] bMode = new Button[4];
     private TextView tvPct, tvSpeedHint, tvDot;
     private LinearLayout speedCard, camHolder;
-    private Button bWatch, bSharp, bLapse, bAi, bCatalog, bCam2, bAgent;
+    private Button bWatch, bSharp, bLapse, bAi, bCatalog, bCam2, bAgent, bDesk;
     private Cam2.View cam2View;
     private static final int QR_PICK = 9, QR_SHOT = 10;
 
@@ -257,8 +257,10 @@ public class MainActivity extends Activity {
         bCam2 = gtile("📹", "Доп. камера", "", T.btn, v -> cam2Settings());
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
-        Button bAbout = gtile("ℹ", "Версия", "4.6 · нарезка, агент, камеры", T.btn2, v -> toast("«Печать C5» 4.6"));
-        more.addView(hrow(10, bAgent, bAbout));
+        bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
+        Button bAbout = gtile("ℹ", "Версия", "4.7 · нарезка, агент, ноутбук-мост", T.btn2, v -> toast("«Печать C5» 4.7"));
+        more.addView(hrow(10, bAgent, bDesk));
+        more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
         plansBox = new LinearLayout(this);
         plansBox.setOrientation(LinearLayout.VERTICAL);
@@ -1557,6 +1559,7 @@ public class MainActivity extends Activity {
         setTile(bAi, "🤖", "ИИ-слежение", ai ? "каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "выключено");
         bAi.setBackground(shape(ai ? T.okBg : T.btn, 14));
         bAi.setTextColor(T.on(ai ? T.okBg : T.btn));
+        setTile(bDesk, "💻", "Ноутбук-мост", prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён"));
         String c2 = Cam2.url(this);
         setTile(bCam2, "📹", "Доп. камера", c2.isEmpty() ? "не подключена" : "подключена");
         boolean ag = prefs.getBoolean("agentOn", false);
@@ -1619,10 +1622,92 @@ public class MainActivity extends Activity {
                     prefs.edit().putBoolean("agentOn", on.isChecked()).putBoolean("agentGuard", guard.isChecked())
                             .putInt("agentSec", secs[every.getSelectedItemPosition()]).putBoolean("agentAuto", auto.isChecked() && auto.isEnabled())
                             .putInt("agentWait", mins[wait.getSelectedItemPosition()]).apply();
+                    deskSync();
                     if (on.isChecked() && !prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
                     renderExtras();
                     ensureWatch();
                 })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    // ------------------------------------------------------------------ ноутбук-мост
+    /** Всё, что нужно мосту: принтер, Telegram, Claude, агент, доп. камера. */
+    private JSONObject deskSettingsJson(String tgToken) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("ip", prefs.getString("ip", Defaults.IP).trim()).put("sn", prefs.getString("sn", Defaults.SERIAL)).put("code", prefs.getString("code", ""))
+                    .put("aiKey", prefs.getString("aiKey", "")).put("aiModel", prefs.getString("aiModel", AiWatch.OPUS))
+                    .put("agentOn", prefs.getBoolean("agentOn", false)).put("agentGuard", prefs.getBoolean("agentGuard", true))
+                    .put("agentSec", prefs.getInt("agentSec", 120)).put("agentAuto", prefs.getBoolean("agentAuto", false))
+                    .put("agentWait", prefs.getInt("agentWait", 10)).put("superVerified", prefs.getBoolean("superVerified", false))
+                    .put("cam2Url", Cam2.url(this));
+            if (tgToken != null && !tgToken.isEmpty()) o.put("tgToken", tgToken).put("tgChat", 0);
+        } catch (Exception ignored) { }
+        return o;
+    }
+
+    /** Отправить текущие настройки на уже привязанный ноутбук (после изменения агента, камеры и т.п.). */
+    private void deskSync() {
+        String ip = prefs.getString("deskIp", ""), tok = prefs.getString("deskToken", "");
+        if (ip.isEmpty()) return;
+        net.execute(() -> { try { Desk.pair(ip, "", tok, deskSettingsJson(null)); } catch (Throwable ignored) { } });
+    }
+
+    private void deskSettings() {
+        String ip = prefs.getString("ip", Defaults.IP).trim();
+        int dot = ip.lastIndexOf('.');
+        if (dot < 0) { toast("Сначала укажите адрес принтера — по нему найду домашнюю сеть"); return; }
+        String prefix = ip.substring(0, dot + 1);
+        final AlertDialog wait = new AlertDialog.Builder(this).setMessage("Ищу ноутбук-мост в сети " + prefix + "*…\n(на ноутбуке должен быть запущен Start_Most.cmd)").setCancelable(false).show();
+        net.execute(() -> {
+            List<Desk.Found> fs = Desk.find(prefix);
+            ui.post(() -> {
+                wait.dismiss();
+                if (fs.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("💻 Ноутбук-мост не найден")
+                            .setMessage("1. На ноутбуке распакуйте «PechatC5_Most_Windows.zip» и запустите Start_Most.cmd.\n"
+                                    + "2. Если Windows спросит про доступ в сеть для Java — «Разрешить».\n"
+                                    + "3. Ноутбук и телефон — в одной сети Wi-Fi с принтером. Потом нажмите здесь снова.")
+                            .setPositiveButton("Понятно", null).show();
+                    return;
+                }
+                String[] names = new String[fs.size()];
+                for (int i = 0; i < names.length; i++) names[i] = fs.get(i).name + " · " + fs.get(i).ip + (fs.get(i).paired ? " (настроен)" : "");
+                new AlertDialog.Builder(this).setTitle("💻 Найден ноутбук").setItems(names, (d, w) -> deskPair(fs.get(w))).show();
+            });
+        });
+    }
+
+    private void deskPair(Desk.Found f) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text("На экране ноутбука 4 цифры — введите их. Все настройки (принтер, ключ Claude, ИИ-агент, доп. камера) уйдут на ноутбук.\n\n"
+                + "Telegram: создайте бота у @BotFather (команда /newbot) и вставьте его токен — ноутбук будет присылать туда тревоги и фото, "
+                + "а кнопками можно управлять печатью. Можно пропустить.", 13, 0xFF3C4043, false));
+        final EditText code = field(l, "Код с экрана ноутбука", "", "1234");
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        final EditText tg = field(l, "Токен Telegram-бота (необязательно)", "", "123456:ABC…");
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle(f.name).setView(sv)
+                .setPositiveButton("Подключить", (d, w) -> net.execute(() -> {
+                    try {
+                        JSONObject r = Desk.pair(f.ip, code.getText().toString().trim(), prefs.getString("deskToken", ""), deskSettingsJson(tg.getText().toString().trim()));
+                        prefs.edit().putString("deskIp", f.ip).putString("deskToken", r.getString("token")).putString("deskName", r.optString("name", f.name)).apply();
+                        java.io.File sc = new java.io.File(getFilesDir(), "scene");
+                        if (sc.exists()) try { Desk.pushScene(f.ip, r.getString("token"), sc); } catch (Throwable ignored) { }
+                        String tgCode = r.optString("tgCode", "");
+                        ui.post(() -> {
+                            renderExtras();
+                            new AlertDialog.Builder(this).setTitle("✅ Ноутбук-мост подключён")
+                                    .setMessage("Ноутбук «" + r.optString("name") + "» теперь следит за печатью и сам исправляет по правилам ИИ-агента. "
+                                            + "Телефон больше не обязан быть дома: после нарезки он сам отправляет на ноутбук стол и файл."
+                                            + (tg.getText().toString().trim().isEmpty() ? "" : "\n\nTelegram: откройте своего бота и отправьте ему код " + tgCode + " — после этого он ваш."))
+                                    .setPositiveButton("Хорошо", null).show();
+                        });
+                    } catch (Throwable e) { ui.post(() -> toast("Не подключился: " + e.getMessage())); }
+                }))
                 .setNegativeButton("Отмена", null).show();
     }
 
@@ -1692,7 +1777,7 @@ public class MainActivity extends Activity {
             final String f = found;
             ui.post(() -> {
                 wait.dismiss();
-                if (f != null) { prefs.edit().putString("cam2Url", f).apply(); renderExtras(); rebuildForCam2(); toast("Камера подключена: " + f.replaceAll("//[^@]*@", "//")); }
+                if (f != null) { prefs.edit().putString("cam2Url", f).apply(); deskSync(); renderExtras(); rebuildForCam2(); toast("Камера подключена: " + f.replaceAll("//[^@]*@", "//")); }
                 else new AlertDialog.Builder(this).setTitle("Камера не найдена")
                         .setMessage(hosts.isEmpty() ? "В сети нет устройств с RTSP (порт 554). Включите RTSP в приложении камеры." :
                                 "Камеры с RTSP: " + hosts + ".\n" + (why.length() > 0 ? "Ответ: " + why + "." : "") + " Проверьте логин и пароль камеры.")
@@ -1712,6 +1797,7 @@ public class MainActivity extends Activity {
                 wait.dismiss();
                 if (e2 != null) { toast("Камера не отвечает: " + e2); return; }
                 prefs.edit().putString("cam2Url", u).apply();
+                deskSync();
                 renderExtras();
                 rebuildForCam2();
                 toast("Доп. камера подключена");
@@ -2095,6 +2181,8 @@ public class MainActivity extends Activity {
                         while ((n = in.read(b)) > 0) os.write(b, 0, n);
                         prefs.edit().putString("lastPrintName", name).apply();
                     } catch (Exception ignored) { }
+                    String dip = prefs.getString("deskIp", "");                      // и ноутбуку-мосту — для супер-паузы и агента
+                    if (!dip.isEmpty()) { File lpf = lp; net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), lpf, name); } catch (Throwable ignored) { } }); }
                 }
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
                         (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),

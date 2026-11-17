@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
  */
 public final class SliceJob {
     public static final double BED = 256;
+    public static final String[] MATS = {"PETG", "PLA", "ABS", "ASA", "TPU"};
 
     public static class Options {
         public String layer = "0.2", pattern = "grid", support = "none", adhesion = "skirt";
@@ -135,6 +136,7 @@ public final class SliceJob {
     /** holder — сюда кладётся запущенный процесс, чтобы его можно было остановить кнопкой «Отмена». */
     public static Result run(File engine, JSONObject pack, Options o, List<Part> parts, File work, String outName, Progress progress,
                              java.util.concurrent.atomic.AtomicReference<Process> holder) throws Exception {
+        work = work.getAbsoluteFile();                       // движок запускается из папки work — пути только полные
         work.mkdirs();
         int[] used = used(parts);
         if (used.length == 0) throw new IOException("на столе нет моделей");

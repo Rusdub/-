@@ -72,262 +72,7 @@ public class SliceActivity extends Activity {
     static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг"};
     static final String[] SUPPORTS = {"none", "tree", "normal"}, SUPPORT_NAMES = {"нет", "деревом", "обычные"};
     static final String[] ADHESIONS = {"skirt", "brim", "none"}, ADHESION_NAMES = {"юбка", "кайма", "ничего"};
-    static final String[] MATS = {"PETG", "PLA", "ABS", "ASA", "TPU"};
-
-    /** Деталь на столе: одна или несколько частей (из 3MF), двигаются вместе, у каждой части своя головка. */
-    static final class Item {
-        String name;
-        List<MeshIO.Mesh> parts = new ArrayList<>();
-        ColorPlan plan;                              // цвета детали и их головки
-        double[] pre = MeshIO.ident();               // повороты «на бок»
-        double x = BED / 2, y = BED / 2, rot, scale = 1;
-        float[][] hull;                              // контур каждой части сверху, мм от центра детали (до масштаба)
-        double cx, cy, zmin, w, d, h;                // габариты после pre, до масштаба
-        float[] pv;                                  // упрощённая сетка для показа: от центра детали, низ z = 0, до масштаба
-        int[] pt;                                    // треугольники упрощённой сетки
-        float[] pn;                                  // сглаженные нормали вершин (плавные тени)
-        byte[] pp;                                   // цветовая группа каждого треугольника
-        float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
-        Cavity cav;                                  // объём для вычитания (горшок), null — нет
-        byte[] photo;                                // фото, по которому красили (для ИИ-агента)
-        Cavity.Shape cavShow;                        // полость для показа (в осях детали с масштабом)
-        boolean[] hide;                              // треугольники показа над полостью (крышка) — не рисовать
-        String cavKey = "";                          // для чего посчитан показ полости
-        boolean cavBusy;
-
-        Item copy() {
-            Item c = new Item();
-            c.name = name; c.parts = parts; c.plan = plan.copy(); c.pre = pre.clone();
-            c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
-            c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn;
-            c.cav = cav == null ? null : cav.copy();
-            c.photo = photo;
-            return c;
-        }
-
-        /** Матрица части на столе: сдвиг · поворот · масштаб · к центру · pre. */
-        double[] matrix() { return MeshIO.mul(placeMatrix(), localMatrix()); }
-
-        /** В осях детали: к центру, низ на 0, с масштабом (без поворота и сдвига по столу). */
-        double[] localMatrix() {
-            double[] center = {1, 0, 0, -cx, 0, 1, 0, -cy, 0, 0, 1, -zmin};
-            double[] sc = {scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0};
-            return MeshIO.mul(sc, MeshIO.mul(center, pre));
-        }
-
-        double[] placeMatrix() {
-            double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
-            return new double[]{c, -s, 0, x, s, c, 0, y, 0, 0, 1, 0};
-        }
-
-        String cavKeyNow() {
-            return cav == null ? "" : cav.mode + "/" + cav.wall + "/" + cav.bottom + "/" + cav.drain + "/" + cav.diam + "/" + cav.depth + "/" + scale + "/" + pv.length + "/" + pre[2] + pre[6];
-        }
-
-        /** Полость для показа — по упрощённой сетке (быстро); режется всегда по полной. */
-        void cavPreview() {
-            String key = cavKeyNow();
-            if (cav == null) { cavShow = null; hide = null; cavKey = key; return; }
-            MeshIO.Mesh m = new MeshIO.Mesh();
-            m.v = new float[pv.length];
-            for (int i = 0; i < pv.length; i++) m.v[i] = (float) (pv[i] * scale);
-            m.t = pt;
-            List<MeshIO.Mesh> one = new ArrayList<>();
-            one.add(m);
-            Cavity.Shape sh = cav.build(one);
-            boolean[] hd = new boolean[pt.length / 3];
-            if (sh.z != null) for (int j = 0; j < pt.length; j += 3) {
-                double x = 0, y = 0, z = 0;
-                for (int q = 0; q < 3; q++) { x += m.v[pt[j + q] * 3]; y += m.v[pt[j + q] * 3 + 1]; z += m.v[pt[j + q] * 3 + 2]; }
-                hd[j / 3] = sh.inside(x / 3, y / 3, z / 3);
-            }
-            cavShow = sh; hide = hd; cavKey = key;
-        }
-
-        /** Габарит сверху на столе: minX, minY, maxX, maxY. */
-        double[] box() {
-            double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
-            double[] b = {1e9, 1e9, -1e9, -1e9};
-            for (float[] hl : hull) for (int i = 0; i < hl.length; i += 2) {
-                double px = hl[i] * scale, py = hl[i + 1] * scale;
-                double X = x + px * c - py * s, Y = y + px * s + py * c;
-                b[0] = Math.min(b[0], X); b[1] = Math.min(b[1], Y); b[2] = Math.max(b[2], X); b[3] = Math.max(b[3], Y);
-            }
-            return b;
-        }
-
-        /** Пересчитать контур и габариты после поворота «на бок» (тяжёлая часть — в фоне). */
-        void measure() {
-            double[] mn = {1e18, 1e18, 1e18}, mx = {-1e18, -1e18, -1e18};
-            List<float[]> pts = new ArrayList<>();
-            for (MeshIO.Mesh m : parts) {
-                float[] v = m.v;
-                int n = v.length / 3, step = Math.max(1, n / 60000);
-                float[] p = new float[(n / step + 1) * 2];
-                int k = 0;
-                for (int i = 0; i < n; i++) {
-                    double X = pre[0] * v[i * 3] + pre[1] * v[i * 3 + 1] + pre[2] * v[i * 3 + 2] + pre[3];
-                    double Y = pre[4] * v[i * 3] + pre[5] * v[i * 3 + 1] + pre[6] * v[i * 3 + 2] + pre[7];
-                    double Z = pre[8] * v[i * 3] + pre[9] * v[i * 3 + 1] + pre[10] * v[i * 3 + 2] + pre[11];
-                    mn[0] = Math.min(mn[0], X); mn[1] = Math.min(mn[1], Y); mn[2] = Math.min(mn[2], Z);
-                    mx[0] = Math.max(mx[0], X); mx[1] = Math.max(mx[1], Y); mx[2] = Math.max(mx[2], Z);
-                    if (i % step == 0 && k + 2 <= p.length) { p[k++] = (float) X; p[k++] = (float) Y; }
-                }
-                pts.add(Arrays.copyOf(p, k));
-            }
-            cx = (mn[0] + mx[0]) / 2; cy = (mn[1] + mx[1]) / 2; zmin = mn[2];
-            w = mx[0] - mn[0]; d = mx[1] - mn[1]; h = mx[2] - mn[2];
-            hull = new float[pts.size()][];
-            for (int i = 0; i < pts.size(); i++) hull[i] = convexHull(pts.get(i), (float) cx, (float) cy);
-            // упрощённая сетка для экрана (~24 тыс. треугольников на деталь)
-            long total = 0;
-            for (MeshIO.Mesh m : parts) total += m.tris();
-            FloatList_ fv = new FloatList_();
-            List<int[]> tl = new ArrayList<>();
-            List<Integer> partOf = new ArrayList<>();
-            int ntri = 0;
-            for (int pi = 0; pi < parts.size(); pi++) {
-                MeshIO.Mesh m = parts.get(pi);
-                float[] v = m.v;
-                float[] lv = new float[v.length];
-                for (int i = 0; i < v.length / 3; i++) {
-                    double X = v[i * 3], Y = v[i * 3 + 1], Z = v[i * 3 + 2];
-                    lv[i * 3] = (float) (pre[0] * X + pre[1] * Y + pre[2] * Z + pre[3] - cx);
-                    lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
-                    lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
-                }
-                int target = (int) Math.max(400, 60000L * m.tris() / Math.max(1, total));
-                Object[] r = simplify(lv, m.t, target);
-                float[] sv = (float[]) r[0];
-                int[] st = (int[]) r[1];
-                int base = fv.n / 3;
-                fv.add(sv);
-                int[] shifted = new int[st.length];
-                for (int i = 0; i < st.length; i++) shifted[i] = st[i] + base;
-                tl.add(shifted);
-                int[] keep = (int[]) r[2];
-                int[] tg = plan.triGroup[pi];
-                for (int i = 0; i < st.length / 3; i++) partOf.add(tg == null ? plan.partGroup[pi] : tg[keep == null ? i : keep[i]]);
-                ntri += st.length / 3;
-            }
-            pv = Arrays.copyOf(fv.a, fv.n);
-            pt = new int[ntri * 3];
-            int o = 0;
-            for (int[] a : tl) { System.arraycopy(a, 0, pt, o, a.length); o += a.length; }
-            pp = new byte[ntri];
-            for (int i = 0; i < ntri; i++) pp[i] = (byte) (int) partOf.get(i);
-            pn = new float[pv.length];
-            for (int j = 0; j < pt.length; j += 3) {
-                int a = pt[j] * 3, b = pt[j + 1] * 3, c = pt[j + 2] * 3;
-                float ux = pv[b] - pv[a], uy = pv[b + 1] - pv[a + 1], uz = pv[b + 2] - pv[a + 2], wx = pv[c] - pv[a], wy = pv[c + 1] - pv[a + 1], wz = pv[c + 2] - pv[a + 2];
-                float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-                for (int q : new int[]{a, b, c}) { pn[q] += nx; pn[q + 1] += ny; pn[q + 2] += nz; }
-            }
-            for (int i = 0; i < pn.length; i += 3) {
-                float l = (float) Math.sqrt(pn[i] * pn[i] + pn[i + 1] * pn[i + 1] + pn[i + 2] * pn[i + 2]);
-                if (l > 0) { pn[i] /= l; pn[i + 1] /= l; pn[i + 2] /= l; }
-            }
-        }
-    }
-
-    static final class FloatList_ {
-        float[] a = new float[3 * 4096];
-        int n;
-        void add(float[] b) { if (n + b.length > a.length) a = Arrays.copyOf(a, Math.max(a.length * 2, n + b.length)); System.arraycopy(b, 0, a, n, b.length); n += b.length; }
-    }
-
-    /** Упрощение сетки слиянием вершин по ячейкам (только для показа; режется всегда полная модель). */
-    static Object[] simplify(float[] v, int[] t, int target) {
-        if (t.length / 3 <= target) return new Object[]{v, t, null};
-        float[] mn = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, mx = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
-        int nv = v.length / 3;
-        for (int i = 0; i < nv; i++) for (int k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], v[i * 3 + k]); mx[k] = Math.max(mx[k], v[i * 3 + k]); }
-        double ext = Math.max(1e-3, Math.max(mx[0] - mn[0], Math.max(mx[1] - mn[1], mx[2] - mn[2])));
-        double N = Math.sqrt(target / 6.0) * 1.6;
-        Object[] best = null;
-        for (int attempt = 0; attempt < 5; attempt++) {
-            double cell = ext / N;
-            int G = (int) Math.ceil(N) + 2;
-            java.util.HashMap<Long, Integer> map = new java.util.HashMap<>(nv / 4);
-            int[] cl = new int[nv];
-            float[] sum = new float[Math.min(nv, 1 << 20) * 3 + 3];
-            int[] cnt = new int[sum.length / 3];
-            int nc = 0;
-            for (int i = 0; i < nv; i++) {
-                long ix = (long) ((v[i * 3] - mn[0]) / cell), iy = (long) ((v[i * 3 + 1] - mn[1]) / cell), iz = (long) ((v[i * 3 + 2] - mn[2]) / cell);
-                long key = ix + iy * G + iz * (long) G * G;
-                Integer c = map.get(key);
-                if (c == null) {
-                    c = nc++;
-                    map.put(key, c);
-                    if (c >= cnt.length) { sum = Arrays.copyOf(sum, sum.length * 2); cnt = Arrays.copyOf(cnt, cnt.length * 2); }
-                }
-                cl[i] = c;
-                sum[c * 3] += v[i * 3]; sum[c * 3 + 1] += v[i * 3 + 1]; sum[c * 3 + 2] += v[i * 3 + 2]; cnt[c]++;
-            }
-            int[] out = new int[t.length], keep = new int[t.length / 3];
-            int k = 0;
-            for (int i = 0; i < t.length; i += 3) {
-                int a = cl[t[i]], b = cl[t[i + 1]], c = cl[t[i + 2]];
-                if (a == b || b == c || a == c) continue;
-                keep[k / 3] = i / 3;
-                out[k++] = a; out[k++] = b; out[k++] = c;
-            }
-            float[] nvv = new float[nc * 3];
-            for (int c = 0; c < nc; c++) { nvv[c * 3] = sum[c * 3] / cnt[c]; nvv[c * 3 + 1] = sum[c * 3 + 1] / cnt[c]; nvv[c * 3 + 2] = sum[c * 3 + 2] / cnt[c]; }
-            best = new Object[]{nvv, Arrays.copyOf(out, k), Arrays.copyOf(keep, k / 3)};
-            if (k / 3 <= target * 1.4) break;
-            N *= 0.75;
-        }
-        return best;
-    }
-
-
-    /** Части для движка: детали на столе, цвета → сопла (доп. цвета — оболочками), полости горшков. */
-    static List<SliceJob.Part> partsFor(List<Item> items) {
-        List<SliceJob.Part> parts = new ArrayList<>();
-        for (Item it : items) {
-            double[] m = it.matrix();
-            List<MeshIO.Mesh> placed = new ArrayList<>();
-            for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
-            parts.addAll(it.plan.sliceParts(placed));
-            if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
-                List<MeshIO.Mesh> local = new ArrayList<>();
-                for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));
-                Cavity.Shape sh = it.cav.build(local);
-                int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
-                for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
-            }
-        }
-        return parts;
-    }
-
-    /** Выпуклая оболочка (монотонная цепь), точки сдвигаются к центру. */
-    static float[] convexHull(float[] p, float ox, float oy) {
-        int n = p.length / 2;
-        if (n < 3) return new float[0];
-        Integer[] idx = new Integer[n];
-        for (int i = 0; i < n; i++) idx[i] = i;
-        Arrays.sort(idx, (a, b) -> p[a * 2] != p[b * 2] ? Float.compare(p[a * 2], p[b * 2]) : Float.compare(p[a * 2 + 1], p[b * 2 + 1]));
-        int[] h = new int[2 * n];
-        int k = 0;
-        for (int t = 0; t < 2; t++) {
-            int start = k;
-            for (int j = 0; j < n; j++) {
-                int i = idx[t == 0 ? j : n - 1 - j];
-                while (k >= start + 2 && cross(p, h[k - 2], h[k - 1], i) <= 0) k--;
-                h[k++] = i;
-            }
-            k--;
-        }
-        float[] r = new float[k * 2];
-        for (int i = 0; i < k; i++) { r[i * 2] = p[h[i] * 2] - ox; r[i * 2 + 1] = p[h[i] * 2 + 1] - oy; }
-        return r;
-    }
-
-    private static double cross(float[] p, int o, int a, int b) {
-        return (double) (p[a * 2] - p[o * 2]) * (p[b * 2 + 1] - p[o * 2 + 1]) - (double) (p[a * 2 + 1] - p[o * 2 + 1]) * (p[b * 2] - p[o * 2]);
-    }
+    static final String[] MATS = SliceJob.MATS;
 
     private Theme T;
     private float dp;
@@ -410,11 +155,13 @@ public class SliceActivity extends Activity {
         root.setFitsSystemWindows(true);
         root.setPadding(px(14), px(8), px(14), px(12));
 
-        title = text("Нарезка", 24, T.fg, true);
+        title = text("Нарезка", 20, T.fg, true);
         title.setTypeface(T.head());
         root.addView(title);
-        info = text("Добавьте модель STL или 3MF", 13, T.dim, false);
-        info.setMaxLines(2);
+        info = text("Добавьте модель STL или 3MF", 12.5f, T.dim, false);
+        info.setMaxLines(1);
+        info.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(info.getText()).setPositiveButton("ОК", null).show());
         root.addView(info);
 
         bed = new BedView(this);
@@ -433,26 +180,39 @@ public class SliceActivity extends Activity {
         vTop.setOnClickListener(x -> { bed.setTop(true); paintView.run(); });
         paintView.run();
         bedBox.addView(vt, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, 0, 1);
-        bp.setMargins(0, px(8), 0, 0);
+        int screenH = getResources().getDisplayMetrics().heightPixels;     // стол — всегда около половины экрана
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Math.max(px(260), (int) (screenH * 0.46)));
+        bp.setMargins(0, px(6), 0, 0);
         root.addView(bedBox, bp);
 
+        ScrollView tools = new ScrollView(this);                    // всё остальное — прокручивается под столом
+        tools.setFillViewport(true);
+        LinearLayout tl = new LinearLayout(this);
+        tl.setOrientation(LinearLayout.VERTICAL);
+        tools.addView(tl);
         selPanel = new LinearLayout(this);
         selPanel.setOrientation(LinearLayout.VERTICAL);
-        root.addView(selPanel);
-
+        tl.addView(selPanel);
         addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("Разложить", T.btn, v -> arrange(true)));
-        root.addView(addRow);
-        root.addView(row(btn("⚙ Настройки", T.btn, v -> settings())));
-        settingsLine = text("", 12.5f, T.dim, false);
-        settingsLine.setPadding(0, px(8), 0, 0);
+        tl.addView(addRow);
+        settingsLine = text("", 12, T.dim, false);
+        settingsLine.setPadding(0, px(8), 0, px(4));
         settingsLine.setOnClickListener(v -> settings());
-        root.addView(settingsLine);
+        tl.addView(settingsLine);
+        root.addView(tools, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Button set = btn("⚙", T.btn, v -> settings());               // низ всегда на месте: настройки и «Нарезать»
+        set.setTextSize(18);
         Button go = btn("✂ Нарезать", T.accent, v -> slice());
-        go.setMinHeight(px(52)); go.setMinimumHeight(px(52)); go.setTextSize(16);
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2);
-        gp.setMargins(0, px(8), 0, 0);
-        root.addView(go, gp);
+        go.setTextSize(16);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.addView(set, new LinearLayout.LayoutParams(px(60), px(52)));
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, px(52), 1);
+        gp.setMargins(px(8), 0, 0, 0);
+        bottom.addView(go, gp);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+        bl.setMargins(0, px(8), 0, 0);
+        root.addView(bottom, bl);
         setContentView(root);
         renderSel();
         renderSettings();
@@ -716,6 +476,8 @@ public class SliceActivity extends Activity {
         renderSel();
     }
 
+    private int selTab;                                        // 0 — цвета, 1 — размер и поворот, 2 — ещё
+
     private void renderSel() {
         selPanel.removeAllViews();
         if (sel == null || !items.contains(sel)) {
@@ -726,64 +488,79 @@ public class SliceActivity extends Activity {
         Item it = sel;
         String size = String.format(Locale.ROOT, "%.0f × %.0f × %.0f мм · %.0f %%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
         TextView t = text(it.name + "  ·  " + size + (fits(it) ? "" : "  · ⚠ не на столе"), 13.5f, fits(it) ? T.fg : T.danger, true);
-        t.setPadding(0, px(6), 0, 0);
-        t.setMaxLines(2);
+        t.setPadding(0, px(6), 0, px(6));
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         t.setOnClickListener(v -> sizeDialog(it));
         selPanel.addView(t);
-        TextView hd = text(it.plan.groups.size() > 1 ? "Цвета модели → сопла (больше пластика — сопло 1):" : "Сопло:", 12.5f, T.dim, false);
-        hd.setPadding(0, px(4), 0, 0);
-        selPanel.addView(hd);
-        for (int gi = 0; gi < it.plan.groups.size(); gi++) {
-            ColorPlan.Group grp = it.plan.groups.get(gi);
-            LinearLayout r = new LinearLayout(this);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            View dot = new View(this);                           // цвет из модели (или пластика сопла, если в файле цвета нет)
-            GradientDrawable dg = shape(grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY), 12);
-            dg.setStroke(Math.max(1, px(1)), T.fg);
-            dot.setBackground(dg);
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(24), px(24));
-            dl.setMargins(0, px(4), px(6), 0);
-            r.addView(dot, dl);
-            TextView lbl = text(String.format(Locale.ROOT, "%.0f %%", grp.amount / Math.max(1e-9, it.plan.total) * 100), 12.5f, T.fg, false);
-            r.addView(lbl, new LinearLayout.LayoutParams(px(40), -2));
-            r.addView(text("→", 15, T.dim, true), new LinearLayout.LayoutParams(px(18), -2));
-            for (int e = 0; e < 4; e++) {
-                final int ex = e;
-                boolean on = grp.ext == e;
-                TextView c = text((on ? "✓ " : "") + (e + 1), 14, on ? T.on(T.accent) : T.fg, true);
-                c.setGravity(Gravity.CENTER);
-                c.setPadding(px(4), px(7), px(4), px(7));
-                c.setCompoundDrawablePadding(px(5));
-                GradientDrawable sw = shape(color(slotColor[e], Color.GRAY), 6);   // цвет пластика в сопле
-                sw.setSize(px(12), px(12));
-                sw.setStroke(1, 0xFF888888);
-                c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
-                c.setBackground(shape(on ? T.accent : T.seg, 10));
-                c.setOnClickListener(v -> { grp.ext = ex; changed(); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-                lp.setMargins(px(4), px(4), 0, 0);
-                r.addView(c, lp);
-            }
-            selPanel.addView(r);
+        // вкладки: показываем одну группу кнопок — стол не прячется
+        String[] tabs = locked() ? new String[]{"🎨 Цвета"} : new String[]{"🎨 Цвета", "📏 Размер", "⋯ Ещё"};
+        if (selTab >= tabs.length) selTab = 0;
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(shape(T.seg, 12));
+        seg.setPadding(px(3), px(3), px(3), px(3));
+        for (int i = 0; i < tabs.length; i++) {
+            final int k = i;
+            TextView tb = text(tabs[i], 13.5f, i == selTab ? T.on(T.accent) : T.dim, true);
+            tb.setGravity(Gravity.CENTER);
+            tb.setPadding(0, px(8), 0, px(8));
+            if (i == selTab) tb.setBackground(shape(T.accent, 10));
+            tb.setOnClickListener(v -> { selTab = k; renderSel(); });
+            seg.addView(tb, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        selPanel.addView(row(btn("🎨 Покрасить по фото", T.accent2, v -> {
-            paintItem = it;
-            Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            pi.addCategory(Intent.CATEGORY_OPENABLE);
-            pi.setType("image/*");
-            startActivityForResult(pi, PAINT);
-        }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
-        if (locked()) return;                                    // продолжение печати: место и размер не меняются
-        LinearLayout sr = row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
-                btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10)));
-        selPanel.addView(sr);
-        selPanel.addView(row(btn("↻ 90°", T.btn, v -> { it.rot = (it.rot + 90) % 360; keepOn(it); }),
-                btn("⤵ На бок", T.btn, v -> layDown(it)),
-                btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
-        selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it))));
-        selPanel.addView(row(btn("Копия", T.btn, v -> { Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
-                btn("По центру", T.btn, v -> { it.x = BED / 2; it.y = BED / 2; changed(); }),
-                btn("Удалить", T.danger, v -> { items.remove(it); sel = null; changed(); })));
+        selPanel.addView(seg);
+        if (selTab == 0) {
+            for (int gi = 0; gi < it.plan.groups.size(); gi++) {
+                ColorPlan.Group grp = it.plan.groups.get(gi);
+                LinearLayout r = new LinearLayout(this);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                View dot = new View(this);                           // цвет из модели (или пластика сопла, если в файле цвета нет)
+                GradientDrawable dg = shape(grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY), 11);
+                dg.setStroke(Math.max(1, px(1)), T.fg);
+                dot.setBackground(dg);
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(22), px(22));
+                dl.setMargins(0, px(4), px(6), 0);
+                r.addView(dot, dl);
+                TextView lbl = text(String.format(Locale.ROOT, "%.0f%% →", grp.amount / Math.max(1e-9, it.plan.total) * 100), 12, T.fg, false);
+                r.addView(lbl, new LinearLayout.LayoutParams(px(52), -2));
+                for (int e = 0; e < 4; e++) {
+                    final int ex = e;
+                    boolean on = grp.ext == e;
+                    TextView c = text((on ? "✓" : "") + (e + 1), 13.5f, on ? T.on(T.accent) : T.fg, true);
+                    c.setGravity(Gravity.CENTER);
+                    c.setPadding(px(4), px(5), px(4), px(5));
+                    c.setCompoundDrawablePadding(px(4));
+                    GradientDrawable sw = shape(color(slotColor[e], Color.GRAY), 6);   // цвет пластика в сопле
+                    sw.setSize(px(11), px(11));
+                    sw.setStroke(1, 0xFF888888);
+                    c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
+                    c.setBackground(shape(on ? T.accent : T.seg, 9));
+                    c.setOnClickListener(v -> { grp.ext = ex; changed(); });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                    lp.setMargins(px(4), px(4), 0, 0);
+                    r.addView(c, lp);
+                }
+                selPanel.addView(r);
+            }
+            selPanel.addView(row(btn("🎨 Покрасить по фото", T.accent2, v -> {
+                paintItem = it;
+                Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                pi.addCategory(Intent.CATEGORY_OPENABLE);
+                pi.setType("image/*");
+                startActivityForResult(pi, PAINT);
+            }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
+        } else if (selTab == 1) {
+            selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
+                    btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));
+            selPanel.addView(row(btn("↻ 90°", T.btn, v -> { it.rot = (it.rot + 90) % 360; keepOn(it); }),
+                    btn("⤵ На бок", T.btn, v -> layDown(it)),
+                    btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
+        } else {
+            selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
+                    btn("По центру", T.btn, v -> { it.x = BED / 2; it.y = BED / 2; changed(); })));
+            selPanel.addView(row(btn("Копия", T.btn, v -> { Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
+                    btn("Удалить", T.danger, v -> { items.remove(it); sel = null; changed(); })));
+        }
     }
 
     private void scaleBy(Item it, double d) {
@@ -1185,12 +962,14 @@ public class SliceActivity extends Activity {
         ui.post(tick);
         new Thread(() -> {
             try {
-                parts.addAll(partsFor(snapshot));
+                parts.addAll(Item.partsFor(snapshot));
                 File sceneDir = new File(getFilesDir(), "scene");
                 Scene.save(sceneDir, snapshot, opt, outName);        // для «супер-старта» и ИИ-агента
                 Scene.putFile(sceneDir, "expected.jpg", expectedJpg);
                 for (Item it : snapshot) if (it.photo != null) { Scene.putFile(sceneDir, "photo.jpg", it.photo); break; }
                 Scene.putFile(sceneDir, "colors.txt", colorsTxt.getBytes(StandardCharsets.UTF_8));
+                String dip = prefs.getString("deskIp", "");          // стол — и на ноутбук-мост
+                if (!dip.isEmpty()) new Thread(() -> { try { Desk.pushScene(dip, prefs.getString("deskToken", ""), sceneDir); } catch (Throwable ignored) { } }).start();
                 File workDir = new File(getCacheDir(), "slice_work");
                 File[] old = workDir.listFiles();
                 if (old != null) for (File o : old) o.delete();
@@ -1499,12 +1278,14 @@ public class SliceActivity extends Activity {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     drag = hit(e.getX(), e.getY());
+                    Item was = sel;
                     if (drag != null) sel = drag;
+                    boolean selChanged = was != sel;
                     if (locked()) drag = null;                          // продолжение: детали не двигаются
                     orbit = drag == null && !top;
                     two = false;
                     lx = e.getX(); ly = e.getY();
-                    changed();
+                    if (selChanged) changed(); else invalidate();          // панель кнопок — только если выбрали другую деталь
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -1545,10 +1326,11 @@ public class SliceActivity extends Activity {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    boolean moved = drag != null;
                     drag = null;
                     two = false;
                     orbit = false;
-                    changed();
+                    if (moved) changed(); else invalidate();
                     return true;
                 default:
                     return true;

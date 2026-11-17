@@ -28,7 +28,7 @@ public class AgentTest {
     java.awt.image.BufferedImage sm = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
     sm.getGraphics().drawImage(im, 0, 0, w, h, null);
     Painter.paint(ms, 0, sm.getRGB(0, 0, w, h, null, 0, w), w, h, 3);
-    SliceActivity.Item it = new SliceActivity.Item(); it.name = "тюльпан"; it.parts.addAll(ms); it.plan = ColorPlan.build(ms); it.measure();
+    Item it = new Item(); it.name = "тюльпан"; it.parts.addAll(ms); it.plan = ColorPlan.build(ms); it.measure();
     it.x = 128; it.y = 128;
     File dir = Files.createTempDirectory("ag").toFile(), scene = new File(dir, "scene");
     Scene.save(scene, Collections.singletonList(it), new SliceJob.Options(), "tyulpan_02.gcode");
