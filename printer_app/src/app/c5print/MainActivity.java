@@ -67,7 +67,7 @@ public class MainActivity extends Activity {
     private TextView tvState, tvFile, tvProg, tvTemps, tvErr;
     private ProgressBar bar;
     private LinearLayout slotsRow;
-    private Button bPause, bStop, bLight, bCam, bSend, bFiles;
+    private Button bPause, bStop, bLight, bCam, bSend, bFiles, bSuper;
     private ImageView cam;
     private volatile Thread camThread;
 
@@ -390,6 +390,7 @@ public class MainActivity extends Activity {
         bPause = button("⏸  Пауза", T.btn);
         bStop = button("⏹  Стоп", T.danger);
         bPause.setOnClickListener(v -> pauseResume());
+        bPause.setOnLongClickListener(v -> { superPause(); return true; });
         bStop.setOnClickListener(v -> confirmStop());
         bLight = button("💡", T.btn);
         bSharp = button("✨", T.btn);
@@ -718,7 +719,9 @@ public class MainActivity extends Activity {
         bFiles = gtile("🖨", "На принтере", "запустить снова", T.btn, v -> storedFiles());
         bPlanTile = gtile("⏰", "План", "печать по времени", T.plan, v -> planSource());
         Button bSlice = gtile("✂", "Нарезка", "STL / 3MF в телефоне", T.accent2, v -> openSlicer(null, null));
-        LinearLayout r1 = hrow(8, bSend, bSlice), r2 = hrow(8, bCatalog, bFiles), r3 = hrow(8, bPlanTile);
+        bSuper = gtile("▶▶", "Супер-старт", "продолжить с места паузы", T.accent2, v -> superStart());
+        LinearLayout r1 = hrow(8, bSend, bSlice), r2 = hrow(8, bCatalog, bFiles), r3 = hrow(8, bPlanTile, bSuper);
+        bSuper.setVisibility(hasSuper() ? View.VISIBLE : View.GONE);
         ((LinearLayout.LayoutParams) r3.getLayoutParams()).setMargins(0, 0, 0, 0);
         ac.addView(r1); ac.addView(r2); ac.addView(r3);
         home.addView(ac);
@@ -1318,10 +1321,78 @@ public class MainActivity extends Activity {
         send(c -> c.job(paused ? "continue" : "pause"), paused ? "Команда «продолжить» отправлена" : "Команда «пауза» отправлена — принтер остановится через несколько секунд");
     }
 
+    // ------------------------------------------------------------------ супер-пауза и супер-старт
+    /** Запомнить высоту, на которой стоит печать (по своему файлу), и остановить печать. */
+    private void superPause() {
+        JSONObject d = last;
+        if (d == null || !busy(d)) { toast("Сейчас ничего не печатается"); return; }
+        final int layer = d.optInt("printLayer", 0);
+        final String fn = d.optString("printFileName", "");
+        final File lp = new File(getFilesDir(), "lastprint.gcode");
+        if (!lp.exists() || !fn.equals(prefs.getString("lastPrintName", ""))) {
+            new AlertDialog.Builder(this).setTitle("Супер-пауза недоступна")
+                    .setMessage("Она работает для файлов .gcode, которые запущены из этого приложения (приложение должно знать высоту каждого слоя). "
+                            + "Эта печать («" + fn + "») запущена не отсюда.")
+                    .setPositiveButton("Понятно", null).show();
+            return;
+        }
+        if (layer < 2) { toast("Печать только началась — проще остановить и начать заново"); return; }
+        work.execute(() -> {
+            try {
+                List<Double> zs = Resume.layerZ(lp);
+                int idx = Math.min(layer, zs.size()) - 1;                 // слой, на котором стоим, печатается заново
+                double z = zs.get(idx);
+                boolean tower = Resume.towerBelow(lp, z);
+                ui.post(() -> new AlertDialog.Builder(this).setTitle("⏸⏸ Супер-пауза")
+                        .setMessage(String.format(Locale.ROOT, "Печать остановится на слое %d из %d (высота %.2f мм). Модель останется на столе.\n\n"
+                                + "Не снимайте и не сдвигайте её. Потом: «Супер-старт» → перекрасить/настроить → нарезать → печатать.", layer, zs.size(), z))
+                        .setPositiveButton("Остановить и запомнить", (dd, w) -> {
+                            prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", fn)
+                                    .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).apply();
+                            send(c -> c.job("cancel"), String.format(Locale.ROOT, "Супер-пауза: остановлено на %.2f мм. Продолжить — «▶▶ Супер-старт» на главном экране", z));
+                            updateSuper();
+                        })
+                        .setNegativeButton("Отмена", null).show());
+            } catch (Throwable e) { ui.post(() -> toast("Не получилось прочитать файл печати: " + e.getMessage())); }
+        });
+    }
+
+    private void updateSuper() { if (bSuper != null) bSuper.setVisibility(hasSuper() ? View.VISIBLE : View.GONE); }
+
+    private boolean hasSuper() { return prefs.getFloat("superZ", -1) >= 0; }
+
+    private void superStart() {
+        final float z = prefs.getFloat("superZ", -1);
+        final int layer = prefs.getInt("superLayer", 0);
+        String name = prefs.getString("superName", "");
+        String scene = Scene.output(new File(getFilesDir(), "scene"));
+        boolean match = !scene.isEmpty() && SliceInfo.safeName(scene).equals(name);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("▶▶ Супер-старт")
+                .setNegativeButton("Забыть паузу", (d, w) -> { prefs.edit().remove("superZ").apply(); updateSuper(); toast("Супер-пауза забыта"); });
+        if (!match) {
+            b.setMessage(String.format(Locale.ROOT, "Остановлено на слое %d (%.2f мм), файл «%s».\n\nНо этот файл нарезан не на телефоне (или стол с тех пор нарезали заново), "
+                    + "поэтому продолжение не собрать: нужна та же деталь на том же месте.", layer, z, name)).setPositiveButton("Понятно", null).show();
+            return;
+        }
+        b.setMessage(String.format(Locale.ROOT, "Продолжить «%s» со слоя %d (%.2f мм).\n\nОткроется нарезка того же стола: детали стоят на месте, "
+                + "можно перекрасить по фото, поменять цвета и настройки. Ниже %.2f мм ничего печататься не будет.", name, layer, z, z))
+                .setPositiveButton("Открыть нарезку", (d, w) -> {
+                    Intent i = new Intent(this, SliceActivity.class).putExtra(SliceActivity.EXTRA_RESUME_Z, (double) z)
+                            .putExtra(SliceActivity.EXTRA_RESUME_LAYER, layer).putExtra(SliceActivity.EXTRA_NO_TOWER, !prefs.getBoolean("superTower", false));
+                    List<Slot> sl = slots(last);
+                    String[] mats = new String[4], cols = new String[4];
+                    for (Slot s0 : sl) if (s0.id >= 1 && s0.id <= 4) { mats[s0.id - 1] = s0.has ? s0.material : null; cols[s0.id - 1] = s0.has ? s0.color : null; }
+                    i.putExtra(SliceActivity.EXTRA_MATS, mats).putExtra(SliceActivity.EXTRA_COLORS, cols);
+                    startActivityForResult(i, SLICE);
+                }).show();
+    }
+
     private void confirmStop() {
         new AlertDialog.Builder(this).setTitle("Остановить печать?")
-                .setMessage("Печать будет отменена полностью, продолжить её не получится.")
+                .setMessage("«Остановить» — печать отменяется полностью.\n\n«Супер-пауза» — печать останавливается, а приложение запоминает высоту. "
+                        + "Потом можно перекрасить или поменять настройки, нарезать заново и «Супер-стартом» продолжить с того же места.")
                 .setPositiveButton("Остановить", (d, w) -> send(c -> c.job("cancel"), "Команда «стоп» отправлена"))
+                .setNeutralButton("⏸⏸ Супер-пауза", (d, w) -> superPause())
                 .setNegativeButton("Не останавливать", null).show();
     }
 
@@ -1474,6 +1545,7 @@ public class MainActivity extends Activity {
         if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
             planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
         if (rq == SLICE && rc == RESULT_OK && data != null) {
+            resumeNext = data.getBooleanExtra(SliceActivity.RES_RESUME, false);
             File f = new File(data.getStringExtra(SliceActivity.RES_FILE));
             String name = data.getStringExtra(SliceActivity.RES_NAME);
             printDialog(f, name, SliceInfo.read(f, name), null);
@@ -1540,8 +1612,12 @@ public class MainActivity extends Activity {
      * Окно перед печатью. Для нового файла — f и si; для файла, уже лежащего на принтере, — stored
      * (элемент gcodeListDetail) и f == null.
      */
+    private boolean resumeNext;                         // следующий запуск — продолжение после супер-паузы
+
     private void printDialog(File f, String name, SliceInfo si, JSONObject stored) {
         final boolean isStored = f == null;
+        final boolean resume = resumeNext && !isStored && name.contains("_prodolzhenie");
+        resumeNext = false;
         if (!isStored && !si.sliced) {
             String low = name.toLowerCase(Locale.ROOT);
             boolean model = low.endsWith(".stl") || low.endsWith(".3mf") || si.is3mf;
@@ -1659,6 +1735,15 @@ public class MainActivity extends Activity {
         flow.setChecked(prefs.getBoolean("flow", false));
         lapse.setChecked(prefs.getBoolean("lapse", false));
         l.addView(lev); l.addView(flow); l.addView(lapse);
+        if (resume) {                                       // на столе стоит недопечатанная модель
+            lev.setChecked(false); lev.setEnabled(false); flow.setChecked(false); flow.setEnabled(false);
+            clean.setText("Модель на месте, её не трогали; вокруг чисто; дверца закрыта");
+            TextView rw = text("⚠ Продолжение печати. Выравнивание и калибровка выключены — сопло не будет ходить по столу. "
+                    + "Но перед любой печатью принтер сам находит «ноль» по высоте: если при этом сопло касается стола там, где стоит модель, — будет удар. "
+                    + "Один раз посмотрите на камеру в начале обычной печати, куда опускается сопло. Если в центр — сдвигайте модели от центра.", 13.5f, BAD, false);
+            rw.setPadding(0, px(8), 0, 0);
+            l.addView(rw);
+        }
         TextView sep = text("Проверьте сами — приложение этого не видит:", 13, DIM, false);
         sep.setPadding(0, px(10), 0, 0);
         l.addView(sep);
@@ -1711,7 +1796,8 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
                 prefs.edit().putBoolean("lev", lev.isChecked()).putBoolean("flow", flow.isChecked()).putBoolean("lapse", lapse.isChecked()).apply();
                 dlg.dismiss();
-                start(f, isStored ? name : SliceInfo.safeName(name), lev.isChecked(), flow.isChecked(), lapse.isChecked(), maps);
+                if (resume) { prefs.edit().remove("superZ").apply(); updateSuper(); }
+                start(f, isStored ? name : SliceInfo.safeName(name), lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps);
             });
         });
         dlg.show();
@@ -1731,6 +1817,14 @@ public class MainActivity extends Activity {
         final String[] stage = {""};
         work.execute(() -> {
             try {
+                if (f != null && name.toLowerCase(Locale.ROOT).endsWith(".gcode")) {      // для супер-паузы: высоты слоёв
+                    File lp = new File(getFilesDir(), "lastprint.gcode");
+                    try (InputStream in = new FileInputStream(f); OutputStream os = new FileOutputStream(lp)) {
+                        byte[] b = new byte[65536]; int n;
+                        while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                        prefs.edit().putString("lastPrintName", name).apply();
+                    } catch (Exception ignored) { }
+                }
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
                         (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });

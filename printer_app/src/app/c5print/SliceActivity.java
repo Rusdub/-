@@ -55,9 +55,15 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class SliceActivity extends Activity {
     static final String EXTRA_FILE = "sliceFile", EXTRA_NAME = "sliceName", EXTRA_MATS = "sliceMats", EXTRA_COLORS = "sliceColors";
-    static final String RES_FILE = "slicedFile", RES_NAME = "slicedName";
+    static final String RES_FILE = "slicedFile", RES_NAME = "slicedName", RES_RESUME = "slicedResume";
+    static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1;
+    private static final int ADD = 1, PAINT = 2;
+    private double resumeZ = -1;                       // «супер-старт»: продолжить с этой высоты; детали не двигаются
+    private int resumeLayer;
+    private Item paintItem;
+
+    boolean locked() { return resumeZ >= 0; }
 
     static final String[] LAYERS = {"0.12", "0.16", "0.2", "0.28"};
     static final String[] LAYER_NAMES = {"0.12 детально", "0.16 тонко", "0.2 обычно", "0.28 быстро"};
@@ -311,7 +317,8 @@ public class SliceActivity extends Activity {
     private Item sel;
     private BedView bed;
     private TextView info, settingsLine;
-    private LinearLayout selPanel;
+    private LinearLayout selPanel, addRow;
+    private TextView title;
     private final SliceJob.Options opt = new SliceJob.Options();
     private final String[] slotColor = {"#3E7CB1", "#E0E0E0", "#C0392B", "#2E2E2E"};
     private final boolean[] slotHas = new boolean[4];
@@ -382,7 +389,7 @@ public class SliceActivity extends Activity {
         root.setFitsSystemWindows(true);
         root.setPadding(px(14), px(8), px(14), px(12));
 
-        TextView title = text("Нарезка", 24, T.fg, true);
+        title = text("Нарезка", 24, T.fg, true);
         title.setTypeface(T.head());
         root.addView(title);
         info = text("Добавьте модель STL или 3MF", 13, T.dim, false);
@@ -413,7 +420,9 @@ public class SliceActivity extends Activity {
         selPanel.setOrientation(LinearLayout.VERTICAL);
         root.addView(selPanel);
 
-        root.addView(row(btn("＋ Модель", T.btn, v -> addModel()), btn("Разложить", T.btn, v -> arrange(true)), btn("⚙ Настройки", T.btn, v -> settings())));
+        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("Разложить", T.btn, v -> arrange(true)));
+        root.addView(addRow);
+        root.addView(row(btn("⚙ Настройки", T.btn, v -> settings())));
         settingsLine = text("", 12.5f, T.dim, false);
         settingsLine.setPadding(0, px(8), 0, 0);
         settingsLine.setOnClickListener(v -> settings());
@@ -437,6 +446,28 @@ public class SliceActivity extends Activity {
                 ui.post(() -> pack = p);
             } catch (Throwable e) { ui.post(() -> toast("Нет профилей нарезки: " + e.getMessage())); }
         });
+        resumeZ = getIntent().getDoubleExtra(EXTRA_RESUME_Z, -1);
+        resumeLayer = getIntent().getIntExtra(EXTRA_RESUME_LAYER, 0);
+        if (locked()) {
+            opt.noTower = getIntent().getBooleanExtra(EXTRA_NO_TOWER, false);
+            title.setText("Продолжение");
+            info.setText("Читаю сохранённый стол…");
+            addRow.setVisibility(View.GONE);
+            work.execute(() -> {
+                try {
+                    List<Item> got = Scene.load(new File(getFilesDir(), "scene"), opt);
+                    ui.post(() -> {
+                        items.addAll(got);
+                        sel = items.isEmpty() ? null : items.get(0);
+                        info.setText(String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм). Детали стоят там же, где печатались — их не сдвинуть. "
+                                + "Можно перекрасить и поменять настройки.", resumeLayer, resumeZ));
+                        renderSettings();
+                        changed();
+                    });
+                } catch (Throwable e) { ui.post(() -> info.setText("Сохранённый стол не читается: " + e.getMessage())); }
+            });
+            return;
+        }
         String f = getIntent().getStringExtra(EXTRA_FILE);
         if (f != null) {                                       // копия: файл главного экрана может замениться
             File src = new File(f), dst = new File(inDir(), "in" + (fileNo++));
@@ -473,6 +504,7 @@ public class SliceActivity extends Activity {
     @Override
     protected void onActivityResult(int rq, int rc, Intent data) {
         super.onActivityResult(rq, rc, data);
+        if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
         if (rq != ADD || rc != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         String name = "модель";
@@ -713,14 +745,21 @@ public class SliceActivity extends Activity {
             }
             selPanel.addView(r);
         }
+        selPanel.addView(row(btn("🎨 Покрасить по фото", T.accent2, v -> {
+            paintItem = it;
+            Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pi.addCategory(Intent.CATEGORY_OPENABLE);
+            pi.setType("image/*");
+            startActivityForResult(pi, PAINT);
+        }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
+        if (locked()) return;                                    // продолжение печати: место и размер не меняются
         LinearLayout sr = row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
                 btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10)));
         selPanel.addView(sr);
         selPanel.addView(row(btn("↻ 90°", T.btn, v -> { it.rot = (it.rot + 90) % 360; keepOn(it); }),
                 btn("⤵ На бок", T.btn, v -> layDown(it)),
                 btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
-        selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
-                btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
+        selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it))));
         selPanel.addView(row(btn("Копия", T.btn, v -> { Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
                 btn("По центру", T.btn, v -> { it.x = BED / 2; it.y = BED / 2; changed(); }),
                 btn("Удалить", T.danger, v -> { items.remove(it); sel = null; changed(); })));
@@ -743,6 +782,62 @@ public class SliceActivity extends Activity {
     }
 
     /** Повернуть на 90° вокруг оси X (следующее нажатие — следующая грань). */
+    /** «Покрасить по фото»: проекция картинки на модель с той стороны, откуда смотрим, цвета → сопла. */
+    private void paintFrom(Item it, Uri u) {
+        String[] labels = {"2 цвета", "3 цвета", "4 цвета"};
+        final int[] n = {2};
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(4), px(20), 0);
+        l.addView(head("Сколько цветов (= сколько сопел)"));
+        l.addView(chips(labels, 2, i -> n[0] = i + 2));
+        TextView hint = text("Рисунок ложится с той стороны, откуда вы сейчас смотрите на модель (сзади — такой же). "
+                + "Фото лучше на светлом однотонном фоне. Тёмные тени на фото станут отдельным цветом — тогда выберите на один цвет меньше.", 12.5f, 0xFF5F6368, false);
+        hint.setPadding(0, px(8), 0, 0);
+        l.addView(hint);
+        new AlertDialog.Builder(this).setTitle("🎨 Покрасить по фото").setView(l)
+                .setPositiveButton("Покрасить", (d, w) -> {
+                    info.setText("Крашу…");
+                    final double az = bed.top ? 0 : bed.az;
+                    work.execute(() -> {
+                        try {
+                            android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
+                            bo.inJustDecodeBounds = true;
+                            try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, bo); }
+                            int smp = 1;
+                            while (Math.max(bo.outWidth, bo.outHeight) / smp > 900) smp *= 2;
+                            bo = new android.graphics.BitmapFactory.Options();
+                            bo.inSampleSize = smp;
+                            android.graphics.Bitmap bm;
+                            try (InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, bo); }
+                            if (bm == null) throw new java.io.IOException("картинка не открывается");
+                            int bw = 400, bh = Math.max(1, bm.getHeight() * 400 / bm.getWidth());
+                            android.graphics.Bitmap sm = android.graphics.Bitmap.createScaledBitmap(bm, bw, bh, true);
+                            int[] px = new int[bw * bh];
+                            sm.getPixels(px, 0, bw, 0, 0, bw, bh);
+                            List<MeshIO.Mesh> world = new ArrayList<>();
+                            double[] m = it.matrix();
+                            for (MeshIO.Mesh pm : it.parts) world.add(pm.transformed(m));
+                            Painter.Result pr = Painter.paint(world, az, px, bw, bh, n[0]);
+                            for (int i = 0; i < it.parts.size(); i++) { it.parts.get(i).tc = world.get(i).tc; it.parts.get(i).color = 0; }
+                            ColorPlan np = ColorPlan.build(it.parts);          // новый показ считаем отдельно — экран рисует старый
+                            Item tmp = it.copy();
+                            tmp.plan = np;
+                            tmp.measure();
+                            StringBuilder sb = new StringBuilder();
+                            for (int c : pr.palette) sb.append(String.format(Locale.ROOT, " #%06X", c & 0xFFFFFF));
+                            ui.post(() -> {
+                                for (Item o : items) if (o.parts == it.parts) {
+                                    o.plan = o == it ? np : np.copy();
+                                    o.pv = tmp.pv; o.pt = tmp.pt; o.pp = tmp.pp; o.pn = tmp.pn; o.hull = tmp.hull; o.cavKey = "";
+                                }
+                                autoNozzles(); info.setText(it.name + ": покрашено по фото —" + sb + ". Больше всего пластика — сопло 1."); changed(); });
+                        } catch (Throwable e) { ui.post(() -> { info.setText("Не получилось покрасить: " + e.getMessage()); }); }
+                    });
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
     /** Объём для вычитания: полость горшка по форме детали (ровная стенка) или цилиндр; дренаж в дне. */
     private void potDialog(Item it) {
         Cavity c = it.cav != null ? it.cav.copy() : new Cavity();
@@ -1024,7 +1119,7 @@ public class SliceActivity extends Activity {
         for (Item it : items) snapshot.add(it.copy());
         String base = items.size() == 1 ? items.get(0).name : items.get(0).name + "_i_eshche_" + (items.size() - 1);
         base = base.replaceAll("(?i)\\.(stl|3mf)$", "");
-        final String outName = SliceInfo.safeName(base + "_" + opt.layer.replace(".", "") + ".gcode");
+        final String outName = SliceInfo.safeName(base + "_" + opt.layer.replace(".", "") + (locked() ? "_prodolzhenie" : "") + ".gcode");
 
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -1066,6 +1161,7 @@ public class SliceActivity extends Activity {
                         for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
                     }
                 }
+                if (!locked()) Scene.save(new File(getFilesDir(), "scene"), snapshot, opt, outName);   // для «супер-старта»
                 File workDir = new File(getCacheDir(), "slice_work");
                 File[] old = workDir.listFiles();
                 if (old != null) for (File o : old) o.delete();
@@ -1080,7 +1176,14 @@ public class SliceActivity extends Activity {
                     for (int i = 0; i < prev.length - 5; i++) prev[i].delete();
                 }
                 File dst = new File(outDir, outName);
-                if (!r.gcode.renameTo(dst)) { copy(new java.io.FileInputStream(r.gcode), dst); r.gcode.delete(); }
+                if (locked()) {                                    // оставить только слои выше места остановки
+                    ui.post(() -> stage.setText("Отрезаю уже напечатанное…"));
+                    Resume.Info ri = Resume.cut(r.gcode, dst, resumeZ, 1.27);
+                    r.gcode.delete();
+                    r.seconds = (int) ri.seconds;
+                    r.grams = ri.grams;
+                    r.totalGrams = ri.grams[0] + ri.grams[1] + ri.grams[2] + ri.grams[3];
+                } else if (!r.gcode.renameTo(dst)) { copy(new java.io.FileInputStream(r.gcode), dst); r.gcode.delete(); }
                 ui.post(() -> { dlg.dismiss(); done(dst, outName, r, System.currentTimeMillis() - t0); });
             } catch (Throwable e) {
                 ui.post(() -> {
@@ -1098,9 +1201,16 @@ public class SliceActivity extends Activity {
         s.append(String.format(Locale.ROOT, "Печать: %d ч %02d мин\nПластик: %.1f г", r.seconds / 3600, r.seconds % 3600 / 60, r.totalGrams));
         for (int e = 0; e < 4; e++) if (r.grams[e] > 0.05) s.append(String.format(Locale.ROOT, "\n   головка %d (%s): %.1f г", e + 1, opt.mats[e], r.grams[e]));
         s.append(String.format(Locale.ROOT, "\n\nНарезано за %d с. Время — оценка: принтер может печатать немного быстрее или медленнее.", ms / 1000));
+        if (locked()) s.insert(0, String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм).\n", resumeLayer, resumeZ));
+        int changes = 0;
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
+            String l;
+            while ((l = br.readLine()) != null) if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) changes++;
+        } catch (Exception ignored) { }
+        if (changes > 0) s.append(String.format(Locale.ROOT, "\n\nСмен сопла: %d (каждая ~10–20 с — уже учтено во времени только частично).", changes));
         new AlertDialog.Builder(this).setTitle("Готово ✂").setMessage(s.toString())
                 .setPositiveButton("Печатать…", (d, w) -> {
-                    setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name));
+                    setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
                     finish();
                 })
                 .setNegativeButton("Изменить", null).show();
@@ -1361,6 +1471,7 @@ public class SliceActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     drag = hit(e.getX(), e.getY());
                     if (drag != null) sel = drag;
+                    if (locked()) drag = null;                          // продолжение: детали не двигаются
                     orbit = drag == null && !top;
                     two = false;
                     lx = e.getX(); ly = e.getY();
@@ -1368,7 +1479,7 @@ public class SliceActivity extends Activity {
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
-                    if (sel != null && e.getPointerCount() == 2) {
+                    if (sel != null && e.getPointerCount() == 2 && !locked()) {
                         two = true;
                         orbit = false;
                         drag = sel;

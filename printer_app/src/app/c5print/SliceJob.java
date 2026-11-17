@@ -31,6 +31,7 @@ public final class SliceJob {
         public String layer = "0.2", pattern = "grid", support = "none", adhesion = "skirt";
         public int infill = 15, walls = 2;
         public boolean spiral;
+        public boolean noTower;        // продолжение печати без башни очистки (её не было внизу — нельзя начинать в воздухе)
         public String[] mats = {"PETG", "PETG", "PETG", "PETG"};
         public String[] colors = {"#3E7CB1", "#3E7CB1", "#3E7CB1", "#3E7CB1"};
     }
@@ -99,6 +100,7 @@ public final class SliceJob {
                 .replace("{material_bed_temperature_layer_0}", num(g.get("material_bed_temperature_layer_0")))
                 .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
                 .replace("{initial_extruder_nr}", String.valueOf(used[0]));
+        if (o.noTower) g.put("prime_tower_enable", false);
         g.put("machine_start_gcode", start);
         g.put("machine_end_gcode", pack.getString("end"));
         return g;
