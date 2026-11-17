@@ -77,11 +77,16 @@ public class SliceActivity extends Activity {
         double x = BED / 2, y = BED / 2, rot, scale = 1;
         float[][] hull;                              // контур каждой части сверху, мм от центра детали (до масштаба)
         double cx, cy, zmin, w, d, h;                // габариты после pre, до масштаба
+        float[] pv;                                  // упрощённая сетка для показа: от центра детали, низ z = 0, до масштаба
+        int[] pt;                                    // треугольники упрощённой сетки
+        byte[] pp;                                   // номер части у каждого треугольника (цвет головки)
+        float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
 
         Item copy() {
             Item c = new Item();
             c.name = name; c.parts = parts; c.ext = ext.clone(); c.pre = pre.clone();
             c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
+            c.pv = pv; c.pt = pt; c.pp = pp;
             return c;
         }
 
@@ -129,8 +134,95 @@ public class SliceActivity extends Activity {
             w = mx[0] - mn[0]; d = mx[1] - mn[1]; h = mx[2] - mn[2];
             hull = new float[pts.size()][];
             for (int i = 0; i < pts.size(); i++) hull[i] = convexHull(pts.get(i), (float) cx, (float) cy);
+            // упрощённая сетка для экрана (~24 тыс. треугольников на деталь)
+            long total = 0;
+            for (MeshIO.Mesh m : parts) total += m.tris();
+            FloatList_ fv = new FloatList_();
+            List<int[]> tl = new ArrayList<>();
+            List<Integer> partOf = new ArrayList<>();
+            int ntri = 0;
+            for (int pi = 0; pi < parts.size(); pi++) {
+                MeshIO.Mesh m = parts.get(pi);
+                float[] v = m.v;
+                float[] lv = new float[v.length];
+                for (int i = 0; i < v.length / 3; i++) {
+                    double X = v[i * 3], Y = v[i * 3 + 1], Z = v[i * 3 + 2];
+                    lv[i * 3] = (float) (pre[0] * X + pre[1] * Y + pre[2] * Z + pre[3] - cx);
+                    lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
+                    lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
+                }
+                int target = (int) Math.max(400, 24000L * m.tris() / Math.max(1, total));
+                Object[] r = simplify(lv, m.t, target);
+                float[] sv = (float[]) r[0];
+                int[] st = (int[]) r[1];
+                int base = fv.n / 3;
+                fv.add(sv);
+                int[] shifted = new int[st.length];
+                for (int i = 0; i < st.length; i++) shifted[i] = st[i] + base;
+                tl.add(shifted);
+                for (int i = 0; i < st.length / 3; i++) partOf.add(pi);
+                ntri += st.length / 3;
+            }
+            pv = Arrays.copyOf(fv.a, fv.n);
+            pt = new int[ntri * 3];
+            int o = 0;
+            for (int[] a : tl) { System.arraycopy(a, 0, pt, o, a.length); o += a.length; }
+            pp = new byte[ntri];
+            for (int i = 0; i < ntri; i++) pp[i] = (byte) (int) partOf.get(i);
         }
     }
+
+    static final class FloatList_ {
+        float[] a = new float[3 * 4096];
+        int n;
+        void add(float[] b) { if (n + b.length > a.length) a = Arrays.copyOf(a, Math.max(a.length * 2, n + b.length)); System.arraycopy(b, 0, a, n, b.length); n += b.length; }
+    }
+
+    /** Упрощение сетки слиянием вершин по ячейкам (только для показа; режется всегда полная модель). */
+    static Object[] simplify(float[] v, int[] t, int target) {
+        if (t.length / 3 <= target) return new Object[]{v, t};
+        float[] mn = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, mx = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        int nv = v.length / 3;
+        for (int i = 0; i < nv; i++) for (int k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], v[i * 3 + k]); mx[k] = Math.max(mx[k], v[i * 3 + k]); }
+        double ext = Math.max(1e-3, Math.max(mx[0] - mn[0], Math.max(mx[1] - mn[1], mx[2] - mn[2])));
+        double N = Math.sqrt(target / 6.0) * 1.6;
+        Object[] best = null;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            double cell = ext / N;
+            int G = (int) Math.ceil(N) + 2;
+            java.util.HashMap<Long, Integer> map = new java.util.HashMap<>(nv / 4);
+            int[] cl = new int[nv];
+            float[] sum = new float[Math.min(nv, 1 << 20) * 3 + 3];
+            int[] cnt = new int[sum.length / 3];
+            int nc = 0;
+            for (int i = 0; i < nv; i++) {
+                long ix = (long) ((v[i * 3] - mn[0]) / cell), iy = (long) ((v[i * 3 + 1] - mn[1]) / cell), iz = (long) ((v[i * 3 + 2] - mn[2]) / cell);
+                long key = ix + iy * G + iz * (long) G * G;
+                Integer c = map.get(key);
+                if (c == null) {
+                    c = nc++;
+                    map.put(key, c);
+                    if (c >= cnt.length) { sum = Arrays.copyOf(sum, sum.length * 2); cnt = Arrays.copyOf(cnt, cnt.length * 2); }
+                }
+                cl[i] = c;
+                sum[c * 3] += v[i * 3]; sum[c * 3 + 1] += v[i * 3 + 1]; sum[c * 3 + 2] += v[i * 3 + 2]; cnt[c]++;
+            }
+            int[] out = new int[t.length];
+            int k = 0;
+            for (int i = 0; i < t.length; i += 3) {
+                int a = cl[t[i]], b = cl[t[i + 1]], c = cl[t[i + 2]];
+                if (a == b || b == c || a == c) continue;
+                out[k++] = a; out[k++] = b; out[k++] = c;
+            }
+            float[] nvv = new float[nc * 3];
+            for (int c = 0; c < nc; c++) { nvv[c * 3] = sum[c * 3] / cnt[c]; nvv[c * 3 + 1] = sum[c * 3 + 1] / cnt[c]; nvv[c * 3 + 2] = sum[c * 3 + 2] / cnt[c]; }
+            best = new Object[]{nvv, Arrays.copyOf(out, k)};
+            if (k / 3 <= target * 1.4) break;
+            N *= 0.75;
+        }
+        return best;
+    }
+
 
     /** Выпуклая оболочка (монотонная цепь), точки сдвигаются к центру. */
     static float[] convexHull(float[] p, float ox, float oy) {
@@ -243,12 +335,28 @@ public class SliceActivity extends Activity {
         title.setTypeface(T.head());
         root.addView(title);
         info = text("Добавьте модель STL или 3MF", 13, T.dim, false);
+        info.setMaxLines(2);
         root.addView(info);
 
         bed = new BedView(this);
+        android.widget.FrameLayout bedBox = new android.widget.FrameLayout(this);
+        bedBox.addView(bed, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        LinearLayout vt = new LinearLayout(this);                 // переключатель вида в углу
+        vt.setBackground(shape(T.seg, 12));
+        vt.setPadding(px(3), px(3), px(3), px(3));
+        TextView v3 = text("Объём", 12.5f, T.fg, true), vTop = text("Сверху", 12.5f, T.fg, true);
+        for (TextView t : new TextView[]{v3, vTop}) { t.setPadding(px(10), px(5), px(10), px(5)); vt.addView(t); }
+        Runnable paintView = () -> {
+            v3.setBackground(bed.top ? null : shape(T.accent, 10)); v3.setTextColor(bed.top ? T.dim : T.on(T.accent));
+            vTop.setBackground(bed.top ? shape(T.accent, 10) : null); vTop.setTextColor(bed.top ? T.on(T.accent) : T.dim);
+        };
+        v3.setOnClickListener(x -> { bed.setTop(false); paintView.run(); });
+        vTop.setOnClickListener(x -> { bed.setTop(true); paintView.run(); });
+        paintView.run();
+        bedBox.addView(vt, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, 0, 1);
         bp.setMargins(0, px(8), 0, 0);
-        root.addView(bed, bp);
+        root.addView(bedBox, bp);
 
         selPanel = new LinearLayout(this);
         selPanel.setOrientation(LinearLayout.VERTICAL);
@@ -356,6 +464,12 @@ public class SliceActivity extends Activity {
                     rr[0] += it.parts.size();
                 }
                 boolean is3mf = nm.toLowerCase(Locale.ROOT).endsWith(".3mf");
+                String fileBase = nm.replaceAll("(?i)\\.(stl|3mf)$", "");
+                for (int gi = 0; gi < got.size(); gi++) {
+                    Item it = got.get(gi);
+                    boolean junk = it.name == null || it.name.isEmpty() || it.name.matches("(?i).*[0-9a-f]{8}-[0-9a-f]{4}.*") || it.name.length() > 40;
+                    if (got.size() == 1 || junk) it.name = got.size() == 1 ? fileBase : fileBase + " " + (gi + 1);
+                }
                 ui.post(() -> {
                     boolean keepPos = is3mf;                    // в проекте 3MF детали уже расставлены
                     for (Item it : got) {
@@ -454,6 +568,8 @@ public class SliceActivity extends Activity {
         String size = String.format(Locale.ROOT, "%.0f × %.0f × %.0f мм · %.0f %%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
         TextView t = text(it.name + "  ·  " + size + (fits(it) ? "" : "  · ⚠ не на столе"), 13.5f, fits(it) ? T.fg : T.danger, true);
         t.setPadding(0, px(6), 0, 0);
+        t.setMaxLines(2);
+        t.setOnClickListener(v -> sizeDialog(it));
         selPanel.addView(t);
         for (int pi = 0; pi < it.parts.size(); pi++) {
             final int part = pi;
@@ -479,12 +595,20 @@ public class SliceActivity extends Activity {
             }
             selPanel.addView(r);
         }
+        LinearLayout sr = row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
+                btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10)));
+        selPanel.addView(sr);
         selPanel.addView(row(btn("↻ 90°", T.btn, v -> { it.rot = (it.rot + 90) % 360; keepOn(it); }),
                 btn("⤵ На бок", T.btn, v -> layDown(it)),
-                btn("Размер…", T.btn, v -> sizeDialog(it))));
+                btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
         selPanel.addView(row(btn("Копия", T.btn, v -> { Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
                 btn("По центру", T.btn, v -> { it.x = BED / 2; it.y = BED / 2; changed(); }),
                 btn("Удалить", T.danger, v -> { items.remove(it); sel = null; changed(); })));
+    }
+
+    private void scaleBy(Item it, double d) {
+        it.scale = Math.max(0.05, Math.min(50, Math.round((it.scale + d) * 100) / 100.0));
+        keepOn(it);
     }
 
     private void keepOn(Item it) {
@@ -506,37 +630,66 @@ public class SliceActivity extends Activity {
         work.execute(() -> { it.measure(); ui.post(() -> { info.setText(it.name + ": повёрнута на бок"); keepOn(it); }); });
     }
 
+    /** Размер: ширина, глубина, высота в мм или %; меняется одно — остальные пересчитываются (пропорции сохраняются). */
     private void sizeDialog(Item it) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
-        l.addView(text(String.format(Locale.ROOT, "Сейчас %.0f %%: %.1f × %.1f × %.1f мм", it.scale * 100, it.w * it.scale, it.d * it.scale, it.h * it.scale), 14, 0xFF3C4043, false));
-        EditText pct = new EditText(this);
-        pct.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        pct.setHint("размер в %, например 150");
-        l.addView(pct);
-        EditText hh = new EditText(this);
-        hh.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        hh.setHint("или высота в мм");
-        l.addView(hh);
+        String[] names = {"Ширина, мм", "Глубина, мм", "Высота, мм", "Размер, %"};
+        double[] base = {it.w, it.d, it.h, 1};
+        EditText[] f = new EditText[4];
+        final double[] cur = {it.scale};
+        final boolean[] busy = {false};
+        for (int i = 0; i < 4; i++) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.addView(text(names[i], 15, 0xFF3C4043, false), new LinearLayout.LayoutParams(0, -2, 1));
+            f[i] = new EditText(this);
+            f[i].setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            f[i].setTextSize(20);
+            f[i].setSelectAllOnFocus(true);
+            r.addView(f[i], new LinearLayout.LayoutParams(px(120), -2));
+            l.addView(r);
+        }
+        Runnable fill = () -> {
+            busy[0] = true;
+            for (int i = 0; i < 4; i++) if (!f[i].hasFocus())
+                f[i].setText(String.format(Locale.ROOT, i == 3 ? "%.0f" : "%.1f", i == 3 ? cur[0] * 100 : base[i] * cur[0]));
+            busy[0] = false;
+        };
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            f[i].addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+                @Override public void onTextChanged(CharSequence c, int a, int b, int d) { }
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    if (busy[0] || !f[k].hasFocus()) return;
+                    try {
+                        double v = Double.parseDouble(e.toString().trim().replace(',', '.'));
+                        double sc = k == 3 ? v / 100 : v / Math.max(0.01, base[k]);
+                        if (sc > 0.01 && sc <= 50) { cur[0] = sc; fill.run(); }
+                    } catch (NumberFormatException ignored) { }
+                }
+            });
+        }
+        fill.run();
         LinearLayout q = new LinearLayout(this);
         for (int v : new int[]{50, 75, 100, 150, 200}) {
             Button b = new Button(this);
             b.setText(v + "%"); b.setAllCaps(false);
-            b.setOnClickListener(x -> { pct.setText(String.valueOf(v)); hh.setText(""); });
+            b.setOnClickListener(x -> { for (EditText e : f) e.clearFocus(); cur[0] = v / 100.0; fill.run(); });
             q.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         l.addView(q);
+        TextView hint = text("Наибольший размер стола 256 × 256 мм, высота до 250 мм.", 12.5f, 0xFF5F6368, false);
+        hint.setPadding(0, px(6), 0, 0);
+        l.addView(hint);
         new AlertDialog.Builder(this).setTitle("Размер детали").setView(l)
-                .setPositiveButton("Применить", (dd, w) -> {
-                    try {
-                        double s;
-                        if (!hh.getText().toString().trim().isEmpty()) s = Double.parseDouble(hh.getText().toString().trim().replace(',', '.')) / Math.max(0.01, it.h);
-                        else s = Double.parseDouble(pct.getText().toString().trim().replace(',', '.')) / 100;
-                        if (s <= 0.01 || s > 50) { toast("Слишком мало или много"); return; }
-                        it.scale = s;
-                        keepOn(it);
-                    } catch (Exception e) { toast("Введите число"); }
+                .setPositiveButton("Применить", (dd, w) -> { it.scale = cur[0]; keepOn(it); })
+                .setNeutralButton("Во весь стол", (dd, w) -> {
+                    it.scale = Math.min((BED - 20) / Math.max(it.w, it.d), MAX_H / it.h);
+                    it.x = BED / 2; it.y = BED / 2;
+                    keepOn(it);
                 })
                 .setNegativeButton("Отмена", null).show();
     }
@@ -758,86 +911,210 @@ public class SliceActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ стол
+    /** Стол и модели в объёме (или сверху): настоящая форма модели с тенями. Пальцем — двигать деталь или вращать вид. */
     final class BedView extends View {
-        final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), txt = new Paint(Paint.ANTI_ALIAS_FLAG), tri = new Paint();
         final Path path = new Path();
-        float sc, ox, oy;
+        double az = 25, el = 38;                          // вид: поворот вокруг стола и наклон (90 — строго сверху)
+        boolean top;
+        float s, ox, oy;
+        double ca, sa, ce, se;
         Item drag;
+        boolean orbit, two;
         float lx, ly;
         double startDist, startAng, startScale, startRot;
-        boolean two;
+        float[] vbuf = new float[0], dbuf = new float[0];
+        int[] cbuf = new int[0];
+        long[] keys = new long[0];
 
         BedView(Context c) {
             super(c);
             txt.setTextSize(11 * dp);
             txt.setTextAlign(Paint.Align.CENTER);
+            if (android.os.Build.VERSION.SDK_INT < 29) setLayerType(LAYER_TYPE_SOFTWARE, null);   // drawVertices
         }
 
-        float X(double x) { return (float) (ox + x * sc); }
-        float Y(double y) { return (float) (oy + (BED - y) * sc); }   // y = 0 — передний край, внизу
+        void setTop(boolean t) { top = t; invalidate(); }
+
+        // мир (мм стола) → экран; up — вверх по экрану, depth — к зрителю
+        float[] proj(double wx, double wy, double wz, float[] o) {
+            double px = wx - BED / 2, py = wy - BED / 2;
+            double x1 = ca * px + sa * py, y1 = -sa * px + ca * py;
+            double up = y1 * se + wz * ce;
+            o[0] = (float) (ox + s * x1);
+            o[1] = (float) (oy - s * up);
+            o[2] = (float) (-y1 * ce + wz * se);
+            return o;
+        }
+
+        void camera() {
+            double a = top ? 0 : az, e = top ? 90 : el;
+            ca = Math.cos(Math.toRadians(a)); sa = Math.sin(Math.toRadians(a));
+            ce = Math.cos(Math.toRadians(e)); se = Math.sin(Math.toRadians(e));
+            List<double[]> pts = new ArrayList<>();                      // углы стола + верх каждой детали
+            for (double[] c : new double[][]{{0, 0}, {BED, 0}, {0, BED}, {BED, BED}}) pts.add(new double[]{c[0], c[1], 0});
+            for (Item it : items) {
+                double[] b = it.box();
+                double hz = it.h * it.scale;
+                for (double[] c : new double[][]{{b[0], b[1]}, {b[2], b[1]}, {b[0], b[3]}, {b[2], b[3]}}) pts.add(new double[]{c[0], c[1], hz});
+            }
+            double minX = 1e9, maxX = -1e9, minU = 1e9, maxU = -1e9;
+            for (double[] c : pts)
+                for (double z : new double[]{c[2]}) {
+                    double px = c[0] - BED / 2, py = c[1] - BED / 2;
+                    double x1 = ca * px + sa * py, y1 = -sa * px + ca * py, up = y1 * se + z * ce;
+                    minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minU = Math.min(minU, up); maxU = Math.max(maxU, up);
+                }
+            float W = getWidth(), H = getHeight() - 16 * dp;
+            s = (float) Math.min(W / (maxX - minX), H / (maxU - minU)) * 0.96f;
+            ox = (float) (W / 2 - s * (minX + maxX) / 2);
+            oy = (float) (8 * dp + H / 2 + s * (minU + maxU) / 2);
+        }
 
         @Override
         protected void onDraw(Canvas cv) {
-            float side = Math.min(getWidth(), getHeight()) - 4 * dp;
-            sc = (float) (side / BED);
-            ox = (getWidth() - side) / 2f;
-            oy = (getHeight() - side) / 2f;
+            camera();
+            float[] q = new float[3];
+            // стол
+            path.reset();
+            double[][] cor = {{0, 0}, {BED, 0}, {BED, BED}, {0, BED}};
+            for (int i = 0; i < 4; i++) { proj(cor[i][0], cor[i][1], 0, q); if (i == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]); }
+            path.close();
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(T.card);
-            cv.drawRoundRect(ox, oy, ox + side, oy + side, 14 * dp, 14 * dp, fill);
+            cv.drawPath(path, fill);
             line.setStyle(Paint.Style.STROKE);
+            line.setPathEffect(null);
             line.setStrokeWidth(1);
             line.setColor(T.stroke2 != 0 ? T.stroke2 : 0x33888888);
-            line.setPathEffect(null);
-            for (int g = 32; g < BED; g += 32) { cv.drawLine(X(g), Y(0), X(g), Y(BED), line); cv.drawLine(X(0), Y(g), X(BED), Y(g), line); }
-            line.setPathEffect(new DashPathEffect(new float[]{6 * dp, 4 * dp}, 0));          // угол прочистки сопла
+            float[] q2 = new float[3];
+            for (int g = 32; g < BED; g += 32) {
+                proj(g, 0, 0, q); proj(g, BED, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
+                proj(0, g, 0, q); proj(BED, g, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
+            }
             line.setColor(T.dim);
-            cv.drawRect(X(206), Y(14), X(BED), Y(0), line);
+            line.setStrokeWidth(1.5f * dp);
+            cv.drawPath(path, line);
+            line.setPathEffect(new DashPathEffect(new float[]{6 * dp, 4 * dp}, 0));          // угол прочистки сопла
+            path.reset();
+            double[][] pz = {{206, 0}, {BED, 0}, {BED, 14}, {206, 14}};
+            for (int i = 0; i < 4; i++) { proj(pz[i][0], pz[i][1], 0, q); if (i == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]); }
+            path.close();
+            cv.drawPath(path, line);
             line.setPathEffect(null);
             txt.setColor(T.dim);
-            cv.drawText("перед", X(BED / 2), Y(0) - 4 * dp, txt);
+            proj(BED / 2, 0, 0, q);
+            cv.drawText("перед", q[0], q[1] + 13 * dp, txt);
             if (items.isEmpty()) {
                 txt.setTextSize(15 * dp);
-                cv.drawText("Нажмите «＋ Модель»", X(BED / 2), Y(BED / 2), txt);
+                proj(BED / 2, BED / 2, 0, q);
+                cv.drawText("Нажмите «＋ Модель»", q[0], q[1], txt);
                 txt.setTextSize(11 * dp);
                 return;
             }
+            // следы деталей на столе (выбранная — цветом выделения, не влезающая — красным)
             for (Item it : items) {
-                double c = Math.cos(Math.toRadians(it.rot)), s = Math.sin(Math.toRadians(it.rot));
                 boolean ok = fits(it);
-                for (int pi = 0; pi < it.hull.length; pi++) {
-                    float[] h = it.hull[pi];
+                double c = Math.cos(Math.toRadians(it.rot)), sn = Math.sin(Math.toRadians(it.rot));
+                for (float[] h : it.hull) {
                     if (h.length < 6) continue;
                     path.reset();
                     for (int i = 0; i < h.length; i += 2) {
                         double px = h[i] * it.scale, py = h[i + 1] * it.scale;
-                        float X = X(it.x + px * c - py * s), Y = Y(it.y + px * s + py * c);
-                        if (i == 0) path.moveTo(X, Y); else path.lineTo(X, Y);
+                        proj(it.x + px * c - py * sn, it.y + px * sn + py * c, 0, q);
+                        if (i == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]);
                     }
                     path.close();
-                    int col = color(slotColor[it.ext[pi]], Color.GRAY);
-                    fill.setColor((col & 0x00FFFFFF) | 0xB0000000);
-                    cv.drawPath(path, fill);
                     line.setStrokeWidth((it == sel ? 3 : 1.5f) * dp);
-                    line.setColor(!ok ? T.danger : it == sel ? T.accent : (col & 0x00FFFFFF) | 0xFF000000);
+                    line.setColor(!ok ? T.danger : it == sel ? T.accent : 0x66FFFFFF & T.dim);
                     cv.drawPath(path, line);
                 }
-                double[] b = it.box();
-                txt.setColor(T.fg);
-                String lbl = String.format(Locale.ROOT, "%.0f мм", it.h * it.scale);
-                cv.drawText(lbl, X((b[0] + b[2]) / 2), Y(b[1]) + 13 * dp, txt);
             }
-            line.setStrokeWidth(1);
+            drawModels(cv);
+            for (Item it : items) {
+                txt.setColor(fits(it) ? T.fg : T.danger);
+                proj(it.x, it.y, it.h * it.scale, q);
+                cv.drawText(String.format(Locale.ROOT, "%.0f мм", it.h * it.scale), q[0], Math.min(it.sy0, q[1]) - 5 * dp, txt);
+            }
+        }
+
+        /** Все треугольники всех деталей: проекция, свет, сортировка по глубине (дальние рисуются первыми). */
+        void drawModels(Canvas cv) {
+            int n = 0;
+            for (Item it : items) n += it.pt.length / 3;
+            if (vbuf.length < n * 6) { vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; }
+            float[] sxy = new float[n * 6];
+            int[] col = new int[n];
+            float[] depth = dbuf;
+            int k = 0;
+            // свет — слева сверху от зрителя
+            double lx0 = -0.45, ly0 = 0.65, lz0 = 0.62;
+            for (Item it : items) {
+                double c = Math.cos(Math.toRadians(it.rot)), sn = Math.sin(Math.toRadians(it.rot)), sc = it.scale;
+                boolean ok = fits(it);
+                int[] base = new int[it.ext.length];
+                for (int pi = 0; pi < base.length; pi++) base[pi] = color(slotColor[it.ext[pi]], Color.GRAY);
+                float[] v = it.pv;
+                int[] t = it.pt;
+                int nv = v.length / 3;
+                float[] sv = new float[nv * 3];
+                float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+                for (int i = 0; i < nv; i++) {
+                    double px = v[i * 3] * sc, py = v[i * 3 + 1] * sc, pz = v[i * 3 + 2] * sc;
+                    double wx = it.x + px * c - py * sn - BED / 2, wy = it.y + px * sn + py * c - BED / 2;
+                    double a1 = ca * wx + sa * wy, b1 = -sa * wx + ca * wy;
+                    sv[i * 3] = (float) (ox + s * a1);
+                    sv[i * 3 + 1] = (float) (oy - s * (b1 * se + pz * ce));
+                    sv[i * 3 + 2] = (float) (-b1 * ce + pz * se);
+                    x0 = Math.min(x0, sv[i * 3]); x1 = Math.max(x1, sv[i * 3]); y0 = Math.min(y0, sv[i * 3 + 1]); y1 = Math.max(y1, sv[i * 3 + 1]);
+                }
+                it.sx0 = x0; it.sy0 = y0; it.sx1 = x1; it.sy1 = y1;
+                for (int j = 0; j < t.length; j += 3) {
+                    int a = t[j], b = t[j + 1], d = t[j + 2];
+                    // нормаль в осях детали → в осях стола (поворот вокруг Z) → в осях экрана
+                    double ux = v[b * 3] - v[a * 3], uy = v[b * 3 + 1] - v[a * 3 + 1], uz = v[b * 3 + 2] - v[a * 3 + 2];
+                    double wx = v[d * 3] - v[a * 3], wy = v[d * 3 + 1] - v[a * 3 + 1], wz = v[d * 3 + 2] - v[a * 3 + 2];
+                    double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                    double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                    if (len < 1e-12) continue;
+                    nx /= len; ny /= len; nz /= len;
+                    double bx = nx * c - ny * sn, by = nx * sn + ny * c;
+                    double r1 = ca * bx + sa * by, f1 = -sa * bx + ca * by;
+                    double right = r1, up = f1 * se + nz * ce, toward = -f1 * ce + nz * se;
+                    double lam = Math.abs(right * lx0 + up * ly0 + toward * lz0);
+                    double shade = 0.28 + 0.72 * lam;
+                    int bc = ok ? base[it.pp[j / 3]] : 0xFFE05050;
+                    int rr = (int) Math.min(255, Color.red(bc) * shade + 18 * lam), gg = (int) Math.min(255, Color.green(bc) * shade + 18 * lam),
+                            bb = (int) Math.min(255, Color.blue(bc) * shade + 18 * lam);
+                    col[k] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+                    sxy[k * 6] = sv[a * 3]; sxy[k * 6 + 1] = sv[a * 3 + 1];
+                    sxy[k * 6 + 2] = sv[b * 3]; sxy[k * 6 + 3] = sv[b * 3 + 1];
+                    sxy[k * 6 + 4] = sv[d * 3]; sxy[k * 6 + 5] = sv[d * 3 + 1];
+                    depth[k] = (sv[a * 3 + 2] + sv[b * 3 + 2] + sv[d * 3 + 2]) / 3f;
+                    k++;
+                }
+            }
+            if (k == 0) return;
+            float dmin = Float.MAX_VALUE, dmax = -Float.MAX_VALUE;
+            for (int i = 0; i < k; i++) { dmin = Math.min(dmin, depth[i]); dmax = Math.max(dmax, depth[i]); }
+            double kq = 1e6 / Math.max(1e-6, dmax - dmin);
+            for (int i = 0; i < k; i++) keys[i] = ((long) ((depth[i] - dmin) * kq) << 32) | i;
+            Arrays.sort(keys, 0, k);
+            for (int o = 0; o < k; o++) {
+                int i = (int) (keys[o] & 0xFFFFFFFFL);
+                System.arraycopy(sxy, i * 6, vbuf, o * 6, 6);
+                cbuf[o * 3] = cbuf[o * 3 + 1] = cbuf[o * 3 + 2] = col[i];
+            }
+            cv.drawVertices(Canvas.VertexMode.TRIANGLES, k * 6, vbuf, 0, null, 0, cbuf, 0, null, 0, 0, tri);
         }
 
         Item hit(float fx, float fy) {
-            double x = (fx - ox) / sc, y = BED - (fy - oy) / sc;
             Item best = null;
             double bestA = 1e18;
+            float m = 10 * dp;
             for (Item it : items) {
-                double[] b = it.box();
-                if (x >= b[0] - 4 && x <= b[2] + 4 && y >= b[1] - 4 && y <= b[3] + 4) {
-                    double a = (b[2] - b[0]) * (b[3] - b[1]);
+                if (fx >= it.sx0 - m && fx <= it.sx1 + m && fy >= it.sy0 - m && fy <= it.sy1 + m) {
+                    double a = (double) (it.sx1 - it.sx0) * (it.sy1 - it.sy0);
                     if (a < bestA) { bestA = a; best = it; }                   // маленькая поверх большой
                 }
             }
@@ -850,6 +1127,7 @@ public class SliceActivity extends Activity {
                 case MotionEvent.ACTION_DOWN:
                     drag = hit(e.getX(), e.getY());
                     if (drag != null) sel = drag;
+                    orbit = drag == null && !top;
                     two = false;
                     lx = e.getX(); ly = e.getY();
                     changed();
@@ -858,13 +1136,22 @@ public class SliceActivity extends Activity {
                 case MotionEvent.ACTION_POINTER_DOWN:
                     if (sel != null && e.getPointerCount() == 2) {
                         two = true;
+                        orbit = false;
                         drag = sel;
                         startDist = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
                         startAng = Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0));
                         startScale = sel.scale; startRot = sel.rot;
                     }
                     return true;
-                case MotionEvent.ACTION_MOVE:
+                case MotionEvent.ACTION_MOVE: {
+                    float ddx = e.getX() - lx, ddy = e.getY() - ly;
+                    lx = e.getX(); ly = e.getY();
+                    if (orbit) {
+                        az = (az - ddx * 0.4) % 360;
+                        el = Math.max(12, Math.min(90, el + ddy * 0.3));
+                        invalidate();
+                        return true;
+                    }
                     if (drag == null) return true;
                     if (two && e.getPointerCount() >= 2) {
                         double dd = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
@@ -874,17 +1161,19 @@ public class SliceActivity extends Activity {
                         r = ((r % 360) + 360) % 360;
                         for (int k = 0; k <= 360; k += 45) if (Math.abs(r - k) < 4) r = k % 360;  // «прилипает» к 45°
                         drag.rot = r;
-                    } else if (!two) {
-                        drag.x += (e.getX() - lx) / sc;
-                        drag.y -= (e.getY() - ly) / sc;
+                    } else if (!two) {                                                           // палец по плоскости стола
+                        double dx1 = ddx / s, dy1 = -ddy / (s * Math.max(0.2, se));
+                        drag.x += ca * dx1 - sa * dy1;
+                        drag.y += sa * dx1 + ca * dy1;
                     }
-                    lx = e.getX(); ly = e.getY();
                     invalidate();
                     return true;
+                }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
                     drag = null;
                     two = false;
+                    orbit = false;
                     changed();
                     return true;
                 default:
