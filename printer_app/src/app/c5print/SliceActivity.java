@@ -82,22 +82,58 @@ public class SliceActivity extends Activity {
         float[] pn;                                  // сглаженные нормали вершин (плавные тени)
         byte[] pp;                                   // цветовая группа каждого треугольника
         float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
+        Cavity cav;                                  // объём для вычитания (горшок), null — нет
+        Cavity.Shape cavShow;                        // полость для показа (в осях детали с масштабом)
+        boolean[] hide;                              // треугольники показа над полостью (крышка) — не рисовать
+        String cavKey = "";                          // для чего посчитан показ полости
+        boolean cavBusy;
 
         Item copy() {
             Item c = new Item();
             c.name = name; c.parts = parts; c.plan = plan.copy(); c.pre = pre.clone();
             c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
             c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn;
+            c.cav = cav == null ? null : cav.copy();
             return c;
         }
 
         /** Матрица части на столе: сдвиг · поворот · масштаб · к центру · pre. */
-        double[] matrix() {
-            double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
+        double[] matrix() { return MeshIO.mul(placeMatrix(), localMatrix()); }
+
+        /** В осях детали: к центру, низ на 0, с масштабом (без поворота и сдвига по столу). */
+        double[] localMatrix() {
             double[] center = {1, 0, 0, -cx, 0, 1, 0, -cy, 0, 0, 1, -zmin};
             double[] sc = {scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0};
-            double[] place = {c, -s, 0, x, s, c, 0, y, 0, 0, 1, 0};
-            return MeshIO.mul(place, MeshIO.mul(sc, MeshIO.mul(center, pre)));
+            return MeshIO.mul(sc, MeshIO.mul(center, pre));
+        }
+
+        double[] placeMatrix() {
+            double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
+            return new double[]{c, -s, 0, x, s, c, 0, y, 0, 0, 1, 0};
+        }
+
+        String cavKeyNow() {
+            return cav == null ? "" : cav.mode + "/" + cav.wall + "/" + cav.bottom + "/" + cav.drain + "/" + cav.diam + "/" + cav.depth + "/" + scale + "/" + pv.length + "/" + pre[2] + pre[6];
+        }
+
+        /** Полость для показа — по упрощённой сетке (быстро); режется всегда по полной. */
+        void cavPreview() {
+            String key = cavKeyNow();
+            if (cav == null) { cavShow = null; hide = null; cavKey = key; return; }
+            MeshIO.Mesh m = new MeshIO.Mesh();
+            m.v = new float[pv.length];
+            for (int i = 0; i < pv.length; i++) m.v[i] = (float) (pv[i] * scale);
+            m.t = pt;
+            List<MeshIO.Mesh> one = new ArrayList<>();
+            one.add(m);
+            Cavity.Shape sh = cav.build(one);
+            boolean[] hd = new boolean[pt.length / 3];
+            if (sh.z != null) for (int j = 0; j < pt.length; j += 3) {
+                double x = 0, y = 0, z = 0;
+                for (int q = 0; q < 3; q++) { x += m.v[pt[j + q] * 3]; y += m.v[pt[j + q] * 3 + 1]; z += m.v[pt[j + q] * 3 + 2]; }
+                hd[j / 3] = sh.inside(x / 3, y / 3, z / 3);
+            }
+            cavShow = sh; hide = hd; cavKey = key;
         }
 
         /** Габарит сверху на столе: minX, minY, maxX, maxY. */
@@ -683,6 +719,8 @@ public class SliceActivity extends Activity {
         selPanel.addView(row(btn("↻ 90°", T.btn, v -> { it.rot = (it.rot + 90) % 360; keepOn(it); }),
                 btn("⤵ На бок", T.btn, v -> layDown(it)),
                 btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
+        selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
+                btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
         selPanel.addView(row(btn("Копия", T.btn, v -> { Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
                 btn("По центру", T.btn, v -> { it.x = BED / 2; it.y = BED / 2; changed(); }),
                 btn("Удалить", T.danger, v -> { items.remove(it); sel = null; changed(); })));
@@ -705,6 +743,73 @@ public class SliceActivity extends Activity {
     }
 
     /** Повернуть на 90° вокруг оси X (следующее нажатие — следующая грань). */
+    /** Объём для вычитания: полость горшка по форме детали (ровная стенка) или цилиндр; дренаж в дне. */
+    private void potDialog(Item it) {
+        Cavity c = it.cav != null ? it.cav.copy() : new Cavity();
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(4), px(20), 0);
+        l.addView(head("Форма полости"));
+        LinearLayout cylBox = new LinearLayout(this);
+        cylBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout shapeBox = new LinearLayout(this);
+        shapeBox.setOrientation(LinearLayout.VERTICAL);
+        l.addView(chips(new String[]{"по форме (ровные стенки)", "цилиндр"}, c.mode, i -> {
+            c.mode = i;
+            cylBox.setVisibility(i == Cavity.CYLINDER ? View.VISIBLE : View.GONE);
+            shapeBox.setVisibility(i == Cavity.SHAPE ? View.VISIBLE : View.GONE);
+        }));
+        EditText wall = num(shapeBox, "Толщина стенки, мм", c.wall);
+        EditText diam = num(cylBox, "Диаметр отверстия, мм", c.diam);
+        EditText depth = num(cylBox, "Глубина, мм", Math.min(c.depth, it.h * it.scale - c.bottom));
+        l.addView(shapeBox);
+        l.addView(cylBox);
+        cylBox.setVisibility(c.mode == Cavity.CYLINDER ? View.VISIBLE : View.GONE);
+        shapeBox.setVisibility(c.mode == Cavity.SHAPE ? View.VISIBLE : View.GONE);
+        EditText bottom = num(l, "Толщина дна, мм", c.bottom);
+        EditText drain = num(l, "Дренаж в дне, Ø мм (0 — без)", c.drain);
+        TextView hint = text("Полость открыта сверху. Стенка 2,5–4 мм — крепкий горшок; для цветной модели не тоньше 2 мм.", 12.5f, 0xFF5F6368, false);
+        hint.setPadding(0, px(8), 0, 0);
+        l.addView(hint);
+        AlertDialog.Builder bd = new AlertDialog.Builder(this).setTitle("🪴 Горшок — объём для вычитания").setView(l)
+                .setPositiveButton("Применить", (d, w) -> {
+                    try {
+                        c.wall = Math.max(1.2, val(wall)); c.bottom = Math.max(0.8, val(bottom)); c.drain = Math.max(0, val(drain));
+                        c.diam = Math.max(2, val(diam)); c.depth = Math.max(1, val(depth));
+                    } catch (Exception e) { toast("Введите числа"); return; }
+                    it.cav = c;
+                    info.setText(it.name + ": полость считается…");
+                    work.execute(() -> {
+                        it.cavPreview();
+                        boolean empty = it.cavShow == null || it.cavShow.z == null || it.cavShow.z.length == 0;
+                        ui.post(() -> {
+                            if (empty) { it.cav = null; toast("Полость не помещается: горловина уже стенки — уменьшите стенку или выберите «цилиндр»"); }
+                            else info.setText(String.format(Locale.ROOT, "%s: горшок, полость глубиной %.0f мм", it.name, it.cavShow.top - 1 - it.cavShow.z[0]));
+                            changed();
+                        });
+                    });
+                })
+                .setNegativeButton("Отмена", null);
+        if (it.cav != null) bd.setNeutralButton("Убрать полость", (d, w) -> { it.cav = null; changed(); });
+        bd.show();
+    }
+
+    private EditText num(LinearLayout parent, String label, double v) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(text(label, 15, 0xFF3C4043, false), new LinearLayout.LayoutParams(0, -2, 1));
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        e.setTextSize(18);
+        e.setSelectAllOnFocus(true);
+        e.setText(String.format(Locale.ROOT, v == Math.rint(v) ? "%.0f" : "%.1f", v));
+        r.addView(e, new LinearLayout.LayoutParams(px(90), -2));
+        parent.addView(r);
+        return e;
+    }
+
+    private static double val(EditText e) { return Double.parseDouble(e.getText().toString().trim().replace(',', '.')); }
+
     private void layDown(Item it) {
         double[] rx = {1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0};
         it.pre = MeshIO.mul(rx, it.pre);
@@ -953,6 +1058,13 @@ public class SliceActivity extends Activity {
                     List<MeshIO.Mesh> placed = new ArrayList<>();
                     for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
                     parts.addAll(it.plan.sliceParts(placed));               // цвета модели → сопла (доп. цвета — оболочками)
+                    if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
+                        List<MeshIO.Mesh> local = new ArrayList<>();
+                        for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));
+                        Cavity.Shape sh = it.cav.build(local);
+                        int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
+                        for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
+                    }
                 }
                 File workDir = new File(getCacheDir(), "slice_work");
                 File[] old = workDir.listFiles();
@@ -1125,7 +1237,15 @@ public class SliceActivity extends Activity {
         /** Все треугольники всех деталей: проекция, свет, сортировка по глубине (дальние рисуются первыми). */
         void drawModels(Canvas cv) {
             int n = 0;
-            for (Item it : items) n += it.pt.length / 3;
+            for (Item it : items) {
+                n += it.pt.length / 3;
+                if (it.cav != null && !it.cavKeyNow().equals(it.cavKey) && !it.cavBusy) {   // полость пересчитать в фоне
+                    it.cavBusy = true;
+                    work.execute(() -> { it.cavPreview(); ui.post(() -> { it.cavBusy = false; invalidate(); }); });
+                }
+                if (it.cav == null) { it.cavShow = null; it.hide = null; }
+                if (it.cavShow != null) for (MeshIO.Mesh cm : it.cavShow.meshes) n += cm.t.length / 3;
+            }
             if (vbuf.length < n * 6) { vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; }
             float[] sxy = new float[n * 6];
             int[] col = new int[n * 3];
@@ -1153,7 +1273,9 @@ public class SliceActivity extends Activity {
                     x0 = Math.min(x0, sv[i * 3]); x1 = Math.max(x1, sv[i * 3]); y0 = Math.min(y0, sv[i * 3 + 1]); y1 = Math.max(y1, sv[i * 3 + 1]);
                 }
                 it.sx0 = x0; it.sy0 = y0; it.sx1 = x1; it.sy1 = y1;
+                boolean[] hd = it.hide != null && it.hide.length == t.length / 3 ? it.hide : null;
                 for (int j = 0; j < t.length; j += 3) {
+                    if (hd != null && hd[j / 3]) continue;                    // крышка над полостью — видно внутрь
                     int a = t[j], b = t[j + 1], d = t[j + 2];
                     int bc = ok ? base[it.pp[j / 3]] : 0xFFE05050;
                     int[] vi = {a, b, d};
@@ -1173,6 +1295,37 @@ public class SliceActivity extends Activity {
                     sxy[k * 6 + 4] = sv[d * 3]; sxy[k * 6 + 5] = sv[d * 3 + 1];
                     depth[k] = (sv[a * 3 + 2] + sv[b * 3 + 2] + sv[d * 3 + 2]) / 3f;
                     k++;
+                }
+                if (it.cavShow != null) {                                     // стенки полости изнутри: только дальние
+                    int inner = base[it.plan.partGroup[0]];
+                    inner = Color.rgb(Color.red(inner) / 2, Color.green(inner) / 2, Color.blue(inner) / 2);
+                    for (MeshIO.Mesh cm : it.cavShow.meshes) {
+                        float[] cvv = cm.v;
+                        int[] ct = cm.t;
+                        for (int j = 0; j < ct.length; j += 3) {
+                            float[][] P = new float[3][];
+                            for (int q = 0; q < 3; q++) {
+                                int w = ct[j + q] * 3;
+                                double px = cvv[w], py = cvv[w + 1], pz = cvv[w + 2];
+                                double wx = it.x + px * c - py * sn - BED / 2, wy = it.y + px * sn + py * c - BED / 2;
+                                double a1 = ca * wx + sa * wy, b1 = -sa * wx + ca * wy;
+                                P[q] = new float[]{(float) (ox + s * a1), (float) (oy - s * (b1 * se + pz * ce)), (float) (-b1 * ce + pz * se)};
+                            }
+                            double cross = (P[1][0] - P[0][0]) * (P[2][1] - P[0][1]) - (P[1][1] - P[0][1]) * (P[2][0] - P[0][0]);
+                            if (cross < 0) continue;                         // смотрит на нас — это наружная сторона полости
+                            if (k >= n) break;
+                            int i0 = ct[j] * 3, i1 = ct[j + 1] * 3, i2 = ct[j + 2] * 3;   // дно светлее, стенки темнее
+                            double ux = cvv[i1] - cvv[i0], uy = cvv[i1 + 1] - cvv[i0 + 1], uz = cvv[i1 + 2] - cvv[i0 + 2];
+                            double vx = cvv[i2] - cvv[i0], vy = cvv[i2 + 1] - cvv[i0 + 1], vz = cvv[i2 + 2] - cvv[i0 + 2];
+                            double nz = ux * vy - uy * vx, nl = Math.sqrt(Math.pow(uy * vz - uz * vy, 2) + Math.pow(uz * vx - ux * vz, 2) + nz * nz);
+                            double lam = 0.55 + 0.45 * (nl > 0 ? Math.abs(nz / nl) : 0);
+                            int cc = Color.rgb((int) (Color.red(inner) * lam), (int) (Color.green(inner) * lam), (int) (Color.blue(inner) * lam));
+                            col[k * 3] = col[k * 3 + 1] = col[k * 3 + 2] = cc;
+                            for (int q = 0; q < 3; q++) { sxy[k * 6 + q * 2] = P[q][0]; sxy[k * 6 + q * 2 + 1] = P[q][1]; }
+                            depth[k] = (P[0][2] + P[1][2] + P[2][2]) / 3f;
+                            k++;
+                        }
+                    }
                 }
             }
             if (k == 0) return;

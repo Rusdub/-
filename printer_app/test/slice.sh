@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 T=$(mktemp -d)
 ENGINE=${ENGINE:-/home/user/slicer_src/build_linux/CuraEngine}
-javac -encoding UTF-8 -nowarn -cp json.jar -d $T ../src/app/c5print/MeshIO.java ../src/app/c5print/SliceJob.java ../src/app/c5print/ColorPlan.java ../src/app/c5print/SliceInfo.java ../src/app/c5print/Gcode.java SliceTest.java ColorTest.java
+javac -encoding UTF-8 -nowarn -cp json.jar -d $T ../src/app/c5print/MeshIO.java ../src/app/c5print/SliceJob.java ../src/app/c5print/ColorPlan.java ../src/app/c5print/Cavity.java ../src/app/c5print/SliceInfo.java ../src/app/c5print/Gcode.java SliceTest.java ColorTest.java PotTest.java
 java -Dstdout.encoding=UTF-8 -cp $T:json.jar SliceTest $ENGINE "$@"
 if [ -n "${COLOR:-}" ]; then java -Dstdout.encoding=UTF-8 -cp $T:json.jar ColorTest $ENGINE $COLOR; fi
+if [ -n "${POT:-}" ]; then java -Dstdout.encoding=UTF-8 -cp $T:json.jar PotTest $ENGINE $POT; fi

@@ -39,6 +39,7 @@ public final class SliceJob {
         public MeshIO.Mesh mesh;       // уже в координатах стола (мм), низ на z = 0
         public int extruder;           // 0…3
         public boolean cutting;        // режущая оболочка: вырезает свой объём из других деталей и печатается своей головкой
+        public boolean hole;           // объём для вычитания: вырезает и ничего не печатает (полость горшка, дренаж)
         public Part(MeshIO.Mesh m, int e) { mesh = m; extruder = e; }
     }
 
@@ -54,6 +55,11 @@ public final class SliceJob {
 
     private static final String[][] STAGES = {{"slice", "Режу модель на слои"}, {"layerparts", "Разбираю слои"}, {"inset+skin", "Стенки и заливка"},
             {"support", "Поддержки"}, {"export", "Пишу файл для принтера"}};
+
+    /** Пустая режущая деталь: без стенок, заполнения и крышек — вырезает объём. */
+    static final String[] HOLE = {"cutting_mesh=true", "infill_mesh_order=2", "wall_line_count=0", "infill_sparse_density=0", "infill_line_distance=0",
+            "top_layers=0", "bottom_layers=0", "initial_bottom_layers=0", "top_thickness=0", "bottom_thickness=0", "roofing_layer_count=0",
+            "flooring_layer_count=0", "skin_outline_count=0", "infill_wall_line_count=0", "support_enable=false"};
 
     private SliceJob() { }
 
@@ -145,6 +151,7 @@ public final class SliceJob {
             MeshIO.writeStl(p.mesh.transformed(new double[]{1, 0, 0, -BED / 2, 0, 1, 0, -BED / 2, 0, 0, 1, 0}), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
             if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=1"); }
+            if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }
         }
         File raw = new File(work, "raw.gcode");
         cmd.add("-o"); cmd.add(raw.getPath());
