@@ -26,38 +26,69 @@ import java.util.regex.Pattern;
 public final class Resume {
     private Resume() { }
 
-    /** Высоты слоёв файла (Cura «;LAYER:n» или Orca «;Z:»), по порядку. */
+    /** Высоты слоёв файла (метки Cura «;LAYER:n» и Orca «;LAYER_CHANGE»): высота — по первому ходу с выдавливанием
+     *  (первый ход слоя бывает на высоте подъёма при перемещении). */
     public static List<Double> layerZ(File f) throws IOException {
         List<Double> zs = new ArrayList<>();
-        Pattern pz = Pattern.compile("^G[01] .*Z([\\d.]+)");
-        boolean want = false;
+        boolean pending = false;
+        double z = 0;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16)) {
             String l;
             while ((l = r.readLine()) != null) {
-                if (l.startsWith(";Z:")) { try { zs.add(Double.parseDouble(l.substring(3).trim())); } catch (NumberFormatException ignored) { } want = false; continue; }
-                if (l.startsWith(";LAYER:")) { want = true; continue; }
-                if (want) {
-                    Matcher m = pz.matcher(l);
-                    if (m.find()) { zs.add(Double.parseDouble(m.group(1))); want = false; }
-                }
+                if (l.startsWith(";LAYER:") && !l.startsWith(";LAYER:-") || l.startsWith(";LAYER_CHANGE")) { pending = true; continue; }
+                if (l.startsWith(";end_gcode")) break;
+                if (!(l.startsWith("G1 ") || l.startsWith("G0 ") || l.startsWith("G2 ") || l.startsWith("G3 "))) continue;
+                z = moveZ(l, z);
+                if (pending && extrudes(l)) { zs.add(z); pending = false; }
             }
         }
         return zs;
     }
 
+    static double moveZ(String l, double z) {
+        int i = l.indexOf(" Z");
+        if (i < 0 || (l.indexOf(';') >= 0 && i > l.indexOf(';'))) return z;
+        int j = i + 2;
+        while (j < l.length() && (Character.isDigit(l.charAt(j)) || l.charAt(j) == '.' || l.charAt(j) == '-')) j++;
+        try { return Double.parseDouble(l.substring(i + 2, j)); } catch (NumberFormatException e) { return z; }
+    }
+
+    static boolean extrudes(String l) {
+        if (!(l.startsWith("G1 ") || l.startsWith("G2 ") || l.startsWith("G3 "))) return false;
+        int c = l.indexOf(';');
+        String cmd = c >= 0 ? l.substring(0, c) : l;
+        int i = cmd.indexOf(" E");
+        if (i < 0 || !(cmd.contains(" X") || cmd.contains(" Y"))) return false;
+        int j = i + 2;
+        while (j < cmd.length() && (Character.isDigit(cmd.charAt(j)) || cmd.charAt(j) == '.' || cmd.charAt(j) == '-')) j++;
+        try { return Double.parseDouble(cmd.substring(i + 2, j)) > 0; } catch (NumberFormatException e) { return false; }
+    }
+
     /** Была ли в напечатанной части (ниже z) башня очистки. */
     public static boolean towerBelow(File f, double z) throws IOException {
-        boolean want = false;
-        Pattern pz = Pattern.compile("^G[01] .*Z([\\d.]+)");
+        double cz = 0;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16)) {
             String l;
             while ((l = r.readLine()) != null) {
-                if (l.startsWith(";LAYER:")) { want = true; continue; }
-                if (want) { Matcher m = pz.matcher(l); if (m.find()) { if (Double.parseDouble(m.group(1)) > z + 0.01) return false; want = false; } }
+                if (l.startsWith("G0 ") || l.startsWith("G1 ")) { cz = moveZ(l, cz); if (extrudes(l) && cz > z + 0.01) return false; }
                 if (l.startsWith(";TYPE:PRIME-TOWER") || l.startsWith("; FEATURE: Prime tower") || l.startsWith(";TYPE:Prime tower")) return true;
             }
         }
         return false;
+    }
+
+    /** Номер слоя (с нуля), который печатался, когда принтер прошёл долю fraction файла (если сам принтер слой не сообщает). */
+    public static int layerAt(File f, double fraction) throws IOException {
+        long target = (long) (f.length() * Math.max(0, Math.min(1, fraction))), pos = 0;
+        int layer = -1;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8), 1 << 16)) {
+            String l;
+            while ((l = r.readLine()) != null && pos <= target) {
+                if (l.startsWith(";LAYER:") && !l.startsWith(";LAYER:-") || l.startsWith(";LAYER_CHANGE") && false) layer++;
+                pos += l.getBytes(StandardCharsets.UTF_8).length + 1;
+            }
+        }
+        return Math.max(0, layer);
     }
 
     public static final class Info { public int layers; public double seconds; public double[] grams = new double[4]; public boolean tower; }
@@ -78,7 +109,7 @@ public final class Resume {
         double[] e = new double[4];
         boolean started = false, inStart = false, done = false, keep = false, towerBefore = false;
         int layers = 0, curTool = 0;
-        double lastElapsed = 0;
+        double lastElapsed = 0, curZ = 0;
         List<String> layer = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(full), StandardCharsets.UTF_8), 1 << 16)) {
             String l;
@@ -109,9 +140,10 @@ public final class Resume {
                         continue;
                     }
                 }
-                if (!keep && !layer.isEmpty() && layer.get(0).startsWith(";LAYER:")) {
-                    Matcher m = Pattern.compile("^G[01] .*Z([\\d.]+)").matcher(l);
-                    if (m.find() && Double.parseDouble(m.group(1)) > zDone - 0.01) { keep = true; elapsedAtCut = lastElapsed; }
+                if (l.startsWith("G0 ") || l.startsWith("G1 ")) curZ = moveZ(l, curZ);
+                if (!keep && !layer.isEmpty() && layer.get(0).startsWith(";LAYER:") && extrudes(l) && curZ > zDone - 0.01) {
+                    keep = true;                                   // слой решаем по высоте первого хода с выдавливанием
+                    elapsedAtCut = lastElapsed;
                 }
                 if (l.startsWith(";TIME_ELAPSED:")) { try { lastElapsed = Double.parseDouble(l.substring(14).trim()); } catch (NumberFormatException ignored) { } }
                 if (!keep) {                                       // пропускаем, но запоминаем состояние
