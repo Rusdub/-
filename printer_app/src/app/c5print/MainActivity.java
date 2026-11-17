@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "4.7 · нарезка, агент, ноутбук-мост", T.btn2, v -> toast("«Печать C5» 4.7"));
+        Button bAbout = gtile("ℹ", "Версия", "4.8 · нарезка, агент, ноутбук-мост", T.btn2, v -> toast("«Печать C5» 4.8"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");

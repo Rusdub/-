@@ -581,60 +581,121 @@ public class SliceActivity extends Activity {
 
     /** Повернуть на 90° вокруг оси X (следующее нажатие — следующая грань). */
     /** «Покрасить по фото»: проекция картинки на модель с той стороны, откуда смотрим, цвета → сопла. */
+    /** «Покрасить по фото»: сначала читаем фото и находим его цвета, потом окно выбора (галочки и сторона), потом красим. */
     private void paintFrom(Item it, Uri u) {
-        String[] labels = {"2 цвета", "3 цвета", "4 цвета"};
-        final int[] n = {2};
+        info.setText("Читаю фото…");
+        work.execute(() -> {
+            try {
+                android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
+                bo.inJustDecodeBounds = true;
+                try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, bo); }
+                int smp = 1;
+                while (Math.max(bo.outWidth, bo.outHeight) / smp > 900) smp *= 2;
+                bo = new android.graphics.BitmapFactory.Options();
+                bo.inSampleSize = smp;
+                android.graphics.Bitmap bm;
+                try (InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, bo); }
+                if (bm == null) throw new java.io.IOException("картинка не открывается");
+                int bw = 400, bh = Math.max(1, bm.getHeight() * 400 / bm.getWidth());
+                java.io.ByteArrayOutputStream pj = new java.io.ByteArrayOutputStream();
+                android.graphics.Bitmap.createScaledBitmap(bm, Math.min(800, bm.getWidth()), Math.max(1, bm.getHeight() * Math.min(800, bm.getWidth()) / bm.getWidth()), true)
+                        .compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, pj);
+                byte[] photo = pj.toByteArray();
+                android.graphics.Bitmap sm = android.graphics.Bitmap.createScaledBitmap(bm, bw, bh, true);
+                int[] px = new int[bw * bh];
+                sm.getPixels(px, 0, bw, 0, 0, bw, bh);
+                Painter.Candidates cand = Painter.candidates(px, bw, bh);
+                boolean[] pick = Painter.defaultPick(cand, 4);
+                ui.post(() -> { info.setText(it.name); paintDialog(it, px, bw, bh, photo, cand, pick); });
+            } catch (Throwable e) { ui.post(() -> info.setText("Фото не открылось: " + e.getMessage())); }
+        });
+    }
+
+    private void paintDialog(Item it, int[] px, int bw, int bh, byte[] photo, Painter.Candidates cand, boolean[] pick) {
+        final double[] side = {0};
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(4), px(20), 0);
-        l.addView(head("Сколько цветов (= сколько сопел)"));
-        l.addView(chips(labels, 2, i -> n[0] = i + 2));
-        TextView hint = text("Рисунок ложится с той стороны, откуда вы сейчас смотрите на модель (сзади — такой же). "
-                + "Фото лучше на светлом однотонном фоне. Тёмные тени на фото станут отдельным цветом — тогда выберите на один цвет меньше.", 12.5f, 0xFF5F6368, false);
+        l.addView(head("Цвета на фото — отметьте до 4 (столько сопел)"));
+        TextView cnt = text("", 12.5f, 0xFF5F6368, false);
+        android.widget.GridLayout g = new android.widget.GridLayout(this);
+        g.setColumnCount(4);
+        TextView[] sw = new TextView[cand.colors.length];
+        Runnable paint = () -> {
+            int n = 0;
+            for (int i = 0; i < sw.length; i++) {
+                GradientDrawable d = shape(cand.colors[i], 12);
+                d.setStroke(px(pick[i] ? 4 : 1), pick[i] ? 0xFF1A73E8 : 0xFF9AA0A6);
+                sw[i].setBackground(d);
+                sw[i].setText((pick[i] ? "✓ " : "") + Math.round(cand.share[i] * 100) + "%");
+                if (pick[i]) n++;
+            }
+            cnt.setText("Выбрано: " + n + ". Неотмеченные цвета уйдут в ближайший отмеченный, тёмные тени — в основной (первый отмеченный).");
+        };
+        for (int i = 0; i < sw.length; i++) {
+            final int k = i;
+            double[] lab = Agent.lab(cand.colors[i]);
+            sw[i] = text("", 13, lab[0] > 60 ? 0xFF202124 : Color.WHITE, true);
+            sw[i].setGravity(Gravity.CENTER);
+            sw[i].setShadowLayer(px(2), 0, 0, lab[0] > 60 ? 0x00000000 : 0x88000000);
+            sw[i].setOnClickListener(v -> {
+                int n = 0;
+                for (boolean b : pick) if (b) n++;
+                if (!pick[k] && n >= 4) { toast("Не больше 4 цветов — сначала снимите галочку с другого"); return; }
+                if (pick[k] && n <= 1) return;
+                pick[k] = !pick[k];
+                paint.run();
+            });
+            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+            lp.width = px(62); lp.height = px(52);
+            lp.setMargins(px(3), px(3), px(3), px(3));
+            g.addView(sw[i], lp);
+        }
+        paint.run();
+        l.addView(g);
+        l.addView(cnt);
+        l.addView(head("С какой стороны модели рисунок с фото"));
+        final double nowAz = bed.top ? 0 : bed.az;
+        double[] azs = {0, nowAz, 90, 180, 270};
+        l.addView(chips(new String[]{"спереди", "как на экране", "справа", "сзади", "слева"}, 0, i -> side[0] = azs[i]));
+        TextView hint = text("Фото — модель прямо спереди, на светлом однотонном фоне. Модель на столе поверните лицом к «перед». "
+                + "Сзади ляжет тот же рисунок, внутри (горшок, ваза) — основной цвет. Мелкие пятна, которые не напечатать, сливаются с соседними.", 12.5f, 0xFF5F6368, false);
         hint.setPadding(0, px(8), 0, 0);
         l.addView(hint);
-        new AlertDialog.Builder(this).setTitle("🎨 Покрасить по фото").setView(l)
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🎨 Покрасить по фото").setView(sv)
                 .setPositiveButton("Покрасить", (d, w) -> {
                     info.setText("Крашу…");
-                    final double az = bed.top ? 0 : bed.az;
+                    int n = 0;
+                    for (boolean b : pick) if (b) n++;
+                    int[] pal = new int[n];
+                    n = 0;
+                    for (int i = 0; i < pick.length; i++) if (pick[i]) pal[n++] = cand.colors[i];     // по убыванию доли: первый — основной
+                    final double az = side[0];
                     work.execute(() -> {
                         try {
-                            android.graphics.BitmapFactory.Options bo = new android.graphics.BitmapFactory.Options();
-                            bo.inJustDecodeBounds = true;
-                            try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, bo); }
-                            int smp = 1;
-                            while (Math.max(bo.outWidth, bo.outHeight) / smp > 900) smp *= 2;
-                            bo = new android.graphics.BitmapFactory.Options();
-                            bo.inSampleSize = smp;
-                            android.graphics.Bitmap bm;
-                            try (InputStream in = getContentResolver().openInputStream(u)) { bm = android.graphics.BitmapFactory.decodeStream(in, null, bo); }
-                            if (bm == null) throw new java.io.IOException("картинка не открывается");
-                            int bw = 400, bh = Math.max(1, bm.getHeight() * 400 / bm.getWidth());
-                            java.io.ByteArrayOutputStream pj = new java.io.ByteArrayOutputStream();
-                            android.graphics.Bitmap.createScaledBitmap(bm, Math.min(800, bm.getWidth()), Math.max(1, bm.getHeight() * Math.min(800, bm.getWidth()) / bm.getWidth()), true)
-                                    .compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, pj);
-                            it.photo = pj.toByteArray();
-                            android.graphics.Bitmap sm = android.graphics.Bitmap.createScaledBitmap(bm, bw, bh, true);
-                            int[] px = new int[bw * bh];
-                            sm.getPixels(px, 0, bw, 0, 0, bw, bh);
+                            it.photo = photo;
                             List<MeshIO.Mesh> world = new ArrayList<>();
                             double[] m = it.matrix();
                             for (MeshIO.Mesh pm : it.parts) world.add(pm.transformed(m));
-                            Painter.Result pr = Painter.paint(world, az, px, bw, bh, n[0]);
+                            Painter.Result pr = Painter.paint(world, az, px, bw, bh, pal);
                             for (int i = 0; i < it.parts.size(); i++) { it.parts.get(i).tc = world.get(i).tc; it.parts.get(i).color = 0; }
                             ColorPlan np = ColorPlan.build(it.parts);          // новый показ считаем отдельно — экран рисует старый
                             Item tmp = it.copy();
                             tmp.plan = np;
                             tmp.measure();
-                            StringBuilder sb = new StringBuilder();
-                            for (int c : pr.palette) sb.append(String.format(Locale.ROOT, " #%06X", c & 0xFFFFFF));
                             ui.post(() -> {
                                 for (Item o : items) if (o.parts == it.parts) {
                                     o.plan = o == it ? np : np.copy();
                                     o.pv = tmp.pv; o.pt = tmp.pt; o.pp = tmp.pp; o.pn = tmp.pn; o.hull = tmp.hull; o.cavKey = "";
                                 }
-                                autoNozzles(); info.setText(it.name + ": покрашено по фото —" + sb + ". Больше всего пластика — сопло 1."); changed(); });
-                        } catch (Throwable e) { ui.post(() -> { info.setText("Не получилось покрасить: " + e.getMessage()); }); }
+                                autoNozzles();
+                                info.setText(it.name + ": покрашено по фото в " + pr.palette.length + " цв. Больше пластика — сопло 1.");
+                                selTab = 0;
+                                changed();
+                            });
+                        } catch (Throwable e) { ui.post(() -> info.setText("Не получилось покрасить: " + e.getMessage())); }
                     });
                 })
                 .setNegativeButton("Отмена", null).show();

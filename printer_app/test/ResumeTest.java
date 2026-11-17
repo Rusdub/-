@@ -40,6 +40,15 @@ public class ResumeTest {
         check(g.contains("M190 S85") && g.contains("M109 S235 T"), "нагрев PETG: стол 85, сопло 235");
         Gcode.Model gm = Gcode.parse(out, 10_000_000);
         check(gm.z.get(0) >= zDone - 0.01, "внизу ничего не печатается заново");
+        // первая линия продолжения — точно на высоте слоя (а не на безопасной высоте в воздухе)
+        String body = g.substring(g.indexOf(";start_gcode end"));
+        double z = 0; boolean ok = false;
+        for (String l : body.split("\n")) {
+            java.util.regex.Matcher mz = java.util.regex.Pattern.compile("^G[01] .*Z([\\d.]+)").matcher(l);
+            if (mz.find()) z = Double.parseDouble(mz.group(1));
+            if (l.startsWith("G1 ") && l.contains(" E") && (l.contains(" X") || l.contains(" Y"))) { ok = Math.abs(z - zDone) < 0.01; break; }
+        }
+        check(ok, String.format(Locale.ROOT, "первая линия продолжения на высоте слоя %.2f (а не в воздухе): %.2f", zDone, z));
         int iStart = g.indexOf(";start_gcode\n"), iEnd = g.indexOf(";start_gcode end");
         String st = g.substring(iStart, iEnd);
         System.out.println(st.replace("\n", " | "));

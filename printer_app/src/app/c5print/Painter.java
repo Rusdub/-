@@ -20,7 +20,13 @@ public final class Painter {
      * parts — части детали, повёрнутые так, как они стоят на столе (ось Z вверх); azDeg — откуда смотрим (как в виде «Объём»):
      * вправо по экрану — (cos az, sin az). Цвет каждого треугольника записывается в mesh.tc.
      */
-    public static Result paint(List<MeshIO.Mesh> parts, double azDeg, int[] px, int w, int h, int colors) {
+    /** Пятна меньше этой площади (мм²) сливаются с соседями: такое не напечатать отдельным цветом. */
+    public static double minIsland = 6;
+
+    /** Цвета фото: до 8 кандидатов {цвет…} и их доли (0…1), по убыванию. */
+    public static final class Candidates { public int[] colors; public double[] share; }
+
+    static boolean[] objectMask(int[] px, int w, int h, int[] bbox) {
         int bg = background(px, w, h);
         boolean[] obj = new boolean[w * h];
         int x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -31,9 +37,94 @@ public final class Painter {
             if (o) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
         }
         if (x1 < 0) { x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; Arrays.fill(obj, true); }
-        int[] pal = kmeans(px, obj, w, h, Math.max(1, Math.min(4, colors)));
+        bbox[0] = x0; bbox[1] = y0; bbox[2] = x1; bbox[3] = y1;
+        return obj;
+    }
+
+    public static Candidates candidates(int[] px, int w, int h) {
+        boolean[] obj = objectMask(px, w, h, new int[4]);
+        int[] pal = kmeans(px, obj, w, h, 8);
+        double[] cnt = new double[pal.length];
+        double tot = 0;
+        for (int i = 0; i < px.length; i += 2) if (obj[i]) { cnt[nearest(px[i], pal)]++; tot++; }
+        Integer[] ord = new Integer[pal.length];
+        for (int i = 0; i < ord.length; i++) ord[i] = i;
+        Arrays.sort(ord, (x, y) -> Double.compare(cnt[y], cnt[x]));
+        Candidates c = new Candidates();
+        java.util.List<Integer> keep = new java.util.ArrayList<>();
+        for (int i : ord) if (cnt[i] / Math.max(1, tot) >= 0.004) keep.add(i);
+        c.colors = new int[keep.size()]; c.share = new double[keep.size()];
+        for (int i = 0; i < keep.size(); i++) { c.colors[i] = pal[keep.get(i)]; c.share[i] = cnt[keep.get(i)] / Math.max(1, tot); }
+        return c;
+    }
+
+    /** Выбор по умолчанию: самые частые, но заметно разные цвета (тени и блики того же цвета не берём). */
+    public static boolean[] defaultPick(Candidates c, int k) {
+        boolean[] pick = new boolean[c.colors.length];
+        int n = 0;
+        // почти чёрное на фото — обычно тени и щели; берём его, только если цветов не хватает
+        boolean[] dark = new boolean[c.colors.length];
+        for (int i = 1; i < c.colors.length; i++) dark[i] = Colors.lab(c.colors[i])[0] < 14;
+        for (double minD = 28; minD >= 8 && n < k; minD -= 6)
+            for (int i = 0; i < c.colors.length && n < k; i++) {
+                if (pick[i] || dark[i]) continue;
+                boolean far = true;
+                for (int j = 0; j < c.colors.length; j++) if (pick[j] && hueDist(c.colors[i], c.colors[j]) < minD) far = false;
+                if (far) { pick[i] = true; n++; }
+            }
+        for (double minD = 28; minD >= 8 && n < k; minD -= 6)
+            for (int i = 0; i < c.colors.length && n < k; i++) {
+                if (pick[i]) continue;
+                boolean far = true;
+                for (int j = 0; j < c.colors.length; j++) if (pick[j] && hueDist(c.colors[i], c.colors[j]) < minD) far = false;
+                if (far) { pick[i] = true; n++; }
+            }
+        return pick;
+    }
+
+    /** Разница цветов в основном по оттенку и насыщенности: светлое и тёмное золото — «один цвет». */
+    static double hueDist(int a, int b) {
+        double[] x = Colors.lab(a), y = Colors.lab(b);
+        double cx = Math.hypot(x[1], x[2]), cy = Math.hypot(y[1], y[2]);
+        boolean nx = cx < 12, ny = cy < 12;                      // нейтральный: серый, белый, чёрный
+        if (nx && ny) return Math.abs(x[0] - y[0]) * 0.8;
+        if (nx != ny) return 40 + Math.abs(cx - cy) * 0.3;
+        double dh = Math.abs(Math.toDegrees(Math.atan2(x[2], x[1]) - Math.atan2(y[2], y[1])));
+        if (dh > 180) dh = 360 - dh;
+        return dh * 0.8 + Math.abs(cx - cy) * 0.6 + Math.abs(x[0] - y[0]) * 0.15;
+    }
+
+    public static Result paint(List<MeshIO.Mesh> parts, double azDeg, int[] px, int w, int h, int colors) {
+        Candidates c = candidates(px, w, h);
+        boolean[] pick = defaultPick(c, Math.max(1, Math.min(4, colors)));
+        int n = 0;
+        for (boolean b : pick) if (b) n++;
+        int[] pal = new int[n];
+        n = 0;
+        for (int i = 0; i < pick.length; i++) if (pick[i]) pal[n++] = c.colors[i];
+        return paint(parts, azDeg, px, w, h, pal);
+    }
+
+    /** palette — выбранные цвета (первый — основной: им же красится внутренность); остальные цвета фото — к ближайшему. */
+    public static Result paint(List<MeshIO.Mesh> parts, double azDeg, int[] px, int w, int h, int[] pal) {
+        int[] bb = new int[4];
+        boolean[] obj = objectMask(px, w, h, bb);
+        int x0 = bb[0], y0 = bb[1], x1 = bb[2], y1 = bb[3];
+        // каждый оттенок фото → выбранный цвет: тот же — он; почти чёрный (тени, щели) — основной; иначе ближайший по оттенку
+        Candidates cand = candidates(px, w, h);
+        int[] map = new int[cand.colors.length];
+        for (int i = 0; i < map.length; i++) {
+            int best = 0;
+            double bd = Double.MAX_VALUE;
+            for (int j = 0; j < pal.length; j++) {
+                double d = pal[j] == cand.colors[i] ? -1 : hueDist(cand.colors[i], pal[j]) + Math.sqrt(d2(lab(cand.colors[i]), lab(pal[j]))) * 0.25;
+                if (d < bd) { bd = d; best = j; }
+            }
+            boolean picked = bd < 0;
+            map[i] = !picked && Colors.lab(cand.colors[i])[0] < 14 ? 0 : best;
+        }
         int[] lab = new int[w * h];                      // метка цвета каждого пикселя (-1 — фон)
-        for (int i = 0; i < lab.length; i++) lab[i] = obj[i] ? nearest(px[i], pal) : -1;
+        for (int i = 0; i < lab.length; i++) lab[i] = obj[i] ? map[nearest(px[i], cand.colors)] : -1;
 
         double ca = Math.cos(Math.toRadians(azDeg)), sa = Math.sin(Math.toRadians(azDeg));
         double u0 = 1e18, u1 = -1e18, z0 = 1e18, z1 = -1e18;
@@ -70,12 +161,83 @@ public final class Painter {
                 }
                 tl[k] = best < 0 ? 0 : best;
             }
-            smooth(m, tl, pal.length, 3);
+            // внутренние поверхности (горшок, ваза изнутри): нормаль смотрит к оси — основной цвет, а не рисунок снаружи
+            double ax = 0, ay = 0;
+            for (MeshIO.Mesh mm : parts) { float[] mb = mm.bounds(); ax += (mb[0] + mb[3]) / 2; ay += (mb[1] + mb[4]) / 2; }
+            ax /= parts.size(); ay /= parts.size();
+            for (int k = 0; k < nt; k++) {
+                int a = m.t[k * 3] * 3, b = m.t[k * 3 + 1] * 3, c = m.t[k * 3 + 2] * 3;
+                double ux = m.v[b] - m.v[a], uy = m.v[b + 1] - m.v[a + 1], uz = m.v[b + 2] - m.v[a + 2];
+                double wx = m.v[c] - m.v[a], wy = m.v[c + 1] - m.v[a + 1], wz = m.v[c + 2] - m.v[a + 2];
+                double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                if (nl == 0) continue;
+                double cx = (m.v[a] + m.v[b] + m.v[c]) / 3 - ax, cy = (m.v[a + 1] + m.v[b + 1] + m.v[c + 1]) / 3 - ay, cl = Math.hypot(cx, cy);
+                if (cl > 1e-6 && (nx * cx + ny * cy) / (nl * cl) < -0.35) tl[k] = 0;
+            }
+            smooth(m, tl, pal.length, 4);
+            islands(m, tl, pal.length, minIsland);
             m.tc = new int[nt];
             m.color = 0;
             for (int k = 0; k < nt; k++) { m.tc[k] = pal[tl[k]]; res.count[tl[k]]++; }
         }
         return res;
+    }
+
+    /** Связные пятна одного цвета площадью меньше minArea — в самый частый цвет вокруг. */
+    static void islands(MeshIO.Mesh m, int[] tl, int k, double minArea) {
+        int nt = tl.length, nv = m.v.length / 3;
+        long[] key = new long[nv];
+        for (int i = 0; i < nv; i++) {
+            long qx = Math.round(m.v[i * 3] * 1000.0) + (1L << 20), qy = Math.round(m.v[i * 3 + 1] * 1000.0) + (1L << 20), qz = Math.round(m.v[i * 3 + 2] * 1000.0) + (1L << 20);
+            key[i] = ((qx & 0x1FFFFF) << 42) | ((qy & 0x1FFFFF) << 21) | (qz & 0x1FFFFF);
+        }
+        Integer[] ord = new Integer[nv];
+        for (int i = 0; i < nv; i++) ord[i] = i;
+        Arrays.sort(ord, (a, b) -> Long.compare(key[a], key[b]));
+        int[] weld = new int[nv];
+        int nw = 0;
+        for (int i = 0; i < nv; i++) weld[ord[i]] = i > 0 && key[ord[i]] == key[ord[i - 1]] ? nw - 1 : nw++;
+        // соседи по рёбрам
+        java.util.HashMap<Long, Integer> first = new java.util.HashMap<>(nt * 2);
+        int[] nb = new int[nt * 3];
+        Arrays.fill(nb, -1);
+        for (int t = 0; t < nt; t++) for (int e = 0; e < 3; e++) {
+            int a = weld[m.t[t * 3 + e]], b = weld[m.t[t * 3 + (e + 1) % 3]];
+            long ek = Math.min(a, b) * (long) nw + Math.max(a, b);
+            Integer o = first.remove(ek);
+            if (o == null) first.put(ek, t * 3 + e);
+            else { nb[t * 3 + e] = o / 3; nb[o] = t; }
+        }
+        double[] area = new double[nt];
+        for (int t = 0; t < nt; t++) area[t] = ColorPlan.area(m.v, m.t, t * 3);
+        int[] comp = new int[nt];
+        Arrays.fill(comp, -1);
+        int[] stack = new int[nt];
+        java.util.List<Integer> members = new java.util.ArrayList<>();
+        for (int s0 = 0; s0 < nt; s0++) {
+            if (comp[s0] >= 0) continue;
+            int sp = 0;
+            stack[sp++] = s0;
+            comp[s0] = s0;
+            members.clear();
+            double ar = 0;
+            int[] around = new int[k];
+            while (sp > 0) {
+                int t = stack[--sp];
+                members.add(t);
+                ar += area[t];
+                for (int e = 0; e < 3; e++) {
+                    int u = nb[t * 3 + e];
+                    if (u < 0) continue;
+                    if (tl[u] == tl[s0]) { if (comp[u] < 0) { comp[u] = s0; stack[sp++] = u; } }
+                    else around[tl[u]]++;
+                }
+            }
+            if (ar >= minArea) continue;
+            int best = -1, bv = 0;
+            for (int c = 0; c < k; c++) if (around[c] > bv) { bv = around[c]; best = c; }
+            if (best >= 0) for (int t : members) tl[t] = best;
+        }
     }
 
     /** Мелкие пятна — в цвет соседей: каждый треугольник берёт самый частый цвет вокруг своих вершин. */
@@ -124,9 +286,18 @@ public final class Painter {
         return r * r + g * g + bl * bl;
     }
 
+    /** Цвет по восприятию: яркость с весом 0,45 — тени и блики на фото не становятся отдельными цветами. */
+    static double[] lab(int c) {
+        double[] v = Colors.lab(c);
+        v[0] *= 0.45;
+        return v;
+    }
+
     static int nearest(int c, int[] pal) {
-        int b = 0, bd = Integer.MAX_VALUE;
-        for (int i = 0; i < pal.length; i++) { int d = dist(c, pal[i]); if (d < bd) { bd = d; b = i; } }
+        double[] x = lab(c);
+        int b = 0;
+        double bd = Double.MAX_VALUE;
+        for (int i = 0; i < pal.length; i++) { double d = d2(x, lab(pal[i])); if (d < bd) { bd = d; b = i; } }
         return b;
     }
 
@@ -138,24 +309,28 @@ public final class Painter {
         for (int y = 0; y < h; y += step) for (int x = 0; x < w; x += step) if (obj[y * w + x]) sample[n++] = px[y * w + x];
         if (n == 0) return new int[]{0xFF808080};
         double[][] c = new double[k][];
-        c[0] = rgb(sample[n / 2]);
+        c[0] = lab(sample[n / 2]);
         for (int j = 1; j < k; j++) {                        // самые непохожие — начальные центры
             double bd = -1;
             for (int i = 0; i < n; i += 3) {
                 double d = 1e18;
-                for (int q = 0; q < j; q++) d = Math.min(d, d2(rgb(sample[i]), c[q]));
-                if (d > bd) { bd = d; c[j] = rgb(sample[i]); }
+                for (int q = 0; q < j; q++) d = Math.min(d, d2(lab(sample[i]), c[q]));
+                if (d > bd) { bd = d; c[j] = lab(sample[i]); }
             }
         }
         int[] size = new int[k];
+        double[][] rgbSum = new double[k][3];
         for (int it = 0; it < 15; it++) {
+            for (double[] rs : rgbSum) java.util.Arrays.fill(rs, 0);
             double[][] s = new double[k][3];
             Arrays.fill(size, 0);
             for (int i = 0; i < n; i++) {
-                double[] x = rgb(sample[i]);
+                double[] x = lab(sample[i]);
                 int b = 0;
                 for (int j = 1; j < k; j++) if (d2(x, c[j]) < d2(x, c[b])) b = j;
                 s[b][0] += x[0]; s[b][1] += x[1]; s[b][2] += x[2]; size[b]++;
+                double[] q = rgb(sample[i]);
+                rgbSum[b][0] += q[0]; rgbSum[b][1] += q[1]; rgbSum[b][2] += q[2];
             }
             for (int j = 0; j < k; j++) if (size[j] > 0) c[j] = new double[]{s[j][0] / size[j], s[j][1] / size[j], s[j][2] / size[j]};
         }
@@ -163,9 +338,41 @@ public final class Painter {
         for (int j = 0; j < k; j++) ord[j] = j;
         Arrays.sort(ord, (a, b) -> size[b] - size[a]);
         int[] pal = new int[k];
-        for (int j = 0; j < k; j++) { double[] x = c[ord[j]]; pal[j] = 0xFF000000 | (int) Math.round(x[0]) << 16 | (int) Math.round(x[1]) << 8 | (int) Math.round(x[2]); }
+        for (int j = 0; j < k; j++) {
+            double[] x = rgbSum[ord[j]];
+            double nn = Math.max(1, size[ord[j]]);
+            pal[j] = 0xFF000000 | (int) Math.round(x[0] / nn) << 16 | (int) Math.round(x[1] / nn) << 8 | (int) Math.round(x[2] / nn);
+        }
         return pal;
     }
+
+    /** Слить ближайшие по оттенку цвета (светлый и тёмный один цвет), пока не останется k; доли — по пикселям фото. */
+    static int[] merge(int[] pal, int[] px, boolean[] obj, int k) {
+        java.util.List<double[]> c = new java.util.ArrayList<>();          // {r, g, b, вес}
+        double[] wgt = new double[pal.length];
+        for (int i = 0; i < px.length; i += 3) if (obj[i]) wgt[nearest(px[i], pal)]++;
+        for (int i = 0; i < pal.length; i++) c.add(new double[]{(pal[i] >> 16) & 255, (pal[i] >> 8) & 255, pal[i] & 255, Math.max(1, wgt[i])});
+        while (c.size() > k) {
+            int bi = 0, bj = 1;
+            double bd = Double.MAX_VALUE;
+            for (int i = 0; i < c.size(); i++) for (int j = i + 1; j < c.size(); j++) {
+                double[] a = Colors.lab(toInt(c.get(i))), b = Colors.lab(toInt(c.get(j)));
+                double dl = (a[0] - b[0]) * 0.25, da = a[1] - b[1], db = a[2] - b[2];
+                double d = (dl * dl + da * da + db * db) * Math.min(c.get(i)[3], c.get(j)[3]);   // малые и похожие сливаем первыми
+                if (d < bd) { bd = d; bi = i; bj = j; }
+            }
+            double[] a = c.get(bi), b = c.get(bj), m = new double[4];
+            m[3] = a[3] + b[3];
+            for (int q = 0; q < 3; q++) m[q] = (a[q] * a[3] + b[q] * b[3]) / m[3];
+            c.remove(bj); c.set(bi, m);
+        }
+        c.sort((a, b) -> Double.compare(b[3], a[3]));
+        int[] out = new int[c.size()];
+        for (int i = 0; i < out.length; i++) out[i] = toInt(c.get(i));
+        return out;
+    }
+
+    static int toInt(double[] x) { return 0xFF000000 | (int) Math.round(x[0]) << 16 | (int) Math.round(x[1]) << 8 | (int) Math.round(x[2]); }
 
     static double[] rgb(int c) { return new double[]{(c >> 16) & 255, (c >> 8) & 255, c & 255}; }
 

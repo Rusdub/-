@@ -144,6 +144,9 @@ public final class Resume {
                 if (!keep && !layer.isEmpty() && layer.get(0).startsWith(";LAYER:") && extrudes(l) && curZ > zDone - 0.01) {
                     keep = true;                                   // слой решаем по высоте первого хода с выдавливанием
                     elapsedAtCut = lastElapsed;
+                    // высота слоя могла быть задана ещё до метки слоя (в отрезанной части) — опуститься явно перед первой линией,
+                    // иначе первый слой пойдёт в воздухе на безопасной высоте
+                    layer.add(String.format(Locale.ROOT, "G1 Z%.3f F600 ; к высоте слоя", curZ));
                 }
                 if (l.startsWith(";TIME_ELAPSED:")) { try { lastElapsed = Double.parseDouble(l.substring(14).trim()); } catch (NumberFormatException ignored) { } }
                 if (!keep) {                                       // пропускаем, но запоминаем состояние
