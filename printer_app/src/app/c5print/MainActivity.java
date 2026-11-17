@@ -96,8 +96,7 @@ public class MainActivity extends Activity {
         else if (Intent.ACTION_SEND.equals(i.getAction())) u = i.getParcelableExtra(Intent.EXTRA_STREAM);
         if (u != null) {
             i.setAction(null);
-            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip"))          // пакет каталога
-                CatalogActivity.doImport(this, u, () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) zipOpen(u, true);   // пакет каталога или модель в архиве
             else prepare(u);
         }
     }
@@ -258,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "4.8 · нарезка, агент, ноутбук-мост", T.btn2, v -> toast("«Печать C5» 4.8"));
+        Button bAbout = gtile("ℹ", "Версия", "4.9 · цвета из модели, агент, ноутбук-мост", T.btn2, v -> toast("«Печать C5» 4.9"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1864,7 +1863,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(rq, rc, data);
         if (rq == PICK && rc == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
-            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) CatalogActivity.doImport(this, u, null);
+            if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) zipOpen(u, false);
             else prepare(u);
         }
         if (rq == PICK_PLAN && rc == RESULT_OK && data != null && data.getData() != null) {
@@ -1928,6 +1927,27 @@ public class MainActivity extends Activity {
         return n == null ? "print.3mf" : n;
     }
 
+    /** Zip: модель из генератора (OBJ/GLB с текстурой) — в нарезку, иначе — пакет каталога. */
+    private void zipOpen(Uri u, boolean openCatalog) {
+        work.execute(() -> {
+            boolean model = false;
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(u))) {
+                java.util.zip.ZipEntry e;
+                while ((e = z.getNextEntry()) != null) {
+                    String n = e.getName().toLowerCase(Locale.ROOT);
+                    if (n.endsWith(".obj") || n.endsWith(".glb")) { model = true; break; }
+                    if (n.endsWith(".gcode") || n.endsWith(".json")) break;
+                }
+            } catch (Throwable ignored) { }
+            final boolean m = model;
+            ui.post(() -> {
+                if (m) prepare(u);
+                else if (openCatalog) CatalogActivity.doImport(this, u, () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+                else CatalogActivity.doImport(this, u, null);
+            });
+        });
+    }
+
     /** Копируем файл к себе: так известен точный размер и можно заглянуть внутрь. */
     private void prepare(Uri u) {
         final String name = displayName(u);
@@ -1977,10 +1997,11 @@ public class MainActivity extends Activity {
         resumeNext = false;
         if (!isStored && !si.sliced) {
             String low = name.toLowerCase(Locale.ROOT);
-            boolean model = low.endsWith(".stl") || low.endsWith(".3mf") || si.is3mf;
+            boolean model = low.endsWith(".stl") || low.endsWith(".3mf") || si.is3mf || low.endsWith(".glb") || low.endsWith(".obj") || low.endsWith(".zip");
             if (model) {
                 new AlertDialog.Builder(this).setTitle("Это модель — нарезать?")
-                        .setMessage("«" + name + "» — модель, а принтер печатает только нарезанный файл.\n\nМожно нарезать прямо здесь, в телефоне: выбрать размер, качество, заполнение и головки.")
+                        .setMessage("«" + name + "» — модель, а принтер печатает только нарезанный файл.\n\nМожно нарезать прямо здесь, в телефоне. "
+                                + "Если у модели свои цвета (GLB/OBJ с текстурой, цветной 3MF) — они сразу перейдут на соответствующие сопла по заправленному пластику.")
                         .setPositiveButton("✂ Нарезать", (d, w) -> openSlicer(f, name))
                         .setNegativeButton("Отмена", null).show();
                 return;

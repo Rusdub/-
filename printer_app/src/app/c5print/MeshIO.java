@@ -63,9 +63,16 @@ public final class MeshIO {
 
     public static List<Mesh> read(File f, String name) throws IOException {
         String low = name.toLowerCase(java.util.Locale.ROOT);
-        byte[] mg = new byte[2];
+        byte[] mg = new byte[4];
         try (InputStream in = new FileInputStream(f)) { in.read(mg); }
-        if (low.endsWith(".3mf") || mg[0] == 'P' && mg[1] == 'K') return read3mf(f);   // 3MF — это zip (имя из «Поделиться» бывает без расширения)
+        if (ColorModels.isGlb(mg)) return ColorModels.readGlb(f, name);                 // цветные модели генераторов
+        if (mg[0] == 'P' && mg[1] == 'K') {                                             // zip: 3MF или архив с OBJ/GLB
+            boolean is3mf;
+            try (ZipFile z = new ZipFile(f)) { is3mf = z.getEntry("3D/3dmodel.model") != null; }
+            return is3mf ? read3mf(f) : ColorModels.readObj(f, name);
+        }
+        if (low.endsWith(".3mf")) return read3mf(f);
+        if (low.endsWith(".obj")) return ColorModels.readObj(f, name);
         List<Mesh> l = new ArrayList<>();
         Mesh m = readStl(f);
         m.name = name.replaceAll("\\.(stl|STL)$", "");

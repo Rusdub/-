@@ -138,6 +138,21 @@ public class SliceActivity extends Activity {
         T = Theme.current(this);
         prefs = getSharedPreferences("printer", Context.MODE_PRIVATE);
         loadOptions();
+        ColorModels.decoder = (data, wh) -> {                    // текстуры цветных моделей: до 1024 px, этого хватает
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            int smp = 1;
+            while (Math.max(o.outWidth, o.outHeight) / smp > 1024) smp *= 2;
+            o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = smp;
+            android.graphics.Bitmap tb = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            if (tb == null) throw new java.io.IOException("текстура не читается");
+            wh[0] = tb.getWidth(); wh[1] = tb.getHeight();
+            int[] px = new int[wh[0] * wh[1]];
+            tb.getPixels(px, 0, wh[0], 0, 0, wh[0], wh[1]);
+            return px;
+        };
         String[] mats = getIntent().getStringArrayExtra(EXTRA_MATS), cols = getIntent().getStringArrayExtra(EXTRA_COLORS);
         for (int i = 0; i < 4; i++) {
             if (mats != null && i < mats.length && matOf(mats[i]) != null) { opt.mats[i] = matOf(mats[i]); slotHas[i] = true; }
@@ -321,13 +336,26 @@ public class SliceActivity extends Activity {
                     cur.parts.add(m);
                 }
                 int[] rr = {0};
+                // у модели свои цвета (текстура, цвет вершин, цветной 3MF) — свести к числу заправленных сопел
+                int loaded = 0;
+                for (boolean h : slotHas) if (h) loaded++;
+                int k = loaded == 0 ? 4 : loaded;
+                StringBuilder colorNote = new StringBuilder();
+                for (Item it : got) {
+                    boolean colored = false;
+                    for (MeshIO.Mesh m : it.parts) if (m.tc != null) colored = true;
+                    if (colored) {
+                        Painter.Result pr = Painter.quantize(it.parts, k);
+                        colorNote.append(pr.palette.length);
+                    }
+                }
                 for (Item it : got) {
                     it.plan = ColorPlan.build(it.parts);
                     it.measure();
                     rr[0] += it.parts.size();
                 }
                 boolean is3mf = nm.toLowerCase(Locale.ROOT).endsWith(".3mf");
-                String fileBase = nm.replaceAll("(?i)\\.(stl|3mf)$", "");
+                String fileBase = nm.replaceAll("(?i)\\.(stl|3mf|glb|obj|zip)$", "");
                 for (int gi = 0; gi < got.size(); gi++) {
                     Item it = got.get(gi);
                     boolean junk = it.name == null || it.name.isEmpty() || it.name.matches("(?i).*[0-9a-f]{8}-[0-9a-f]{4}.*") || it.name.length() > 40;
@@ -348,6 +376,7 @@ public class SliceActivity extends Activity {
                     }
                     sel = got.get(got.size() - 1);
                     autoNozzles();
+                    if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам с похожим пластиком");
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
                     changed();
                 });
@@ -359,6 +388,18 @@ public class SliceActivity extends Activity {
 
     /** Одинаковые цвета разных деталей — в одно сопло; больше пластика — меньший номер сопла (не больше 4 сопел). */
     private void autoNozzles() {
+        int[] slotInts = new int[4];
+        boolean known = false;
+        for (int e = 0; e < 4; e++) { slotInts[e] = slotHas[e] ? color(slotColor[e], 0xFF808080) : 0; known |= slotHas[e]; }
+        boolean anyColor = false;
+        for (Item it : items) for (ColorPlan.Group g : it.plan.groups) if (g.rgb != 0) anyColor = true;
+        if (known && anyColor) {                               // принтер сообщил, что заправлено: цвета → сопла с похожим пластиком
+            for (Item it : items) {
+                int[] ext = Agent.remap(it.plan.groups, slotInts);
+                for (int i = 0; i < ext.length; i++) it.plan.groups.get(i).ext = ext[i];
+            }
+            return;
+        }
         List<ColorPlan.Group> all = new ArrayList<>();
         for (Item it : items) all.addAll(it.plan.groups);
         List<int[]> keys = new ArrayList<>();                 // {цвет, индекс первой группы}
@@ -548,7 +589,7 @@ public class SliceActivity extends Activity {
                 pi.addCategory(Intent.CATEGORY_OPENABLE);
                 pi.setType("image/*");
                 startActivityForResult(pi, PAINT);
-            }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: больше пластика — сопло 1"); })));
+            }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: по заправленному пластику (если принтер его сообщил), иначе больше пластика — сопло 1"); })));
         } else if (selTab == 1) {
             selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
                     btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));

@@ -58,13 +58,90 @@ public final class Painter {
         return c;
     }
 
+    /** Цвета модели (по треугольникам, с весом площади) → до 8 кандидатов. */
+    static Candidates candidatesFromMesh(List<MeshIO.Mesh> parts) {
+        double tot = 0;
+        for (MeshIO.Mesh m : parts) for (int i = 0; i < m.t.length; i += 3) tot += ColorPlan.area(m.v, m.t, i);
+        int want = 60000;
+        int[] s = new int[want + 1000];
+        int n = 0;
+        java.util.Random rnd = new java.util.Random(1);
+        for (MeshIO.Mesh m : parts) for (int i = 0; i < m.t.length && n < s.length; i += 3) {
+            double k = ColorPlan.area(m.v, m.t, i) / Math.max(1e-9, tot) * want;          // выборка пропорционально площади
+            int c = (int) k + (rnd.nextDouble() < k - (int) k ? 1 : 0);
+            for (int q = 0; q < c && n < s.length; q++) s[n++] = m.tc[i / 3];
+        }
+        int[] px = Arrays.copyOf(s, Math.max(1, n));
+        boolean[] obj = new boolean[px.length];
+        Arrays.fill(obj, true);
+        int[] pal = kmeans(px, obj, px.length, 1, 8);
+        double[] cnt = new double[pal.length];
+        for (int c : px) cnt[nearest(c, pal)]++;
+        Integer[] ord = new Integer[pal.length];
+        for (int i = 0; i < ord.length; i++) ord[i] = i;
+        Arrays.sort(ord, (x, y) -> Double.compare(cnt[y], cnt[x]));
+        java.util.List<Integer> keep = new java.util.ArrayList<>();
+        for (int i : ord) if (cnt[i] / px.length >= 0.004) keep.add(i);
+        Candidates c = new Candidates();
+        c.colors = new int[keep.size()]; c.share = new double[keep.size()];
+        for (int i = 0; i < keep.size(); i++) { c.colors[i] = pal[keep.get(i)]; c.share[i] = cnt[keep.get(i)] / px.length; }
+        return c;
+    }
+
+    /**
+     * Модель пришла со своими цветами (текстура, цвет вершин, 3MF): свести к k цветам по тем же правилам, что и фото —
+     * оттенки одного цвета вместе, тени в основной, мелкие пятна — к соседям. Если цветов и так не больше k — как есть.
+     */
+    public static Result quantize(List<MeshIO.Mesh> parts, int k) {
+        java.util.Set<Integer> distinct = new java.util.HashSet<>();
+        for (MeshIO.Mesh m : parts) if (m.tc != null) for (int c : m.tc) { distinct.add(c); if (distinct.size() > k) break; }
+        Result res = new Result();
+        if (distinct.size() <= k) {
+            res.palette = new int[distinct.size()];
+            int i = 0;
+            for (int c : distinct) res.palette[i++] = c;
+            res.count = new int[res.palette.length];
+            return res;
+        }
+        Candidates cand = candidatesFromMesh(parts);
+        boolean[] pick = defaultPick(cand, Math.max(1, Math.min(4, k)));
+        int n = 0;
+        for (boolean b : pick) if (b) n++;
+        int[] pal = new int[n];
+        n = 0;
+        for (int i = 0; i < pick.length; i++) if (pick[i]) pal[n++] = cand.colors[i];
+        int[] map = new int[cand.colors.length];
+        for (int i = 0; i < map.length; i++) {
+            int best = 0;
+            double bd = Double.MAX_VALUE;
+            for (int j = 0; j < pal.length; j++) {
+                double d = pal[j] == cand.colors[i] ? -1 : hueDist(cand.colors[i], pal[j]) + Math.sqrt(d2(lab(cand.colors[i]), lab(pal[j]))) * 0.25;
+                if (d < bd) { bd = d; best = j; }
+            }
+            map[i] = bd >= 0 && Colors.lab(cand.colors[i])[0] < 20 ? 0 : best;
+        }
+        res.palette = pal;
+        res.count = new int[pal.length];
+        for (MeshIO.Mesh m : parts) {
+            if (m.tc == null) continue;
+            int nt = m.tc.length;
+            int[] tl = new int[nt];
+            for (int t = 0; t < nt; t++) tl[t] = map[nearest(m.tc[t], cand.colors)];
+            smooth(m, tl, pal.length, 2);
+            islands(m, tl, pal.length, minIsland);
+            for (int t = 0; t < nt; t++) { m.tc[t] = pal[tl[t]]; res.count[tl[t]]++; }
+            m.color = 0;
+        }
+        return res;
+    }
+
     /** Выбор по умолчанию: самые частые, но заметно разные цвета (тени и блики того же цвета не берём). */
     public static boolean[] defaultPick(Candidates c, int k) {
         boolean[] pick = new boolean[c.colors.length];
         int n = 0;
         // почти чёрное на фото — обычно тени и щели; берём его, только если цветов не хватает
         boolean[] dark = new boolean[c.colors.length];
-        for (int i = 1; i < c.colors.length; i++) dark[i] = Colors.lab(c.colors[i])[0] < 14;
+        for (int i = 1; i < c.colors.length; i++) dark[i] = Colors.lab(c.colors[i])[0] < 20;
         for (double minD = 28; minD >= 8 && n < k; minD -= 6)
             for (int i = 0; i < c.colors.length && n < k; i++) {
                 if (pick[i] || dark[i]) continue;
@@ -121,7 +198,7 @@ public final class Painter {
                 if (d < bd) { bd = d; best = j; }
             }
             boolean picked = bd < 0;
-            map[i] = !picked && Colors.lab(cand.colors[i])[0] < 14 ? 0 : best;
+            map[i] = !picked && Colors.lab(cand.colors[i])[0] < 20 ? 0 : best;
         }
         int[] lab = new int[w * h];                      // метка цвета каждого пикселя (-1 — фон)
         for (int i = 0; i < lab.length; i++) lab[i] = obj[i] ? map[nearest(px[i], cand.colors)] : -1;

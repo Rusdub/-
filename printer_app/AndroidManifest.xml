@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print"
-    android:versionCode="18" android:versionName="4.8">
+    android:versionCode="19" android:versionName="4.9">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -29,6 +29,8 @@
                 <data android:scheme="content" android:mimeType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />
                 <data android:scheme="content" android:mimeType="model/3mf" />
                 <data android:scheme="content" android:mimeType="model/stl" />
+                <data android:scheme="content" android:mimeType="model/gltf-binary" />
+                <data android:scheme="content" android:mimeType="model/obj" />
                 <data android:scheme="content" android:mimeType="model/x.stl-binary" />
                 <data android:scheme="content" android:mimeType="application/sla" />
                 <data android:scheme="content" android:mimeType="application/vnd.ms-pki.stl" />
