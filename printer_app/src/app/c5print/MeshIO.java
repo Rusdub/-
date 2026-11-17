@@ -33,6 +33,8 @@ public final class MeshIO {
         public int group;          // части одной детали (из 3MF) двигаются вместе
         public float[] v;          // x,y,z подряд
         public int[] t;            // по 3 индекса вершин на треугольник
+        public int[] tc;           // цвет каждого треугольника (0xAARRGGBB) из 3MF или null — тогда вся часть цвета color
+        public int color;          // цвет части из файла, 0 — не задан
 
         public int tris() { return t.length / 3; }
 
@@ -46,7 +48,7 @@ public final class MeshIO {
         /** m — матрица 3×4 по строкам: x' = m0 x + m1 y + m2 z + m3 и т.д. */
         public Mesh transformed(double[] m) {
             Mesh o = new Mesh();
-            o.name = name; o.t = t; o.v = new float[v.length];
+            o.name = name; o.t = t; o.tc = tc; o.color = color; o.group = group; o.v = new float[v.length];
             for (int i = 0; i < v.length; i += 3) {
                 double x = v[i], y = v[i + 1], z = v[i + 2];
                 o.v[i] = (float) (m[0] * x + m[1] * y + m[2] * z + m[3]);
@@ -147,7 +149,42 @@ public final class MeshIO {
         FloatList v = new FloatList();
         IntList t = new IntList();
         List<Object[]> comps = new ArrayList<>();      // {путь файла, id, матрица}
-        String name = "";
+        String name = "", id = "";
+        IntList tc = new IntList();                    // цвет треугольника, 0 — цвет объекта
+        int def;                                       // цвет объекта
+    }
+
+    static final int[] FALLBACK = {0xFFE8E8E8, 0xFFC0392B, 0xFF2E86C1, 0xFFF1C40F, 0xFF27AE60, 0xFF8E44AD, 0xFFE67E22, 0xFF1ABC9C,
+            0xFF34495E, 0xFFFF69B4, 0xFF795548, 0xFF000000, 0xFF9E9E9E, 0xFF00BCD4, 0xFFCDDC39, 0xFF3F51B5};
+
+    static int parseColor(String c) {
+        if (c == null) return 0;
+        c = c.trim();
+        if (c.startsWith("#")) c = c.substring(1);
+        try {
+            if (c.length() >= 6) return 0xFF000000 | Integer.parseInt(c.substring(0, 6), 16);
+        } catch (NumberFormatException ignored) { }
+        return 0;
+    }
+
+    /** Раскраска кистью Bambu/Orca/Prusa (paint_color, mmu_segmentation): дерево деления в шестнадцатеричном виде.
+     *  Берём самое частое состояние листьев (0 — цвет объекта, 1… — номер пластика). */
+    static int paintState(String s) {
+        if (s == null || s.isEmpty()) return 0;
+        int[] cnt = new int[32];
+        int i = s.length() - 1;                         // читается с конца
+        while (i >= 0) {
+            int n = Character.digit(s.charAt(i--), 16);
+            if (n < 0) continue;
+            int split = n & 3;
+            if (split != 0) continue;                   // узел деления — дети идут дальше
+            int st = n >> 2;
+            if (st == 3 && i >= 0) { int x = Character.digit(s.charAt(i--), 16); st = 3 + Math.max(0, x); }
+            if (st < cnt.length) cnt[st]++;
+        }
+        int best = 0;
+        for (int k = 1; k < cnt.length; k++) if (cnt[k] > cnt[best]) best = k;
+        return best;
     }
 
     /** 3MF: все детали сцены (build items) с их матрицами; компоненты из других файлов архива разворачиваются. */
@@ -155,17 +192,51 @@ public final class MeshIO {
         try (ZipFile z = new ZipFile(f)) {
             Map<String, Map<String, Obj>> files = new HashMap<>();
             List<Object[]> items = new ArrayList<>();
+            // цвета пластиков проекта и головки деталей (Bambu / Orca / Flash Studio)
+            List<Integer> fil = new ArrayList<>();
+            Map<String, Integer> extOf = new HashMap<>();
+            ZipEntry ps = z.getEntry("Metadata/project_settings.config");
+            if (ps != null) {
+                String js = new String(readAll(z.getInputStream(ps)), java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"filament_colou?r\"\\s*:\\s*\\[([^\\]]*)\\]").matcher(js);
+                if (m.find()) for (String c : m.group(1).split(",")) { int col = parseColor(c.replace("\"", "")); if (col != 0) fil.add(col); }
+            }
+            ZipEntry pe = z.getEntry("Metadata/Slic3r_PE.config");
+            if (pe != null && fil.isEmpty()) {
+                String js = new String(readAll(z.getInputStream(pe)), java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^; (?:extruder_colour|filament_colour) = (.*)$", java.util.regex.Pattern.MULTILINE).matcher(js);
+                while (m.find() && fil.isEmpty()) for (String c : m.group(1).split(";")) { int col = parseColor(c); if (col != 0) fil.add(col); }
+            }
+            ZipEntry ms = z.getEntry("Metadata/model_settings.config");
+            if (ms == null) ms = z.getEntry("Metadata/Slic3r_PE_model.config");
+            if (ms != null) {
+                String x = new String(readAll(z.getInputStream(ms)), java.nio.charset.StandardCharsets.UTF_8);
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("<(object|part|volume)\\b[^>]*?\\bid=\"([^\"]+)\"[^>]*>|<metadata[^>]*key=\"extruder\"[^>]*value=\"(\\d+)\"").matcher(x);
+                String curId = null;
+                while (m.find()) {
+                    if (m.group(2) != null) curId = m.group(2);
+                    else if (curId != null && !extOf.containsKey(curId)) extOf.put(curId, Integer.parseInt(m.group(3)));
+                }
+            }
+            final int[] filCol = new int[Math.max(fil.size(), FALLBACK.length)];
+            for (int i = 0; i < filCol.length; i++) filCol[i] = i < fil.size() ? fil.get(i) : FALLBACK[i % FALLBACK.length];
             for (java.util.Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
                 ZipEntry ze = e.nextElement();
                 String n = ze.getName();
                 if (!n.toLowerCase(java.util.Locale.ROOT).endsWith(".model")) continue;
                 Map<String, Obj> objs = new HashMap<>();
                 boolean root = n.equalsIgnoreCase("3D/3dmodel.model");
-                parseModel(z.getInputStream(ze), objs, root ? items : null);
+                parseModel(z.getInputStream(ze), objs, root ? items : null, filCol);
                 files.put("/" + n, objs);
             }
             Map<String, Obj> main = files.get("/3D/3dmodel.model");
             if (main == null) throw new IOException("в 3MF нет 3D/3dmodel.model");
+            boolean anyColor = false;
+            for (Map<String, Obj> fo : files.values()) for (Obj o : fo.values()) { if (o.def != 0) anyColor = true; for (int i = 0; i < o.tc.n && !anyColor; i++) anyColor = o.tc.a[i] != 0; }
+            if (!extOf.isEmpty())                                  // головка детали из настроек проекта → цвет пластика
+                for (Map<String, Obj> fo : files.values()) for (Obj o : fo.values())
+                    if (o.def == 0 && extOf.containsKey(o.id)) o.def = filCol[Math.max(0, extOf.get(o.id) - 1) % filCol.length];
+            if (!anyColor && extOf.isEmpty()) for (Map<String, Obj> fo : files.values()) for (Obj o : fo.values()) o.tc = new IntList();
             List<Mesh> out = new ArrayList<>();
             if (items.isEmpty()) for (String id : main.keySet()) items.add(new Object[]{id, ident()});
             int g = 0;
@@ -176,15 +247,15 @@ public final class MeshIO {
                 double[] mt = (double[]) it[1];
                 List<Mesh> parts = new ArrayList<>();
                 if (o.t.n > 0) {                                    // своя сетка объекта
-                    Obj only = new Obj(); only.v = o.v; only.t = o.t;
-                    parts.add(flatten(files, "/3D/3dmodel.model", only, mt, 0));
+                    Obj only = new Obj(); only.v = o.v; only.t = o.t; only.tc = o.tc; only.def = o.def;
+                    parts.add(flatten(files, "/3D/3dmodel.model", only, mt, 0, 0));
                 }
                 for (Object[] c : o.comps) {                        // каждая часть — отдельно, чтобы назначить свою головку
                     String p = c[0] == null ? "/3D/3dmodel.model" : (String) c[0];
                     Map<String, Obj> objs = files.get(p);
                     Obj co = objs == null ? null : objs.get((String) c[1]);
                     if (co != null) {
-                        Mesh pm = flatten(files, p, co, mul(mt, (double[]) c[2]), 1);
+                        Mesh pm = flatten(files, p, co, mul(mt, (double[]) c[2]), 1, o.def);
                         pm.name = co.name;
                         parts.add(pm);
                     }
@@ -203,17 +274,22 @@ public final class MeshIO {
         }
     }
 
-    private static Mesh flatten(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, int depth) throws IOException {
+    private static Mesh flatten(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, int depth, int inherit) throws IOException {
         FloatList v = new FloatList();
-        IntList t = new IntList();
-        addObj(files, path, o, mtx, v, t, depth);
+        IntList t = new IntList(), tc = new IntList();
+        addObj(files, path, o, mtx, v, t, tc, depth, inherit);
         Mesh m = new Mesh();
         m.v = v.toArray(); m.t = t.toArray();
+        int[] c = tc.toArray();
+        boolean same = true;
+        for (int i = 1; i < c.length && same; i++) same = c[i] == c[0];
+        if (same) m.color = c.length > 0 ? c[0] : 0; else m.tc = c;
         return m;
     }
 
-    private static void addObj(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, FloatList v, IntList t, int depth) throws IOException {
+    private static void addObj(Map<String, Map<String, Obj>> files, String path, Obj o, double[] mtx, FloatList v, IntList t, IntList tc, int depth, int inherit) throws IOException {
         if (depth > 8) return;
+        int col = o.def != 0 ? o.def : inherit;
         int base = v.size() / 3;
         float[] src = o.v.toArray();
         for (int i = 0; i < src.length; i += 3) {
@@ -224,12 +300,13 @@ public final class MeshIO {
         }
         int[] tt = o.t.toArray();
         for (int i : tt) t.add(base + i);
+        for (int i = 0; i < tt.length / 3; i++) { int c = i < o.tc.n ? o.tc.a[i] : 0; tc.add(c != 0 ? c : col); }
         for (Object[] c : o.comps) {
             String p = c[0] == null ? path : (String) c[0];
             Map<String, Obj> objs = files.get(p);
             if (objs == null) continue;
             Obj co = objs.get((String) c[1]);
-            if (co != null) addObj(files, p, co, mul(mtx, (double[]) c[2]), v, t, depth + 1);
+            if (co != null) addObj(files, p, co, mul(mtx, (double[]) c[2]), v, t, tc, depth + 1, col);
         }
     }
 
@@ -253,26 +330,58 @@ public final class MeshIO {
         return r;
     }
 
-    private static void parseModel(InputStream in, Map<String, Obj> objs, List<Object[]> items) throws IOException {
+    private static void parseModel(InputStream in, Map<String, Obj> objs, List<Object[]> items, int[] filCol) throws IOException {
         try {
             SAXParserFactory f = SAXParserFactory.newInstance();
             f.setNamespaceAware(false);
             f.newSAXParser().parse(new BufferedInputStream(in, 1 << 16), new DefaultHandler() {
                 Obj cur;
+                final Map<String, IntList> res = new HashMap<>();   // basematerials / colorgroup: id → цвета
+                IntList curRes;
+                String objPid;
+
+                int resolve(String pid, String idx) {
+                    if (pid == null || idx == null) return 0;
+                    IntList l = res.get(pid);
+                    try { int i = Integer.parseInt(idx.trim()); return l != null && i >= 0 && i < l.n ? l.a[i] : 0; } catch (NumberFormatException e) { return 0; }
+                }
 
                 @Override public void startElement(String uri, String local, String q, Attributes a) {
                     String tag = q.contains(":") ? q.substring(q.indexOf(':') + 1) : q;
                     switch (tag) {
+                        case "basematerials":
+                        case "colorgroup":
+                            curRes = new IntList();
+                            res.put(a.getValue("id"), curRes);
+                            break;
+                        case "base":
+                            if (curRes != null) curRes.add(parseColor(a.getValue("displaycolor")));
+                            break;
+                        case "color":
+                            if (curRes != null) curRes.add(parseColor(a.getValue("color")));
+                            break;
                         case "object":
                             cur = new Obj();
                             cur.name = a.getValue("name") == null ? "" : a.getValue("name");
-                            objs.put(a.getValue("id"), cur);
+                            cur.id = a.getValue("id");
+                            objPid = a.getValue("pid");
+                            cur.def = resolve(objPid, a.getValue("pindex"));
+                            objs.put(cur.id, cur);
                             break;
                         case "vertex":
                             if (cur != null) { cur.v.add(Float.parseFloat(a.getValue("x"))); cur.v.add(Float.parseFloat(a.getValue("y"))); cur.v.add(Float.parseFloat(a.getValue("z"))); }
                             break;
                         case "triangle":
-                            if (cur != null) { cur.t.add(Integer.parseInt(a.getValue("v1"))); cur.t.add(Integer.parseInt(a.getValue("v2"))); cur.t.add(Integer.parseInt(a.getValue("v3"))); }
+                            if (cur != null) {
+                                cur.t.add(Integer.parseInt(a.getValue("v1"))); cur.t.add(Integer.parseInt(a.getValue("v2"))); cur.t.add(Integer.parseInt(a.getValue("v3")));
+                                int c = 0;
+                                String p1 = a.getValue("p1");
+                                if (p1 != null) c = resolve(a.getValue("pid") != null ? a.getValue("pid") : objPid, p1);
+                                String paint = a.getValue("paint_color");
+                                if (paint == null) paint = a.getValue("slic3rpe:mmu_segmentation");
+                                if (paint != null) { int st = paintState(paint); if (st > 0) c = filCol[(st - 1) % filCol.length]; }
+                                cur.tc.add(c);
+                            }
                             break;
                         case "component":
                             if (cur != null) {
@@ -286,6 +395,11 @@ public final class MeshIO {
                             break;
                         default:
                     }
+                }
+
+                @Override public void endElement(String uri, String local, String q) {
+                    String tag = q.contains(":") ? q.substring(q.indexOf(':') + 1) : q;
+                    if (tag.equals("basematerials") || tag.equals("colorgroup")) curRes = null;
                 }
             });
         } catch (Exception e) { throw new IOException("3MF не читается: " + e.getMessage()); }
@@ -305,7 +419,6 @@ public final class MeshIO {
         int[] toArray() { return java.util.Arrays.copyOf(a, n); }
     }
 
-    @SuppressWarnings("unused")
     private static byte[] readAll(InputStream in) throws IOException {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         byte[] b = new byte[65536];

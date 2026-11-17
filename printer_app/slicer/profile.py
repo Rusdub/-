@@ -58,7 +58,7 @@ MACHINE = {
     "line_width": 0.42, "wall_line_width_0": 0.42, "wall_line_width_x": 0.45, "infill_line_width": 0.45, "initial_layer_line_width_factor": 119,
     "layer_height_0": 0.25, "wall_line_count": 2, "top_thickness": 1.0, "bottom_layers": 3, "infill_pattern": "grid", "infill_sparse_density": 15,
     "z_seam_type": "back", "support_type": "everywhere", "support_structure": "tree", "support_angle": 60, "brim_width": 5,
-    "adhesion_type": "skirt", "skirt_line_count": 1, "prime_tower_size": 28, "prime_tower_min_volume": 40,
+    "adhesion_type": "skirt", "skirt_line_count": 1, "prime_tower_size": 20, "prime_tower_min_volume": 15, "prime_tower_mode": "interleaved",
     "cool_min_layer_time": 8, "material_flow": 100, "wall_transition_length": 0.4,
     "meshfix_maximum_resolution": 0.25, "meshfix_maximum_deviation": 0.025,
     "material_bed_temp_prepend": False, "material_print_temp_prepend": False, "material_bed_temp_wait": False, "material_print_temp_wait": False,

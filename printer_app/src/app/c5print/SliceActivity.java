@@ -72,21 +72,22 @@ public class SliceActivity extends Activity {
     static final class Item {
         String name;
         List<MeshIO.Mesh> parts = new ArrayList<>();
-        int[] ext;
+        ColorPlan plan;                              // цвета детали и их головки
         double[] pre = MeshIO.ident();               // повороты «на бок»
         double x = BED / 2, y = BED / 2, rot, scale = 1;
         float[][] hull;                              // контур каждой части сверху, мм от центра детали (до масштаба)
         double cx, cy, zmin, w, d, h;                // габариты после pre, до масштаба
         float[] pv;                                  // упрощённая сетка для показа: от центра детали, низ z = 0, до масштаба
         int[] pt;                                    // треугольники упрощённой сетки
-        byte[] pp;                                   // номер части у каждого треугольника (цвет головки)
+        float[] pn;                                  // сглаженные нормали вершин (плавные тени)
+        byte[] pp;                                   // цветовая группа каждого треугольника
         float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
 
         Item copy() {
             Item c = new Item();
-            c.name = name; c.parts = parts; c.ext = ext.clone(); c.pre = pre.clone();
+            c.name = name; c.parts = parts; c.plan = plan.copy(); c.pre = pre.clone();
             c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
-            c.pv = pv; c.pt = pt; c.pp = pp;
+            c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn;
             return c;
         }
 
@@ -151,7 +152,7 @@ public class SliceActivity extends Activity {
                     lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
                     lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
                 }
-                int target = (int) Math.max(400, 24000L * m.tris() / Math.max(1, total));
+                int target = (int) Math.max(400, 60000L * m.tris() / Math.max(1, total));
                 Object[] r = simplify(lv, m.t, target);
                 float[] sv = (float[]) r[0];
                 int[] st = (int[]) r[1];
@@ -160,7 +161,9 @@ public class SliceActivity extends Activity {
                 int[] shifted = new int[st.length];
                 for (int i = 0; i < st.length; i++) shifted[i] = st[i] + base;
                 tl.add(shifted);
-                for (int i = 0; i < st.length / 3; i++) partOf.add(pi);
+                int[] keep = (int[]) r[2];
+                int[] tg = plan.triGroup[pi];
+                for (int i = 0; i < st.length / 3; i++) partOf.add(tg == null ? plan.partGroup[pi] : tg[keep == null ? i : keep[i]]);
                 ntri += st.length / 3;
             }
             pv = Arrays.copyOf(fv.a, fv.n);
@@ -169,6 +172,17 @@ public class SliceActivity extends Activity {
             for (int[] a : tl) { System.arraycopy(a, 0, pt, o, a.length); o += a.length; }
             pp = new byte[ntri];
             for (int i = 0; i < ntri; i++) pp[i] = (byte) (int) partOf.get(i);
+            pn = new float[pv.length];
+            for (int j = 0; j < pt.length; j += 3) {
+                int a = pt[j] * 3, b = pt[j + 1] * 3, c = pt[j + 2] * 3;
+                float ux = pv[b] - pv[a], uy = pv[b + 1] - pv[a + 1], uz = pv[b + 2] - pv[a + 2], wx = pv[c] - pv[a], wy = pv[c + 1] - pv[a + 1], wz = pv[c + 2] - pv[a + 2];
+                float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                for (int q : new int[]{a, b, c}) { pn[q] += nx; pn[q + 1] += ny; pn[q + 2] += nz; }
+            }
+            for (int i = 0; i < pn.length; i += 3) {
+                float l = (float) Math.sqrt(pn[i] * pn[i] + pn[i + 1] * pn[i + 1] + pn[i + 2] * pn[i + 2]);
+                if (l > 0) { pn[i] /= l; pn[i + 1] /= l; pn[i + 2] /= l; }
+            }
         }
     }
 
@@ -180,7 +194,7 @@ public class SliceActivity extends Activity {
 
     /** Упрощение сетки слиянием вершин по ячейкам (только для показа; режется всегда полная модель). */
     static Object[] simplify(float[] v, int[] t, int target) {
-        if (t.length / 3 <= target) return new Object[]{v, t};
+        if (t.length / 3 <= target) return new Object[]{v, t, null};
         float[] mn = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, mx = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
         int nv = v.length / 3;
         for (int i = 0; i < nv; i++) for (int k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], v[i * 3 + k]); mx[k] = Math.max(mx[k], v[i * 3 + k]); }
@@ -207,16 +221,17 @@ public class SliceActivity extends Activity {
                 cl[i] = c;
                 sum[c * 3] += v[i * 3]; sum[c * 3 + 1] += v[i * 3 + 1]; sum[c * 3 + 2] += v[i * 3 + 2]; cnt[c]++;
             }
-            int[] out = new int[t.length];
+            int[] out = new int[t.length], keep = new int[t.length / 3];
             int k = 0;
             for (int i = 0; i < t.length; i += 3) {
                 int a = cl[t[i]], b = cl[t[i + 1]], c = cl[t[i + 2]];
                 if (a == b || b == c || a == c) continue;
+                keep[k / 3] = i / 3;
                 out[k++] = a; out[k++] = b; out[k++] = c;
             }
             float[] nvv = new float[nc * 3];
             for (int c = 0; c < nc; c++) { nvv[c * 3] = sum[c * 3] / cnt[c]; nvv[c * 3 + 1] = sum[c * 3 + 1] / cnt[c]; nvv[c * 3 + 2] = sum[c * 3 + 2] / cnt[c]; }
-            best = new Object[]{nvv, Arrays.copyOf(out, k)};
+            best = new Object[]{nvv, Arrays.copyOf(out, k), Arrays.copyOf(keep, k / 3)};
             if (k / 3 <= target * 1.4) break;
             N *= 0.75;
         }
@@ -458,8 +473,7 @@ public class SliceActivity extends Activity {
                 }
                 int[] rr = {0};
                 for (Item it : got) {
-                    it.ext = new int[it.parts.size()];
-                    for (int i = 0; i < it.ext.length; i++) it.ext[i] = it.parts.size() > 1 ? i % 4 : firstSlot();
+                    it.plan = ColorPlan.build(it.parts);
                     it.measure();
                     rr[0] += it.parts.size();
                 }
@@ -484,6 +498,7 @@ public class SliceActivity extends Activity {
                         if (it.w > BED * 1.5 || it.d > BED * 1.5) { it.scale = Math.min(1, (BED - 20) / Math.max(it.w, it.d)); place(it); }
                     }
                     sel = got.get(got.size() - 1);
+                    autoNozzles();
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
                     changed();
                 });
@@ -491,6 +506,44 @@ public class SliceActivity extends Activity {
                 ui.post(() -> { info.setText("Не получилось: " + e.getMessage()); toast("Это не модель STL/3MF: " + e.getMessage()); });
             }
         });
+    }
+
+    /** Одинаковые цвета разных деталей — в одно сопло; больше пластика — меньший номер сопла (не больше 4 сопел). */
+    private void autoNozzles() {
+        List<ColorPlan.Group> all = new ArrayList<>();
+        for (Item it : items) all.addAll(it.plan.groups);
+        List<int[]> keys = new ArrayList<>();                 // {цвет, индекс первой группы}
+        List<Double> amt = new ArrayList<>();
+        int[] keyOf = new int[all.size()];
+        for (int i = 0; i < all.size(); i++) {
+            ColorPlan.Group g = all.get(i);
+            int found = -1;
+            if (g.rgb != 0) for (int k = 0; k < keys.size(); k++) if (keys.get(k)[0] == g.rgb) found = k;
+            if (found < 0) { keys.add(new int[]{g.rgb, i}); amt.add(0.0); found = keys.size() - 1; }
+            keyOf[i] = found;
+            amt.set(found, amt.get(found) + g.amount * Math.pow(itemOf(g).scale, 3));
+        }
+        Integer[] ord = new Integer[keys.size()];
+        for (int i = 0; i < ord.length; i++) ord[i] = i;
+        Arrays.sort(ord, (a, b) -> Double.compare(amt.get(b), amt.get(a)));
+        int[] nozzle = new int[keys.size()];
+        for (int r = 0; r < ord.length; r++) {
+            int k = ord[r];
+            if (r < 4) { nozzle[k] = r; continue; }
+            int best = 0; double bd = 1e18;                    // пятый цвет и дальше — в сопло с самым похожим цветом
+            for (int q = 0; q < 4; q++) {
+                int c1 = keys.get(k)[0], c2 = keys.get(ord[q])[0];
+                double d = ColorPlan.dist(ColorPlan.rgb(c1), ColorPlan.rgb(c2));
+                if (d < bd) { bd = d; best = q; }
+            }
+            nozzle[k] = best;
+        }
+        for (int i = 0; i < all.size(); i++) all.get(i).ext = nozzle[keyOf[i]];
+    }
+
+    private Item itemOf(ColorPlan.Group g) {
+        for (Item it : items) if (it.plan.groups.contains(g)) return it;
+        return items.get(0);
     }
 
     private int firstSlot() {
@@ -524,9 +577,27 @@ public class SliceActivity extends Activity {
         it.x = bx; it.y = by;
     }
 
-    /** Раскладка «полками» по габаритам сверху, всё вместе — по центру стола. */
+    /** Раскладка «полками» по габаритам сверху, всё вместе — по центру стола. Не влезает — пробует повернуть детали. */
     private void arrange(boolean tell) {
-        if (items.isEmpty()) return;
+        if (items.isEmpty()) { if (tell) toast("На столе нет деталей"); return; }
+        if (items.size() == 1) {
+            Item it = items.get(0);
+            double[] b = it.box();
+            it.x += BED / 2 - (b[0] + b[2]) / 2; it.y += BED / 2 - (b[1] + b[3]) / 2;
+            if (tell) toast(fits(it) ? "Одна деталь — поставил в центр стола" : "Деталь больше стола — уменьшите её");
+            changed();
+            return;
+        }
+        boolean ok = shelves();
+        if (!ok) {                                             // длинной стороной вдоль X и ещё раз
+            for (Item it : items) { double[] b = it.box(); if (b[3] - b[1] > b[2] - b[0]) it.rot = (it.rot + 90) % 360; }
+            ok = shelves();
+        }
+        if (tell) toast(ok ? "Разложил деталей: " + items.size() : "Всё на один стол не помещается — уменьшите или уберите детали");
+        changed();
+    }
+
+    private boolean shelves() {
         List<Item> l = new ArrayList<>(items);
         l.sort((a, b) -> Double.compare(b.box()[3] - b.box()[1], a.box()[3] - a.box()[1]));
         double gap = 6, x = 4, y = 18, rowH = 0, maxX = 0;
@@ -537,7 +608,7 @@ public class SliceActivity extends Activity {
             double w = b[2] - b[0], d = b[3] - b[1];
             if (x + w > BED - 4 && x > 4) { x = 4; y += rowH + gap; rowH = 0; }
             if (y + d > BED - 4 || w > BED - 8) ok = false;
-            at[i] = new double[]{x + w / 2, y + d / 2, w, d};
+            at[i] = new double[]{x + w / 2, y + d / 2};
             x += w + gap; rowH = Math.max(rowH, d); maxX = Math.max(maxX, x - gap);
         }
         double maxY = y + rowH;
@@ -548,8 +619,7 @@ public class SliceActivity extends Activity {
             double ox = it.x - (b[0] + b[2]) / 2, oy = it.y - (b[1] + b[3]) / 2;   // центр вращения ≠ центр габарита
             it.x = at[i][0] + sx + ox; it.y = at[i][1] + sy + oy;
         }
-        if (tell && !ok) toast("Всё на один стол не помещается — уменьшите или уберите детали");
-        changed();
+        return ok;
     }
 
     void changed() {
@@ -571,25 +641,37 @@ public class SliceActivity extends Activity {
         t.setMaxLines(2);
         t.setOnClickListener(v -> sizeDialog(it));
         selPanel.addView(t);
-        for (int pi = 0; pi < it.parts.size(); pi++) {
-            final int part = pi;
+        TextView hd = text(it.plan.groups.size() > 1 ? "Цвета модели → сопла (больше пластика — сопло 1):" : "Сопло:", 12.5f, T.dim, false);
+        hd.setPadding(0, px(4), 0, 0);
+        selPanel.addView(hd);
+        for (int gi = 0; gi < it.plan.groups.size(); gi++) {
+            ColorPlan.Group grp = it.plan.groups.get(gi);
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            String pn = it.parts.size() > 1 ? it.parts.get(pi).name.replace(it.name + " · ", "") : "Головка";
-            TextView lbl = text(pn, 12.5f, T.dim, false);
-            lbl.setMaxWidth(px(130));
-            lbl.setSingleLine(true);
-            r.addView(lbl, new LinearLayout.LayoutParams(0, -2, 1));
+            View dot = new View(this);                           // цвет из модели (или пластика сопла, если в файле цвета нет)
+            GradientDrawable dg = shape(grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY), 12);
+            dg.setStroke(Math.max(1, px(1)), T.fg);
+            dot.setBackground(dg);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(24), px(24));
+            dl.setMargins(0, px(4), px(6), 0);
+            r.addView(dot, dl);
+            TextView lbl = text(String.format(Locale.ROOT, "%.0f %%", grp.amount / Math.max(1e-9, it.plan.total) * 100), 12.5f, T.fg, false);
+            r.addView(lbl, new LinearLayout.LayoutParams(px(40), -2));
+            r.addView(text("→", 15, T.dim, true), new LinearLayout.LayoutParams(px(18), -2));
             for (int e = 0; e < 4; e++) {
                 final int ex = e;
-                TextView c = text(String.valueOf(e + 1) + " " + opt.mats[e], 12, it.ext[pi] == e ? T.on(T.accent) : T.fg, true);
+                boolean on = grp.ext == e;
+                TextView c = text((on ? "✓ " : "") + (e + 1), 14, on ? T.on(T.accent) : T.fg, true);
                 c.setGravity(Gravity.CENTER);
-                c.setPadding(px(8), px(6), px(8), px(6));
-                GradientDrawable g = shape(it.ext[pi] == e ? T.accent : T.seg, 10);
-                g.setStroke(px(3), color(slotColor[e], Color.GRAY));
-                c.setBackground(g);
-                c.setOnClickListener(v -> { it.ext[part] = ex; changed(); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                c.setPadding(px(4), px(7), px(4), px(7));
+                c.setCompoundDrawablePadding(px(5));
+                GradientDrawable sw = shape(color(slotColor[e], Color.GRAY), 6);   // цвет пластика в сопле
+                sw.setSize(px(12), px(12));
+                sw.setStroke(1, 0xFF888888);
+                c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
+                c.setBackground(shape(on ? T.accent : T.seg, 10));
+                c.setOnClickListener(v -> { grp.ext = ex; changed(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
                 lp.setMargins(px(4), px(4), 0, 0);
                 r.addView(c, lp);
             }
@@ -817,7 +899,7 @@ public class SliceActivity extends Activity {
         File engine = new File(getApplicationInfo().nativeLibraryDir, "libcuraengine.so");
         if (!engine.exists()) { toast("Движок нарезки не найден в приложении"); return; }
         int[] usedCheck = new int[4];
-        for (Item it : items) for (int e : it.ext) usedCheck[e]++;
+        for (Item it : items) for (ColorPlan.Group g : it.plan.groups) usedCheck[g.ext]++;
         StringBuilder empty = new StringBuilder();
         boolean anySlot = false;
         for (boolean h : slotHas) anySlot |= h;
@@ -868,7 +950,9 @@ public class SliceActivity extends Activity {
             try {
                 for (Item it : snapshot) {
                     double[] m = it.matrix();
-                    for (int i = 0; i < it.parts.size(); i++) parts.add(new SliceJob.Part(it.parts.get(i).transformed(m), it.ext[i]));
+                    List<MeshIO.Mesh> placed = new ArrayList<>();
+                    for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
+                    parts.addAll(it.plan.sliceParts(placed));               // цвета модели → сопла (доп. цвета — оболочками)
                 }
                 File workDir = new File(getCacheDir(), "slice_work");
                 File[] old = workDir.listFiles();
@@ -1044,7 +1128,7 @@ public class SliceActivity extends Activity {
             for (Item it : items) n += it.pt.length / 3;
             if (vbuf.length < n * 6) { vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; }
             float[] sxy = new float[n * 6];
-            int[] col = new int[n];
+            int[] col = new int[n * 3];
             float[] depth = dbuf;
             int k = 0;
             // свет — слева сверху от зрителя
@@ -1052,8 +1136,8 @@ public class SliceActivity extends Activity {
             for (Item it : items) {
                 double c = Math.cos(Math.toRadians(it.rot)), sn = Math.sin(Math.toRadians(it.rot)), sc = it.scale;
                 boolean ok = fits(it);
-                int[] base = new int[it.ext.length];
-                for (int pi = 0; pi < base.length; pi++) base[pi] = color(slotColor[it.ext[pi]], Color.GRAY);
+                int[] base = new int[it.plan.groups.size()];
+                for (int gi = 0; gi < base.length; gi++) { ColorPlan.Group grp = it.plan.groups.get(gi); base[gi] = grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY); }
                 float[] v = it.pv;
                 int[] t = it.pt;
                 int nv = v.length / 3;
@@ -1071,22 +1155,19 @@ public class SliceActivity extends Activity {
                 it.sx0 = x0; it.sy0 = y0; it.sx1 = x1; it.sy1 = y1;
                 for (int j = 0; j < t.length; j += 3) {
                     int a = t[j], b = t[j + 1], d = t[j + 2];
-                    // нормаль в осях детали → в осях стола (поворот вокруг Z) → в осях экрана
-                    double ux = v[b * 3] - v[a * 3], uy = v[b * 3 + 1] - v[a * 3 + 1], uz = v[b * 3 + 2] - v[a * 3 + 2];
-                    double wx = v[d * 3] - v[a * 3], wy = v[d * 3 + 1] - v[a * 3 + 1], wz = v[d * 3 + 2] - v[a * 3 + 2];
-                    double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-                    double len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-                    if (len < 1e-12) continue;
-                    nx /= len; ny /= len; nz /= len;
-                    double bx = nx * c - ny * sn, by = nx * sn + ny * c;
-                    double r1 = ca * bx + sa * by, f1 = -sa * bx + ca * by;
-                    double right = r1, up = f1 * se + nz * ce, toward = -f1 * ce + nz * se;
-                    double lam = Math.abs(right * lx0 + up * ly0 + toward * lz0);
-                    double shade = 0.28 + 0.72 * lam;
                     int bc = ok ? base[it.pp[j / 3]] : 0xFFE05050;
-                    int rr = (int) Math.min(255, Color.red(bc) * shade + 18 * lam), gg = (int) Math.min(255, Color.green(bc) * shade + 18 * lam),
-                            bb = (int) Math.min(255, Color.blue(bc) * shade + 18 * lam);
-                    col[k] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+                    int[] vi = {a, b, d};
+                    for (int q = 0; q < 3; q++) {                // плавная тень по нормали вершины
+                        int w = vi[q] * 3;
+                        double nx = it.pn[w], ny = it.pn[w + 1], nz = it.pn[w + 2];
+                        double bx = nx * c - ny * sn, by = nx * sn + ny * c;
+                        double r1 = ca * bx + sa * by, f1 = -sa * bx + ca * by;
+                        double lam = Math.abs(r1 * lx0 + (f1 * se + nz * ce) * ly0 + (-f1 * ce + nz * se) * lz0);
+                        double shade = 0.28 + 0.72 * lam;
+                        int rr = (int) Math.min(255, Color.red(bc) * shade + 18 * lam), gg = (int) Math.min(255, Color.green(bc) * shade + 18 * lam),
+                                bb = (int) Math.min(255, Color.blue(bc) * shade + 18 * lam);
+                        col[k * 3 + q] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+                    }
                     sxy[k * 6] = sv[a * 3]; sxy[k * 6 + 1] = sv[a * 3 + 1];
                     sxy[k * 6 + 2] = sv[b * 3]; sxy[k * 6 + 3] = sv[b * 3 + 1];
                     sxy[k * 6 + 4] = sv[d * 3]; sxy[k * 6 + 5] = sv[d * 3 + 1];
@@ -1103,7 +1184,7 @@ public class SliceActivity extends Activity {
             for (int o = 0; o < k; o++) {
                 int i = (int) (keys[o] & 0xFFFFFFFFL);
                 System.arraycopy(sxy, i * 6, vbuf, o * 6, 6);
-                cbuf[o * 3] = cbuf[o * 3 + 1] = cbuf[o * 3 + 2] = col[i];
+                cbuf[o * 3] = col[i * 3]; cbuf[o * 3 + 1] = col[i * 3 + 1]; cbuf[o * 3 + 2] = col[i * 3 + 2];
             }
             cv.drawVertices(Canvas.VertexMode.TRIANGLES, k * 6, vbuf, 0, null, 0, cbuf, 0, null, 0, 0, tri);
         }

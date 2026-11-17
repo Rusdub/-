@@ -38,6 +38,7 @@ public final class SliceJob {
     public static class Part {
         public MeshIO.Mesh mesh;       // уже в координатах стола (мм), низ на z = 0
         public int extruder;           // 0…3
+        public boolean cutting;        // режущая оболочка: вырезает свой объём из других деталей и печатается своей головкой
         public Part(MeshIO.Mesh m, int e) { mesh = m; extruder = e; }
     }
 
@@ -143,6 +144,7 @@ public final class SliceJob {
             File stl = new File(work, "part" + (i++) + ".stl");
             MeshIO.writeStl(p.mesh.transformed(new double[]{1, 0, 0, -BED / 2, 0, 1, 0, -BED / 2, 0, 0, 1, 0}), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
+            if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=1"); }
         }
         File raw = new File(work, "raw.gcode");
         cmd.add("-o"); cmd.add(raw.getPath());
