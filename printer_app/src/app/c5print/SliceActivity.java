@@ -380,8 +380,12 @@ public class SliceActivity extends Activity {
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
                     changed();
                 });
+            } catch (OutOfMemoryError e) {
+                ui.post(() -> new AlertDialog.Builder(this).setTitle("Модель слишком большая для телефона")
+                        .setMessage("Не хватило памяти. Выгрузите модель с меньшим числом треугольников (в генераторе — «низкая/средняя детализация», "
+                                + "до 300–500 тыс.) и текстурой до 2048 px, или GLB со сжатием Meshopt.").setPositiveButton("Понятно", null).show());
             } catch (Throwable e) {
-                ui.post(() -> { info.setText("Не получилось: " + e.getMessage()); toast("Это не модель STL/3MF: " + e.getMessage()); });
+                ui.post(() -> { info.setText("Не получилось: " + e.getMessage()); toast("Модель не открылась: " + e.getMessage()); });
             }
         });
     }

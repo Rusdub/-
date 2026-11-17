@@ -62,6 +62,28 @@ public final class MeshIO {
     private MeshIO() { }
 
     public static List<Mesh> read(File f, String name) throws IOException {
+        List<Mesh> l = read0(f, name);
+        for (Mesh m : l) fixWinding(m);
+        return l;
+    }
+
+    /** Модели генераторов бывают «вывернуты» (нормали внутрь): объём со знаком < 0 — разворачиваем все треугольники. */
+    public static boolean fixWinding(Mesh m) {
+        double s = 0;
+        float[] v = m.v;
+        int[] t = m.t;
+        for (int i = 0; i < t.length; i += 3) {
+            int a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3;
+            s += v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c]);
+        }
+        if (s >= 0) return false;
+        int[] nt = t.clone();                                     // t может быть общим с копиями — меняем на новый массив
+        for (int i = 0; i < nt.length; i += 3) { int x = nt[i + 1]; nt[i + 1] = nt[i + 2]; nt[i + 2] = x; }
+        m.t = nt;
+        return true;
+    }
+
+    static List<Mesh> read0(File f, String name) throws IOException {
         String low = name.toLowerCase(java.util.Locale.ROOT);
         byte[] mg = new byte[4];
         try (InputStream in = new FileInputStream(f)) { in.read(mg); }

@@ -242,6 +242,8 @@ public final class Painter {
             double ax = 0, ay = 0;
             for (MeshIO.Mesh mm : parts) { float[] mb = mm.bounds(); ax += (mb[0] + mb[3]) / 2; ay += (mb[1] + mb[4]) / 2; }
             ax /= parts.size(); ay /= parts.size();
+            boolean[] inner = new boolean[nt];
+            int innerN = 0;
             for (int k = 0; k < nt; k++) {
                 int a = m.t[k * 3] * 3, b = m.t[k * 3 + 1] * 3, c = m.t[k * 3 + 2] * 3;
                 double ux = m.v[b] - m.v[a], uy = m.v[b + 1] - m.v[a + 1], uz = m.v[b + 2] - m.v[a + 2];
@@ -249,8 +251,10 @@ public final class Painter {
                 double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 if (nl == 0) continue;
                 double cx = (m.v[a] + m.v[b] + m.v[c]) / 3 - ax, cy = (m.v[a + 1] + m.v[b + 1] + m.v[c + 1]) / 3 - ay, cl = Math.hypot(cx, cy);
-                if (cl > 1e-6 && (nx * cx + ny * cy) / (nl * cl) < -0.35) tl[k] = 0;
+                if (cl > 1e-6 && (nx * cx + ny * cy) / (nl * cl) < -0.35) { inner[k] = true; innerN++; }
             }
+            // больше половины «внутри» — значит нормали не те (сетка вывернута или незамкнута): правило не применяем
+            if (innerN < nt / 2) for (int k = 0; k < nt; k++) if (inner[k]) tl[k] = 0;
             smooth(m, tl, pal.length, 4);
             islands(m, tl, pal.length, minIsland);
             m.tc = new int[nt];

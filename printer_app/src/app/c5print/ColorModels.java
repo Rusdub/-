@@ -83,7 +83,7 @@ public final class ColorModels {
         JSONArray ext = gltf.optJSONArray("extensionsRequired");
         if (ext != null) for (int i = 0; i < ext.length(); i++) {
             String e = ext.getString(i);
-            if (e.contains("draco") || e.contains("meshopt")) throw new IOException("модель сжата (" + e + ") — выгрузите GLB без сжатия (Draco выключить)");
+            if (e.contains("draco")) throw new IOException("модель сжата Draco — выгрузите GLB без Draco (Meshopt — можно)");
         }
         Glb g = new Glb(gltf, bin);
         List<MeshIO.Mesh> out = new ArrayList<>();
@@ -103,6 +103,31 @@ public final class ColorModels {
         final JSONObject j;
         final ByteBuffer bin;
         final Map<Integer, Tex> tex = new HashMap<>();
+        final Map<Integer, Object[]> views = new HashMap<>();             // bufferView → {ByteBuffer, stride}
+        byte[] rawBin;
+
+        /** Данные bufferView: как есть из BIN или распакованные из EXT_meshopt_compression. */
+        Object[] view(int bvi) throws Exception {
+            Object[] v = views.get(bvi);
+            if (v != null) return v;
+            JSONObject bv = j.getJSONArray("bufferViews").getJSONObject(bvi);
+            JSONObject mo = bv.optJSONObject("extensions") == null ? null : bv.getJSONObject("extensions").optJSONObject("EXT_meshopt_compression");
+            if (mo != null) {
+                if (rawBin == null) { rawBin = new byte[bin.capacity()]; bin.duplicate().get(rawBin); }
+                byte[] raw = rawBin;
+                int stride = mo.getInt("byteStride");
+                byte[] out = Meshopt.decode(raw, mo.optInt("byteOffset", 0), mo.getInt("byteLength"), mo.getInt("count"), stride,
+                        mo.optString("mode", "ATTRIBUTES"), mo.optString("filter", "NONE"));
+                v = new Object[]{ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN), stride};
+            } else {
+                ByteBuffer b = bin.duplicate();
+                b.position(bv.optInt("byteOffset", 0));
+                b.limit(bv.optInt("byteOffset", 0) + bv.getInt("byteLength"));
+                v = new Object[]{b.slice().order(ByteOrder.LITTLE_ENDIAN), bv.optInt("byteStride", 0)};
+            }
+            views.put(bvi, v);
+            return v;
+        }
 
         Glb(JSONObject j, ByteBuffer bin) { this.j = j; this.bin = bin; }
 
@@ -163,7 +188,14 @@ public final class ColorModels {
                         JSONArray bf = pbr.optJSONArray("baseColorFactor");
                         if (bf != null) factor = new double[]{bf.getDouble(0), bf.getDouble(1), bf.getDouble(2)};
                         JSONObject bt = pbr.optJSONObject("baseColorTexture");
-                        if (bt != null && uv != null) t = texture(bt.getInt("index"));
+                        if (bt != null && uv != null) {
+                            t = texture(bt.getInt("index"));
+                            JSONObject tt = bt.optJSONObject("extensions") == null ? null : bt.getJSONObject("extensions").optJSONObject("KHR_texture_transform");
+                            if (tt != null) {                                       // сдвиг и масштаб координат текстуры
+                                double[] so = arr(tt.optJSONArray("scale"), new double[]{1, 1}), of = arr(tt.optJSONArray("offset"), new double[]{0, 0});
+                                for (int q = 0; q < uv.length; q += 2) { uv[q] = (float) (uv[q] * so[0] + of[0]); uv[q + 1] = (float) (uv[q + 1] * so[1] + of[1]); }
+                            }
+                        }
                     }
                 }
                 MeshIO.Mesh me = new MeshIO.Mesh();
@@ -198,15 +230,17 @@ public final class ColorModels {
         Tex texture(int ti) throws Exception {
             JSONObject tx = j.getJSONArray("textures").getJSONObject(ti);
             int src = tx.optInt("source", -1);
+            JSONObject te = tx.optJSONObject("extensions");
+            if (te != null) for (String k : new String[]{"EXT_texture_webp", "KHR_texture_basisu", "MSFT_texture_dds"})
+                if (te.optJSONObject(k) != null && te.getJSONObject(k).has("source")) { src = te.getJSONObject(k).getInt("source"); if (k.equals("EXT_texture_webp")) break; }
             if (src < 0) return null;
             Tex t = tex.get(src);
             if (t != null) return t;
             JSONObject im = j.getJSONArray("images").getJSONObject(src);
             if (!im.has("bufferView")) return null;
-            JSONObject bv = j.getJSONArray("bufferViews").getJSONObject(im.getInt("bufferView"));
-            byte[] data = new byte[bv.getInt("byteLength")];
-            ByteBuffer b = bin.duplicate();
-            b.position(bv.optInt("byteOffset", 0));
+            ByteBuffer b = ((ByteBuffer) view(im.getInt("bufferView"))[0]).duplicate();
+            b.position(0);
+            byte[] data = new byte[b.remaining()];
             b.get(data);
             try {
                 int[] wh = new int[2];
@@ -226,22 +260,23 @@ public final class ColorModels {
         float[] floats(int ai) throws Exception {
             JSONObject a = j.getJSONArray("accessors").getJSONObject(ai);
             int n = a.getInt("count"), c = comps(ai), ct = a.getInt("componentType");
-            boolean norm = a.optBoolean("normalized", false) || ct != 5126;
+            boolean norm = a.optBoolean("normalized", false);                  // KHR_mesh_quantization: целые без «normalized» — как есть
             float[] r = new float[n * c];
             if (!a.has("bufferView")) return r;
-            JSONObject bv = j.getJSONArray("bufferViews").getJSONObject(a.getInt("bufferView"));
-            int base = bv.optInt("byteOffset", 0) + a.optInt("byteOffset", 0), size = ct == 5126 || ct == 5125 ? 4 : ct == 5123 || ct == 5122 ? 2 : 1;
-            int stride = bv.optInt("byteStride", 0) == 0 ? c * size : bv.getInt("byteStride");
+            Object[] vw = view(a.getInt("bufferView"));
+            ByteBuffer b = (ByteBuffer) vw[0];
+            int base = a.optInt("byteOffset", 0), size = ct == 5126 || ct == 5125 ? 4 : ct == 5123 || ct == 5122 ? 2 : 1;
+            int stride = (int) vw[1] == 0 ? c * size : (int) vw[1];
             for (int i = 0; i < n; i++) for (int k = 0; k < c; k++) {
                 int p = base + i * stride + k * size;
                 float v;
                 switch (ct) {
-                    case 5126: v = bin.getFloat(p); break;
-                    case 5121: v = (bin.get(p) & 0xFF) / (norm ? 255f : 1f); break;
-                    case 5123: v = (bin.getShort(p) & 0xFFFF) / (norm ? 65535f : 1f); break;
-                    case 5120: v = Math.max(-1f, bin.get(p) / (norm ? 127f : 1f)); break;
-                    case 5122: v = Math.max(-1f, bin.getShort(p) / (norm ? 32767f : 1f)); break;
-                    default: v = bin.getInt(p);
+                    case 5126: v = b.getFloat(p); break;
+                    case 5121: v = (b.get(p) & 0xFF) / (norm ? 255f : 1f); break;
+                    case 5123: v = (b.getShort(p) & 0xFFFF) / (norm ? 65535f : 1f); break;
+                    case 5120: v = norm ? Math.max(-1f, b.get(p) / 127f) : b.get(p); break;
+                    case 5122: v = norm ? Math.max(-1f, b.getShort(p) / 32767f) : b.getShort(p); break;
+                    default: v = b.getInt(p);
                 }
                 r[i * c + k] = v;
             }
@@ -251,12 +286,12 @@ public final class ColorModels {
         int[] ints(int ai) throws Exception {
             JSONObject a = j.getJSONArray("accessors").getJSONObject(ai);
             int n = a.getInt("count"), ct = a.getInt("componentType");
-            JSONObject bv = j.getJSONArray("bufferViews").getJSONObject(a.getInt("bufferView"));
-            int base = bv.optInt("byteOffset", 0) + a.optInt("byteOffset", 0), size = ct == 5125 ? 4 : ct == 5123 ? 2 : 1;
+            ByteBuffer b = (ByteBuffer) view(a.getInt("bufferView"))[0];
+            int base = a.optInt("byteOffset", 0), size = ct == 5125 ? 4 : ct == 5123 ? 2 : 1;
             int[] r = new int[n];
             for (int i = 0; i < n; i++) {
                 int p = base + i * size;
-                r[i] = ct == 5125 ? bin.getInt(p) : ct == 5123 ? bin.getShort(p) & 0xFFFF : bin.get(p) & 0xFF;
+                r[i] = ct == 5125 ? b.getInt(p) : ct == 5123 ? b.getShort(p) & 0xFFFF : b.get(p) & 0xFF;
             }
             return r;
         }
@@ -264,36 +299,52 @@ public final class ColorModels {
 
     // ------------------------------------------------------------------ OBJ (+ MTL, текстура; в том числе в zip)
     public static List<MeshIO.Mesh> readObj(File f, String name) throws IOException {
-        Map<String, byte[]> files = new HashMap<>();
-        String objText;
-        if (isZip(f)) {
-            try (ZipFile z = new ZipFile(f)) {
-                String objName = null;
-                for (java.util.Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
+        Map<String, byte[]> files = new HashMap<>();                          // только MTL и нужные текстуры — по требованию
+        ZipFile zip = isZip(f) ? new ZipFile(f) : null;
+        try {
+            BufferedReader objReader;
+            Map<String, ZipEntry> entries = new HashMap<>();
+            if (zip != null) {
+                ZipEntry obj = null;
+                for (java.util.Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
                     ZipEntry ze = e.nextElement();
                     if (ze.isDirectory()) continue;
-                    String n = new File(ze.getName()).getName();
-                    files.put(n.toLowerCase(Locale.ROOT), readAll(z.getInputStream(ze)));
-                    if (n.toLowerCase(Locale.ROOT).endsWith(".obj")) objName = n.toLowerCase(Locale.ROOT);
-                    if (n.toLowerCase(Locale.ROOT).endsWith(".glb") && objName == null) {
+                    String n = new File(ze.getName()).getName().toLowerCase(Locale.ROOT);
+                    entries.put(n, ze);
+                    if (n.endsWith(".obj")) obj = ze;
+                    if (n.endsWith(".glb") && obj == null) {
                         File t = File.createTempFile("in", ".glb");
-                        Files.write(t.toPath(), files.get(n.toLowerCase(Locale.ROOT)));
+                        try (InputStream in = zip.getInputStream(ze)) { Files.copy(in, t.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
                         try { return readGlb(t, n); } finally { t.delete(); }
                     }
                 }
-                if (objName == null) throw new IOException("в архиве нет модели OBJ/GLB");
-                objText = new String(files.get(objName), StandardCharsets.UTF_8);
-            }
-        } else objText = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                if (obj == null) throw new IOException("в архиве нет модели OBJ/GLB");
+                for (Map.Entry<String, ZipEntry> e : entries.entrySet())
+                    if (e.getKey().endsWith(".mtl") || e.getKey().endsWith(".png") || e.getKey().endsWith(".jpg") || e.getKey().endsWith(".jpeg") || e.getKey().endsWith(".webp"))
+                        files.put(e.getKey(), null);                              // имя есть, данные — когда понадобятся
+                objReader = new BufferedReader(new InputStreamReader(zip.getInputStream(obj), StandardCharsets.UTF_8), 1 << 16);
+            } else objReader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(f), StandardCharsets.UTF_8), 1 << 16);
+            final ZipFile zf = zip;
+            java.util.function.Function<String, byte[]> load = n -> {
+                try {
+                    if (zf != null && entries.containsKey(n)) return readAll(zf.getInputStream(entries.get(n)));
+                    File side = new File(f.getParentFile(), n);
+                    return side.exists() ? Files.readAllBytes(side.toPath()) : null;
+                } catch (IOException e) { return null; }
+            };
+            return parseObj(objReader, name, load);
+        } finally { if (zip != null) zip.close(); }
+    }
+
+    static List<MeshIO.Mesh> parseObj(BufferedReader r, String name, java.util.function.Function<String, byte[]> load) throws IOException {
         MeshIO.FloatList v = new MeshIO.FloatList(), vt = new MeshIO.FloatList(), vc = new MeshIO.FloatList();
         MeshIO.IntList tri = new MeshIO.IntList(), tcol = new MeshIO.IntList();
         Map<String, Object[]> mats = new HashMap<>();                       // имя → {Kd double[3], Tex}
         Object[] cur = null;
         boolean hasVc = false;
-        List<int[]> faceUv = new ArrayList<>();
-        try (BufferedReader r = new BufferedReader(new StringReader(objText))) {
+        try (BufferedReader objIn = r) {
             String l;
-            while ((l = r.readLine()) != null) {
+            while ((l = objIn.readLine()) != null) {
                 l = l.trim();
                 if (l.startsWith("v ")) {
                     String[] p = l.split("\\s+");
@@ -303,8 +354,8 @@ public final class ColorModels {
                     String[] p = l.split("\\s+");
                     vt.add(Float.parseFloat(p[1])); vt.add(p.length > 2 ? Float.parseFloat(p[2]) : 0);
                 } else if (l.startsWith("mtllib ")) {
-                    byte[] mt = files.get(new File(l.substring(7).trim()).getName().toLowerCase(Locale.ROOT));
-                    if (mt != null) parseMtl(new String(mt, StandardCharsets.UTF_8), files, mats);
+                    byte[] mt = load.apply(new File(l.substring(7).trim()).getName().toLowerCase(Locale.ROOT));
+                    if (mt != null) parseMtl(new String(mt, StandardCharsets.UTF_8), load, mats);
                 } else if (l.startsWith("usemtl ")) cur = mats.get(l.substring(7).trim());
                 else if (l.startsWith("f ")) {
                     String[] p = l.split("\\s+");
@@ -342,12 +393,12 @@ public final class ColorModels {
         m.t = tri.toArray();
         m.tc = tcol.toArray();
         if (m.t.length == 0) throw new IOException("в OBJ нет граней");
-        List<MeshIO.Mesh> r = new ArrayList<>();
-        r.add(normalizeUnits(m));
-        return r;
+        List<MeshIO.Mesh> out = new ArrayList<>();
+        out.add(normalizeUnits(m));
+        return out;
     }
 
-    static void parseMtl(String text, Map<String, byte[]> files, Map<String, Object[]> mats) {
+    static void parseMtl(String text, java.util.function.Function<String, byte[]> load, Map<String, Object[]> mats) {
         Object[] cur = null;
         for (String l : text.split("\\r?\\n")) {
             l = l.trim();
@@ -355,7 +406,7 @@ public final class ColorModels {
             else if (cur != null && l.startsWith("Kd ")) { String[] p = l.split("\\s+"); cur[0] = new double[]{Double.parseDouble(p[1]), Double.parseDouble(p[2]), Double.parseDouble(p[3])}; }
             else if (cur != null && l.startsWith("map_Kd ")) {
                 String[] p = l.split("\\s+");
-                byte[] img = files.get(new File(p[p.length - 1]).getName().toLowerCase(Locale.ROOT));
+                byte[] img = load.apply(new File(p[p.length - 1]).getName().toLowerCase(Locale.ROOT));
                 if (img != null) try { int[] wh = new int[2]; Tex t = new Tex(); t.px = decoder.decode(img, wh); t.w = wh[0]; t.h = wh[1]; cur[1] = t; } catch (IOException ignored) { }
             }
         }
