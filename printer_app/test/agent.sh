@@ -12,3 +12,5 @@ java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.QrTest
 python3 test/mock_rtsp.py 18554 & R=$!; python3 test/mock_claude.py 18777 & C=$!; trap "kill $R $C" EXIT; sleep 1
 java -Dstdout.encoding=UTF-8 -cp $CP RtspTest 18554
 java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.AgentTest $ENGINE "$1" "$2" 18777
+# редактор покраски и доводка — на модели с рельефной лентой
+java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.EditTest test/relief_test.3mf

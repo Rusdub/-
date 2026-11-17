@@ -18,6 +18,7 @@ public final class Item {
     int[] pt;                                    // треугольники упрощённой сетки
     float[] pn;                                  // сглаженные нормали вершин (плавные тени)
     byte[] pp;                                   // цветовая группа каждого треугольника
+    int[] pk, ppart;                             // треугольник показа → исходный треугольник и часть
     float sx0, sy0, sx1, sy1;                    // где деталь на экране (для нажатия)
     Cavity cav;                                  // объём для вычитания (горшок), null — нет
     byte[] photo;                                // фото, по которому красили (для ИИ-агента)
@@ -30,7 +31,7 @@ public final class Item {
         Item c = new Item();
         c.name = name; c.parts = parts; c.plan = plan.copy(); c.pre = pre.clone();
         c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
-        c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn;
+        c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
         c.photo = photo;
         return c;
@@ -75,6 +76,22 @@ public final class Item {
         cavShow = sh; hide = hd; cavKey = key;
     }
 
+    /** Цвета показа заново из цветов треугольников (после правки в редакторе) — без пересчёта сетки показа. */
+    void recolorPreview() {
+        if (pk == null) return;
+        byte[] np = new byte[pk.length];
+        for (int i = 0; i < pk.length; i++) {
+            MeshIO.Mesh m = parts.get(ppart[i]);
+            int g = plan.partGroup[ppart[i]];
+            if (m.tc != null && pk[i] < m.tc.length) {
+                int c = m.tc[pk[i]];
+                for (int q = 0; q < plan.groups.size(); q++) if (plan.groups.get(q).rgb == c) { g = q; break; }
+            }
+            np[i] = (byte) g;
+        }
+        pp = np;
+    }
+
     /** Габарит сверху на столе: minX, minY, maxX, maxY. */
     double[] box() {
         double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
@@ -116,6 +133,7 @@ public final class Item {
         FloatList_ fv = new FloatList_();
         List<int[]> tl = new ArrayList<>();
         List<Integer> partOf = new ArrayList<>();
+        MeshIO.IntList keepAll = new MeshIO.IntList(), partAll = new MeshIO.IntList();
         int ntri = 0;
         for (int pi = 0; pi < parts.size(); pi++) {
             MeshIO.Mesh m = parts.get(pi);
@@ -138,7 +156,11 @@ public final class Item {
             tl.add(shifted);
             int[] keep = (int[]) r[2];
             int[] tg = plan.triGroup[pi];
-            for (int i = 0; i < st.length / 3; i++) partOf.add(tg == null ? plan.partGroup[pi] : tg[keep == null ? i : keep[i]]);
+            for (int i = 0; i < st.length / 3; i++) {
+                partOf.add(tg == null ? plan.partGroup[pi] : tg[keep == null ? i : keep[i]]);
+                keepAll.add(keep == null ? i : keep[i]);                  // какой исходный треугольник показан (для редактора)
+                partAll.add(pi);
+            }
             ntri += st.length / 3;
         }
         pv = Arrays.copyOf(fv.a, fv.n);
@@ -147,6 +169,8 @@ public final class Item {
         for (int[] a : tl) { System.arraycopy(a, 0, pt, o, a.length); o += a.length; }
         pp = new byte[ntri];
         for (int i = 0; i < ntri; i++) pp[i] = (byte) (int) partOf.get(i);
+        pk = keepAll.toArray();
+        ppart = partAll.toArray();
         pn = new float[pv.length];
         for (int j = 0; j < pt.length; j += 3) {
             int a = pt[j] * 3, b = pt[j + 1] * 3, c = pt[j + 2] * 3;

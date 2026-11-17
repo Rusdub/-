@@ -522,6 +522,145 @@ public class SliceActivity extends Activity {
     }
 
     private int selTab;                                        // 0 — цвета, 1 — размер и поворот, 2 — ещё
+    private PaintEditor editor;                                 // редактор покраски открыт
+    private Item editItem;
+    private int editTool, editColor;                            // 0 — кисть, 1 — палочка, 2 — контур
+    private boolean wandRelief = true;
+    private double brushMm = 3;
+
+    /** Цвета для редактора: цвета детали + пластик в соплах. */
+    private List<Integer> editPalette() {
+        List<Integer> l = new ArrayList<>();
+        for (ColorPlan.Group g : editItem.plan.groups) if (g.rgb != 0 && !l.contains(g.rgb)) l.add(g.rgb);
+        for (int e = 0; e < 4; e++) if (slotHas[e]) { int c = color(slotColor[e], 0); if (c != 0 && !l.contains(c)) l.add(c); }
+        return l;
+    }
+
+    /** Новый цвет (пластик из сопла, которого ещё нет в детали) — добавить группу до первого мазка. */
+    void ensureColor() {
+        for (ColorPlan.Group g : editItem.plan.groups) if (g.rgb == editColor) return;
+        // цвет появится после первого действия; группу пересоберём по факту (см. ACTION_UP)
+    }
+
+    private void openEditor(Item it) {
+        int def = color(slotColor[0], 0xFF808080);
+        editor = new PaintEditor(it, def);
+        editItem = it;
+        it.plan = ColorPlan.build(it.parts);
+        it.recolorPreview();
+        List<Integer> pal = editPalette();
+        editColor = pal.isEmpty() ? def : pal.get(0);
+        bed.zoom = 1;
+        bed.viewDirty = true;
+        addRow.setVisibility(View.GONE);
+        info.setText("Редактор покраски: один палец — инструмент, два — повернуть и приблизить");
+        renderSel();
+        bed.invalidate();
+    }
+
+    private void closeEditor() {
+        Item it = editItem;
+        editor = null;
+        editItem = null;
+        it.plan = ColorPlan.build(it.parts);
+        it.recolorPreview();
+        autoNozzles();
+        if (!locked()) addRow.setVisibility(View.VISIBLE);
+        info.setText(it.name + ": покраска сохранена");
+        changed();
+    }
+
+    private void renderEditor() {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(shape(T.seg, 12));
+        seg.setPadding(px(3), px(3), px(3), px(3));
+        String[] tools = {"🖌 Кисть", "🪄 Палочка", "➰ Контур"};
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            TextView tb = text(tools[i], 13.5f, i == editTool ? T.on(T.accent) : T.dim, true);
+            tb.setGravity(Gravity.CENTER);
+            tb.setPadding(0, px(8), 0, px(8));
+            if (i == editTool) tb.setBackground(shape(T.accent, 10));
+            tb.setOnClickListener(v -> { editTool = k; renderSel(); });
+            seg.addView(tb, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        selPanel.addView(seg);
+        String hint = editTool == 0 ? "Ведите пальцем по модели — красится видимая сторона." : editTool == 1
+                ? "Нажмите на элемент — он целиком станет выбранным цветом." : "Обведите пальцем область — внутри всё станет выбранным цветом.";
+        TextView h = text(hint, 12.5f, T.dim, false);
+        h.setPadding(0, px(6), 0, px(2));
+        selPanel.addView(h);
+        if (editTool == 1) selPanel.addView(chips2(new String[]{"элемент рельефа", "пятно того же цвета"}, wandRelief ? 0 : 1, i -> wandRelief = i == 0));
+        if (editTool == 0) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            TextView lbl = text(String.format(Locale.ROOT, "Кисть %.0f мм", brushMm), 12.5f, T.fg, false);
+            r.addView(lbl, new LinearLayout.LayoutParams(px(90), -2));
+            android.widget.SeekBar sb = new android.widget.SeekBar(this);
+            sb.setMax(19);
+            sb.setProgress((int) brushMm - 1);
+            sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar b, int v, boolean u) { brushMm = v + 1; lbl.setText(String.format(Locale.ROOT, "Кисть %.0f мм", brushMm)); }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+            });
+            r.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+            selPanel.addView(r);
+        }
+        LinearLayout sw = new LinearLayout(this);                       // цвета: детали и пластик в соплах
+        sw.setPadding(0, px(6), 0, 0);
+        for (int c : editPalette()) {
+            View d = new View(this);
+            GradientDrawable g = shape(c, 16);
+            g.setStroke(px(c == editColor ? 4 : 1), c == editColor ? T.accent : T.dim);
+            d.setBackground(g);
+            d.setOnClickListener(v -> { editColor = c; renderSel(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(38), px(38));
+            lp.setMargins(0, 0, px(8), 0);
+            sw.addView(d, lp);
+        }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.addView(sw);
+        selPanel.addView(hs);
+        selPanel.addView(row(btn("↶ Отменить", T.btn, v -> { if (editor.undo()) { editItem.plan = ColorPlan.build(editItem.parts); editItem.recolorPreview(); bed.invalidate(); } else toast("Отменять нечего"); }),
+                btn("✨ Довести", T.btn, v -> refineItem(editItem)),
+                btn("✓ Готово", T.accent, v -> closeEditor())));
+    }
+
+    /** Строка «чипов» на тёмном фоне экрана нарезки. */
+    private View chips2(String[] labels, int selected, Pick p) {
+        LinearLayout r = new LinearLayout(this);
+        r.setPadding(0, px(4), 0, 0);
+        TextView[] tv = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int k = i;
+            tv[i] = text(labels[i], 12.5f, i == selected ? T.on(T.accent2) : T.fg, false);
+            tv[i].setPadding(px(10), px(6), px(10), px(6));
+            tv[i].setBackground(shape(i == selected ? T.accent2 : T.seg, 12));
+            tv[i].setOnClickListener(v -> { p.on(k); renderSel(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, 0, px(6), 0);
+            r.addView(tv[i], lp);
+        }
+        return r;
+    }
+
+    /** «✨ Довести»: цвет по рельефу, без пятен (в фоне), с отменой в редакторе. */
+    private void refineItem(Item it) {
+        if (editor != null) editor.begin();
+        info.setText("Довожу покраску…");
+        work.execute(() -> {
+            int n = Painter.refine(it.parts);
+            ColorPlan np = ColorPlan.build(it.parts);
+            ui.post(() -> {
+                it.plan = np;
+                it.recolorPreview();
+                if (editor == null) autoNozzles();
+                info.setText(n == 0 ? "Доводить нечего — покраска уже ровная" : "Доведено: поправлено треугольников — " + n);
+                changed();
+            });
+        });
+    }
 
     private void renderSel() {
         selPanel.removeAllViews();
@@ -530,6 +669,7 @@ public class SliceActivity extends Activity {
             if (!items.isEmpty()) selPanel.addView(text("Нажмите на деталь, чтобы выбрать её", 13, T.dim, false));
             return;
         }
+        if (editor != null) { renderEditor(); return; }
         Item it = sel;
         String size = String.format(Locale.ROOT, "%.0f × %.0f × %.0f мм · %.0f %%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
         TextView t = text(it.name + "  ·  " + size + (fits(it) ? "" : "  · ⚠ не на столе"), 13.5f, fits(it) ? T.fg : T.danger, true);
@@ -593,7 +733,9 @@ public class SliceActivity extends Activity {
                 pi.addCategory(Intent.CATEGORY_OPENABLE);
                 pi.setType("image/*");
                 startActivityForResult(pi, PAINT);
-            }), btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: по заправленному пластику (если принтер его сообщил), иначе больше пластика — сопло 1"); })));
+            }), btn("✏️ Редактор", T.accent, v -> openEditor(it))));
+            selPanel.addView(row(btn("✨ Довести", T.btn, v -> refineItem(it)),
+                    btn("Цвета авто", T.btn, v -> { autoNozzles(); changed(); toast("Сопла назначены: по заправленному пластику (если принтер его сообщил), иначе больше пластика — сопло 1"); })));
         } else if (selTab == 1) {
             selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
                     btn("100%", T.btn, v -> { it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));
@@ -999,6 +1141,7 @@ public class SliceActivity extends Activity {
 
     // ------------------------------------------------------------------ нарезка
     private void slice() {
+        if (editor != null) closeEditor();
         if (items.isEmpty()) { toast("Сначала добавьте модель"); return; }
         if (pack == null) { toast("Профили ещё загружаются, секунду…"); return; }
         for (Item it : items) if (!fits(it)) { sel = it; changed(); toast("«" + it.name + "» не помещается на столе (или заходит на угол прочистки справа спереди)"); return; }
@@ -1127,7 +1270,84 @@ public class SliceActivity extends Activity {
                     setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
                     finish();
                 })
+                .setNeutralButton("👁 Как будет", (d, w) -> showPreview(f, name))
                 .setNegativeButton("Изменить", null).show();
+    }
+
+    /** «Как будет напечатано»: готовый файл в цветах пластика сопел, с полосами слоёв; поворот пальцем. */
+    private void showPreview(File f, String name) {
+        android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(T.bg);
+        l.setPadding(px(14), px(14), px(14), px(14));
+        TextView t = text("Как будет напечатано", 20, T.fg, true);
+        l.addView(t);
+        TextView sub = text("Цвета — пластик, который сейчас в соплах. Поверните пальцем.", 12.5f, T.dim, false);
+        l.addView(sub);
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, 0, 1);
+        ip.setMargins(0, px(8), 0, px(8));
+        l.addView(iv, ip);
+        LinearLayout legend = new LinearLayout(this);
+        int[] cols = new int[4];
+        for (int e = 0; e < 4; e++) cols[e] = color(opt.colors[e], 0xFF808080);
+        for (int e = 0; e < 4; e++) {
+            TextView c = text("  " + (e + 1) + " " + opt.mats[e] + "  ", 12.5f, T.fg, false);
+            GradientDrawable sw = shape(cols[e], 6);
+            sw.setSize(px(14), px(14));
+            c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
+            legend.addView(c);
+        }
+        l.addView(legend);
+        l.addView(row(btn("Назад", T.btn, v -> dlg.dismiss()), btn("Печатать…", T.accent, v -> {
+            dlg.dismiss();
+            setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
+            finish();
+        })));
+        dlg.setContentView(l);
+        dlg.show();
+        final double[] view = {bed.az, Math.max(12, bed.top ? 20 : bed.el)};
+        final PrintPreview[] pv = {null};
+        final boolean[] busy = {false}, again = {false};
+        final int[] bgc = {T.bg};
+        Runnable[] draw = new Runnable[1];
+        draw[0] = () -> {
+            if (pv[0] == null) return;
+            if (busy[0]) { again[0] = true; return; }
+            busy[0] = true;
+            final double az = view[0], el = view[1];
+            int W = Math.max(200, iv.getWidth() / 2 * 2), H = Math.max(200, iv.getHeight() / 2 * 2);
+            final int w = Math.min(900, W), h = Math.min(900 * H / Math.max(1, W), H);
+            work.execute(() -> {
+                int[] px = pv[0].render(new int[w * h], w, h, az, el, cols, bgc[0]);
+                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                ui.post(() -> {
+                    iv.setImageBitmap(b);
+                    busy[0] = false;
+                    if (again[0]) { again[0] = false; draw[0].run(); }
+                });
+            });
+        };
+        sub.setText("Читаю файл…");
+        work.execute(() -> {
+            try {
+                PrintPreview p = PrintPreview.load(f, 350000);
+                ui.post(() -> { pv[0] = p; sub.setText("Цвета — пластик, который сейчас в соплах. Поверните пальцем."); iv.post(draw[0]); });
+            } catch (Throwable e) { ui.post(() -> sub.setText("Не получилось прочитать: " + e.getMessage())); }
+        });
+        final float[] last = new float[2];
+        iv.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { last[0] = e.getX(); last[1] = e.getY(); return true; }
+            if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                view[0] = (view[0] - (e.getX() - last[0]) * 0.4) % 360;
+                view[1] = Math.max(0, Math.min(89, view[1] + (e.getY() - last[1]) * 0.3));
+                last[0] = e.getX(); last[1] = e.getY();
+                draw[0].run();
+            }
+            return true;
+        });
     }
 
     // ------------------------------------------------------------------ стол
@@ -1172,8 +1392,13 @@ public class SliceActivity extends Activity {
             ca = Math.cos(Math.toRadians(a)); sa = Math.sin(Math.toRadians(a));
             ce = Math.cos(Math.toRadians(e)); se = Math.sin(Math.toRadians(e));
             List<double[]> pts = new ArrayList<>();                      // углы стола + верх каждой детали
-            for (double[] c : new double[][]{{0, 0}, {BED, 0}, {0, BED}, {BED, BED}}) pts.add(new double[]{c[0], c[1], 0});
-            for (Item it : items) {
+            if (editor == null) for (double[] c : new double[][]{{0, 0}, {BED, 0}, {0, BED}, {BED, BED}}) pts.add(new double[]{c[0], c[1], 0});
+            else {                                                         // редактор: крупно сама деталь
+                double[] b = editItem.box();
+                double hz = editItem.h * editItem.scale;
+                for (double[] c : new double[][]{{b[0], b[1]}, {b[2], b[1]}, {b[0], b[3]}, {b[2], b[3]}}) { pts.add(new double[]{c[0], c[1], 0}); pts.add(new double[]{c[0], c[1], hz}); }
+            }
+            for (Item it : editor != null ? new ArrayList<Item>() : items) {
                 double[] b = it.box();
                 double hz = it.h * it.scale;
                 for (double[] c : new double[][]{{b[0], b[1]}, {b[2], b[1]}, {b[0], b[3]}, {b[2], b[3]}}) pts.add(new double[]{c[0], c[1], hz});
@@ -1186,7 +1411,7 @@ public class SliceActivity extends Activity {
                     minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minU = Math.min(minU, up); maxU = Math.max(maxU, up);
                 }
             float W = getWidth(), H = getHeight() - 16 * dp;
-            s = (float) Math.min(W / (maxX - minX), H / (maxU - minU)) * 0.96f;
+            s = (float) Math.min(W / (maxX - minX), H / (maxU - minU)) * 0.96f * (editor != null ? (float) zoom : 1f);
             ox = (float) (W / 2 - s * (minX + maxX) / 2);
             oy = (float) (8 * dp + H / 2 + s * (minU + maxU) / 2);
         }
@@ -1251,6 +1476,12 @@ public class SliceActivity extends Activity {
                 }
             }
             drawModels(cv);
+            if (editor != null && !lasso.isEmpty()) {
+                line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(2.5f * dp); line.setColor(0xFFFFFFFF);
+                line.setPathEffect(new DashPathEffect(new float[]{8 * dp, 6 * dp}, 0));
+                cv.drawPath(lasso, line);
+                line.setPathEffect(null);
+            }
             for (Item it : items) {
                 txt.setColor(fits(it) ? T.fg : T.danger);
                 proj(it.x, it.y, it.h * it.scale, q);
@@ -1366,6 +1597,78 @@ public class SliceActivity extends Activity {
             cv.drawVertices(Canvas.VertexMode.TRIANGLES, k * 6, vbuf, 0, null, 0, cbuf, 0, null, 0, 0, tri);
         }
 
+        // ---------- редактор покраски: один палец — инструмент, два — поворот и приближение
+        double zoom = 1, zStart, azStart, elStart, dStart;
+        float ax0, ay0;
+        boolean twoEdit, viewDirty = true, stroke;
+        android.graphics.Path lasso = new android.graphics.Path();
+        MeshIO.FloatList lassoPts = new MeshIO.FloatList();
+        float lastBx, lastBy;
+
+        boolean editTouch(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    twoEdit = false;
+                    if (viewDirty) { editor.view((x, y, z, o) -> proj(x, y, z, o), getWidth(), getHeight()); viewDirty = false; }
+                    editor.begin();
+                    stroke = false;
+                    lastBx = e.getX(); lastBy = e.getY();
+                    if (editTool == 0) { ensureColor(); editor.brush(e.getX(), e.getY(), (float) (brushMm * s), editColor); stroke = true; editItem.recolorPreview(); invalidate(); }
+                    if (editTool == 2) { lasso.reset(); lasso.moveTo(e.getX(), e.getY()); lassoPts = new MeshIO.FloatList(); lassoPts.add(e.getX()); lassoPts.add(e.getY()); }
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    if (e.getPointerCount() == 2) {
+                        twoEdit = true;
+                        if (stroke || editTool != 1) { editor.undo(); editItem.recolorPreview(); }   // начатый мазок — отменить, это жест вида
+                        stroke = false;
+                        lasso.reset();
+                        dStart = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+                        zStart = zoom; azStart = az; elStart = el;
+                        ax0 = (e.getX(0) + e.getX(1)) / 2; ay0 = (e.getY(0) + e.getY(1)) / 2;
+                    }
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (twoEdit && e.getPointerCount() >= 2) {
+                        double d = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+                        zoom = Math.max(0.6, Math.min(6, zStart * d / Math.max(1, dStart)));
+                        float mx = (e.getX(0) + e.getX(1)) / 2, my = (e.getY(0) + e.getY(1)) / 2;
+                        if (!top) { az = (azStart - (mx - ax0) * 0.4) % 360; el = Math.max(5, Math.min(90, elStart + (my - ay0) * 0.3)); }
+                        viewDirty = true;
+                        invalidate();
+                        return true;
+                    }
+                    if (twoEdit) return true;
+                    if (editTool == 0) {                                            // кисть: штрих без пропусков
+                        float x = e.getX(), y = e.getY(), r = (float) (brushMm * s);
+                        int steps = (int) Math.max(1, Math.hypot(x - lastBx, y - lastBy) / Math.max(2, r * 0.5));
+                        for (int i = 1; i <= steps; i++) editor.brush(lastBx + (x - lastBx) * i / steps, lastBy + (y - lastBy) * i / steps, r, editColor);
+                        lastBx = x; lastBy = y;
+                        editItem.recolorPreview();
+                        invalidate();
+                    } else if (editTool == 2) { lasso.lineTo(e.getX(), e.getY()); lassoPts.add(e.getX()); lassoPts.add(e.getY()); invalidate(); }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (!twoEdit) {
+                        int n = 0;
+                        if (editTool == 1) { ensureColor(); n = editor.wand(e.getX(), e.getY(), editColor, wandRelief); }
+                        else if (editTool == 2) { ensureColor(); lasso.close(); n = editor.lasso(lassoPts.toArray(), editColor); }
+                        else n = editor.lastChanged;
+                        if (editTool != 0 && n == 0) editor.undo();                 // мимо — шаг отмены не нужен
+                        editItem.plan = ColorPlan.build(editItem.parts);
+                        editItem.recolorPreview();
+                        renderSel();
+                    }
+                    lasso.reset();
+                    twoEdit = false;
+                    invalidate();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
         Item hit(float fx, float fy) {
             Item best = null;
             double bestA = 1e18;
@@ -1381,6 +1684,7 @@ public class SliceActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (editor != null) return editTouch(e);
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     drag = hit(e.getX(), e.getY());

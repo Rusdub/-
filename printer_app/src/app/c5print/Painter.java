@@ -129,9 +129,11 @@ public final class Painter {
             for (int t = 0; t < nt; t++) tl[t] = map[nearest(m.tc[t], cand.colors)];
             smooth(m, tl, pal.length, 2);
             islands(m, tl, pal.length, minIsland);
-            for (int t = 0; t < nt; t++) { m.tc[t] = pal[tl[t]]; res.count[tl[t]]++; }
+            for (int t = 0; t < nt; t++) m.tc[t] = pal[tl[t]];
             m.color = 0;
         }
+        refine(parts);                                           // доводка: цвет по рельефу
+        for (MeshIO.Mesh m : parts) if (m.tc != null) for (int c : m.tc) for (int j = 0; j < pal.length; j++) if (pal[j] == c) res.count[j]++;
         return res;
     }
 
@@ -259,9 +261,86 @@ public final class Painter {
             islands(m, tl, pal.length, minIsland);
             m.tc = new int[nt];
             m.color = 0;
-            for (int k = 0; k < nt; k++) { m.tc[k] = pal[tl[k]]; res.count[tl[k]]++; }
+            for (int k = 0; k < nt; k++) m.tc[k] = pal[tl[k]];
         }
+        refine(parts);                                           // доводка: цвет по рельефу
+        for (MeshIO.Mesh m : parts) if (m.tc != null) for (int c : m.tc) for (int j = 0; j < pal.length; j++) if (pal[j] == c) res.count[j]++;
         return res;
+    }
+
+    /**
+     * Доводка покраски: цвет следует рельефу. 1) Сглаживание, которое не переходит через изломы поверхности (края рельефа).
+     * 2) Небольшие части поверхности между изломами (рог, завиток, лента), окрашенные в основном одним цветом, — целиком этим цветом.
+     * 3) Пятна меньше minIsland — к соседям. Возвращает число перекрашенных треугольников.
+     */
+    public static int refine(List<MeshIO.Mesh> parts) {
+        int changed = 0;
+        for (MeshIO.Mesh m : parts) {
+            if (m.tc == null) continue;
+            Topo tp = new Topo(m, 35);
+            int nt = tp.nt;
+            java.util.List<Integer> pal = new java.util.ArrayList<>();
+            int[] tl = new int[nt];
+            for (int t = 0; t < nt; t++) { int c = m.tc[t]; int i = pal.indexOf(c); if (i < 0) { pal.add(c); i = pal.size() - 1; } tl[t] = i; }
+            int k = pal.size();
+            if (k < 2) continue;
+            int[] before = tl.clone();
+            double total = 0;
+            for (double a : tp.area) total += a;
+            // 1) сглаживание вдоль поверхности, слабое через изломы
+            double[] sc = new double[k];
+            for (int it = 0; it < 4; it++) {
+                int[] nl = tl.clone();
+                for (int t = 0; t < nt; t++) {
+                    Arrays.fill(sc, 0);
+                    sc[tl[t]] += 1.2;
+                    for (int e = 0; e < 3; e++) { int u = tp.nb[t * 3 + e]; if (u >= 0) sc[tl[u]] += tp.crease[t * 3 + e] ? 0.15 : 1; }
+                    int best = tl[t];
+                    for (int c = 0; c < k; c++) if (sc[c] > sc[best]) best = c;
+                    nl[t] = best;
+                }
+                tl = nl;
+            }
+            // 2) части рельефа между изломами — одним цветом, если он там явно преобладает
+            int[] seg = tp.segments();
+            int ns = 0;
+            for (int s : seg) ns = Math.max(ns, s + 1);
+            double[] segArea = new double[ns];
+            double[][] segCol = new double[ns][k];
+            for (int t = 0; t < nt; t++) { segArea[seg[t]] += tp.area[t]; segCol[seg[t]][tl[t]] += tp.area[t]; }
+            for (int t = 0; t < nt; t++) {
+                int s = seg[t];
+                if (segArea[s] > total * 0.2 || segArea[s] < 1) continue;          // большие части (фон) не трогаем
+                int best = 0;
+                for (int c = 1; c < k; c++) if (segCol[s][c] > segCol[s][best]) best = c;
+                if (segCol[s][best] >= segArea[s] * 0.6) tl[t] = best;
+            }
+            // 2б) цвет рельефа, «перелезший» на фон за излом: узкая полоса того же цвета у края — в цвет фона
+            int[] segMaj = new int[ns];
+            for (int q = 0; q < ns; q++) { int best = 0; for (int c = 1; c < k; c++) if (segCol[q][c] > segCol[q][best]) best = c; segMaj[q] = best; }
+            boolean[] done = new boolean[nt];
+            for (int t = 0; t < nt; t++) {
+                int s0 = seg[t];
+                if (done[t] || segArea[s0] <= total * 0.2 || tl[t] == segMaj[s0]) continue;
+                final int[] tlf = tl;
+                final int c0 = tl[t];
+                java.util.List<Integer> reg = tp.flood(t, (x, y) -> seg[y] == s0 && tlf[y] == c0);
+                double ra = 0, touch = 0;
+                for (int x : reg) {
+                    done[x] = true;
+                    ra += tp.area[x];
+                    for (int e = 0; e < 3; e++) {                        // соседняя часть рельефа того же цвета?
+                        int u = tp.nb[x * 3 + e];
+                        if (u >= 0 && seg[u] != s0 && segArea[seg[u]] <= total * 0.2 && segMaj[seg[u]] == c0) touch = Math.max(touch, segArea[seg[u]]);
+                    }
+                }
+                if (touch > 0 && ra < touch * 0.5) for (int x : reg) tl[x] = segMaj[s0];
+            }
+            // 3) мелкие пятна — к соседям
+            islands(m, tl, k, Math.max(minIsland, 8));
+            for (int t = 0; t < nt; t++) { if (tl[t] != before[t]) changed++; m.tc[t] = pal.get(tl[t]); }
+        }
+        return changed;
     }
 
     /** Связные пятна одного цвета площадью меньше minArea — в самый частый цвет вокруг. */
