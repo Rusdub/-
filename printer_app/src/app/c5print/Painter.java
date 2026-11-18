@@ -273,7 +273,14 @@ public final class Painter {
      * 2) Небольшие части поверхности между изломами (рог, завиток, лента), окрашенные в основном одним цветом, — целиком этим цветом.
      * 3) Пятна меньше minIsland — к соседям. Возвращает число перекрашенных треугольников.
      */
-    public static int refine(List<MeshIO.Mesh> parts) {
+    public static int refine(List<MeshIO.Mesh> parts) { return refine(parts, 0); }
+
+    /** Сила доводки 0…3: 0 — бережно (только рельеф и крошки), 1 — фильтр при загрузке, 2–3 — крупнее пятна, ровнее края. */
+    static final int[] SMOOTH = {0, 3, 6, 10};
+    static final double[] ISLAND = {0.0004, 0.0015, 0.004, 0.01};
+
+    public static int refine(List<MeshIO.Mesh> parts, int level) {
+        level = Math.max(0, Math.min(3, level));
         int changed = 0;
         for (MeshIO.Mesh m : parts) {
             if (m.tc == null) continue;
@@ -301,6 +308,8 @@ public final class Painter {
                 }
                 tl = nl;
             }
+            // 1б) фильтр: цвет по большинству вокруг вершин (шире, чем соседи по рёбрам) — рваные края и полоски уходят
+            if (SMOOTH[level] > 0) smooth(m, tl, k, SMOOTH[level]);
             // 2) части рельефа между изломами — одним цветом, если он там явно преобладает
             int[] seg = tp.segmentsSoft(12);                      // элементы рельефа (рог, завиток, лента) по мягким изломам
             int ns = 0;
@@ -337,7 +346,8 @@ public final class Painter {
                 if (touch > 0 && ra < touch * 0.5) for (int x : reg) tl[x] = segMaj[s0];
             }
             // 3) мелкие пятна — к соседям
-            islands(m, tl, k, Math.max(Math.max(minIsland, 8), total * 0.0004));   // пятна — с учётом размера модели
+            islands(m, tl, k, Math.max(Math.max(minIsland, 8), total * ISLAND[level]));   // пятна — с учётом размера модели
+            if (level > 0) islands(m, tl, k, Math.max(Math.max(minIsland, 8), total * ISLAND[level]));  // после слияния — ещё раз
             for (int t = 0; t < nt; t++) { if (tl[t] != before[t]) changed++; m.tc[t] = pal.get(tl[t]); }
         }
         return changed;

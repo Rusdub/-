@@ -42,7 +42,7 @@ public class V53Test {
       System.out.println("    " + v.name + ": цветов " + cs.size() + ", закрашено пикселей " + (v.px.length - bgPx));
       check(v.px.length - bgPx > 10000, v.name + " — картинка нарисована");
     }
-    Variants.V two = vs.get(2);
+    Variants.V two = null; for (Variants.V v : vs) if (v.name.equals("Фон + рельеф")) two = v;
     Set<Integer> cs2 = new HashSet<>(); for (int[] x : two.tc) for (int c : x) cs2.add(c);
     check(cs2.size() == 2, "«Фон + рельеф» — ровно 2 цвета");
     // фон+рельеф: лента рельефа — рельефный цвет, большая часть — фон
@@ -59,6 +59,13 @@ public class V53Test {
       }
     }
 
+    // «Довести» по ступеням: каждое нажатие сильнее, пока есть что чистить
+    {
+      List<MeshIO.Mesh> r2 = MeshIO.read(new File(a[0]), "relief.3mf");
+      int n1 = Painter.refine(r2, 1), n2 = Painter.refine(r2, 2), n3 = Painter.refine(r2, 3);
+      System.out.println("    ступени доводки: " + n1 + " → " + n2 + " → " + n3);
+      check(n1 > 0 && n1 + n2 + n3 > n1, "ступени доводки меняют покраску");
+    }
     // горшок: максимальная полость + вкладыш
     Cavity c = new Cavity(); c.wall = 1.2; c.bottom = 1.0; c.drain = 6;
     List<MeshIO.Mesh> local = new ArrayList<>();

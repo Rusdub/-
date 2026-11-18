@@ -17,62 +17,95 @@ public final class PrintPreview {
     public int n;
     public float layerH = 0.2f, x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, zMax;
 
+    /** Число из строки G-code после буквы (без лишних строк и исключений); NaN — нет. */
+    static double num(String l, int from, int to) {
+        double v = 0, f = 0; boolean neg = false, any = false;
+        int i = from;
+        if (i < to && (l.charAt(i) == '-' || l.charAt(i) == '+')) { neg = l.charAt(i) == '-'; i++; }
+        for (; i < to; i++) {
+            char c = l.charAt(i);
+            if (c >= '0' && c <= '9') { any = true; if (f == 0) v = v * 10 + (c - '0'); else { v += (c - '0') * f; f /= 10; } }
+            else if (c == '.' && f == 0) f = 0.1;
+            else break;
+        }
+        return any ? (neg ? -v : v) : Double.NaN;
+    }
+
+    /**
+     * Видимые линии файла. Память ограничена: при переполнении остаётся каждая вторая линия (и дальше берётся реже),
+     * так что даже файл на сотни мегабайт читается в maxSegments отрезков.
+     */
     public static PrintPreview load(File gcode, int maxSegments) throws IOException {
         PrintPreview p = new PrintPreview();
-        MeshIO.FloatList s = new MeshIO.FloatList();
-        MeshIO.IntList tl = new MeshIO.IntList();
+        int cap = Math.max(1000, maxSegments);
+        float[] s = new float[cap * 5];
+        byte[] tl = new byte[cap];
+        int n = 0, step = 1, skip = 0;
         double x = 0, y = 0, z = 0;
         int t = 0;
         boolean visible = false, body = false;
         double lastZ = -1;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(gcode), StandardCharsets.UTF_8), 1 << 16)) {
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(gcode), StandardCharsets.US_ASCII), 1 << 17)) {
             String l;
             while ((l = r.readLine()) != null) {
-                if (l.startsWith(";start_gcode end")) { body = true; continue; }
-                if (!body) continue;
-                if (l.startsWith(";end_gcode")) break;
-                if (l.startsWith(";TYPE:")) {
-                    String ty = l.substring(6).trim().toUpperCase(java.util.Locale.ROOT);
-                    visible = ty.equals("WALL-OUTER") || ty.equals("SKIN") || ty.startsWith("OUTER WALL") || ty.startsWith("TOP SURFACE") || ty.startsWith("BOTTOM SURFACE");
+                int len = l.length();
+                if (len == 0) continue;
+                char c0 = l.charAt(0);
+                if (c0 == ';') {
+                    if (!body) { if (l.startsWith(";start_gcode end")) body = true; continue; }
+                    if (l.startsWith(";end_gcode")) break;
+                    if (l.startsWith(";TYPE:")) {
+                        String ty = l.substring(6).trim().toUpperCase(java.util.Locale.ROOT);
+                        visible = ty.equals("WALL-OUTER") || ty.equals("SKIN") || ty.startsWith("OUTER WALL") || ty.startsWith("TOP SURFACE") || ty.startsWith("BOTTOM SURFACE");
+                    }
                     continue;
                 }
-                if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) { t = l.charAt(1) - '0'; continue; }
-                if (!(l.startsWith("G1 ") || l.startsWith("G0 "))) continue;
+                if (!body) continue;
+                if (len == 2 && c0 == 'T' && Character.isDigit(l.charAt(1))) { t = l.charAt(1) - '0'; continue; }
+                if (c0 != 'G' || len < 3 || (l.charAt(1) != '1' && l.charAt(1) != '0') || l.charAt(2) != ' ') continue;
                 double nx = x, ny = y, nz = z;
                 boolean e = false;
-                int c = l.indexOf(';');
-                String cmd = c >= 0 ? l.substring(0, c) : l;
-                for (String q : cmd.split(" ")) {
-                    if (q.length() < 2) continue;
-                    try {
-                        switch (q.charAt(0)) {
-                            case 'X': nx = Double.parseDouble(q.substring(1)); break;
-                            case 'Y': ny = Double.parseDouble(q.substring(1)); break;
-                            case 'Z': nz = Double.parseDouble(q.substring(1)); break;
-                            case 'E': e = Double.parseDouble(q.substring(1)) > 0; break;
-                            default:
-                        }
-                    } catch (NumberFormatException ignored) { }
+                int end = l.indexOf(';');
+                if (end < 0) end = len;
+                for (int i = 3; i < end; i++) {
+                    char c = l.charAt(i);
+                    if (c == ' ') continue;
+                    int j = i + 1;
+                    while (j < end && l.charAt(j) != ' ') j++;
+                    double v = num(l, i + 1, j);
+                    if (!Double.isNaN(v)) switch (c) {
+                        case 'X': nx = v; break;
+                        case 'Y': ny = v; break;
+                        case 'Z': nz = v; break;
+                        case 'E': e = v > 0; break;
+                        default:
+                    }
+                    i = j;
                 }
                 if (e && visible && (nx != x || ny != y)) {
-                    s.add((float) x); s.add((float) y); s.add((float) nx); s.add((float) ny); s.add((float) nz);
-                    tl.add(t);
                     if (lastZ >= 0 && nz > lastZ + 1e-3 && nz - lastZ < 1) p.layerH = (float) Math.min(p.layerH == 0.2f ? 9 : p.layerH, nz - lastZ);
                     lastZ = nz;
                     p.x0 = (float) Math.min(p.x0, Math.min(x, nx)); p.x1 = (float) Math.max(p.x1, Math.max(x, nx));
                     p.y0 = (float) Math.min(p.y0, Math.min(y, ny)); p.y1 = (float) Math.max(p.y1, Math.max(y, ny));
                     p.zMax = (float) Math.max(p.zMax, nz);
+                    if (++skip >= step) {
+                        skip = 0;
+                        if (n == cap) {                                             // полный — оставить каждую вторую
+                            for (int k = 0; k < cap / 2; k++) { System.arraycopy(s, k * 2 * 5, s, k * 5, 5); tl[k] = tl[k * 2]; }
+                            n = cap / 2;
+                            step *= 2;
+                        }
+                        int o = n * 5;
+                        s[o] = (float) x; s[o + 1] = (float) y; s[o + 2] = (float) nx; s[o + 3] = (float) ny; s[o + 4] = (float) nz;
+                        tl[n++] = (byte) t;
+                    }
                 }
                 x = nx; y = ny; z = nz;
             }
         }
-        float[] all = s.toArray();
-        int[] tools = tl.toArray();
-        int total = tools.length, step = Math.max(1, (int) Math.ceil(total / (double) maxSegments));
-        p.n = (total + step - 1) / step;
-        p.seg = new float[p.n * 5];
-        p.tool = new byte[p.n];
-        for (int i = 0, k = 0; i < total && k < p.n; i += step, k++) { System.arraycopy(all, i * 5, p.seg, k * 5, 5); p.tool[k] = (byte) tools[i]; }
+        p.n = n;
+        p.seg = java.util.Arrays.copyOf(s, n * 5);
+        p.tool = java.util.Arrays.copyOf(tl, n);
         if (p.layerH > 1) p.layerH = 0.2f;
         return p;
     }

@@ -32,7 +32,13 @@ public final class Variants {
         List<V> out = new ArrayList<>();
         int np = it.parts.size();
         int[][] b0 = base(it);
-        V as = new V(); as.name = "Как в модели"; as.note = "цвета файла"; as.tc = b0; out.add(as);
+        V as = new V(); as.name = "Сейчас"; as.note = "как на столе"; as.tc = b0; out.add(as);
+        if (it.rawTc != null && it.rawTc.length == np) {                // как пришло из файла, без фильтра
+            V raw = new V(); raw.name = "Без фильтра"; raw.note = "сырые цвета файла"; raw.tc = new int[np][];
+            boolean ok = true;
+            for (int p = 0; p < np; p++) { raw.tc[p] = it.rawTc[p] != null ? it.rawTc[p] : b0[p]; ok &= raw.tc[p].length == b0[p].length; }
+            if (ok) out.add(raw);
+        }
 
         // элементы целиком — доводка на копиях
         List<MeshIO.Mesh> cp = new ArrayList<>();
@@ -41,8 +47,8 @@ public final class Variants {
             c.v = m.v; c.t = m.t; c.tc = b0[p].clone(); c.name = m.name; c.group = m.group;
             cp.add(c);
         }
-        int n = Painter.refine(cp);
-        V rf = new V(); rf.name = "Элементы целиком"; rf.note = n == 0 ? "уже ровно" : "без пятен"; rf.tc = new int[np][];
+        int n = Painter.refine(cp, 3);
+        V rf = new V(); rf.name = "Чисто, крупно"; rf.note = n == 0 ? "уже ровно" : "без мелких пятен"; rf.tc = new int[np][];
         for (int p = 0; p < np; p++) rf.tc[p] = cp.get(p).tc;
         out.add(rf);
 

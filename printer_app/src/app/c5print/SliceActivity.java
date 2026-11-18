@@ -371,6 +371,11 @@ public class SliceActivity extends Activity {
                     if (colored) {
                         Painter.Result pr = Painter.quantize(it.parts, fromProject ? 4 : k);
                         colorNote.append(pr.palette.length);
+                        if (!fromProject) {                           // фильтр: пятна, крошки и рваные края — сразу, как в «Довести»
+                            it.rawTc = new int[it.parts.size()][];
+                            for (int p = 0; p < it.parts.size(); p++) it.rawTc[p] = it.parts.get(p).tc == null ? null : it.parts.get(p).tc.clone();
+                            try { Painter.refine(it.parts, 1); it.refineLevel = 1; } catch (OutOfMemoryError oom) { it.rawTc = null; }
+                        }
                     }
                 }
                 boolean generated = nm.toLowerCase(Locale.ROOT).matches(".*\\.(glb|obj|zip)$");
@@ -403,7 +408,7 @@ public class SliceActivity extends Activity {
                     }
                     sel = got.get(got.size() - 1);
                     autoNozzles();
-                    if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам");
+                    if (colorNote.length() > 0) toast("Цвета взяты из модели, очищены от пятен и разложены по соплам. «🎨 Варианты» — другие раскраски");
                     else if (!warn.isEmpty()) new AlertDialog.Builder(this).setTitle("Цвета модели не прочитались")
                             .setMessage("Модель открылась одним цветом: " + warn + ".\n\nЧто сделать: сохраните модель как 3MF с покраской "
                                     + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «🎨 Варианты», «Покрасить по фото», «Редактор».")
@@ -588,7 +593,6 @@ public class SliceActivity extends Activity {
     }
 
     void changed() {
-        stamp++;
         bed.invalidate();
         renderSel();
     }
@@ -612,11 +616,28 @@ public class SliceActivity extends Activity {
         return sn;
     }
 
-    void pushHistory() {
-        undoStack.add(snap());
+    void pushHistory() { pushSnap(snap()); }
+
+    void pushSnap(Snap sn) {
+        undoStack.add(sn);
         if (undoStack.size() > 30) undoStack.remove(0);
         redoStack.clear();
+        trimHistory();
         updateUndo();
+    }
+
+    /** История не больше ~40 МБ цветов: у больших моделей каждый шаг держит свою копию — старые шаги уходят. */
+    private void trimHistory() {
+        java.util.Set<int[]> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Item it : items) for (MeshIO.Mesh m : it.parts) if (m.tc != null) seen.add(m.tc);
+        long bytes = 0;
+        for (int i = undoStack.size() - 1; i >= 0; i--) {
+            for (Object[] o : undoStack.get(i).st) for (int[] a : (int[][]) o[7]) if (a != null && seen.add(a)) bytes += a.length * 4L;
+            if (bytes > 40L << 20 && i < undoStack.size() - 3) {
+                for (int k = 0; k <= i; k++) undoStack.remove(0);
+                break;
+            }
+        }
     }
 
     /** Вернуть последнее сохранённое (действие не удалось). */
@@ -887,6 +908,7 @@ public class SliceActivity extends Activity {
         for (MeshIO.Mesh m : it.parts) if (m.tc != null) any = true;
         if (!any) { toast("Деталь одного цвета — доводить нечего. Покрасьте по фото, в редакторе или выберите «🎨 Варианты»"); return; }
         refining = true;
+        final int level = Math.min(3, it.refineLevel + 1);
         pushHistory();
         for (MeshIO.Mesh m : it.parts) if (m.tc != null) m.tc = m.tc.clone();   // история держит старые цвета
         info.setText("Довожу покраску…");
@@ -894,7 +916,7 @@ public class SliceActivity extends Activity {
             int n;
             ColorPlan np;
             try {
-                n = Painter.refine(it.parts);
+                n = Painter.refine(it.parts, level);
                 np = ColorPlan.build(it.parts);
             } catch (Throwable e) {
                 ui.post(() -> {
@@ -913,7 +935,12 @@ public class SliceActivity extends Activity {
                 if (n == 0) dropHistory();
                 int all = 0;
                 for (MeshIO.Mesh m : it.parts) all += m.tris();
-                info.setText(n == 0 ? "Доводить нечего — пятен и рваных краёв не нашёл" : String.format(Locale.ROOT, "Доведено: перекрашено %.1f%% поверхности (%d треуг.). ↶ — вернуть", n * 100.0 / Math.max(1, all), n));
+                it.refineLevel = level;
+                String msg = n == 0 ? (level >= 3 ? "Уже очищено по максимуму. Дальше — «🎨 Варианты» или редактор ✏️" : "На этой ступени менять нечего — нажмите ещё раз, будет сильнее")
+                        : String.format(Locale.ROOT, "Доведено (ступень %d из 3): перекрашено %.1f%% поверхности. %s ↶ — вернуть", level, n * 100.0 / Math.max(1, all),
+                        level < 3 ? "Ещё нажатие — сильнее." : "");
+                info.setText(msg);
+                toast(msg);
                 changed();
             });
         });
@@ -1499,6 +1526,7 @@ public class SliceActivity extends Activity {
     }
 
     private void runSlice(File engine) {
+        pendingKey = sceneKey();
         final List<SliceJob.Part> parts = new ArrayList<>();
         final List<Item> snapshot = new ArrayList<>();
         for (Item it : items) snapshot.add(it.copy());
@@ -1599,17 +1627,33 @@ public class SliceActivity extends Activity {
             while ((l = br.readLine()) != null) if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) changes++;
         } catch (Exception ignored) { }
         if (changes > 0) s.append(String.format(Locale.ROOT, "\nСмен сопла: %d.", changes));
-        lastFile = f; lastName = name; lastSummary = s.toString(); lastStamp = stamp;
+        lastFile = f; lastName = name; lastSummary = s.toString(); lastKey = pendingKey;
         showPreview(f, name, lastSummary);
     }
 
+    final java.util.concurrent.ExecutorService prevPool = java.util.concurrent.Executors.newSingleThreadExecutor();
     File lastFile;
     String lastName, lastSummary;
-    int stamp, lastStamp = -1;                        // stamp растёт при каждом изменении стола
+    String lastKey = "", pendingKey = "";
+
+    /** Что влияет на нарезку: детали, их место, цвета, сопла, полости, настройки. Совпало — готовый файл ещё верен. */
+    String sceneKey() {
+        StringBuilder b = new StringBuilder();
+        b.append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral)
+                .append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
+        for (Item it : items) {
+            b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
+                    .append(Arrays.toString(it.pre)).append(it.cavKeyNow());
+            for (MeshIO.Mesh m : it.parts) b.append('t').append(System.identityHashCode(m.tc));
+            for (ColorPlan.Group g : it.plan.groups) b.append('e').append(g.ext);
+            b.append(';');
+        }
+        return b.toString();
+    }
 
     /** «👁»: последний результат, если стол с тех пор не меняли; иначе — нарезать заново. */
     private void previewLast() {
-        if (lastFile != null && lastFile.exists() && lastStamp == stamp) showPreview(lastFile, lastName, lastSummary);
+        if (lastFile != null && lastFile.exists() && lastKey.equals(sceneKey())) showPreview(lastFile, lastName, lastSummary);
         else if (items.isEmpty()) toast("Сначала добавьте модель");
         else { toast("Нарезаю — и сразу покажу, как выйдет"); slice(); }
     }
@@ -1623,7 +1667,7 @@ public class SliceActivity extends Activity {
         l.setPadding(px(14), px(14), px(14), px(14));
         TextView t = text("Как будет напечатано", 20, T.fg, true);
         l.addView(t);
-        TextView sub = text("Цвета — пластик, который сейчас в соплах. Поверните пальцем.", 12.5f, T.dim, false);
+        TextView sub = text("Поверните пальцем.", 12.5f, T.dim, false);
         l.addView(sub);
         if (summary != null) { TextView sm = text(summary, 13, T.fg, false); sm.setPadding(0, px(6), 0, 0); l.addView(sm); }
         android.widget.ImageView iv = new android.widget.ImageView(this);
@@ -1632,16 +1676,35 @@ public class SliceActivity extends Activity {
         ip.setMargins(0, px(8), 0, px(8));
         l.addView(iv, ip);
         LinearLayout legend = new LinearLayout(this);
-        int[] cols = new int[4];
-        for (int e = 0; e < 4; e++) cols[e] = color(opt.colors[e], 0xFF808080);
-        for (int e = 0; e < 4; e++) {
-            TextView c = text("  " + (e + 1) + " " + opt.mats[e] + "  ", 12.5f, T.fg, false);
-            GradientDrawable sw = shape(cols[e], 6);
-            sw.setSize(px(14), px(14));
-            c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
-            legend.addView(c);
-        }
-        l.addView(legend);
+        int[] slotCols = new int[4], modelCols = new int[4];
+        for (int e = 0; e < 4; e++) slotCols[e] = color(opt.colors[e], 0xFF808080);
+        double[] best = new double[4];                                   // цвет модели на каждом сопле — по большему расходу
+        boolean anyModel = false;
+        for (Item it : items) for (ColorPlan.Group g : it.plan.groups)
+            if (g.rgb != 0 && g.amount + 1e-9 > best[g.ext]) { best[g.ext] = g.amount + 1e-9; modelCols[g.ext] = g.rgb | 0xFF000000; anyModel = true; }
+        for (int e = 0; e < 4; e++) if (modelCols[e] == 0) modelCols[e] = slotCols[e];
+        final int[] cols = (anyModel ? modelCols : slotCols).clone();
+        Runnable[] fillLegend = new Runnable[1];
+        fillLegend[0] = () -> {
+            legend.removeAllViews();
+            for (int e = 0; e < 4; e++) {
+                TextView c = text("  " + (e + 1) + " " + opt.mats[e] + "  ", 12.5f, T.fg, false);
+                GradientDrawable sw = shape(cols[e], 6);
+                sw.setSize(px(14), px(14));
+                c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
+                legend.addView(c);
+            }
+        };
+        fillLegend[0].run();
+        HorizontalScrollView lh = new HorizontalScrollView(this);
+        lh.addView(legend);
+        l.addView(lh);
+        Runnable[] redraw = new Runnable[1];
+        if (anyModel) l.addView(chips2(new String[]{"цвета модели", "пластик в соплах"}, 0, i -> {
+            System.arraycopy(i == 0 ? modelCols : slotCols, 0, cols, 0, 4);
+            fillLegend[0].run();
+            if (redraw[0] != null) redraw[0].run();
+        }));
         l.addView(row(btn("Изменить", T.btn, v -> dlg.dismiss()), btn("▶ Печатать…", T.accent, v -> {
             dlg.dismiss();
             setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
@@ -1652,6 +1715,7 @@ public class SliceActivity extends Activity {
         final double[] view = {bed.az, Math.max(12, bed.top ? 20 : bed.el)};
         final PrintPreview[] pv = {null};
         final boolean[] busy = {false}, again = {false};
+        final int[][] pxBuf = {null};
         final int[] bgc = {T.bg};
         Runnable[] draw = new Runnable[1];
         draw[0] = () -> {
@@ -1661,21 +1725,29 @@ public class SliceActivity extends Activity {
             final double az = view[0], el = view[1];
             int W = Math.max(200, iv.getWidth() / 2 * 2), H = Math.max(200, iv.getHeight() / 2 * 2);
             final int w = Math.min(900, W), h = Math.min(900 * H / Math.max(1, W), H);
-            work.execute(() -> {
-                int[] px = pv[0].render(new int[w * h], w, h, az, el, cols, bgc[0]);
-                android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            prevPool.execute(() -> {
+                android.graphics.Bitmap b = null;
+                try {
+                    if (pxBuf[0] == null || pxBuf[0].length != w * h) pxBuf[0] = new int[w * h];
+                    int[] px = pv[0].render(pxBuf[0], w, h, az, el, cols, bgc[0]);
+                    b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                } catch (Throwable ignored) { }
+                final android.graphics.Bitmap fb = b;
                 ui.post(() -> {
-                    iv.setImageBitmap(b);
+                    if (fb != null && dlg.isShowing()) iv.setImageBitmap(fb);
                     busy[0] = false;
-                    if (again[0]) { again[0] = false; draw[0].run(); }
+                    if (again[0] && dlg.isShowing()) { again[0] = false; draw[0].run(); }
                 });
             });
         };
+        redraw[0] = draw[0];
         sub.setText("Читаю файл…");
-        work.execute(() -> {
+        prevPool.execute(() -> {                                   // своя очередь: не ждёт другие фоновые задачи
             try {
-                PrintPreview p = PrintPreview.load(f, 350000);
-                ui.post(() -> { pv[0] = p; sub.setText("Цвета — пластик, который сейчас в соплах. Поверните пальцем."); iv.post(draw[0]); });
+                PrintPreview p = PrintPreview.load(f, 160000);
+                ui.post(() -> { pv[0] = p; sub.setText("Поверните пальцем."); iv.post(draw[0]); });
+            } catch (OutOfMemoryError e) {
+                ui.post(() -> sub.setText("Файл слишком большой для показа на телефоне — но печатать его можно"));
             } catch (Throwable e) { ui.post(() -> sub.setText("Не получилось прочитать: " + e.getMessage())); }
         });
         final float[] last = new float[2];
@@ -1947,7 +2019,9 @@ public class SliceActivity extends Activity {
         MeshIO.FloatList lassoPts = new MeshIO.FloatList();
         float lastBx, lastBy;
 
-        int viewVer;
+        int viewVer, strokeN;
+        Snap strokeBefore;
+        int[][] savedTc;
 
         /** Проекция с замороженными параметрами вида — можно считать в фоне, пока вид снова не изменят. */
         PaintEditor.Projector snapProjector() {
@@ -1979,17 +2053,24 @@ public class SliceActivity extends Activity {
                     getParent().requestDisallowInterceptTouchEvent(true);
                     twoEdit = false;
                     if (viewDirty) { editor.view(snapProjector(), getWidth(), getHeight()); viewDirty = false; viewVer++; }
-                    pushHistory();
+                    strokeBefore = snap();                                              // шаг истории — только если мазок что-то изменил
+                    savedTc = new int[editItem.parts.size()][];
+                    for (int p = 0; p < savedTc.length; p++) savedTc[p] = editItem.parts.get(p).tc;
                     editor.begin();
                     stroke = false;
+                    strokeN = 0;
                     lastBx = e.getX(); lastBy = e.getY();
-                    if (editTool == 0) { ensureColor(); editor.brush(e.getX(), e.getY(), (float) (brushMm * s), editColor); stroke = true; editItem.recolorPreview(); invalidate(); }
+                    if (editTool == 0) { ensureColor(); strokeN += editor.brush(e.getX(), e.getY(), (float) (brushMm * s), editColor); stroke = true; editItem.recolorPreview(); invalidate(); }
                     if (editTool == 2) { lasso.reset(); lasso.moveTo(e.getX(), e.getY()); lassoPts = new MeshIO.FloatList(); lassoPts.add(e.getX()); lassoPts.add(e.getY()); }
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
                     if (e.getPointerCount() == 2) {
                         twoEdit = true;
-                        if (!undoStack.isEmpty()) { restore(undoStack.remove(undoStack.size() - 1)); updateUndo(); }   // это жест вида, не мазок
+                        if (savedTc != null) {                                           // это жест вида, не мазок: вернуть цвета
+                            for (int p = 0; p < savedTc.length && p < editItem.parts.size(); p++) editItem.parts.get(p).tc = savedTc[p];
+                            editItem.recolorPreview();
+                        }
+                        strokeBefore = null;
                         stroke = false;
                         lasso.reset();
                         dStart = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
@@ -2011,7 +2092,7 @@ public class SliceActivity extends Activity {
                     if (editTool == 0) {                                            // кисть: штрих без пропусков
                         float x = e.getX(), y = e.getY(), r = (float) (brushMm * s);
                         int steps = (int) Math.max(1, Math.hypot(x - lastBx, y - lastBy) / Math.max(2, r * 0.5));
-                        for (int i = 1; i <= steps; i++) editor.brush(lastBx + (x - lastBx) * i / steps, lastBy + (y - lastBy) * i / steps, r, editColor);
+                        for (int i = 1; i <= steps; i++) strokeN += editor.brush(lastBx + (x - lastBx) * i / steps, lastBy + (y - lastBy) * i / steps, r, editColor);
                         lastBx = x; lastBy = y;
                         editItem.recolorPreview();
                         invalidate();
@@ -2023,9 +2104,11 @@ public class SliceActivity extends Activity {
                         int n = 0;
                         if (editTool == 1) { ensureColor(); n = editor.wand(e.getX(), e.getY(), editColor, wandRelief); }
                         else if (editTool == 2) { ensureColor(); lasso.close(); n = editor.lasso(lassoPts.toArray(), editColor); }
-                        else n = editor.lastChanged;
-                        if (n == 0) dropHistory();                                    // ничего не поменялось — шаг истории не нужен
-                        else {
+                        else n = strokeN;
+                        if (n == 0) {                                                 // ничего не поменялось — цвета прежние, шаг не нужен
+                            if (savedTc != null) for (int p = 0; p < savedTc.length && p < editItem.parts.size(); p++) editItem.parts.get(p).tc = savedTc[p];
+                        } else {
+                            if (strokeBefore != null) pushSnap(strokeBefore);
                             boolean known = false;                                    // новый цвет — пересобрать цвета детали
                             for (ColorPlan.Group g : editItem.plan.groups) if (g.rgb == editColor) known = true;
                             if (!known) editItem.plan = ColorPlan.build(editItem.parts);

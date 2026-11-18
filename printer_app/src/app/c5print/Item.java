@@ -26,6 +26,8 @@ public final class Item {
     boolean[] hide;                              // треугольники показа над полостью (крышка) — не рисовать
     String cavKey = "";                          // для чего посчитан показ полости
     boolean cavBusy;
+    int refineLevel;                             // сколько раз доводили (0…3): следующее «Довести» — сильнее
+    int[][] rawTc;                               // цвета, как пришли из файла (до фильтра при загрузке)
 
     Item copy() {
         Item c = new Item();
@@ -33,7 +35,7 @@ public final class Item {
         c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
         c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
-        c.photo = photo;
+        c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc;
         return c;
     }
 

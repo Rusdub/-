@@ -15,7 +15,8 @@ public final class PaintEditor {
     final Item it;
     final Topo[] topo;
     float[][] sx, sy, dep;
-    boolean[][] vis;
+    boolean[][] vis, face;
+    float[][] wvBuf;
     int gw, gh, cell = 6;
     int[] gridStart, gridItems;                      // треугольники по ячейкам экрана: {часть << 24 | номер}
     public int lastChanged;
@@ -43,18 +44,18 @@ public final class PaintEditor {
     public synchronized void view(Projector pr, int w, int h) {
         double[] mt = it.matrix();
         int np = it.parts.size();
-        sx = new float[np][]; sy = new float[np][]; dep = new float[np][]; vis = new boolean[np][];
+        if (sx == null || sx.length != np) { sx = new float[np][]; sy = new float[np][]; dep = new float[np][]; vis = new boolean[np][]; face = new boolean[np][]; wvBuf = new float[np][]; }
         gw = w / cell + 1; gh = h / cell + 1;
         float[] zbuf = new float[gw * gh];
         java.util.Arrays.fill(zbuf, -Float.MAX_VALUE);
         float[] o = new float[3], o2 = new float[3];
         int total = 0;
-        boolean[][] face = new boolean[np][];
         for (int p = 0; p < np; p++) {
             MeshIO.Mesh m = it.parts.get(p);
             int nt = m.tris();
-            sx[p] = new float[nt]; sy[p] = new float[nt]; dep[p] = new float[nt]; face[p] = new boolean[nt];
-            float[] wv = new float[m.v.length];                       // вершины на столе — один раз, без мусора на каждый треугольник
+            if (sx[p] == null || sx[p].length != nt) { sx[p] = new float[nt]; sy[p] = new float[nt]; dep[p] = new float[nt]; face[p] = new boolean[nt]; vis[p] = new boolean[nt]; }
+            if (wvBuf[p] == null || wvBuf[p].length != m.v.length) wvBuf[p] = new float[m.v.length];
+            float[] wv = wvBuf[p];                                    // вершины на столе — массивы переиспользуются между видами
             for (int i = 0; i < m.v.length; i += 3) {
                 double X = m.v[i], Y = m.v[i + 1], Z = m.v[i + 2];
                 wv[i] = (float) (mt[0] * X + mt[1] * Y + mt[2] * Z + mt[3]);
@@ -68,6 +69,7 @@ public final class PaintEditor {
                 double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 pr.project(x, y, z, o);
                 sx[p][t] = o[0]; sy[p][t] = o[1]; dep[p][t] = o[2];
+                face[p][t] = false;
                 if (nl > 0) { pr.project(x + nx / nl, y + ny / nl, z + nz / nl, o2); face[p][t] = o2[2] > o[2]; }
                 if (face[p][t]) {
                     int gx = (int) (o[0] / cell), gy = (int) (o[1] / cell);
@@ -78,7 +80,7 @@ public final class PaintEditor {
         }
         int[] count = new int[gw * gh + 1];
         for (int p = 0; p < np; p++) {
-            vis[p] = new boolean[sx[p].length];
+            java.util.Arrays.fill(vis[p], false);
             for (int t = 0; t < sx[p].length; t++) {
                 int gx = (int) (sx[p][t] / cell), gy = (int) (sy[p][t] / cell);
                 if (!face[p][t] || gx < 0 || gy < 0 || gx >= gw || gy >= gh) continue;
