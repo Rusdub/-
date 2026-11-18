@@ -35,6 +35,7 @@ public final class MeshIO {
         public int[] t;            // по 3 индекса вершин на треугольник
         public int[] tc;           // цвет каждого треугольника (0xAARRGGBB) из 3MF или null — тогда вся часть цвета color
         public int color;          // цвет части из файла, 0 — не задан
+        public java.util.Map<Integer, Integer> extOf;   // цвет → номер пластика (сопла) из файла (3MF Flash Studio/Orca/Bambu)
 
         public int tris() { return t.length / 3; }
 
@@ -48,7 +49,7 @@ public final class MeshIO {
         /** m — матрица 3×4 по строкам: x' = m0 x + m1 y + m2 z + m3 и т.д. */
         public Mesh transformed(double[] m) {
             Mesh o = new Mesh();
-            o.name = name; o.t = t; o.tc = tc; o.color = color; o.group = group; o.v = new float[v.length];
+            o.name = name; o.t = t; o.tc = tc; o.color = color; o.group = group; o.extOf = extOf; o.v = new float[v.length];
             for (int i = 0; i < v.length; i += 3) {
                 double x = v[i], y = v[i + 1], z = v[i + 2];
                 o.v[i] = (float) (m[0] * x + m[1] * y + m[2] * z + m[3]);
@@ -299,6 +300,12 @@ public final class MeshIO {
                 g++;
             }
             if (out.isEmpty()) throw new IOException("в 3MF нет деталей");
+            if (!fil.isEmpty() || !extOf.isEmpty()) {                 // проект Flash Studio/Orca/Bambu: цвет пластика ↔ его номер (сопло)
+                java.util.Map<Integer, Integer> map = new java.util.HashMap<>();
+                int n = Math.max(fil.size(), 4);
+                for (int i = n - 1; i >= 0; i--) map.put(filCol[i], i + 1);   // при одинаковых цветах — меньший номер
+                for (Mesh m : out) m.extOf = map;
+            }
             return out;
         }
     }

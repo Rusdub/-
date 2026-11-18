@@ -13,7 +13,6 @@ public final class PaintEditor {
     public interface Projector { void project(double x, double y, double z, float[] out); }
 
     final Item it;
-    final List<int[][]> undo = new ArrayList<>();
     final Topo[] topo;
     float[][] sx, sy, dep;
     boolean[][] vis;
@@ -41,7 +40,7 @@ public final class PaintEditor {
     Topo topo(int p) { if (topo[p] == null) topo[p] = new Topo(it.parts.get(p), 35); return topo[p]; }
 
     /** Пересчитать экранные места и видимость треугольников для текущего вида. */
-    public void view(Projector pr, int w, int h) {
+    public synchronized void view(Projector pr, int w, int h) {
         double[] mt = it.matrix();
         int np = it.parts.size();
         sx = new float[np][]; sy = new float[np][]; dep = new float[np][]; vis = new boolean[np][];
@@ -55,19 +54,17 @@ public final class PaintEditor {
             MeshIO.Mesh m = it.parts.get(p);
             int nt = m.tris();
             sx[p] = new float[nt]; sy[p] = new float[nt]; dep[p] = new float[nt]; face[p] = new boolean[nt];
+            float[] wv = new float[m.v.length];                       // вершины на столе — один раз, без мусора на каждый треугольник
+            for (int i = 0; i < m.v.length; i += 3) {
+                double X = m.v[i], Y = m.v[i + 1], Z = m.v[i + 2];
+                wv[i] = (float) (mt[0] * X + mt[1] * Y + mt[2] * Z + mt[3]);
+                wv[i + 1] = (float) (mt[4] * X + mt[5] * Y + mt[6] * Z + mt[7]);
+                wv[i + 2] = (float) (mt[8] * X + mt[9] * Y + mt[10] * Z + mt[11]);
+            }
             for (int t = 0; t < nt; t++) {
-                double x = 0, y = 0, z = 0;
-                double[] w3 = new double[9];
-                for (int q = 0; q < 3; q++) {
-                    int a = m.t[t * 3 + q] * 3;
-                    double X = m.v[a], Y = m.v[a + 1], Z = m.v[a + 2];
-                    w3[q * 3] = mt[0] * X + mt[1] * Y + mt[2] * Z + mt[3];
-                    w3[q * 3 + 1] = mt[4] * X + mt[5] * Y + mt[6] * Z + mt[7];
-                    w3[q * 3 + 2] = mt[8] * X + mt[9] * Y + mt[10] * Z + mt[11];
-                    x += w3[q * 3]; y += w3[q * 3 + 1]; z += w3[q * 3 + 2];
-                }
-                x /= 3; y /= 3; z /= 3;
-                double ux = w3[3] - w3[0], uy = w3[4] - w3[1], uz = w3[5] - w3[2], vx = w3[6] - w3[0], vy = w3[7] - w3[1], vz = w3[8] - w3[2];
+                int a = m.t[t * 3] * 3, b = m.t[t * 3 + 1] * 3, c = m.t[t * 3 + 2] * 3;
+                double x = (wv[a] + wv[b] + wv[c]) / 3, y = (wv[a + 1] + wv[b + 1] + wv[c + 1]) / 3, z = (wv[a + 2] + wv[b + 2] + wv[c + 2]) / 3;
+                double ux = wv[b] - wv[a], uy = wv[b + 1] - wv[a + 1], uz = wv[b + 2] - wv[a + 2], vx = wv[c] - wv[a], vy = wv[c + 1] - wv[a + 1], vz = wv[c + 2] - wv[a + 2];
                 double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 pr.project(x, y, z, o);
                 sx[p][t] = o[0]; sy[p][t] = o[1]; dep[p][t] = o[2];
@@ -105,21 +102,11 @@ public final class PaintEditor {
     }
 
     /** Перед действием: запомнить для «Отменить». */
-    public void begin() {
-        int[][] snap = new int[it.parts.size()][];
-        for (int p = 0; p < snap.length; p++) snap[p] = it.parts.get(p).tc.clone();
-        undo.add(snap);
-        if (undo.size() > 15) undo.remove(0);
+    /** Перед действием: старые массивы цветов остаются как были (их держит история), правим копию. */
+    public synchronized void begin() {
+        for (MeshIO.Mesh m : it.parts) if (m.tc != null) m.tc = m.tc.clone();
     }
 
-    public boolean undo() {
-        if (undo.isEmpty()) return false;
-        int[][] snap = undo.remove(undo.size() - 1);
-        for (int p = 0; p < snap.length; p++) it.parts.get(p).tc = snap[p];
-        return true;
-    }
-
-    public boolean canUndo() { return !undo.isEmpty(); }
 
     /** Видимые треугольники в круге радиуса r пикселей. */
     void around(float x, float y, float r, java.util.function.IntConsumer pt) {
@@ -135,7 +122,7 @@ public final class PaintEditor {
         }
     }
 
-    public int brush(float x, float y, float r, int color) {
+    public synchronized int brush(float x, float y, float r, int color) {
         int[] n = {0};
         around(x, y, r, v -> { MeshIO.Mesh m = it.parts.get(v >>> 24); int t = v & 0xFFFFFF; if (m.tc[t] != color) { m.tc[t] = color; n[0]++; } });
         lastChanged = n[0];
@@ -152,7 +139,7 @@ public final class PaintEditor {
     }
 
     /** Волшебная палочка: от треугольника под пальцем — вся связная область того же цвета или весь элемент рельефа. */
-    public int wand(float x, float y, int color, boolean byRelief) {
+    public synchronized int wand(float x, float y, int color, boolean byRelief) {
         int v = pick(x, y);
         if (v < 0) return 0;
         int p = v >>> 24, t0 = v & 0xFFFFFF;
@@ -174,7 +161,7 @@ public final class PaintEditor {
     }
 
     /** Контур: видимые треугольники внутри многоугольника (x0,y0,x1,y1,…). */
-    public int lasso(float[] poly, int color) {
+    public synchronized int lasso(float[] poly, int color) {
         if (poly.length < 6) return 0;
         float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
         for (int i = 0; i < poly.length; i += 2) { x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]); }

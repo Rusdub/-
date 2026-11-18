@@ -27,9 +27,11 @@ public class EditTest {
     ed.begin();
     int nl = ed.lasso(new float[]{300, 100, 500, 100, 500, 200, 300, 200}, BROWN);
     check(nl > 100, "контур перекрасил область: " + nl);
-    check(ed.undo() && ed.undo(), "отмена двух действий");
-    int green = 0; for (int c : m.tc) if (c == 0xFF00AA00) green++;
-    check(green == 0, "после отмены кисти зелёного нет");
+    // копия при правке: снимок до кисти остаётся прежним (на нём держится история ↶ ↷)
+    int[] beforeBrush = m.tc;
+    ed.begin(); ed.brush(400, 300, 30, 0xFF0000EE);
+    int greenOld = 0; for (int c : beforeBrush) if (c == 0xFF0000EE) greenOld++;
+    check(beforeBrush != m.tc && greenOld == 0, "старый снимок цветов не тронут — отмена вернёт его");
     it.plan = ColorPlan.build(it.parts); it.recolorPreview();
     check(it.plan.groups.size() >= 2, "показ обновлён без пересчёта сетки, цветов: " + it.plan.groups.size());
     System.out.println(fails == 0 ? "ВСЁ ХОРОШО" : "ОШИБОК: " + fails);

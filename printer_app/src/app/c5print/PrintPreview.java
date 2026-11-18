@@ -92,7 +92,7 @@ public final class PrintPreview {
         double ox = w / 2.0, oy = h / 2.0 + (zMax * ce) * sc / 2;
         // свет — сверху слева от зрителя; толщина линии на экране — с ширину линии печати
         double lx = -0.45, ly = 0.65, lz = 0.62;
-        int thick = Math.max(1, (int) Math.round(0.45 * sc));
+        int thick = Math.max(2, (int) Math.ceil(0.5 * sc));
         for (int i = 0; i < n; i++) {
             int o = i * 5;
             double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4];
@@ -115,11 +115,15 @@ public final class PrintPreview {
                 double f = k / (double) steps;
                 int X = (int) Math.round(sxa + (sxb - sxa) * f), Y = (int) Math.round(sya + (syb - sya) * f);
                 float D = (float) (da + (db - da) * f);
-                for (int ty = 0; ty < thick; ty++) {
+                for (int ty = 0; ty < thick; ty++) {                              // квадратик шириной в линию — без щелей между линиями
                     int yy = Y + ty - thick / 2;
-                    if (X < 0 || X >= w || yy < 0 || yy >= h) continue;
-                    int q = yy * w + X;
-                    if (D > zb[q]) { zb[q] = D; px[q] = col; }
+                    if (yy < 0 || yy >= h) continue;
+                    for (int tx = 0; tx < thick; tx++) {
+                        int xx = X + tx - thick / 2;
+                        if (xx < 0 || xx >= w) continue;
+                        int q = yy * w + xx;
+                        if (D > zb[q]) { zb[q] = D; px[q] = col; }
+                    }
                 }
             }
         }

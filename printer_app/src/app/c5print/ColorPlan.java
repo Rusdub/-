@@ -65,7 +65,27 @@ public final class ColorPlan {
                 continue;
             }
             Map<Integer, Double> ar = new HashMap<>();
-            for (int i = 0; i < m.t.length; i += 3) ar.merge(m.tc[i / 3] == 0 ? NONE : m.tc[i / 3], area(m.v, m.t, i), Double::sum);
+            {                                                       // без упаковки чисел на каждый треугольник: цветов мало
+                int[] keys = new int[16];
+                double[] sums = new double[16];
+                int nk = 0, lastK = -1, lastC = 0;
+                for (int i = 0; i < m.t.length; i += 3) {
+                    int c = m.tc[i / 3] == 0 ? NONE : m.tc[i / 3];
+                    int k;
+                    if (lastK >= 0 && c == lastC) k = lastK;
+                    else {
+                        k = -1;
+                        for (int q = 0; q < nk; q++) if (keys[q] == c) { k = q; break; }
+                        if (k < 0) {
+                            if (nk == keys.length) { keys = java.util.Arrays.copyOf(keys, nk * 2); sums = java.util.Arrays.copyOf(sums, nk * 2); }
+                            keys[nk] = c; k = nk++;
+                        }
+                        lastK = k; lastC = c;
+                    }
+                    sums[k] += area(m.v, m.t, i);
+                }
+                for (int q = 0; q < nk; q++) ar.put(keys[q], sums[q]);
+            }
             int main = 0;
             double best = -1;
             for (Map.Entry<Integer, Double> e : ar.entrySet()) if (e.getValue() > best) { best = e.getValue(); main = e.getKey(); }
@@ -136,8 +156,11 @@ public final class ColorPlan {
             if (m.tc == null) { p.partGroup[pi] = order[toGroup.get(partKey[pi])]; continue; }
             int[] tg = new int[m.tc.length];
             double[] ga = new double[p.groups.size()];
+            int lastC = 0, lastG = -1;
             for (int i = 0; i < tg.length; i++) {
-                tg[i] = order[toGroup.get(m.tc[i] == 0 ? NONE : m.tc[i])];
+                int c = m.tc[i] == 0 ? NONE : m.tc[i];
+                if (lastG < 0 || c != lastC) { lastG = order[toGroup.get(c)]; lastC = c; }
+                tg[i] = lastG;
                 ga[tg[i]] += area(m.v, m.t, i * 3);
             }
             int main = 0;

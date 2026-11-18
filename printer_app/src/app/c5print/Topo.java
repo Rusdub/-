@@ -80,6 +80,42 @@ public final class Topo {
         return out;
     }
 
+    /**
+     * Части поверхности по «мягким» изломам: треугольник с ребром круче deg — стенка, через неё заливка не идёт
+     * (так закрываются щели в плавных краях рельефа). Стенки достаются той части, которая к ним пришла первой.
+     */
+    public int[] segmentsSoft(double deg) {
+        double cos = Math.cos(Math.toRadians(deg));
+        boolean[] wall = new boolean[nt];
+        for (int t = 0; t < nt; t++) for (int e = 0; e < 3; e++) {
+            int u = nb[t * 3 + e];
+            if (u < 0) { wall[t] = true; continue; }
+            double d = n[t * 3] * n[u * 3] + n[t * 3 + 1] * n[u * 3 + 1] + n[t * 3 + 2] * n[u * 3 + 2];
+            if (d < cos) wall[t] = true;
+        }
+        int[] seg = new int[nt];
+        Arrays.fill(seg, -1);
+        int[] stack = new int[nt];
+        int id = 0;
+        for (int s = 0; s < nt; s++) {
+            if (seg[s] >= 0 || wall[s]) continue;
+            int sp = 0;
+            stack[sp++] = s;
+            seg[s] = id;
+            while (sp > 0) {
+                int t = stack[--sp];
+                if (wall[t]) continue;
+                for (int e = 0; e < 3; e++) {
+                    int u = nb[t * 3 + e];
+                    if (u >= 0 && seg[u] < 0) { seg[u] = id; stack[sp++] = u; }
+                }
+            }
+            id++;
+        }
+        for (int t = 0; t < nt; t++) if (seg[t] < 0) seg[t] = id++;
+        return seg;
+    }
+
     /** Части поверхности, разделённые изломами (край рельефа): номер части для каждого треугольника. */
     public int[] segments() {
         int[] seg = new int[nt];

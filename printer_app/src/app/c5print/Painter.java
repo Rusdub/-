@@ -289,7 +289,7 @@ public final class Painter {
             for (double a : tp.area) total += a;
             // 1) сглаживание вдоль поверхности, слабое через изломы
             double[] sc = new double[k];
-            for (int it = 0; it < 4; it++) {
+            for (int it = 0; it < 6; it++) {
                 int[] nl = tl.clone();
                 for (int t = 0; t < nt; t++) {
                     Arrays.fill(sc, 0);
@@ -302,7 +302,7 @@ public final class Painter {
                 tl = nl;
             }
             // 2) части рельефа между изломами — одним цветом, если он там явно преобладает
-            int[] seg = tp.segments();
+            int[] seg = tp.segmentsSoft(12);                      // элементы рельефа (рог, завиток, лента) по мягким изломам
             int ns = 0;
             for (int s : seg) ns = Math.max(ns, s + 1);
             double[] segArea = new double[ns];
@@ -310,10 +310,10 @@ public final class Painter {
             for (int t = 0; t < nt; t++) { segArea[seg[t]] += tp.area[t]; segCol[seg[t]][tl[t]] += tp.area[t]; }
             for (int t = 0; t < nt; t++) {
                 int s = seg[t];
-                if (segArea[s] > total * 0.2 || segArea[s] < 1) continue;          // большие части (фон) не трогаем
+                if (segArea[s] > total * 0.3 || segArea[s] < 1) continue;          // большие части (фон) не трогаем
                 int best = 0;
                 for (int c = 1; c < k; c++) if (segCol[s][c] > segCol[s][best]) best = c;
-                if (segCol[s][best] >= segArea[s] * 0.6) tl[t] = best;
+                if (segCol[s][best] >= segArea[s] * 0.55) tl[t] = best;
             }
             // 2б) цвет рельефа, «перелезший» на фон за излом: узкая полоса того же цвета у края — в цвет фона
             int[] segMaj = new int[ns];
@@ -321,7 +321,7 @@ public final class Painter {
             boolean[] done = new boolean[nt];
             for (int t = 0; t < nt; t++) {
                 int s0 = seg[t];
-                if (done[t] || segArea[s0] <= total * 0.2 || tl[t] == segMaj[s0]) continue;
+                if (done[t] || segArea[s0] <= total * 0.3 || tl[t] == segMaj[s0]) continue;
                 final int[] tlf = tl;
                 final int c0 = tl[t];
                 java.util.List<Integer> reg = tp.flood(t, (x, y) -> seg[y] == s0 && tlf[y] == c0);
@@ -331,13 +331,13 @@ public final class Painter {
                     ra += tp.area[x];
                     for (int e = 0; e < 3; e++) {                        // соседняя часть рельефа того же цвета?
                         int u = tp.nb[x * 3 + e];
-                        if (u >= 0 && seg[u] != s0 && segArea[seg[u]] <= total * 0.2 && segMaj[seg[u]] == c0) touch = Math.max(touch, segArea[seg[u]]);
+                        if (u >= 0 && seg[u] != s0 && segArea[seg[u]] <= total * 0.3 && segMaj[seg[u]] == c0) touch = Math.max(touch, segArea[seg[u]]);
                     }
                 }
                 if (touch > 0 && ra < touch * 0.5) for (int x : reg) tl[x] = segMaj[s0];
             }
             // 3) мелкие пятна — к соседям
-            islands(m, tl, k, Math.max(minIsland, 8));
+            islands(m, tl, k, Math.max(Math.max(minIsland, 8), total * 0.0004));   // пятна — с учётом размера модели
             for (int t = 0; t < nt; t++) { if (tl[t] != before[t]) changed++; m.tc[t] = pal.get(tl[t]); }
         }
         return changed;
