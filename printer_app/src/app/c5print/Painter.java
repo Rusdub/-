@@ -353,6 +353,33 @@ public final class Painter {
         return changed;
     }
 
+    /** Доля поверхности в «крошках» — пятнах одного цвета меньше minArea мм² (такие не напечатать чисто). */
+    public static double speckleShare(List<MeshIO.Mesh> parts, double minArea) {
+        double small = 0, total = 0;
+        for (MeshIO.Mesh m : parts) {
+            if (m.tc == null) continue;
+            int nt = m.tris();
+            int[] wl = Topo.weld(m.v);
+            int[] nb = Topo.neighbors(m.t, wl, wl[wl.length - 1]);
+            boolean[] seen = new boolean[nt];
+            int[] stack = new int[nt];
+            java.util.List<Integer> mem = new java.util.ArrayList<>();
+            for (int s0 = 0; s0 < nt; s0++) {
+                if (seen[s0]) continue;
+                int sp = 0; double ar = 0;
+                stack[sp++] = s0; seen[s0] = true; mem.clear();
+                while (sp > 0) {
+                    int t = stack[--sp];
+                    double a = ColorPlan.area(m.v, m.t, t * 3);
+                    ar += a; total += a;
+                    for (int e = 0; e < 3; e++) { int u = nb[t * 3 + e]; if (u >= 0 && !seen[u] && m.tc[u] == m.tc[s0]) { seen[u] = true; stack[sp++] = u; } }
+                }
+                if (ar < minArea) small += ar;
+            }
+        }
+        return total == 0 ? 0 : small / total;
+    }
+
     /** Связные пятна одного цвета площадью меньше minArea — в самый частый цвет вокруг. */
     static void islands(MeshIO.Mesh m, int[] tl, int k, double minArea) {
         int nt = tl.length;

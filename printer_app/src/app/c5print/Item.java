@@ -28,7 +28,27 @@ public final class Item {
     boolean cavBusy;
     int refineLevel;                             // сколько раз доводили (0…3): следующее «Довести» — сильнее
     int[][] rawTc;                               // цвета, как пришли из файла (до фильтра при загрузке)
-    List<MeshIO.Mesh> rawParts;                  // части, как пришли из файла (цвета до фильтра) — чтобы пересобрать с другим числом цветов
+    List<MeshIO.Mesh> rawParts;
+    double speckle;                              // доля «крошек» после подготовки цветов
+
+    /** Площадь опоры на столе, мм² (треугольники дна у самого низа): маленькая — модель может оторваться. */
+    double baseArea() {
+        double a = 0;
+        for (MeshIO.Mesh m : parts) {
+            for (int i = 0; i < m.t.length; i += 3) {
+                double[] z = new double[3], x = new double[3], y = new double[3];
+                for (int q = 0; q < 3; q++) {
+                    int v = m.t[i + q] * 3;
+                    x[q] = pre[0] * m.v[v] + pre[1] * m.v[v + 1] + pre[2] * m.v[v + 2];
+                    y[q] = pre[4] * m.v[v] + pre[5] * m.v[v + 1] + pre[6] * m.v[v + 2];
+                    z[q] = pre[8] * m.v[v] + pre[9] * m.v[v + 1] + pre[10] * m.v[v + 2] + pre[11];
+                }
+                if (Math.max(z[0], Math.max(z[1], z[2])) - zmin > 0.3) continue;
+                a += Math.abs((x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])) / 2;
+            }
+        }
+        return a * scale * scale;
+    }                  // части, как пришли из файла (цвета до фильтра) — чтобы пересобрать с другим числом цветов
 
     Item copy() {
         Item c = new Item();
@@ -56,13 +76,17 @@ public final class Item {
         List<MeshIO.Mesh> np = new ArrayList<>();
         for (MeshIO.Mesh r : rawParts) np.add(shallow(r));
         Painter.quantize(np, k);
-        Painter.refine(np, 1);
+        // «максимально готово»: доводка сильнее, пока остаются крошки, которые не напечатать (меньше ~3 мм²)
+        int lv = 1;
+        Painter.refine(np, lv);
+        while (lv < 3 && Painter.speckleShare(np, 3.0) > 0.003) Painter.refine(np, ++lv);
+        speckle = Painter.speckleShare(np, 3.0);
         long tot = 0;
         for (MeshIO.Mesh m : np) tot += m.tris();
         long cap = Math.min(1_500_000L, Math.max(300_000L, tot * 3));
         for (MeshIO.Mesh m : np) Subdiv.refine(m, 2, (int) Math.max(m.tris(), cap * m.tris() / Math.max(1, tot)), 0.3, true);
         parts = np;
-        refineLevel = 1;
+        refineLevel = lv;
     }
 
     /** Матрица части на столе: сдвиг · поворот · масштаб · к центру · pre. */

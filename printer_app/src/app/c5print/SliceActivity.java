@@ -58,7 +58,7 @@ public class SliceActivity extends Activity {
     static final String RES_FILE = "slicedFile", RES_NAME = "slicedName", RES_RESUME = "slicedResume";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1, PAINT = 2;
+    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3;
     private double resumeZ = -1;                       // «супер-старт»: продолжить с этой высоты; детали не двигаются
     private int resumeLayer;
     private Item paintItem;
@@ -223,7 +223,7 @@ public class SliceActivity extends Activity {
         selPanel = new LinearLayout(this);
         selPanel.setOrientation(LinearLayout.VERTICAL);
         tl.addView(selPanel);
-        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("Разложить", T.btn, v -> arrange(true)));
+        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("📷 По фото", T.accent2, v -> pickPhoto3d()), btn("Разложить", T.btn, v -> arrange(true)));
         tl.addView(addRow);
         settingsLine = text("", 12, T.dim, false);
         settingsLine.setPadding(0, px(8), 0, px(4));
@@ -322,6 +322,7 @@ public class SliceActivity extends Activity {
     protected void onActivityResult(int rq, int rc, Intent data) {
         super.onActivityResult(rq, rc, data);
         if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
+        if (rq == PHOTO3D && rc == RESULT_OK && data != null && data.getData() != null) { photo3dDialog(data.getData()); return; }
         if (rq != ADD || rc != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         String name = "модель";
@@ -337,7 +338,161 @@ public class SliceActivity extends Activity {
         });
     }
 
-    private volatile Item askColors;                         // показать окно цветов после загрузки
+    private volatile Item askColors;
+    private volatile int forceK;                                   // сколько цветов сделать при следующей загрузке
+    private Object[] photoOpts;                                    // {высота мм, горшок, фото jpeg} для модели по фото
+
+    // ------------------------------------------------------------------ модель по фото (Meshy)
+    private void pickPhoto3d() {
+        String pending = prefs.getString("meshyTask", "");
+        if (!pending.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Модель по фото уже делается")
+                    .setMessage("Прошлая модель ещё не забрана. Продолжить её (кредиты не потратятся заново)?")
+                    .setPositiveButton("Продолжить", (d, w) -> runPhoto3d(null, prefs.getInt("meshyK", 4), prefs.getFloat("meshyH", 100), prefs.getBoolean("meshyPot", false),
+                            prefs.getBoolean("meshyCol", false), prefs.getString("meshyKey", ""), pending))
+                    .setNeutralButton("Новое фото", (d, w) -> { prefs.edit().remove("meshyTask").apply(); pickPhoto3d(); })
+                    .setNegativeButton("Отмена", null).show();
+            return;
+        }
+        Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pi.addCategory(Intent.CATEGORY_OPENABLE);
+        pi.setType("image/*");
+        startActivityForResult(pi, PHOTO3D);
+    }
+
+    /** Фото → уменьшенный JPEG (до 1024 px): быстрее отправка, Meshy больше и не нужно. */
+    private byte[] photoJpeg(Uri u) throws java.io.IOException {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(u)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+        int sz = 1;
+        while (Math.max(o.outWidth, o.outHeight) / sz > 2048) sz *= 2;
+        android.graphics.BitmapFactory.Options o2 = new android.graphics.BitmapFactory.Options();
+        o2.inSampleSize = sz;
+        android.graphics.Bitmap b;
+        try (InputStream in = getContentResolver().openInputStream(u)) { b = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
+        if (b == null) throw new java.io.IOException("картинка не читается");
+        double k = 1024.0 / Math.max(b.getWidth(), b.getHeight());
+        if (k < 1) b = android.graphics.Bitmap.createScaledBitmap(b, (int) (b.getWidth() * k), (int) (b.getHeight() * k), true);
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo);
+        return bo.toByteArray();
+    }
+
+    private void photo3dDialog(Uri u) {
+        byte[] jpeg;
+        try { jpeg = photoJpeg(u); } catch (Throwable e) { toast("Фото не открылось: " + e.getMessage()); return; }
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(6), px(20), 0);
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length));
+        iv.setAdjustViewBounds(true);
+        iv.setMaxHeight(px(170));
+        l.addView(iv, new LinearLayout.LayoutParams(-1, px(170)));
+        l.addView(head("Сколько цветов (сопел)"));
+        int loaded = 0;
+        for (boolean h : slotHas) if (h) loaded++;
+        int[] k = {Math.max(2, loaded == 0 ? 4 : loaded)};
+        l.addView(chips(new String[]{"2", "3", "4"}, k[0] - 2, i -> k[0] = i + 2));
+        EditText hgt = num(l, "Высота модели, мм", prefs.getFloat("meshyH", 100));
+        android.widget.CheckBox pot = new android.widget.CheckBox(this);
+        pot.setText("🪴 Это горшок — сразу сделать полость и дренаж");
+        pot.setTextColor(0xFF202124);
+        pot.setChecked(prefs.getBoolean("meshyPot", false));
+        l.addView(pot);
+        android.widget.CheckBox mc = new android.widget.CheckBox(this);
+        mc.setText("Раскраска Meshy «для многоцветной печати» (3MF, тратит доп. кредиты; иначе раскрашу сам)");
+        mc.setTextColor(0xFF202124);
+        mc.setChecked(prefs.getBoolean("meshyCol", false));
+        l.addView(mc);
+        l.addView(head("Ключ Meshy"));
+        EditText key = new EditText(this);
+        key.setHint("msy_…  (meshy.ai → API → ключ)");
+        key.setSingleLine(true);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setText(prefs.getString("meshyKey", ""));
+        l.addView(key);
+        TextView hint = text("Модель делает сайт Meshy (как в MakerWorld у Bambu): 1–3 минуты. Нужен ключ API — на meshy.ai в разделе API "
+                + "(платный план Meshy). Фото: предмет целиком, на ровном фоне, без обрезанных краёв. «Проба» — пример без ключа и кредитов.", 12, 0xFF5F6368, false);
+        hint.setPadding(0, px(6), 0, 0);
+        l.addView(hint);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("📷 Модель по фото").setView(sv)
+                .setPositiveButton("Создать", (d, w) -> {
+                    double h;
+                    try { h = Math.max(10, Math.min(250, val(hgt))); } catch (Exception e) { h = 100; }
+                    String kk = key.getText().toString().trim();
+                    if (kk.isEmpty()) { toast("Введите ключ Meshy или нажмите «Проба»"); return; }
+                    runPhoto3d(jpeg, k[0], h, pot.isChecked(), mc.isChecked(), kk, null);
+                })
+                .setNeutralButton("Проба", (d, w) -> runPhoto3d(jpeg, k[0], 100, pot.isChecked(), false, PhotoTo3D.TEST_KEY, null))
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    private void runPhoto3d(byte[] jpeg, int k, double height, boolean pot, boolean meshyColors, String key, String resumeId) {
+        boolean test = key.equals(PhotoTo3D.TEST_KEY);
+        if (!test) prefs.edit().putString("meshyKey", key).putInt("meshyK", k).putFloat("meshyH", (float) height).putBoolean("meshyPot", pot).putBoolean("meshyCol", meshyColors).apply();
+        if (jpeg != null) try { Scene.putFile(new File(getFilesDir(), "scene"), "photo3d.jpg", jpeg); } catch (Throwable ignored) { }
+        final byte[] photo = jpeg;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(22), px(14), px(22), px(4));
+        TextView stage = text("Отправляю фото…", 15, 0xFF202124, false);
+        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setMax(100);
+        TextView note = text("Можно свернуть приложение — модель не потеряется: при следующем «📷 По фото» продолжу.", 12.5f, 0xFF5F6368, false);
+        l.addView(stage);
+        l.addView(pb, new LinearLayout.LayoutParams(-1, -2));
+        l.addView(note);
+        PhotoTo3D api = new PhotoTo3D(key);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("📷 Модель по фото").setView(l).setCancelable(false)
+                .setNegativeButton("Скрыть", (d, w) -> api.cancelled = true).show();
+        File dir = inDir();
+        new Thread(() -> {
+            try {
+                String[] task = new String[1];
+                PhotoTo3D.Result r = api.run(photo == null ? new byte[0] : photo, 120000, k, meshyColors, dir, (st, p) -> ui.post(() -> {
+                    if (task[0] != null && !test) prefs.edit().putString("meshyTask", task[0]).apply();
+                    stage.setText(st + "… " + p + "%");
+                    pb.setProgress(p);
+                }), task, resumeId);
+                if (!test) prefs.edit().remove("meshyTask").apply();
+                byte[] ph = photo;
+                if (ph == null) try { ph = java.nio.file.Files.readAllBytes(new File(new File(getFilesDir(), "scene"), "photo3d.jpg").toPath()); } catch (Throwable ignored) { }
+                final byte[] fph = ph;
+                ui.post(() -> {
+                    dlg.dismiss();
+                    if (!r.note.isEmpty()) toast(r.note);
+                    forceK = k;
+                    photoOpts = new Object[]{height, pot, fph};
+                    load(r.file, (test ? "Проба Meshy" : "Модель по фото") + "." + r.kind);
+                });
+            } catch (Throwable e) {
+                ui.post(() -> {
+                    dlg.dismiss();
+                    if (api.cancelled) { toast("Скрыл. Модель делается дальше — нажмите «📷 По фото», чтобы забрать"); return; }
+                    new AlertDialog.Builder(this).setTitle("Модель по фото не получилась").setMessage(String.valueOf(e.getMessage()))
+                            .setPositiveButton("Понятно", null).show();
+                });
+            }
+        }).start();
+    }
+
+    /** После модели по фото: нужная высота, горшок, фото — для проверки ИИ-агентом. */
+    private void applyPhotoOpts(Item it, Object[] o) {
+        double h = (double) o[0];
+        if (it.h > 0) { it.scale = h / it.h; keepOn(it); }
+        if (o[2] != null) it.photo = (byte[]) o[2];
+        if ((boolean) o[1]) {
+            Cavity c = new Cavity();
+            c.drain = 6;
+            it.cav = c;
+            work.execute(() -> { it.cavPreview(); ui.post(this::changed); });
+        }
+        info.setText(String.format(Locale.ROOT, "Модель по фото готова: высота %.0f мм%s. Проверьте цвета и сопла, 👁 — как выйдет.", h, (boolean) o[1] ? ", горшок с полостью" : ""));
+    }                         // показать окно цветов после загрузки
 
     /** Окно цветов при открытии (как в Bambu Studio): сколько цветов оставить и какой цвет — на какое сопло. */
     private void colorsDialog(Item it) {
@@ -347,7 +502,9 @@ public class SliceActivity extends Activity {
         l.setPadding(px(20), px(6), px(20), 0);
         int maxK = 4;
         int cur = it.plan.groups.size();
-        TextView st = text("Цвета очищены от пятен, границы сглажены. Сколько цветов оставить:", 13.5f, 0xFF3C4043, false);
+        double ba = it.baseArea();
+        TextView st = text(String.format(Locale.ROOT, "Проверка: цвета очищены (крошек %.1f%%, ступень %d), границы сглажены, опора на столе %.0f мм²%s.\nСколько цветов оставить:",
+                it.speckle * 100, it.refineLevel, ba, ba < 80 ? " — маленькая, включена кайма" : " — хорошо"), 13.5f, 0xFF3C4043, false);
         l.addView(st);
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -482,6 +639,7 @@ public class SliceActivity extends Activity {
                 int loaded = 0;
                 for (boolean h : slotHas) if (h) loaded++;
                 int k = loaded == 0 ? 4 : loaded;
+                if (forceK > 0) { k = forceK; forceK = 0; }
                 StringBuilder colorNote = new StringBuilder();
                 for (Item it : got) {
                     boolean colored = false;
@@ -528,6 +686,14 @@ public class SliceActivity extends Activity {
                     }
                     sel = got.get(got.size() - 1);
                     autoNozzles();
+                    if (photoOpts != null && !got.isEmpty()) { applyPhotoOpts(got.get(0), photoOpts); photoOpts = null; }
+                    for (Item it : got) {                                  // опора: маленькая — кайма, чтобы не оторвалась
+                        double ba = it.baseArea();
+                        if (ba < 80 && !"brim".equals(opt.adhesion)) {
+                            opt.adhesion = "brim"; saveOptions(); renderSettings();
+                            toast(String.format(Locale.ROOT, "У «%s» маленькая опора (%.0f мм²) — включил кайму, чтобы не оторвалась", it.name, ba));
+                        }
+                    }
                     if (askColors != null && got.contains(askColors)) { Item ac = askColors; askColors = null; ui.postDelayed(() -> colorsDialog(ac), 300); }
                     else if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам");
                     else if (!warn.isEmpty()) new AlertDialog.Builder(this).setTitle("Цвета модели не прочитались")
