@@ -337,6 +337,126 @@ public class SliceActivity extends Activity {
         });
     }
 
+    private volatile Item askColors;                         // показать окно цветов после загрузки
+
+    /** Окно цветов при открытии (как в Bambu Studio): сколько цветов оставить и какой цвет — на какое сопло. */
+    private void colorsDialog(Item it) {
+        if (!items.contains(it)) return;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(6), px(20), 0);
+        int maxK = 4;
+        int cur = it.plan.groups.size();
+        TextView st = text("Цвета очищены от пятен, границы сглажены. Сколько цветов оставить:", 13.5f, 0xFF3C4043, false);
+        l.addView(st);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        AlertDialog[] dlg = new AlertDialog[1];
+        Runnable[] fill = new Runnable[1];
+        String[] ks = new String[maxK - 1];
+        for (int i = 0; i < ks.length; i++) ks[i] = String.valueOf(i + 2);
+        if (it.rawParts != null) l.addView(chips(ks, Math.max(0, Math.min(ks.length - 1, cur - 2)), i -> {
+            int k = i + 2;
+            st.setText("Пересчитываю на " + k + " цв.…");
+            pushHistory();
+            work.execute(() -> {
+                Item tmp = it.copy();
+                try { tmp.prepareColors(k); tmp.plan = ColorPlan.build(tmp.parts); tmp.measure(); }
+                catch (Throwable e) { ui.post(() -> { dropHistory(); st.setText("Не получилось: " + e.getMessage()); }); return; }
+                ui.post(() -> {
+                    it.parts = tmp.parts; it.plan = tmp.plan; it.refineLevel = tmp.refineLevel;
+                    it.pv = tmp.pv; it.pt = tmp.pt; it.pp = tmp.pp; it.pn = tmp.pn; it.pk = tmp.pk; it.ppart = tmp.ppart;
+                    autoNozzles();
+                    st.setText("Цветов: " + it.plan.groups.size() + ". Сопло для каждого цвета:");
+                    fill[0].run();
+                    changed();
+                });
+            });
+        }));
+        l.addView(rows);
+        fill[0] = () -> {
+            rows.removeAllViews();
+            double all = 0;
+            for (ColorPlan.Group g : it.plan.groups) all += g.amount;
+            for (ColorPlan.Group g : it.plan.groups) {
+                LinearLayout r = new LinearLayout(this);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setPadding(0, px(8), 0, 0);
+                View sw = new View(this);
+                GradientDrawable d = shape(g.rgb != 0 ? g.rgb : 0xFF808080, 8);
+                d.setStroke(px(1), 0xFF9AA0A6);
+                sw.setBackground(d);
+                r.addView(sw, new LinearLayout.LayoutParams(px(30), px(30)));
+                TextView pc = text(String.format(Locale.ROOT, " %.0f%%", g.amount * 100 / Math.max(1e-9, all)), 13, 0xFF3C4043, false);
+                r.addView(pc, new LinearLayout.LayoutParams(px(48), -2));
+                LinearLayout noz = new LinearLayout(this);
+                for (int e = 0; e < 4; e++) {
+                    final int ee = e;
+                    TextView b = text(String.valueOf(e + 1), 15, g.ext == e ? 0xFFFFFFFF : 0xFF202124, true);
+                    b.setGravity(Gravity.CENTER);
+                    GradientDrawable bg = shape(g.ext == e ? T.accent : 0xFFE8EAED, 8);
+                    if (slotHas[e]) bg.setStroke(px(3), color(slotColor[e], 0xFF808080));
+                    b.setBackground(bg);
+                    b.setOnClickListener(v -> { pushHistory(); g.ext = ee; fill[0].run(); changed(); });
+                    LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(px(40), px(36));
+                    bp.setMargins(px(4), 0, 0, 0);
+                    noz.addView(b, bp);
+                }
+                r.addView(noz);
+                rows.addView(r);
+            }
+            TextView h = text("Рамка кнопки — цвет пластика в сопле. Одно сопло на два цвета — они напечатаются одним пластиком.", 12, 0xFF5F6368, false);
+            h.setPadding(0, px(8), 0, 0);
+            rows.addView(h);
+        };
+        fill[0].run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("🎨 Цвета модели → сопла").setView(sv)
+                .setPositiveButton("Готово", null)
+                .setNegativeButton("Сопла авто", (d, w) -> autoDialog())
+                .setNeutralButton("👁 Как выйдет", (d, w) -> previewLast()).show();
+    }
+
+    /** «〰 Края»: граница цвета из крупных треугольников — лесенкой; делим треугольники на границе и сглаживаем. */
+    private void smoothEdges(Item it) {
+        if (editor != null) closeEditor();
+        boolean any = false;
+        for (MeshIO.Mesh m : it.parts) any |= m.tc != null;
+        if (!any) { toast("Деталь одного цвета — границ нет"); return; }
+        info.setText("Сглаживаю границы цветов…");
+        pushHistory();
+        work.execute(() -> {
+            Item tmp = it.copy();
+            int add = 0;
+            try {
+                List<MeshIO.Mesh> np = new ArrayList<>();
+                long tot = 0;
+                for (MeshIO.Mesh m : it.parts) { np.add(Item.shallow(m)); tot += m.tris(); }
+                long cap = Math.min(2_000_000L, tot * 3 + 200_000);
+                for (MeshIO.Mesh m : np) add += Subdiv.refine(m, 2, (int) Math.max(m.tris(), cap * m.tris() / Math.max(1, tot)), 0.25, false);
+                tmp.parts = np;
+                tmp.plan = ColorPlan.build(np);
+                for (int g = 0; g < tmp.plan.groups.size() && g < it.plan.groups.size(); g++)
+                    for (ColorPlan.Group og : it.plan.groups) if (og.rgb == tmp.plan.groups.get(g).rgb) tmp.plan.groups.get(g).ext = og.ext;
+                tmp.measure();
+            } catch (Throwable e) {
+                ui.post(() -> { dropHistory(); info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти — модель и так очень подробная" : "Не получилось: " + e.getMessage()); });
+                return;
+            }
+            final int added = add;
+            ui.post(() -> {
+                if (added == 0) { dropHistory(); info.setText("Границы уже тонкие — делить нечего"); toast("Границы уже тонкие"); return; }
+                it.parts = tmp.parts; it.plan = tmp.plan;
+                it.pv = tmp.pv; it.pt = tmp.pt; it.pp = tmp.pp; it.pn = tmp.pn; it.pk = tmp.pk; it.ppart = tmp.ppart;
+                String msg = String.format(Locale.ROOT, "Границы сглажены: +%d мелких треугольников по краям цветов. ↶ — вернуть", added);
+                info.setText(msg);
+                toast("Границы сглажены");
+                changed();
+            });
+        });
+    }
+
     private void load(File f, String name) {
         String nm = name == null ? "модель" : name;
         info.setText("Читаю «" + nm + "»…");
@@ -368,14 +488,14 @@ public class SliceActivity extends Activity {
                     for (MeshIO.Mesh m : it.parts) if (m.tc != null) colored = true;
                     boolean fromProject = false;
                     for (MeshIO.Mesh m : it.parts) if (m.extOf != null) fromProject = true;
-                    if (colored) {
-                        Painter.Result pr = Painter.quantize(it.parts, fromProject ? 4 : k);
-                        colorNote.append(pr.palette.length);
-                        if (!fromProject) {                           // фильтр: пятна, крошки и рваные края — сразу, как в «Довести»
-                            it.rawTc = new int[it.parts.size()][];
-                            for (int p = 0; p < it.parts.size(); p++) it.rawTc[p] = it.parts.get(p).tc == null ? null : it.parts.get(p).tc.clone();
-                            try { Painter.refine(it.parts, 1); it.refineLevel = 1; } catch (OutOfMemoryError oom) { it.rawTc = null; }
-                        }
+                    if (colored && fromProject) {
+                        Painter.quantize(it.parts, 4);
+                        colorNote.append('p');
+                    } else if (colored) {                             // как Bambu Studio: k цветов, очистка, тонкие границы
+                        it.rawParts = new ArrayList<>();
+                        for (MeshIO.Mesh m : it.parts) it.rawParts.add(Item.shallow(m));
+                        try { it.prepareColors(k); colorNote.append('c'); askColors = it; }
+                        catch (OutOfMemoryError oom) { it.rawParts = null; Painter.quantize(it.parts, k); colorNote.append('c'); }
                     }
                 }
                 boolean generated = nm.toLowerCase(Locale.ROOT).matches(".*\\.(glb|obj|zip)$");
@@ -408,7 +528,8 @@ public class SliceActivity extends Activity {
                     }
                     sel = got.get(got.size() - 1);
                     autoNozzles();
-                    if (colorNote.length() > 0) toast("Цвета взяты из модели, очищены от пятен и разложены по соплам. «🎨 Варианты» — другие раскраски");
+                    if (askColors != null && got.contains(askColors)) { Item ac = askColors; askColors = null; ui.postDelayed(() -> colorsDialog(ac), 300); }
+                    else if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам");
                     else if (!warn.isEmpty()) new AlertDialog.Builder(this).setTitle("Цвета модели не прочитались")
                             .setMessage("Модель открылась одним цветом: " + warn + ".\n\nЧто сделать: сохраните модель как 3MF с покраской "
                                     + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «🎨 Варианты», «Покрасить по фото», «Редактор».")
@@ -611,7 +732,7 @@ public class SliceActivity extends Activity {
             for (int i = 0; i < ext.length; i++) ext[i] = it.plan.groups.get(i).ext;
             int[][] tc = new int[it.parts.size()][];
             for (int p = 0; p < tc.length; p++) tc[p] = it.parts.get(p).tc;          // массивы не меняются на месте (копия при правке)
-            sn.st.add(new Object[]{it.x, it.y, it.rot, it.scale, it.pre.clone(), it.cav == null ? null : it.cav.copy(), ext, tc});
+            sn.st.add(new Object[]{it.x, it.y, it.rot, it.scale, it.pre.clone(), it.cav == null ? null : it.cav.copy(), ext, tc, it.parts});
         }
         return sn;
     }
@@ -655,6 +776,12 @@ public class SliceActivity extends Activity {
             it.x = (double) o[0]; it.y = (double) o[1]; it.rot = (double) o[2]; it.scale = (double) o[3];
             it.pre = ((double[]) o[4]).clone();
             it.cav = o[5] == null ? null : ((Cavity) o[5]).copy();
+            @SuppressWarnings("unchecked") List<MeshIO.Mesh> sp = (List<MeshIO.Mesh>) o[8];
+            if (sp != it.parts) {                                     // другие части (границы делили) — показ пересчитать
+                if (editItem == it) closeEditor();
+                it.parts = sp;
+                preChanged = true;
+            }
             int[][] tc = (int[][]) o[7];
             for (int p = 0; p < tc.length && p < it.parts.size(); p++) it.parts.get(p).tc = tc[p];
             it.plan = ColorPlan.build(it.parts);
@@ -732,7 +859,8 @@ public class SliceActivity extends Activity {
 
     private void editHint() {
         info.setText(editTool == 0 ? "Кисть: ведите пальцем · два пальца — поворот и приближение" : editTool == 1
-                ? "Палочка: нажмите на элемент · два пальца — поворот и приближение" : "Контур: обведите область · два пальца — поворот и приближение");
+                ? "Палочка: нажмите на элемент · два пальца — поворот и приближение" : editTool == 2 ? "Контур: обведите область · два пальца — поворот и приближение"
+                : "Пояс: проведите пальцем сверху вниз по детали — полоса по кругу на этой высоте");
     }
 
     private void closeEditor() {
@@ -754,22 +882,22 @@ public class SliceActivity extends Activity {
     private void renderEditor() {
         LinearLayout r1 = new LinearLayout(this);
         r1.setGravity(Gravity.CENTER_VERTICAL);
-        String[] tools = {"🖌", "🪄", "➰"};
-        for (int i = 0; i < 3; i++) {
+        String[] tools = {"🖌", "🪄", "➰", "↕"};
+        for (int i = 0; i < 4; i++) {
             final int k = i;
             TextView tb = text(tools[i], 20, T.fg, false);
             tb.setGravity(Gravity.CENTER);
             tb.setBackground(shape(i == editTool ? T.accent : T.seg, 12));
             tb.setOnClickListener(v -> { editTool = k; editHint(); renderSel(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(52), px(44));
-            lp.setMargins(0, 0, px(6), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(46), px(44));
+            lp.setMargins(0, 0, px(5), 0);
             r1.addView(tb, lp);
         }
         TextView fin = text("✨", 20, T.fg, false);
         fin.setGravity(Gravity.CENTER);
         fin.setBackground(shape(T.seg, 12));
         fin.setOnClickListener(v -> refineItem(editItem));
-        r1.addView(fin, new LinearLayout.LayoutParams(px(52), px(44)));
+        r1.addView(fin, new LinearLayout.LayoutParams(px(46), px(44)));
         Button done = btn("✓ Готово", T.accent, v -> closeEditor());
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(0, px(44), 1);
         dl.setMargins(px(6), 0, 0, 0);
@@ -1018,8 +1146,8 @@ public class SliceActivity extends Activity {
                 pi.setType("image/*");
                 startActivityForResult(pi, PAINT);
             }), btn("✏️ Редактор", T.accent, v -> openEditor(it))));
-            selPanel.addView(row(btn("🎨 Варианты", T.accent2, v -> variantsDialog(it)), btn("✨ Довести", T.btn, v -> refineItem(it)),
-                    btn("Сопла авто", T.btn, v -> autoDialog())));
+            selPanel.addView(row(btn("🎨 Варианты", T.accent2, v -> variantsDialog(it)), btn("✨ Довести", T.btn, v -> refineItem(it))));
+            selPanel.addView(row(btn("〰 Ровные края", T.btn, v -> smoothEdges(it)), btn("Цвета → сопла", T.btn, v -> colorsDialog(it))));
         } else if (selTab == 1) {
             selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
                     btn("100%", T.btn, v -> { pushHistory(); it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));
@@ -2020,6 +2148,7 @@ public class SliceActivity extends Activity {
         float lastBx, lastBy;
 
         int viewVer, strokeN;
+        double bandZ0 = Double.NaN, bandZ1 = Double.NaN;
         Snap strokeBefore;
         int[][] savedTc;
 
@@ -2061,6 +2190,7 @@ public class SliceActivity extends Activity {
                     strokeN = 0;
                     lastBx = e.getX(); lastBy = e.getY();
                     if (editTool == 0) { ensureColor(); strokeN += editor.brush(e.getX(), e.getY(), (float) (brushMm * s), editColor); stroke = true; editItem.recolorPreview(); invalidate(); }
+                    if (editTool == 3) { bandZ0 = bandZ1 = editor.pickZ(e.getX(), e.getY()); }
                     if (editTool == 2) { lasso.reset(); lasso.moveTo(e.getX(), e.getY()); lassoPts = new MeshIO.FloatList(); lassoPts.add(e.getX()); lassoPts.add(e.getY()); }
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -2096,6 +2226,10 @@ public class SliceActivity extends Activity {
                         lastBx = x; lastBy = y;
                         editItem.recolorPreview();
                         invalidate();
+                    } else if (editTool == 3) {
+                        double z = editor.pickZ(e.getX(), e.getY());
+                        if (!Double.isNaN(z)) bandZ1 = z;
+                        if (!Double.isNaN(bandZ0)) info.setText(String.format(Locale.ROOT, "Пояс: %.1f – %.1f мм", Math.min(bandZ0, bandZ1), Math.max(bandZ0, bandZ1)));
                     } else if (editTool == 2) { lasso.lineTo(e.getX(), e.getY()); lassoPts.add(e.getX()); lassoPts.add(e.getY()); invalidate(); }
                     return true;
                 case MotionEvent.ACTION_UP:
@@ -2103,6 +2237,14 @@ public class SliceActivity extends Activity {
                     if (!twoEdit) {
                         int n = 0;
                         if (editTool == 1) { ensureColor(); n = editor.wand(e.getX(), e.getY(), editColor, wandRelief); }
+                        else if (editTool == 3) {
+                            ensureColor();
+                            if (!Double.isNaN(bandZ0)) {
+                                double a = Math.min(bandZ0, bandZ1), b = Math.max(bandZ0, bandZ1);
+                                if (b - a < 1.2) { double c = (a + b) / 2; a = c - 0.6; b = c + 0.6; }   // нажатие — тонкая полоса
+                                n = editor.band(a, b, editColor);
+                            }
+                        }
                         else if (editTool == 2) { ensureColor(); lasso.close(); n = editor.lasso(lassoPts.toArray(), editColor); }
                         else n = strokeN;
                         if (n == 0) {                                                 // ничего не поменялось — цвета прежние, шаг не нужен

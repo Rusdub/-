@@ -28,6 +28,9 @@ import javax.xml.parsers.SAXParserFactory;
 
 /** Модели для нарезки: чтение STL (двоичный и текстовый) и 3MF, преобразования, запись двоичного STL. Без Android. */
 public final class MeshIO {
+    /** Цвет в точке исходного треугольника tri с весами его вершин w0, w1, w2. */
+    public interface Sampler { int at(int tri, double w0, double w1, double w2); }
+
     public static final class Mesh {
         public String name = "";
         public int group;          // части одной детали (из 3MF) двигаются вместе
@@ -36,6 +39,9 @@ public final class MeshIO {
         public int[] tc;           // цвет каждого треугольника (0xAARRGGBB) из 3MF или null — тогда вся часть цвета color
         public int color;          // цвет части из файла, 0 — не задан
         public java.util.Map<Integer, Integer> extOf;   // цвет → номер пластика (сопла) из файла (3MF Flash Studio/Orca/Bambu)
+        public Sampler sampler;    // исходный цвет в любой точке исходного треугольника (текстура, цвет вершин) — для тонких границ
+        public int[] st;           // исходные треугольники (вершины в порядке, который понимает sampler)
+        public int[] orig;         // треугольник → исходный треугольник (null — тот же)
 
         public int tris() { return t.length / 3; }
 

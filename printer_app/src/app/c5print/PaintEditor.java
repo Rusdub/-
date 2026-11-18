@@ -162,6 +162,36 @@ public final class PaintEditor {
         return n;
     }
 
+    /** Высота (мм над столом) видимой точки детали под пальцем; NaN — мимо. */
+    public synchronized double pickZ(float x, float y) {
+        int v = pick(x, y);
+        if (v < 0) return Double.NaN;
+        MeshIO.Mesh m = it.parts.get(v >>> 24);
+        int t = v & 0xFFFFFF;
+        double[] mt = it.matrix();
+        double z = 0;
+        for (int q = 0; q < 3; q++) { int i = m.t[t * 3 + q] * 3; z += mt[8] * m.v[i] + mt[9] * m.v[i + 1] + mt[10] * m.v[i + 2] + mt[11]; }
+        return z / 3;
+    }
+
+    /** Пояс: все треугольники детали (со всех сторон, не только видимые) между высотами z0 и z1. */
+    public synchronized int band(double z0, double z1, int color) {
+        double lo = Math.min(z0, z1), hi = Math.max(z0, z1);
+        double[] mt = it.matrix();
+        int n = 0;
+        for (MeshIO.Mesh m : it.parts) {
+            int nt = m.tris();
+            for (int t = 0; t < nt; t++) {
+                double z = 0;
+                for (int q = 0; q < 3; q++) { int i = m.t[t * 3 + q] * 3; z += mt[8] * m.v[i] + mt[9] * m.v[i + 1] + mt[10] * m.v[i + 2] + mt[11]; }
+                z /= 3;
+                if (z >= lo && z <= hi && m.tc[t] != color) { m.tc[t] = color; n++; }
+            }
+        }
+        lastChanged = n;
+        return n;
+    }
+
     /** Контур: видимые треугольники внутри многоугольника (x0,y0,x1,y1,…). */
     public synchronized int lasso(float[] poly, int color) {
         if (poly.length < 6) return 0;

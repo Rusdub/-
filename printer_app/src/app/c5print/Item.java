@@ -28,6 +28,7 @@ public final class Item {
     boolean cavBusy;
     int refineLevel;                             // сколько раз доводили (0…3): следующее «Довести» — сильнее
     int[][] rawTc;                               // цвета, как пришли из файла (до фильтра при загрузке)
+    List<MeshIO.Mesh> rawParts;                  // части, как пришли из файла (цвета до фильтра) — чтобы пересобрать с другим числом цветов
 
     Item copy() {
         Item c = new Item();
@@ -35,8 +36,33 @@ public final class Item {
         c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
         c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
-        c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc;
+        c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc; c.rawParts = rawParts;
         return c;
+    }
+
+    /** Копия части: та же геометрия, свои цвета (их можно менять, не трогая оригинал). */
+    static MeshIO.Mesh shallow(MeshIO.Mesh m) {
+        MeshIO.Mesh c = new MeshIO.Mesh();
+        c.name = m.name; c.group = m.group; c.v = m.v; c.t = m.t; c.tc = m.tc == null ? null : m.tc.clone(); c.color = m.color; c.extOf = m.extOf;
+        c.sampler = m.sampler; c.st = m.st; c.orig = m.orig;
+        return c;
+    }
+
+    /**
+     * Цвета модели «как в Bambu Studio, только сами»: k цветов, очистка от пятен, тонкие границы (треугольники на границе
+     * делятся, цвет мелких — из текстуры). Берётся из rawParts, результат — новые части (история держит старые). Без plan/measure.
+     */
+    void prepareColors(int k) {
+        List<MeshIO.Mesh> np = new ArrayList<>();
+        for (MeshIO.Mesh r : rawParts) np.add(shallow(r));
+        Painter.quantize(np, k);
+        Painter.refine(np, 1);
+        long tot = 0;
+        for (MeshIO.Mesh m : np) tot += m.tris();
+        long cap = Math.min(1_500_000L, Math.max(300_000L, tot * 3));
+        for (MeshIO.Mesh m : np) Subdiv.refine(m, 2, (int) Math.max(m.tris(), cap * m.tris() / Math.max(1, tot)), 0.3, true);
+        parts = np;
+        refineLevel = 1;
     }
 
     /** Матрица части на столе: сдвиг · поворот · масштаб · к центру · pre. */
@@ -147,7 +173,7 @@ public final class Item {
                 lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
                 lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
             }
-            int target = (int) Math.max(400, 60000L * m.tris() / Math.max(1, total));
+            int target = (int) Math.max(400, 90000L * m.tris() / Math.max(1, total));
             Object[] r = simplify(lv, m.t, target);
             float[] sv = (float[]) r[0];
             int[] st = (int[]) r[1];

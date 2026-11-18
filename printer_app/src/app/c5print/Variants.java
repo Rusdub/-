@@ -33,10 +33,16 @@ public final class Variants {
         int np = it.parts.size();
         int[][] b0 = base(it);
         V as = new V(); as.name = "Сейчас"; as.note = "как на столе"; as.tc = b0; out.add(as);
-        if (it.rawTc != null && it.rawTc.length == np) {                // как пришло из файла, без фильтра
+        if (it.rawParts != null && it.rawParts.size() == np) {          // как пришло из файла, без фильтра
             V raw = new V(); raw.name = "Без фильтра"; raw.note = "сырые цвета файла"; raw.tc = new int[np][];
             boolean ok = true;
-            for (int p = 0; p < np; p++) { raw.tc[p] = it.rawTc[p] != null ? it.rawTc[p] : b0[p]; ok &= raw.tc[p].length == b0[p].length; }
+            for (int p = 0; p < np && ok; p++) {
+                MeshIO.Mesh m = it.parts.get(p);
+                int[] rt = it.rawParts.get(p).tc;
+                if (rt == null) { raw.tc[p] = b0[p]; continue; }
+                raw.tc[p] = new int[m.tris()];
+                for (int i = 0; i < m.tris(); i++) { int o = m.orig == null ? i : m.orig[i]; if (o >= rt.length) { ok = false; break; } raw.tc[p][i] = rt[o]; }
+            }
             if (ok) out.add(raw);
         }
 

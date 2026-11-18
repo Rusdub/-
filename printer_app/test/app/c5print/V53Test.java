@@ -28,6 +28,26 @@ public class V53Test {
     return true;
   }
 
+  /** Площадь, покрашенная не тем цветом относительно плоскости z = cut (красный выше). */
+  static double boundaryError(MeshIO.Mesh m, double cut) {
+    double e = 0;
+    int N = 8;
+    for (int t = 0; t < m.tris(); t++) {
+      int c = m.tc[t];
+      boolean red = ((c >> 16) & 255) > (c & 255);
+      int a0 = m.t[t * 3] * 3, b0 = m.t[t * 3 + 1] * 3, c0 = m.t[t * 3 + 2] * 3;
+      int bad = 0, all = 0;
+      for (int i = 0; i <= N; i++) for (int j = 0; i + j <= N; j++) {          // точки по всему треугольнику
+        double w1 = i / (double) N, w2 = j / (double) N, w0 = 1 - w1 - w2;
+        double z = w0 * m.v[a0 + 2] + w1 * m.v[b0 + 2] + w2 * m.v[c0 + 2];
+        all++;
+        if (red != (z > cut)) bad++;
+      }
+      e += ColorPlan.area(m.v, m.t, t * 3) * bad / all;
+    }
+    return e;
+  }
+
   public static void main(String[] a) throws Exception {
     List<MeshIO.Mesh> ms = MeshIO.read(new File(a[0]), "relief.3mf");
     Item it = new Item(); it.parts.addAll(ms); it.plan = ColorPlan.build(ms); it.measure(); it.x = 128; it.y = 128;
@@ -65,6 +85,68 @@ public class V53Test {
       int n1 = Painter.refine(r2, 1), n2 = Painter.refine(r2, 2), n3 = Painter.refine(r2, 3);
       System.out.println("    ступени доводки: " + n1 + " → " + n2 + " → " + n3);
       check(n1 > 0 && n1 + n2 + n3 > n1, "ступени доводки меняют покраску");
+    }
+    // тонкие границы: деление треугольников на границе цвета — сетка целая, новых цветов нет
+    {
+      List<MeshIO.Mesh> r3 = MeshIO.read(new File(a[0]), "relief.3mf");
+      MeshIO.Mesh m3 = r3.get(0);
+      Painter.refine(r3, 1);
+      Set<Integer> before = new HashSet<>(); for (int c2 : m3.tc) before.add(c2);
+      double vol0 = volume(m3);
+      int nt0 = m3.tris();
+      int add = Subdiv.refine(m3, 2, 2_000_000, 0.25, false);
+      Set<Integer> after = new HashSet<>(); for (int c2 : m3.tc) after.add(c2);
+      System.out.println("    границы: " + nt0 + " → " + m3.tris() + " треуг.");
+      check(add > 0 && closed(m3), "после деления сетка замкнутая, без щелей");
+      check(Math.abs(volume(m3) - vol0) < Math.abs(vol0) * 1e-4, "объём не изменился");
+      check(before.containsAll(after), "новых цветов не появилось");
+      check(m3.orig != null && m3.orig.length == m3.tris(), "каждый новый треугольник помнит исходный");
+    }
+    // граница по текстуре: шар с цветом вершин (красный верх / синий низ), граница — плоскость; после деления — точнее
+    {
+      StringBuilder obj = new StringBuilder();
+      int R = 10, C = 14;
+      for (int i = 0; i <= R; i++) for (int j = 0; j < C; j++) {
+        double th = Math.PI * i / R, ph = 2 * Math.PI * j / C;
+        double x = Math.sin(th) * Math.cos(ph), y = Math.cos(th), z = Math.sin(th) * Math.sin(ph);
+        double f = Math.max(0, Math.min(1, (y - 0.23) * 3 + 0.5));      // плавный переход у y = 0.23
+        obj.append(String.format(Locale.ROOT, "v %.5f %.5f %.5f %.3f 0 %.3f%n", x, y, z, f, 1 - f));
+      }
+      for (int i = 0; i < R; i++) for (int j = 0; j < C; j++) {
+        int a0 = i * C + j + 1, b0 = i * C + (j + 1) % C + 1, c0 = (i + 1) * C + (j + 1) % C + 1, d0 = (i + 1) * C + j + 1;
+        obj.append("f ").append(a0).append(' ').append(d0).append(' ').append(c0).append('\n');
+        obj.append("f ").append(a0).append(' ').append(c0).append(' ').append(b0).append('\n');
+      }
+      File of = File.createTempFile("ball", ".obj");
+      java.nio.file.Files.write(of.toPath(), obj.toString().getBytes("UTF-8"));
+      List<MeshIO.Mesh> bm = MeshIO.read(of, "ball.obj");
+      of.delete();
+      MeshIO.Mesh m4 = bm.get(0);
+      check(m4.sampler != null, "у OBJ с цветом вершин есть цвет в любой точке");
+      Painter.quantize(bm, 2);
+      float[] bb = m4.bounds();
+      double zCut = bb[2] + (bb[5] - bb[2]) * (0.23 + 1) / 2;           // плоскость границы в мм
+      double err0 = boundaryError(m4, zCut);
+      Subdiv.refine(m4, 3, 2_000_000, 0.05, true);
+      double err1 = boundaryError(m4, zCut);
+      System.out.printf(Locale.ROOT, "    ошибка границы: %.1f мм² → %.1f мм²%n", err0, err1);
+      check(err1 < err0 * 0.6, "граница по текстуре стала точнее");
+    }
+    // пояс в редакторе: полоса по кругу на заданной высоте
+    {
+      List<MeshIO.Mesh> r5 = MeshIO.read(new File(a[0]), "relief.3mf");
+      Item i5 = new Item(); i5.parts.addAll(r5); i5.plan = ColorPlan.build(r5); i5.measure(); i5.x = 128; i5.y = 128;
+      PaintEditor ed = new PaintEditor(i5, 0xFFFFFFFF);
+      ed.begin();
+      int nb5 = ed.band(10, 20, 0xFF00AA00);
+      boolean ok = true; double[] mt = i5.matrix();
+      MeshIO.Mesh m5 = r5.get(0);
+      for (int t = 0; t < m5.tris(); t++) {
+        double z = 0; for (int q = 0; q < 3; q++) { int i = m5.t[t * 3 + q] * 3; z += mt[8] * m5.v[i] + mt[9] * m5.v[i + 1] + mt[10] * m5.v[i + 2] + mt[11]; }
+        z /= 3;
+        if ((z >= 10 && z <= 20) != (m5.tc[t] == 0xFF00AA00)) { ok = false; break; }
+      }
+      check(nb5 > 1000 && ok, "пояс 10–20 мм покрашен по кругу: " + nb5 + " треуг.");
     }
     // горшок: максимальная полость + вкладыш
     Cavity c = new Cavity(); c.wall = 1.2; c.bottom = 1.0; c.drain = 6;

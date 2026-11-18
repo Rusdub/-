@@ -94,6 +94,7 @@ public final class ColorModels {
         else if (gltf.optJSONArray("meshes") != null) for (int i = 0; i < gltf.getJSONArray("meshes").length(); i++) g.mesh(i, yup, out, "деталь " + (i + 1));
         if (out.isEmpty()) throw new IOException("в GLB нет треугольников");
         MeshIO.Mesh one = merge(out, name.replaceAll("(?i)\\.(glb|gltf)$", ""));
+        if (one.sampler != null) one.st = one.t;
         List<MeshIO.Mesh> r = new ArrayList<>();
         r.add(normalizeUnits(one));
         return r;
@@ -223,6 +224,24 @@ public final class ColorModels {
                     } else rgb = 0xFFFFFFFF;
                     me.tc[k] = mulColor(rgb, factor);
                 }
+                if (t != null || col != null) {                                    // цвет в любой точке — для тонких границ
+                    final Tex ft = t;
+                    final double[] ff = factor;
+                    final float[] fuv = uv, fcol = col;
+                    final int fn = colN;
+                    final int[] fi = idx;
+                    me.sampler = (k, w0, w1, w2) -> {
+                        int a = fi[k * 3], b = fi[k * 3 + 1], c = fi[k * 3 + 2];
+                        int rgb;
+                        if (ft != null) rgb = sample(ft, w0 * fuv[a * 2] + w1 * fuv[b * 2] + w2 * fuv[c * 2], w0 * fuv[a * 2 + 1] + w1 * fuv[b * 2 + 1] + w2 * fuv[c * 2 + 1]);
+                        else {
+                            double r = w0 * fcol[a * fn] + w1 * fcol[b * fn] + w2 * fcol[c * fn], gg = w0 * fcol[a * fn + 1] + w1 * fcol[b * fn + 1] + w2 * fcol[c * fn + 1],
+                                    bl = w0 * fcol[a * fn + 2] + w1 * fcol[b * fn + 2] + w2 * fcol[c * fn + 2];
+                            rgb = 0xFF000000 | (int) Math.round(Math.max(0, Math.min(1, r)) * 255) << 16 | (int) Math.round(Math.max(0, Math.min(1, gg)) * 255) << 8 | (int) Math.round(Math.max(0, Math.min(1, bl)) * 255);
+                        }
+                        return mulColor(rgb, ff);
+                    };
+                }
                 out.add(me);
             }
         }
@@ -338,7 +357,8 @@ public final class ColorModels {
 
     static List<MeshIO.Mesh> parseObj(BufferedReader r, String name, java.util.function.Function<String, byte[]> load) throws IOException {
         MeshIO.FloatList v = new MeshIO.FloatList(), vt = new MeshIO.FloatList(), vc = new MeshIO.FloatList();
-        MeshIO.IntList tri = new MeshIO.IntList(), tcol = new MeshIO.IntList();
+        MeshIO.IntList tri = new MeshIO.IntList(), tcol = new MeshIO.IntList(), tuv = new MeshIO.IntList();
+        List<Object[]> tmat = new ArrayList<>();
         Map<String, Object[]> mats = new HashMap<>();                       // имя → {Kd double[3], Tex}
         Object[] cur = null;
         boolean hasVc = false;
@@ -369,6 +389,8 @@ public final class ColorModels {
                     }
                     for (int k = 1; k + 1 < n; k++) {                                // веер треугольников
                         tri.add(vi[0]); tri.add(vi[k]); tri.add(vi[k + 1]);
+                        tuv.add(ti[0]); tuv.add(ti[k]); tuv.add(ti[k + 1]);
+                        tmat.add(cur);
                         int rgb = 0xFFFFFFFF;
                         if (cur != null && cur[1] != null && ti[0] >= 0 && ti[k] >= 0 && ti[k + 1] >= 0) {
                             double u = (vt.a[ti[0] * 2] + vt.a[ti[k] * 2] + vt.a[ti[k + 1] * 2]) / 3, w = (vt.a[ti[0] * 2 + 1] + vt.a[ti[k] * 2 + 1] + vt.a[ti[k + 1] * 2 + 1]) / 3;
@@ -393,6 +415,30 @@ public final class ColorModels {
         m.t = tri.toArray();
         m.tc = tcol.toArray();
         if (m.t.length == 0) throw new IOException("в OBJ нет граней");
+        boolean anyTex = false;
+        for (Object[] c : tmat) if (c != null && c[1] != null) { anyTex = true; break; }
+        if (anyTex || hasVc) {                                                    // цвет в любой точке — для тонких границ
+            final int[] fuv = tuv.toArray(), ft = m.t, ftc = m.tc;
+            final float[] fvt = vt.toArray(), fvc = vc.toArray();
+            final Object[][] fm = tmat.toArray(new Object[0][]);
+            final boolean vcol = hasVc;
+            m.sampler = (k, w0, w1, w2) -> {
+                Object[] c = fm[k];
+                int a = fuv[k * 3], b = fuv[k * 3 + 1], cc = fuv[k * 3 + 2];
+                int rgb;
+                if (c != null && c[1] != null && a >= 0 && b >= 0 && cc >= 0) {
+                    rgb = sample((Tex) c[1], w0 * fvt[a * 2] + w1 * fvt[b * 2] + w2 * fvt[cc * 2], 1 - (w0 * fvt[a * 2 + 1] + w1 * fvt[b * 2 + 1] + w2 * fvt[cc * 2 + 1]));
+                    if (c[0] != null) rgb = mulColor(rgb, (double[]) c[0]);
+                } else if (vcol) {
+                    int x = ft[k * 3], y = ft[k * 3 + 1], z = ft[k * 3 + 2];
+                    double rr = w0 * fvc[x * 3] + w1 * fvc[y * 3] + w2 * fvc[z * 3], gg = w0 * fvc[x * 3 + 1] + w1 * fvc[y * 3 + 1] + w2 * fvc[z * 3 + 1], bl = w0 * fvc[x * 3 + 2] + w1 * fvc[y * 3 + 2] + w2 * fvc[z * 3 + 2];
+                    double sc = Math.max(rr, Math.max(gg, bl)) > 1.001 ? 255 : 1;
+                    rgb = 0xFF000000 | (int) Math.round(Math.max(0, Math.min(1, rr / sc)) * 255) << 16 | (int) Math.round(Math.max(0, Math.min(1, gg / sc)) * 255) << 8 | (int) Math.round(Math.max(0, Math.min(1, bl / sc)) * 255);
+                } else rgb = ftc[k];
+                return rgb;
+            };
+            m.st = m.t;
+        }
         List<MeshIO.Mesh> out = new ArrayList<>();
         out.add(normalizeUnits(m));
         return out;
@@ -438,6 +484,20 @@ public final class ColorModels {
             for (int i = 0; i < p.t.length; i++) m.t[ot + i] = p.t[i] + ov / 3;
             System.arraycopy(p.tc, 0, m.tc, ot / 3, p.tc.length);
             ov += p.v.length; ot += p.t.length;
+        }
+        boolean any = false;
+        for (MeshIO.Mesh p : parts) any |= p.sampler != null;
+        if (any) {                                                                 // цвет в точке — у той части, чей треугольник
+            final int[] start = new int[parts.size()];
+            final MeshIO.Mesh[] ps = parts.toArray(new MeshIO.Mesh[0]);
+            for (int i = 1; i < ps.length; i++) start[i] = start[i - 1] + ps[i - 1].tris();
+            m.sampler = (k, w0, w1, w2) -> {
+                int i = java.util.Arrays.binarySearch(start, k);
+                if (i < 0) i = -i - 2;
+                while (i + 1 < start.length && start[i + 1] == k) i++;
+                MeshIO.Mesh p = ps[i];
+                return p.sampler != null ? p.sampler.at(k - start[i], w0, w1, w2) : p.tc[k - start[i]];
+            };
         }
         return m;
     }
