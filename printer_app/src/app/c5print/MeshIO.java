@@ -62,7 +62,11 @@ public final class MeshIO {
 
     private MeshIO() { }
 
+    /** Что не удалось при чтении (например, текстура в неизвестном формате) — показать человеку, а не молча «один цвет». */
+    public static volatile String warning = "";
+
     public static List<Mesh> read(File f, String name) throws IOException {
+        warning = "";
         List<Mesh> l = read0(f, name);
         for (Mesh m : l) fixWinding(m);
         return l;
@@ -256,7 +260,18 @@ public final class MeshIO {
                 if (!n.toLowerCase(java.util.Locale.ROOT).endsWith(".model")) continue;
                 Map<String, Obj> objs = new HashMap<>();
                 boolean root = n.equalsIgnoreCase("3D/3dmodel.model");
-                parseModel(z.getInputStream(ze), objs, root ? items : null, filCol);
+                final ZipFile zf = z;
+                parseModel(z.getInputStream(ze), objs, root ? items : null, filCol, path -> {
+                    try {
+                        String pth = path.startsWith("/") ? path.substring(1) : path;
+                        ZipEntry e2 = zf.getEntry(pth);
+                        if (e2 == null) for (java.util.Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                            ZipEntry x = en.nextElement();
+                            if (x.getName().equalsIgnoreCase(pth)) { e2 = x; break; }
+                        }
+                        return e2 == null ? null : readAll(zf.getInputStream(e2));
+                    } catch (IOException ex) { return null; }
+                });
                 files.put("/" + n, objs);
             }
             Map<String, Obj> main = files.get("/3D/3dmodel.model");
@@ -366,7 +381,8 @@ public final class MeshIO {
         return r;
     }
 
-    private static void parseModel(InputStream in, Map<String, Obj> objs, List<Object[]> items, int[] filCol) throws IOException {
+    private static void parseModel(InputStream in, Map<String, Obj> objs, List<Object[]> items, int[] filCol,
+                                   java.util.function.Function<String, byte[]> files) throws IOException {
         try {
             SAXParserFactory f = SAXParserFactory.newInstance();
             f.setNamespaceAware(false);
@@ -374,7 +390,48 @@ public final class MeshIO {
                 Obj cur;
                 final Map<String, IntList> res = new HashMap<>();   // basematerials / colorgroup: id → цвета
                 IntList curRes;
-                String objPid;
+                String objPid, objPindex;
+                final Map<String, String> texPath = new HashMap<>();             // texture2d: id → файл картинки
+                final Map<String, Object[]> texData = new HashMap<>();           // id → {пиксели, w, h} (раскрываются при первом обращении)
+                final Map<String, Object[]> texGroups = new HashMap<>();         // texture2dgroup: id → {texid, FloatList uv}
+                FloatList curUv;
+
+                int[] tex(String id) {
+                    Object[] d = texData.get(id);
+                    if (d == null) {
+                        d = new Object[]{null, 0, 0};
+                        texData.put(id, d);
+                        byte[] img = texPath.containsKey(id) ? files.apply(texPath.get(id)) : null;
+                        if (img == null) warning = "текстура модели не найдена в файле";
+                        else try {
+                            int[] wh = new int[2];
+                            d[0] = ColorModels.decoder.decode(img, wh); d[1] = wh[0]; d[2] = wh[1];
+                        } catch (IOException e) { warning = "текстура модели не читается (" + texPath.get(id) + ")"; }
+                    }
+                    return (int[]) d[0];
+                }
+
+                int texColor(String gid, String p1, String p2, String p3) {
+                    Object[] g = texGroups.get(gid);
+                    if (g == null) return 0;
+                    FloatList uv = (FloatList) g[1];
+                    int[] px = tex((String) g[0]);
+                    if (px == null) return 0;
+                    Object[] d = texData.get((String) g[0]);
+                    double u = 0, v = 0; int n = 0;
+                    for (String p : new String[]{p1, p2, p3}) {
+                        if (p == null) continue;
+                        int i = Integer.parseInt(p.trim());
+                        if (i * 2 + 1 >= uv.n) continue;
+                        u += uv.a[i * 2]; v += uv.a[i * 2 + 1]; n++;
+                    }
+                    if (n == 0) return 0;
+                    u /= n; v /= n;
+                    u -= Math.floor(u); v -= Math.floor(v);
+                    int w = (int) d[1], h = (int) d[2];
+                    int x = Math.min(w - 1, (int) (u * w)), y = Math.min(h - 1, (int) ((1 - v) * h));   // у 3MF v растёт вверх
+                    return px[y * w + x] | 0xFF000000;
+                }
 
                 int resolve(String pid, String idx) {
                     if (pid == null || idx == null) return 0;
@@ -393,6 +450,16 @@ public final class MeshIO {
                         case "base":
                             if (curRes != null) curRes.add(parseColor(a.getValue("displaycolor")));
                             break;
+                        case "texture2d":
+                            texPath.put(a.getValue("id"), a.getValue("path"));
+                            break;
+                        case "texture2dgroup":
+                            curUv = new FloatList();
+                            texGroups.put(a.getValue("id"), new Object[]{a.getValue("texid"), curUv});
+                            break;
+                        case "tex2coord":
+                            if (curUv != null) { curUv.add(Float.parseFloat(a.getValue("u"))); curUv.add(Float.parseFloat(a.getValue("v"))); }
+                            break;
                         case "color":
                             if (curRes != null) curRes.add(parseColor(a.getValue("color")));
                             break;
@@ -401,6 +468,7 @@ public final class MeshIO {
                             cur.name = a.getValue("name") == null ? "" : a.getValue("name");
                             cur.id = a.getValue("id");
                             objPid = a.getValue("pid");
+                            objPindex = a.getValue("pindex");
                             cur.def = resolve(objPid, a.getValue("pindex"));
                             objs.put(cur.id, cur);
                             break;
@@ -412,7 +480,18 @@ public final class MeshIO {
                                 cur.t.add(Integer.parseInt(a.getValue("v1"))); cur.t.add(Integer.parseInt(a.getValue("v2"))); cur.t.add(Integer.parseInt(a.getValue("v3")));
                                 int c = 0;
                                 String p1 = a.getValue("p1");
-                                if (p1 != null) c = resolve(a.getValue("pid") != null ? a.getValue("pid") : objPid, p1);
+                                String tpid = a.getValue("pid") != null ? a.getValue("pid") : objPid;
+                                if (tpid != null && texGroups.containsKey(tpid)) {                       // текстура
+                                    c = texColor(tpid, p1 != null ? p1 : objPindex, a.getValue("p2"), a.getValue("p3"));
+                                } else if (p1 != null) {
+                                    c = resolve(tpid, p1);
+                                    String p2 = a.getValue("p2"), p3 = a.getValue("p3");
+                                    if (p2 != null && p3 != null && c != 0) {                             // цвет по вершинам — среднее
+                                        int c2 = resolve(tpid, p2), c3 = resolve(tpid, p3);
+                                        if (c2 != 0 && c3 != 0) c = 0xFF000000 | ((((c >> 16) & 255) + ((c2 >> 16) & 255) + ((c3 >> 16) & 255)) / 3) << 16
+                                                | ((((c >> 8) & 255) + ((c2 >> 8) & 255) + ((c3 >> 8) & 255)) / 3) << 8 | (((c & 255) + (c2 & 255) + (c3 & 255)) / 3);
+                                    }
+                                }
                                 String paint = a.getValue("paint_color");
                                 if (paint == null) paint = a.getValue("slic3rpe:mmu_segmentation");
                                 if (paint != null) { int st = paintState(paint); if (st > 0) c = filCol[(st - 1) % filCol.length]; }
@@ -436,6 +515,7 @@ public final class MeshIO {
                 @Override public void endElement(String uri, String local, String q) {
                     String tag = q.contains(":") ? q.substring(q.indexOf(':') + 1) : q;
                     if (tag.equals("basematerials") || tag.equals("colorgroup")) curRes = null;
+                    if (tag.equals("texture2dgroup")) curUv = null;
                 }
             });
         } catch (Exception e) { throw new IOException("3MF не читается: " + e.getMessage()); }

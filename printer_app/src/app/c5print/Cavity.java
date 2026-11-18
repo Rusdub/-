@@ -1,6 +1,7 @@
 package app.c5print;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -175,6 +176,79 @@ public final class Cavity {
         }
         MeshIO.Mesh m = new MeshIO.Mesh();
         m.v = v; m.t = t; m.name = "полость";
+        return m;
+    }
+
+    /**
+     * Вкладыш-горшок под готовую полость: снаружи — полость минус зазор, своя стенка и дно, дренаж в дне.
+     * Низ вкладыша на z = 0, ось в (0, 0). Сетка замкнутая, нормали наружу. null — места нет.
+     */
+    public static MeshIO.Mesh insert(Shape s, double gap, double wall, double bottom, double drain) {
+        if (s == null || s.z == null || s.z.length == 0) return null;
+        List<double[]> outer = new ArrayList<>();
+        List<Double> oz = new ArrayList<>();
+        double zTop = s.top - 1, z0 = s.z[0] + gap;
+        for (int k = 0; k < s.z.length; k++) {
+            if (s.z[k] < z0 - 1e-6 && k + 1 < s.z.length && s.z[k + 1] <= z0) continue;
+            double[] r = new double[N];
+            for (int j = 0; j < N; j++) r[j] = s.r[k][j] - gap;
+            outer.add(r); oz.add(Math.max(z0, s.z[k]) - z0);
+        }
+        double[] last = outer.get(outer.size() - 1).clone();
+        if (zTop - z0 > oz.get(oz.size() - 1) + 0.1) { outer.add(last); oz.add(zTop - z0); }
+        for (double[] r : outer) if (avg(r) < wall + Math.max(drain / 2, 2) + 0.5) return null;
+        double floor = Math.max(0.8, bottom);
+        List<double[]> rings = new ArrayList<>();
+        List<Double> zs = new ArrayList<>();
+        for (int k = 0; k < outer.size(); k++) { rings.add(outer.get(k)); zs.add(oz.get(k)); }
+        for (int k = outer.size() - 1; k >= 0; k--) {                // внутренняя стенка — сверху вниз до пола
+            if (oz.get(k) < floor && k > 0) continue;
+            double[] r = new double[N];
+            for (int j = 0; j < N; j++) r[j] = Math.max(0.5, outer.get(k)[j] - wall);
+            rings.add(r); zs.add(Math.max(floor, oz.get(k)));
+        }
+        boolean hole = drain > 0;
+        if (hole) {
+            double[] d = new double[N];
+            Arrays.fill(d, drain / 2);
+            rings.add(d); zs.add(floor);
+            rings.add(d.clone()); zs.add(0.0);
+        }
+        return lathe(rings, zs, !hole);
+    }
+
+    /** Тело вращения по замкнутому профилю колец (против часовой в плоскости r–z): последнее кольцо соединяется с первым; caps — закрыть пол и низ точками на оси. */
+    static MeshIO.Mesh lathe(List<double[]> rings, List<Double> zs, boolean caps) {
+        int K = rings.size();
+        float[] v = new float[(K * N + 2) * 3];
+        for (int k = 0; k < K; k++)
+            for (int j = 0; j < N; j++) {
+                double th = 2 * Math.PI * j / N, r = Math.max(0.05, rings.get(k)[j]);
+                int o = (k * N + j) * 3;
+                v[o] = (float) (r * Math.cos(th)); v[o + 1] = (float) (r * Math.sin(th)); v[o + 2] = (float) (double) zs.get(k);
+            }
+        int cb = K * N, cf = K * N + 1;
+        v[cb * 3 + 2] = (float) (double) zs.get(0);
+        v[cf * 3 + 2] = (float) (double) zs.get(K - 1);
+        MeshIO.IntList t = new MeshIO.IntList();
+        int segs = caps ? K - 1 : K;
+        for (int k = 0; k < segs; k++) {
+            int k2 = (k + 1) % K;
+            for (int j = 0; j < N; j++) {
+                int a = k * N + j, b = k * N + (j + 1) % N, c = k2 * N + (j + 1) % N, d = k2 * N + j;
+                t.add(a); t.add(b); t.add(c);
+                t.add(a); t.add(c); t.add(d);
+            }
+        }
+        if (caps) {
+            int fl = (K - 1) * N;
+            for (int j = 0; j < N; j++) {
+                t.add(cb); t.add((j + 1) % N); t.add(j);                    // низ — вниз
+                t.add(cf); t.add(fl + j); t.add(fl + (j + 1) % N);           // пол внутри — вверх
+            }
+        }
+        MeshIO.Mesh m = new MeshIO.Mesh();
+        m.v = v; m.t = t.toArray(); m.name = "вкладыш";
         return m;
     }
 }

@@ -219,20 +219,8 @@ public final class ColorPlan {
         float[] v = m.v;
         int nv = v.length / 3;
         // сварка совпадающих вершин (STL и многие 3MF хранят вершины у каждого треугольника отдельно)
-        long[] key = new long[nv];
-        for (int i = 0; i < nv; i++) {
-            long qx = Math.round(v[i * 3] * 1000.0) + (1L << 20), qy = Math.round(v[i * 3 + 1] * 1000.0) + (1L << 20), qz = Math.round(v[i * 3 + 2] * 1000.0) + (1L << 20);
-            key[i] = ((qx & 0x1FFFFF) << 42) | ((qy & 0x1FFFFF) << 21) | (qz & 0x1FFFFF);
-        }
-        Integer[] ord = new Integer[nv];
-        for (int i = 0; i < nv; i++) ord[i] = i;
-        Arrays.sort(ord, (a, b) -> Long.compare(key[a], key[b]));
-        int[] weld = new int[nv];
-        int nw = 0;
-        for (int i = 0; i < nv; i++) {
-            if (i > 0 && key[ord[i]] == key[ord[i - 1]]) weld[ord[i]] = nw - 1;
-            else weld[ord[i]] = nw++;
-        }
+        int[] weld = Topo.weld(v);
+        int nw = weld[weld.length - 1];
         double[] pos = new double[nw * 3], nrm = new double[nw * 3];
         for (int i = 0; i < nv; i++) { int w = weld[i]; pos[w * 3] = v[i * 3]; pos[w * 3 + 1] = v[i * 3 + 1]; pos[w * 3 + 2] = v[i * 3 + 2]; }
         int[] t = m.t;

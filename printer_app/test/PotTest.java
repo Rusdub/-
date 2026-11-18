@@ -39,6 +39,28 @@ public class PotTest {
         check(bot > 3.5 && bot < 6, String.format(Locale.ROOT, "в дне дренаж: пластик начинается в %.1f мм от оси", bot));
         check(!g.contains("\nT1"), "полость не включает вторую головку");
         Files.copy(pot.gcode.toPath(), new File(a[1] + ".pot.gcode").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // максимальная полость (стенка 1,2, дно 1,0) и вкладыш-горшок под неё — оба режутся движком
+        Cavity mx = new Cavity(); mx.wall = 1.2; mx.bottom = 1.0; mx.drain = 6;
+        Cavity.Shape msh = mx.build(ms);
+        List<SliceJob.Part> mparts = new ArrayList<>();
+        mparts.add(new SliceJob.Part(ms.get(0), 0));
+        for (MeshIO.Mesh hm : msh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm, 0); hp.hole = true; mparts.add(hp); }
+        SliceJob.Result thin = SliceJob.run(engine, pack, o, mparts, work, "thin.gcode", null);
+        System.out.printf(Locale.ROOT, "    максимальная полость: %.1f г (горшок со стенкой 3 мм — %.1f г)%n", thin.totalGrams, pot.totalGrams);
+        double tmid = minR(Gcode.parse(thin.gcode, 10_000_000).layers.get(220));
+        check(thin.totalGrams > 1 && thin.totalGrams < pot.totalGrams * 0.9 && tmid > mid + 1.3, String.format(Locale.ROOT, "стенка 1,2 мм — легче, полость шире: пластик с %.1f мм (было %.1f)", tmid, mid));
+        MeshIO.Mesh ins = Cavity.insert(msh, 0.5, 1.6, 1.2, 6);
+        check(ins != null, "вкладыш построен");
+        MeshIO.Mesh insPlaced = ins.transformed(new double[]{1, 0, 0, 128, 0, 1, 0, 128, 0, 0, 1, 0});
+        List<SliceJob.Part> ip = new ArrayList<>();
+        ip.add(new SliceJob.Part(insPlaced, 0));
+        SliceJob.Result ir = SliceJob.run(engine, pack, o, ip, work, "insert.gcode", null);
+        Gcode.Model im = Gcode.parse(ir.gcode, 10_000_000);
+        double imid = minR(im.layers.get(im.layers.size() / 2)), ibot = minR(im.layers.get(2));
+        float[] ib = ins.bounds();
+        System.out.printf(Locale.ROOT, "    вкладыш: Ø%.0f × %.0f мм, %.1f г, %d мин; середина пустая до %.1f мм, дренаж %.1f мм%n", ib[3] - ib[0], ib[5], ir.totalGrams, ir.seconds / 60, imid, ibot);
+        check(ir.totalGrams > 1 && imid > 10, "вкладыш режется и внутри пустой");
+        check(ibot > 2.5 && ibot < 4.5, "в дне вкладыша дренаж");
         System.out.println(fails == 0 ? "ВСЁ ХОРОШО" : "ОШИБОК: " + fails);
     }
 }

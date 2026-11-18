@@ -241,6 +241,11 @@ public class SliceActivity extends Activity {
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, px(52), 1);
         gp.setMargins(px(8), 0, 0, 0);
         bottom.addView(go, gp);
+        Button eye = btn("👁", T.btn, v -> previewLast());
+        eye.setTextSize(18);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(px(60), px(52));
+        ep.setMargins(px(8), 0, 0, 0);
+        bottom.addView(eye, ep);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
         bl.setMargins(0, px(8), 0, 0);
         root.addView(bottom, bl);
@@ -338,6 +343,7 @@ public class SliceActivity extends Activity {
         work.execute(() -> {
             try {
                 List<MeshIO.Mesh> ms = MeshIO.read(f, nm);
+                final String warn = MeshIO.warning;
                 if (ms.isEmpty()) throw new java.io.IOException("в файле нет моделей");
                 List<Item> got = new ArrayList<>();
                 int g = -1;
@@ -398,6 +404,10 @@ public class SliceActivity extends Activity {
                     sel = got.get(got.size() - 1);
                     autoNozzles();
                     if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам");
+                    else if (!warn.isEmpty()) new AlertDialog.Builder(this).setTitle("Цвета модели не прочитались")
+                            .setMessage("Модель открылась одним цветом: " + warn + ".\n\nЧто сделать: сохраните модель как 3MF с покраской "
+                                    + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «🎨 Варианты», «Покрасить по фото», «Редактор».")
+                            .setPositiveButton("Понятно", null).show();
                     if (flipNote.length() > 0) toast("Модель лежала вверх дном — перевернул (кнопка «⤴ Перевернуть» на вкладке «Размер»)");
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
                     changed();
@@ -578,6 +588,7 @@ public class SliceActivity extends Activity {
     }
 
     void changed() {
+        stamp++;
         bed.invalidate();
         renderSel();
     }
@@ -607,6 +618,9 @@ public class SliceActivity extends Activity {
         redoStack.clear();
         updateUndo();
     }
+
+    /** Вернуть последнее сохранённое (действие не удалось). */
+    void restoreLast() { if (!undoStack.isEmpty()) { restore(undoStack.remove(undoStack.size() - 1)); updateUndo(); } }
 
     void dropHistory() { if (!undoStack.isEmpty()) undoStack.remove(undoStack.size() - 1); updateUndo(); }
 
@@ -795,15 +809,104 @@ public class SliceActivity extends Activity {
         return r;
     }
 
+    /** «🎨 Варианты»: несколько готовых раскрасок картинками — нажал на понравившуюся, и она на детали (↶ — вернуть). */
+    private void variantsDialog(Item it) {
+        if (editor != null) closeEditor();
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(12), px(6), px(12), 0);
+        TextView st = text("Готовлю варианты…", 13, T.dim, false);
+        l.addView(st);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(grid);
+        l.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("🎨 Варианты покраски").setView(l).setNegativeButton("Закрыть", null).show();
+        int[] pal = new int[4];
+        for (int e = 0; e < 4; e++) pal[e] = slotHas[e] ? color(slotColor[e], 0) : 0;
+        double az = bed.az, el = Math.max(15, bed.top ? 25 : bed.el);
+        int sz = Math.max(160, Math.min(420, (getResources().getDisplayMetrics().widthPixels - px(80)) / 2));
+        work.execute(() -> {
+            List<Variants.V> vs;
+            try {
+                vs = Variants.build(it, pal);
+                for (Variants.V v : vs) v.px = Variants.render(it, v.tc, sz, sz, az, el, 0xFFF1F3F4);
+            } catch (Throwable e) {
+                ui.post(() -> st.setText(e instanceof OutOfMemoryError ? "Не хватило памяти телефона на варианты" : "Не получилось: " + e.getMessage()));
+                return;
+            }
+            ui.post(() -> {
+                if (!dlg.isShowing()) return;
+                st.setText("Нажмите на вариант — он ляжет на деталь. Сопла подберутся сами, ↶ — вернуть.");
+                LinearLayout rowL = null;
+                for (int i = 0; i < vs.size(); i++) {
+                    Variants.V v = vs.get(i);
+                    if (i % 2 == 0) { rowL = new LinearLayout(this); grid.addView(rowL); }
+                    LinearLayout cell = new LinearLayout(this);
+                    cell.setOrientation(LinearLayout.VERTICAL);
+                    cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                    cell.setPadding(px(4), px(6), px(4), px(6));
+                    android.widget.ImageView iv = new android.widget.ImageView(this);
+                    iv.setImageBitmap(android.graphics.Bitmap.createBitmap(v.px, sz, sz, android.graphics.Bitmap.Config.ARGB_8888));
+                    iv.setAdjustViewBounds(true);
+                    cell.addView(iv, new LinearLayout.LayoutParams(-1, -2));
+                    java.util.Set<Integer> cs = new java.util.HashSet<>();
+                    for (int[] a : v.tc) for (int c : a) { cs.add(c); if (cs.size() > 9) break; }
+                    cell.addView(text(v.name, 14, 0xFF202124, true));
+                    cell.addView(text(v.note + " · цветов " + (cs.size() > 9 ? "много" : String.valueOf(cs.size())), 12, 0xFF5F6368, false));
+                    cell.setOnClickListener(x -> { dlg.dismiss(); applyVariant(it, v); });
+                    rowL.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
+                }
+            });
+        });
+    }
+
+    private void applyVariant(Item it, Variants.V v) {
+        pushHistory();
+        for (int p = 0; p < it.parts.size() && p < v.tc.length; p++) it.parts.get(p).tc = v.tc[p];
+        info.setText("Применяю «" + v.name + "»…");
+        work.execute(() -> {
+            ColorPlan np = ColorPlan.build(it.parts);
+            ui.post(() -> {
+                it.plan = np;
+                it.recolorPreview();
+                autoNozzles();
+                info.setText("Покраска: «" + v.name + "». ↶ — вернуть, 👁 — как выйдет.");
+                changed();
+            });
+        });
+    }
+
     /** «✨ Довести»: цвет по рельефу, без пятен (в фоне), с отменой в редакторе. */
+    private boolean refining;
+
     private void refineItem(Item it) {
+        if (refining) { toast("Ещё довожу — подождите пару секунд"); return; }
+        boolean any = false;
+        for (MeshIO.Mesh m : it.parts) if (m.tc != null) any = true;
+        if (!any) { toast("Деталь одного цвета — доводить нечего. Покрасьте по фото, в редакторе или выберите «🎨 Варианты»"); return; }
+        refining = true;
         pushHistory();
         for (MeshIO.Mesh m : it.parts) if (m.tc != null) m.tc = m.tc.clone();   // история держит старые цвета
         info.setText("Довожу покраску…");
         work.execute(() -> {
-            int n = Painter.refine(it.parts);
-            ColorPlan np = ColorPlan.build(it.parts);
+            int n;
+            ColorPlan np;
+            try {
+                n = Painter.refine(it.parts);
+                np = ColorPlan.build(it.parts);
+            } catch (Throwable e) {
+                ui.post(() -> {
+                    refining = false;
+                    restoreLast();
+                    info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти телефона — уменьшите детализацию модели" : "Не получилось довести: " + e.getMessage());
+                    changed();
+                });
+                return;
+            }
             ui.post(() -> {
+                refining = false;
                 it.plan = np;
                 it.recolorPreview();
                 if (editor == null) autoNozzles();
@@ -888,8 +991,8 @@ public class SliceActivity extends Activity {
                 pi.setType("image/*");
                 startActivityForResult(pi, PAINT);
             }), btn("✏️ Редактор", T.accent, v -> openEditor(it))));
-            selPanel.addView(row(btn("✨ Довести", T.btn, v -> refineItem(it)),
-                    btn("Цвета авто", T.btn, v -> autoDialog())));
+            selPanel.addView(row(btn("🎨 Варианты", T.accent2, v -> variantsDialog(it)), btn("✨ Довести", T.btn, v -> refineItem(it)),
+                    btn("Сопла авто", T.btn, v -> autoDialog())));
         } else if (selTab == 1) {
             selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
                     btn("100%", T.btn, v -> { pushHistory(); it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));
@@ -1069,7 +1172,18 @@ public class SliceActivity extends Activity {
         shapeBox.setVisibility(c.mode == Cavity.SHAPE ? View.VISIBLE : View.GONE);
         EditText bottom = num(l, "Толщина дна, мм", c.bottom);
         EditText drain = num(l, "Дренаж в дне, Ø мм (0 — без)", c.drain);
-        TextView hint = text("Полость открыта сверху. Стенка 2,5–4 мм — крепкий горшок; для цветной модели не тоньше 2 мм.", 12.5f, 0xFF5F6368, false);
+        Button max = btn("⇲ Максимальная полость (стенка 1,2 · дно 1,0)", T.btn, v -> {
+            c.mode = Cavity.SHAPE;
+            wall.setText("1.2"); bottom.setText("1.0");
+            cylBox.setVisibility(View.GONE); shapeBox.setVisibility(View.VISIBLE);
+        });
+        l.addView(max, new LinearLayout.LayoutParams(-1, -2));
+        android.widget.CheckBox ins = new android.widget.CheckBox(this);
+        ins.setText("🪴 Сразу сделать вкладыш-горшок под полость (зазор 0,5 мм, стенка 1,6, дренаж)");
+        ins.setTextColor(0xFF202124);
+        l.addView(ins);
+        TextView hint = text("Полость открыта сверху. Стенка 2,5–4 мм — крепкий горшок; минимум — 1,2 мм (3 линии), дно 1 мм. "
+                + "Вкладыш печатается отдельно и вставляется внутрь — в него сажают растение.", 12.5f, 0xFF5F6368, false);
         hint.setPadding(0, px(8), 0, 0);
         l.addView(hint);
         AlertDialog.Builder bd = new AlertDialog.Builder(this).setTitle("🪴 Горшок — объём для вычитания").setView(l)
@@ -1088,12 +1202,46 @@ public class SliceActivity extends Activity {
                             if (empty) { it.cav = null; toast("Полость не помещается: горловина уже стенки — уменьшите стенку или выберите «цилиндр»"); }
                             else info.setText(String.format(Locale.ROOT, "%s: горшок, полость глубиной %.0f мм", it.name, it.cavShow.top - 1 - it.cavShow.z[0]));
                             changed();
+                            if (!empty && ins.isChecked()) makeInsert(it, c.drain > 0 ? c.drain : 6);
                         });
                     });
                 })
                 .setNegativeButton("Отмена", null);
         if (it.cav != null) bd.setNeutralButton("Убрать полость", (d, w) -> { it.cav = null; changed(); });
         bd.show();
+    }
+
+    /** Вкладыш-горшок: точная форма полости минус зазор, отдельная деталь рядом. */
+    private void makeInsert(Item pot, double drain) {
+        info.setText("Строю вкладыш…");
+        work.execute(() -> {
+            Item tmp = pot.copy();
+            Cavity full = pot.cav.copy();
+            List<MeshIO.Mesh> local = new ArrayList<>();                        // полная сетка в осях детали с масштабом
+            double[] lm = tmp.localMatrix();
+            for (MeshIO.Mesh m : pot.parts) local.add(m.transformed(lm));
+            Cavity.Shape sh = full.build(local);
+            MeshIO.Mesh m = Cavity.insert(sh, 0.5, 1.6, 1.2, drain);
+            ui.post(() -> {
+                if (m == null) { toast("Полость слишком узкая для вкладыша"); return; }
+                Item in = new Item();
+                in.name = pot.name + " вкладыш";
+                in.parts.add(m);
+                work.execute(() -> {
+                    in.plan = ColorPlan.build(in.parts);
+                    in.measure();
+                    ui.post(() -> {
+                        pushHistory();
+                        items.add(in);
+                        place(in);
+                        sel = in;
+                        autoNozzles();
+                        info.setText(String.format(Locale.ROOT, "Вкладыш готов: %.0f × %.0f × %.0f мм — печатается отдельно (можно другим цветом)", in.w, in.d, in.h));
+                        changed();
+                    });
+                });
+            });
+        });
     }
 
     private EditText num(LinearLayout parent, String label, double v) {
@@ -1443,25 +1591,31 @@ public class SliceActivity extends Activity {
         StringBuilder s = new StringBuilder();
         s.append(String.format(Locale.ROOT, "Печать: %d ч %02d мин\nПластик: %.1f г", r.seconds / 3600, r.seconds % 3600 / 60, r.totalGrams));
         for (int e = 0; e < 4; e++) if (r.grams[e] > 0.05) s.append(String.format(Locale.ROOT, "\n   головка %d (%s): %.1f г", e + 1, opt.mats[e], r.grams[e]));
-        s.append(String.format(Locale.ROOT, "\n\nНарезано за %d с. Время — оценка: принтер может печатать немного быстрее или медленнее.", ms / 1000));
+        s.append(String.format(Locale.ROOT, "\nНарезано за %d с (время печати — оценка).", ms / 1000));
         if (locked()) s.insert(0, String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм).\n", resumeLayer, resumeZ));
         int changes = 0;
         try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
             String l;
             while ((l = br.readLine()) != null) if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) changes++;
         } catch (Exception ignored) { }
-        if (changes > 0) s.append(String.format(Locale.ROOT, "\n\nСмен сопла: %d (каждая ~10–20 с — уже учтено во времени только частично).", changes));
-        new AlertDialog.Builder(this).setTitle("Готово ✂").setMessage(s.toString())
-                .setPositiveButton("Печатать…", (d, w) -> {
-                    setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
-                    finish();
-                })
-                .setNeutralButton("👁 Как будет", (d, w) -> showPreview(f, name))
-                .setNegativeButton("Изменить", null).show();
+        if (changes > 0) s.append(String.format(Locale.ROOT, "\nСмен сопла: %d.", changes));
+        lastFile = f; lastName = name; lastSummary = s.toString(); lastStamp = stamp;
+        showPreview(f, name, lastSummary);
+    }
+
+    File lastFile;
+    String lastName, lastSummary;
+    int stamp, lastStamp = -1;                        // stamp растёт при каждом изменении стола
+
+    /** «👁»: последний результат, если стол с тех пор не меняли; иначе — нарезать заново. */
+    private void previewLast() {
+        if (lastFile != null && lastFile.exists() && lastStamp == stamp) showPreview(lastFile, lastName, lastSummary);
+        else if (items.isEmpty()) toast("Сначала добавьте модель");
+        else { toast("Нарезаю — и сразу покажу, как выйдет"); slice(); }
     }
 
     /** «Как будет напечатано»: готовый файл в цветах пластика сопел, с полосами слоёв; поворот пальцем. */
-    private void showPreview(File f, String name) {
+    private void showPreview(File f, String name, String summary) {
         android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -1471,6 +1625,7 @@ public class SliceActivity extends Activity {
         l.addView(t);
         TextView sub = text("Цвета — пластик, который сейчас в соплах. Поверните пальцем.", 12.5f, T.dim, false);
         l.addView(sub);
+        if (summary != null) { TextView sm = text(summary, 13, T.fg, false); sm.setPadding(0, px(6), 0, 0); l.addView(sm); }
         android.widget.ImageView iv = new android.widget.ImageView(this);
         iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-1, 0, 1);
@@ -1487,7 +1642,7 @@ public class SliceActivity extends Activity {
             legend.addView(c);
         }
         l.addView(legend);
-        l.addView(row(btn("Назад", T.btn, v -> dlg.dismiss()), btn("Печатать…", T.accent, v -> {
+        l.addView(row(btn("Изменить", T.btn, v -> dlg.dismiss()), btn("▶ Печатать…", T.accent, v -> {
             dlg.dismiss();
             setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
             finish();

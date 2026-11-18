@@ -345,29 +345,9 @@ public final class Painter {
 
     /** Связные пятна одного цвета площадью меньше minArea — в самый частый цвет вокруг. */
     static void islands(MeshIO.Mesh m, int[] tl, int k, double minArea) {
-        int nt = tl.length, nv = m.v.length / 3;
-        long[] key = new long[nv];
-        for (int i = 0; i < nv; i++) {
-            long qx = Math.round(m.v[i * 3] * 1000.0) + (1L << 20), qy = Math.round(m.v[i * 3 + 1] * 1000.0) + (1L << 20), qz = Math.round(m.v[i * 3 + 2] * 1000.0) + (1L << 20);
-            key[i] = ((qx & 0x1FFFFF) << 42) | ((qy & 0x1FFFFF) << 21) | (qz & 0x1FFFFF);
-        }
-        Integer[] ord = new Integer[nv];
-        for (int i = 0; i < nv; i++) ord[i] = i;
-        Arrays.sort(ord, (a, b) -> Long.compare(key[a], key[b]));
-        int[] weld = new int[nv];
-        int nw = 0;
-        for (int i = 0; i < nv; i++) weld[ord[i]] = i > 0 && key[ord[i]] == key[ord[i - 1]] ? nw - 1 : nw++;
-        // соседи по рёбрам
-        java.util.HashMap<Long, Integer> first = new java.util.HashMap<>(nt * 2);
-        int[] nb = new int[nt * 3];
-        Arrays.fill(nb, -1);
-        for (int t = 0; t < nt; t++) for (int e = 0; e < 3; e++) {
-            int a = weld[m.t[t * 3 + e]], b = weld[m.t[t * 3 + (e + 1) % 3]];
-            long ek = Math.min(a, b) * (long) nw + Math.max(a, b);
-            Integer o = first.remove(ek);
-            if (o == null) first.put(ek, t * 3 + e);
-            else { nb[t * 3 + e] = o / 3; nb[o] = t; }
-        }
+        int nt = tl.length;
+        int[] wl = Topo.weld(m.v);
+        int[] nb = Topo.neighbors(m.t, wl, wl[wl.length - 1]);
         double[] area = new double[nt];
         for (int t = 0; t < nt; t++) area[t] = ColorPlan.area(m.v, m.t, t * 3);
         int[] comp = new int[nt];
@@ -402,18 +382,8 @@ public final class Painter {
 
     /** Мелкие пятна — в цвет соседей: каждый треугольник берёт самый частый цвет вокруг своих вершин. */
     static void smooth(MeshIO.Mesh m, int[] tl, int k, int iterations) {
-        int nv = m.v.length / 3;
-        long[] key = new long[nv];
-        for (int i = 0; i < nv; i++) {
-            long qx = Math.round(m.v[i * 3] * 1000.0) + (1L << 20), qy = Math.round(m.v[i * 3 + 1] * 1000.0) + (1L << 20), qz = Math.round(m.v[i * 3 + 2] * 1000.0) + (1L << 20);
-            key[i] = ((qx & 0x1FFFFF) << 42) | ((qy & 0x1FFFFF) << 21) | (qz & 0x1FFFFF);
-        }
-        Integer[] ord = new Integer[nv];
-        for (int i = 0; i < nv; i++) ord[i] = i;
-        Arrays.sort(ord, (a, b) -> Long.compare(key[a], key[b]));
-        int[] weld = new int[nv];
-        int nw = 0;
-        for (int i = 0; i < nv; i++) weld[ord[i]] = i > 0 && key[ord[i]] == key[ord[i - 1]] ? nw - 1 : nw++;
+        int[] weld = Topo.weld(m.v);
+        int nw = weld[weld.length - 1];
         int[] cnt = new int[nw * k];
         for (int it = 0; it < iterations; it++) {
             Arrays.fill(cnt, 0);

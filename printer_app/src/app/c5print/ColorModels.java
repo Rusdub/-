@@ -237,7 +237,7 @@ public final class ColorModels {
             Tex t = tex.get(src);
             if (t != null) return t;
             JSONObject im = j.getJSONArray("images").getJSONObject(src);
-            if (!im.has("bufferView")) return null;
+            if (!im.has("bufferView")) { MeshIO.warning = "текстура GLB лежит отдельным файлом — выгрузите GLB «со встроенными текстурами»"; return null; }
             ByteBuffer b = ((ByteBuffer) view(im.getInt("bufferView"))[0]).duplicate();
             b.position(0);
             byte[] data = new byte[b.remaining()];
@@ -249,7 +249,7 @@ public final class ColorModels {
                 t.w = wh[0]; t.h = wh[1];
                 tex.put(src, t);
                 return t;
-            } catch (IOException e) { return null; }
+            } catch (IOException e) { MeshIO.warning = "текстура GLB не читается (" + im.optString("mimeType", "?") + ")"; return null; }
         }
 
         int comps(int ai) throws Exception {
@@ -407,7 +407,7 @@ public final class ColorModels {
             else if (cur != null && l.startsWith("map_Kd ")) {
                 String[] p = l.split("\\s+");
                 byte[] img = load.apply(new File(p[p.length - 1]).getName().toLowerCase(Locale.ROOT));
-                if (img != null) try { int[] wh = new int[2]; Tex t = new Tex(); t.px = decoder.decode(img, wh); t.w = wh[0]; t.h = wh[1]; cur[1] = t; } catch (IOException ignored) { }
+                if (img != null) try { int[] wh = new int[2]; Tex t = new Tex(); t.px = decoder.decode(img, wh); t.w = wh[0]; t.h = wh[1]; cur[1] = t; } catch (IOException e) { MeshIO.warning = "текстура OBJ не читается"; }
             }
         }
     }

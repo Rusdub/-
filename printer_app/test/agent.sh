@@ -14,3 +14,4 @@ java -Dstdout.encoding=UTF-8 -cp $CP RtspTest 18554
 java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.AgentTest $ENGINE "$1" "$2" 18777
 # редактор покраски и доводка — на модели с рельефной лентой
 java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.EditTest test/relief_test.3mf
+java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.V53Test test/relief_test.3mf
