@@ -144,12 +144,13 @@ public class SliceActivity extends Activity {
         T = Theme.current(this);
         prefs = getSharedPreferences("printer", Context.MODE_PRIVATE);
         loadOptions();
-        ColorModels.decoder = (data, wh) -> {                    // текстуры цветных моделей: до 1024 px, этого хватает
+        final int texMax = Runtime.getRuntime().maxMemory() >= 384L << 20 ? 4096 : 2048;
+        ColorModels.decoder = (data, wh) -> {                    // текстуры цветных моделей: полный размер (до 4096 px), мелкий узор не теряется
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
             int smp = 1;
-            while (Math.max(o.outWidth, o.outHeight) / smp > 1024) smp *= 2;
+            while (Math.max(o.outWidth, o.outHeight) / smp > texMax) smp *= 2;
             o = new android.graphics.BitmapFactory.Options();
             o.inSampleSize = smp;
             android.graphics.Bitmap tb = android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length, o);
@@ -425,7 +426,7 @@ public class SliceActivity extends Activity {
         android.graphics.Bitmap b;
         try (InputStream in = getContentResolver().openInputStream(u)) { b = android.graphics.BitmapFactory.decodeStream(in, null, o2); }
         if (b == null) throw new java.io.IOException("картинка не читается");
-        double k = 1024.0 / Math.max(b.getWidth(), b.getHeight());
+        double k = 2048.0 / Math.max(b.getWidth(), b.getHeight());
         if (k < 1) b = android.graphics.Bitmap.createScaledBitmap(b, (int) (b.getWidth() * k), (int) (b.getHeight() * k), true);
         java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
         b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bo);
@@ -506,7 +507,7 @@ public class SliceActivity extends Activity {
         new Thread(() -> {
             try {
                 String[] task = new String[1];
-                PhotoTo3D.Result r = api.run(photo == null ? new byte[0] : photo, 120000, k, meshyColors, dir, (st, p) -> ui.post(() -> {
+                PhotoTo3D.Result r = api.run(photo == null ? new byte[0] : photo, 300000, k, meshyColors, dir, (st, p) -> ui.post(() -> {
                     if (task[0] != null && !test) prefs.edit().putString("meshyTask", task[0]).apply();
                     stage.setText(st + "… " + p + "%");
                     pb.setProgress(p);
@@ -1894,11 +1895,16 @@ public class SliceActivity extends Activity {
         opt.support = prefs.getString("sl_support", "none");
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.spiral = prefs.getBoolean("sl_spiral", false);
+        opt.fine = prefs.getBoolean("sl_fine", true);
+        int vq = prefs.getInt("viewQuality", Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1 : 0);
+        Item.PREVIEW_TRIS = VIEW_TRIS[Math.max(0, Math.min(2, vq))];
     }
+
+    static final long[] VIEW_TRIS = {100_000, 200_000, 400_000};
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).apply();
+                .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).apply();
     }
 
     private static int indexOf(String[] a, String v) { for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i; return 0; }
@@ -1967,6 +1973,20 @@ public class SliceActivity extends Activity {
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("Прилипание к столу"));
         l.addView(chips(new String[]{"юбка (обводка рядом)", "кайма (поля вокруг)", "ничего"}, indexOf(ADHESIONS, opt.adhesion), i -> opt.adhesion = ADHESIONS[i]));
+        Switch fn = new Switch(this);
+        fn.setText("Мелкие детали — как в Orca/Bambu: точный контур, не выкидывать маленькие элементы (файл чуть больше)");
+        fn.setChecked(opt.fine);
+        fn.setOnCheckedChangeListener((x, on) -> opt.fine = on);
+        l.addView(fn);
+        l.addView(head("Модель на экране (на печать не влияет — печатается всегда полная)"));
+        int vq0 = Arrays.binarySearch(VIEW_TRIS, Item.PREVIEW_TRIS);
+        l.addView(chips(new String[]{"быстрее", "подробно", "максимум"}, Math.max(0, vq0), i -> {
+            prefs.edit().putInt("viewQuality", i).apply();
+            if (Item.PREVIEW_TRIS == VIEW_TRIS[i]) return;
+            Item.PREVIEW_TRIS = VIEW_TRIS[i];
+            for (Item it : new ArrayList<>(items)) work.execute(() -> { Item tmp = it.copy(); tmp.measure(); ui.post(() -> {
+                it.pv = tmp.pv; it.pt = tmp.pt; it.pp = tmp.pp; it.pn = tmp.pn; it.pk = tmp.pk; it.ppart = tmp.ppart; it.recolorPreview(); bed.viewDirty = true; changed(); }); });
+        }));
         Switch sp = new Switch(this);
         sp.setText("Ваза спиралью — одна стенка без шва, без крышки (быстро и мало пластика)");
         sp.setTextSize(14);
@@ -2154,7 +2174,7 @@ public class SliceActivity extends Activity {
     /** Что влияет на нарезку: детали, их место, цвета, сопла, полости, настройки. Совпало — готовый файл ещё верен. */
     String sceneKey() {
         StringBuilder b = new StringBuilder();
-        b.append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral)
+        b.append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
                 .append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
@@ -2229,7 +2249,7 @@ public class SliceActivity extends Activity {
         dlg.show();
         final double[] view = {bed.az, Math.max(12, bed.top ? 20 : bed.el)};
         final PrintPreview[] pv = {null};
-        final boolean[] busy = {false}, again = {false};
+        final boolean[] busy = {false}, again = {false}, dragging = {false};
         final int[][] pxBuf = {null};
         final int[] bgc = {T.bg};
         Runnable[] draw = new Runnable[1];
@@ -2238,13 +2258,16 @@ public class SliceActivity extends Activity {
             if (busy[0]) { again[0] = true; return; }
             busy[0] = true;
             final double az = view[0], el = view[1];
+            final boolean fast = dragging[0];                      // пальцем крутят — быстро и грубо, отпустили — во всех деталях
             int W = Math.max(200, iv.getWidth() / 2 * 2), H = Math.max(200, iv.getHeight() / 2 * 2);
-            final int w = Math.min(900, W), h = Math.min(900 * H / Math.max(1, W), H);
+            int cap = fast ? 640 : 1600;
+            final int w = Math.min(cap, W), h = Math.min(cap * H / Math.max(1, W), H);
+            final int stride = fast ? Math.max(1, pv[0].n / 120000) : 1;
             prevPool.execute(() -> {
                 android.graphics.Bitmap b = null;
                 try {
-                    if (pxBuf[0] == null || pxBuf[0].length != w * h) pxBuf[0] = new int[w * h];
-                    int[] px = pv[0].render(pxBuf[0], w, h, az, el, cols, bgc[0]);
+                    int[] px = new int[w * h];
+                    pv[0].render(px, w, h, az, el, cols, bgc[0], stride);
                     b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
                 } catch (Throwable ignored) { }
                 final android.graphics.Bitmap fb = b;
@@ -2259,7 +2282,7 @@ public class SliceActivity extends Activity {
         sub.setText("Читаю файл…");
         prevPool.execute(() -> {                                   // своя очередь: не ждёт другие фоновые задачи
             try {
-                PrintPreview p = PrintPreview.load(f, 160000);
+                PrintPreview p = PrintPreview.load(f, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1_500_000 : 500_000);   // все видимые линии
                 ui.post(() -> { pv[0] = p; sub.setText("Поверните пальцем."); iv.post(draw[0]); });
             } catch (OutOfMemoryError e) {
                 ui.post(() -> sub.setText("Файл слишком большой для показа на телефоне — но печатать его можно"));
@@ -2267,7 +2290,8 @@ public class SliceActivity extends Activity {
         });
         final float[] last = new float[2];
         iv.setOnTouchListener((v, e) -> {
-            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { last[0] = e.getX(); last[1] = e.getY(); return true; }
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { last[0] = e.getX(); last[1] = e.getY(); dragging[0] = true; return true; }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) { dragging[0] = false; draw[0].run(); return true; }
             if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
                 view[0] = (view[0] - (e.getX() - last[0]) * 0.4) % 360;
                 view[1] = Math.max(0, Math.min(89, view[1] + (e.getY() - last[1]) * 0.3));

@@ -21,7 +21,7 @@ class H(http.server.BaseHTTPRequestHandler):
             assert u.startswith('data:image/jpeg;base64,'), u[:40]
             data = base64.b64decode(u.split(',', 1)[1])
             got['img'] = hashlib.md5(data).hexdigest()
-            assert body.get('should_texture') is True and body.get('target_polycount') == 120000
+            assert body.get('should_texture') is True and body.get('target_polycount') in (120000, 300000)
             polls['t1'] = 0; self.send(202, {'result': 't1'})
         elif self.path.endswith('/print/multi-color'):
             assert body.get('input_task_id') == 't1' and body.get('max_colors') == 3

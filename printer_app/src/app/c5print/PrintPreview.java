@@ -114,7 +114,10 @@ public final class PrintPreview {
      * Нарисовать в px (w×h, ARGB): вид с поворотом az и наклоном el (как в «Объёме»), colors — цвет пластика каждого сопла.
      * Возвращает px.
      */
-    public int[] render(int[] px, int w, int h, double az, double el, int[] colors, int bg) {
+    public int[] render(int[] px, int w, int h, double az, double el, int[] colors, int bg) { return render(px, w, h, az, el, colors, bg, 1); }
+
+    /** stride > 1 — каждая stride-я линия (быстро, пока вид крутят пальцем). */
+    public int[] render(int[] px, int w, int h, double az, double el, int[] colors, int bg, int stride) {
         java.util.Arrays.fill(px, bg);
         float[] zb = new float[w * h];
         java.util.Arrays.fill(zb, -Float.MAX_VALUE);
@@ -126,7 +129,8 @@ public final class PrintPreview {
         // свет — сверху слева от зрителя; толщина линии на экране — с ширину линии печати
         double lx = -0.45, ly = 0.65, lz = 0.62;
         int thick = Math.max(2, (int) Math.ceil(0.5 * sc));
-        for (int i = 0; i < n; i++) {
+        int thickD = stride > 1 ? Math.max(thick, (int) Math.ceil(thick * 1.4)) : thick;
+        for (int i = 0; i < n; i += Math.max(1, stride)) {
             int o = i * 5;
             double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4];
             double a1 = ca * ax + sa * ay, a2 = -sa * ax + ca * ay, b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
@@ -148,11 +152,11 @@ public final class PrintPreview {
                 double f = k / (double) steps;
                 int X = (int) Math.round(sxa + (sxb - sxa) * f), Y = (int) Math.round(sya + (syb - sya) * f);
                 float D = (float) (da + (db - da) * f);
-                for (int ty = 0; ty < thick; ty++) {                              // квадратик шириной в линию — без щелей между линиями
-                    int yy = Y + ty - thick / 2;
+                for (int ty = 0; ty < thickD; ty++) {                             // квадратик шириной в линию — без щелей между линиями
+                    int yy = Y + ty - thickD / 2;
                     if (yy < 0 || yy >= h) continue;
-                    for (int tx = 0; tx < thick; tx++) {
-                        int xx = X + tx - thick / 2;
+                    for (int tx = 0; tx < thickD; tx++) {
+                        int xx = X + tx - thickD / 2;
                         if (xx < 0 || xx >= w) continue;
                         int q = yy * w + xx;
                         if (D > zb[q]) { zb[q] = D; px[q] = col; }
