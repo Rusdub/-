@@ -68,11 +68,65 @@ public final class MeshIO {
 
     private MeshIO() { }
 
+    /** Сколько отдельных моделей (файлов) было в архиве при последнем чтении: больше 1 — спросить, как раскладывать. */
+    public static volatile int filesInZip = 0;
+
+    static boolean isModel(String n) {
+        String l = n.toLowerCase(java.util.Locale.ROOT);
+        return !l.contains("__macosx/") && !new File(l).getName().startsWith(".")
+                && (l.endsWith(".stl") || l.endsWith(".obj") || l.endsWith(".3mf") || l.endsWith(".glb"));
+    }
+
+    /**
+     * Архив с несколькими моделями: каждая читается со своими цветами (OBJ — со своим MTL и текстурами), получает свой
+     * номер группы (= отдельная деталь) и имя файла. null — модель в архиве одна (читается как обычно).
+     */
+    static List<Mesh> readZipMany(File f) throws IOException {
+        List<String> models = new ArrayList<>();
+        try (ZipFile z = new ZipFile(f)) {
+            for (java.util.Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
+                ZipEntry ze = e.nextElement();
+                if (!ze.isDirectory() && isModel(ze.getName())) models.add(ze.getName());
+            }
+            if (models.size() <= 1) { filesInZip = models.size(); return null; }
+            java.util.Collections.sort(models);
+            File dir = new File(f.getParentFile(), f.getName() + "_x");
+            dir.mkdirs();
+            List<Mesh> out = new ArrayList<>();
+            int idx = 0;
+            for (String mn : models) {
+                // рядом с моделью — её MTL и картинки (имена в нижнем регистре, как их ищет чтение OBJ)
+                File sub = new File(dir, String.valueOf(idx));
+                sub.mkdirs();
+                String folder = mn.contains("/") ? mn.substring(0, mn.lastIndexOf('/') + 1) : "";
+                for (java.util.Enumeration<? extends ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
+                    ZipEntry ze = e.nextElement();
+                    String n = ze.getName(), l = n.toLowerCase(java.util.Locale.ROOT);
+                    boolean side = l.endsWith(".mtl") || l.endsWith(".png") || l.endsWith(".jpg") || l.endsWith(".jpeg") || l.endsWith(".webp");
+                    if (ze.isDirectory() || !(n.equals(mn) || side && n.startsWith(folder))) continue;
+                    File dst = new File(sub, new File(l).getName());
+                    try (InputStream in = z.getInputStream(ze)) { java.nio.file.Files.copy(in, dst.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                }
+                String base = new File(mn).getName();
+                File mf = new File(sub, base.toLowerCase(java.util.Locale.ROOT));
+                List<Mesh> got;
+                try { got = read0(mf, base); } catch (IOException e) { warning = "«" + base + "» не прочиталась: " + e.getMessage(); continue; }
+                String nm = base.replaceAll("(?i)\\.(stl|obj|3mf|glb)$", "");
+                for (Mesh m : got) { m.group = idx * 1000 + m.group; m.name = got.size() > 1 && !m.name.isEmpty() ? nm + " · " + m.name : nm; out.add(m); }
+                idx++;
+            }
+            filesInZip = idx;
+            if (out.isEmpty()) throw new IOException("в архиве нет читаемых моделей");
+            return out;
+        }
+    }
+
     /** Что не удалось при чтении (например, текстура в неизвестном формате) — показать человеку, а не молча «один цвет». */
     public static volatile String warning = "";
 
     public static List<Mesh> read(File f, String name) throws IOException {
         warning = "";
+        filesInZip = 0;
         List<Mesh> l = read0(f, name);
         for (Mesh m : l) fixWinding(m);
         return l;
@@ -102,7 +156,9 @@ public final class MeshIO {
         if (mg[0] == 'P' && mg[1] == 'K') {                                             // zip: 3MF или архив с OBJ/GLB
             boolean is3mf;
             try (ZipFile z = new ZipFile(f)) { is3mf = z.getEntry("3D/3dmodel.model") != null; }
-            return is3mf ? read3mf(f) : ColorModels.readObj(f, name);
+            if (is3mf) return read3mf(f);
+            List<Mesh> many = readZipMany(f);
+            return many != null ? many : ColorModels.readObj(f, name);
         }
         if (low.endsWith(".3mf")) return read3mf(f);
         if (low.endsWith(".obj")) return ColorModels.readObj(f, name);

@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "5.6 · модель по фото (Meshy), готово к печати сразу", T.btn2, v -> toast("«Печать C5» 5.6"));
+        Button bAbout = gtile("ℹ", "Версия", "5.7 · столы и очередь, архивы из нескольких моделей", T.btn2, v -> toast("«Печать C5» 5.7"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1174,6 +1174,37 @@ public class MainActivity extends Activity {
                 && d.optDouble("printDuration", 0) < 30 * 86400.0;
     }
 
+    private int queuePrompted = -1;                            // для какого стола очереди уже спросили
+
+    /** Очередь столов: {всего, следующий номер (с 0), имя следующего}; null — очереди нет. */
+    private Object[] queueNext() {
+        try {
+            JSONArray q = new JSONArray(prefs.getString("queue", "[]"));
+            int i = prefs.getInt("queueIdx", 0);
+            if (i >= q.length()) return null;
+            return new Object[]{q.length(), i, q.getJSONObject(i).optString("name"), q.getJSONObject(i).optString("file")};
+        } catch (Exception e) { return null; }
+    }
+
+    /** Прошлый стол допечатан — спросить про следующий (печать только после подтверждения: стол должен быть пустым). */
+    private void queueAsk(boolean force) {
+        Object[] n = queueNext();
+        if (n == null) return;
+        int idx = (int) n[1];
+        if (!force && queuePrompted == idx) return;
+        queuePrompted = idx;
+        File f = new File((String) n[3]);
+        if (!f.exists()) { prefs.edit().remove("queue").apply(); toast("Файлы очереди пропали — нарежьте столы заново"); return; }
+        new AlertDialog.Builder(this).setTitle("Следующий стол: " + (idx + 1) + " из " + n[0])
+                .setMessage("«" + n[2] + "»\n\nСнимите готовые детали со стола и подтвердите завершение на экране принтера. Потом нажмите «Печатать».")
+                .setPositiveButton("▶ Печатать стол " + (idx + 1), (dd, w) -> {
+                    prefs.edit().putInt("queueIdx", idx + 1).apply();
+                    printDialog(f, (String) n[2], SliceInfo.read(f, (String) n[2]), null);
+                })
+                .setNeutralButton("Отменить очередь", (dd, w) -> { prefs.edit().remove("queue").remove("queueIdx").apply(); toast("Очередь отменена"); })
+                .setNegativeButton("Позже", null).show();
+    }
+
     private void render(JSONObject d, Throwable err) {
         if (!configured()) {
             tvState.setText("Принтер не настроен");
@@ -1214,6 +1245,12 @@ public class MainActivity extends Activity {
         String ec = d.optString("errorCode", "");
         tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
+        Object[] qn = queueNext();
+        if (qn != null) {
+            tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
+            tvFile.setOnClickListener(v -> queueAsk(true));
+            if (!printing && (st.equals("completed") || st.equals("ready"))) queueAsk(false);
+        }
 
         boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
         if (printing && sane(d) && (extruding || paused)) {
@@ -1900,6 +1937,17 @@ public class MainActivity extends Activity {
                 } catch (Throwable e) { ui.post(() -> toast("Картинка не открылась")); }
             });
         }
+        if (rq == SLICE && rc == RESULT_OK && data != null && data.getStringArrayExtra(SliceActivity.RES_QUEUE) != null) {
+            String[] fs = data.getStringArrayExtra(SliceActivity.RES_QUEUE), ns = data.getStringArrayExtra(SliceActivity.RES_QUEUE_NAMES);
+            JSONArray q = new JSONArray();
+            try { for (int i = 0; i < fs.length; i++) q.put(new JSONObject().put("file", fs[i]).put("name", ns[i])); } catch (Exception ignored) { }
+            prefs.edit().putString("queue", q.toString()).putInt("queueIdx", 1).apply();
+            queuePrompted = -1;
+            toast("Очередь: столов " + fs.length + ". Печатаю стол 1 — следующий спрошу, когда этот закончится.");
+            File f = new File(fs[0]);
+            printDialog(f, ns[0], SliceInfo.read(f, ns[0]), null);
+            return;
+        }
         if (rq == SLICE && rc == RESULT_OK && data != null) {
             resumeNext = data.getBooleanExtra(SliceActivity.RES_RESUME, false);
             File f = new File(data.getStringExtra(SliceActivity.RES_FILE));
@@ -1933,11 +1981,14 @@ public class MainActivity extends Activity {
             boolean model = false;
             try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(u))) {
                 java.util.zip.ZipEntry e;
+                boolean pack = false;                                 // пакет каталога: есть описание .json или готовый .gcode
                 while ((e = z.getNextEntry()) != null) {
                     String n = e.getName().toLowerCase(Locale.ROOT);
-                    if (n.endsWith(".obj") || n.endsWith(".glb")) { model = true; break; }
-                    if (n.endsWith(".gcode") || n.endsWith(".json")) break;
+                    if (n.contains("__macosx/")) continue;
+                    if (n.endsWith(".json") || n.endsWith(".gcode") || n.endsWith(".gcode.3mf")) pack = true;
+                    else if (n.endsWith(".obj") || n.endsWith(".glb") || n.endsWith(".stl") || n.endsWith(".3mf")) model = true;
                 }
+                if (pack) model = false;
             } catch (Throwable ignored) { }
             final boolean m = model;
             ui.post(() -> {

@@ -353,6 +353,39 @@ public final class Painter {
         return changed;
     }
 
+    /** Цвета заданы материалами/деталями (их мало, ≤ 16), а не текстурой: такие цвета точные — их не «чистить». */
+    public static boolean flatColors(List<MeshIO.Mesh> parts) {
+        java.util.Set<Integer> d = new java.util.HashSet<>();
+        for (MeshIO.Mesh m : parts) if (m.tc != null) for (int c : m.tc) { d.add(c); if (d.size() > 16) return false; }
+        return true;
+    }
+
+    /**
+     * Точные цвета → не больше k: самые похожие цвета сливаются (с учётом площади), мелкие цветные детали — полумесяцы,
+     * шпили — остаются своим цветом. Ничего не сглаживается. Возвращает число цветов.
+     */
+    public static int mergeColors(List<MeshIO.Mesh> parts, int k) {
+        java.util.Map<Integer, Double> area = new java.util.LinkedHashMap<>();
+        for (MeshIO.Mesh m : parts) if (m.tc != null) for (int t = 0; t < m.tris(); t++) area.merge(m.tc[t], ColorPlan.area(m.v, m.t, t * 3) + 1e-9, Double::sum);
+        java.util.List<Integer> cols = new java.util.ArrayList<>(area.keySet());
+        java.util.Map<Integer, Integer> to = new java.util.HashMap<>();
+        for (int c : cols) to.put(c, c);
+        while (cols.size() > k) {
+            int bi = 0, bj = 1;
+            double bd = Double.MAX_VALUE;
+            for (int i = 0; i < cols.size(); i++) for (int j = i + 1; j < cols.size(); j++) {
+                double d = Colors.dist(cols.get(i), cols.get(j));          // только по цвету: мелкая деталь не тонет в большой
+                if (d < bd) { bd = d; bi = i; bj = j; }
+            }
+            int keep = area.get(cols.get(bi)) >= area.get(cols.get(bj)) ? cols.get(bi) : cols.get(bj), gone = keep == cols.get(bi) ? cols.get(bj) : cols.get(bi);
+            area.put(keep, area.get(keep) + area.remove(gone));
+            for (java.util.Map.Entry<Integer, Integer> e : to.entrySet()) if (e.getValue() == gone) e.setValue(keep);
+            cols.remove(Integer.valueOf(gone));
+        }
+        for (MeshIO.Mesh m : parts) if (m.tc != null) { int[] n = m.tc.clone(); for (int t = 0; t < n.length; t++) n[t] = to.get(n[t]); m.tc = n; m.color = 0; }
+        return cols.size();
+    }
+
     /** Доля поверхности в «крошках» — пятнах одного цвета меньше minArea мм² (такие не напечатать чисто). */
     public static double speckleShare(List<MeshIO.Mesh> parts, double minArea) {
         double small = 0, total = 0;

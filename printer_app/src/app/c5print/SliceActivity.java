@@ -56,6 +56,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class SliceActivity extends Activity {
     static final String EXTRA_FILE = "sliceFile", EXTRA_NAME = "sliceName", EXTRA_MATS = "sliceMats", EXTRA_COLORS = "sliceColors";
     static final String RES_FILE = "slicedFile", RES_NAME = "slicedName", RES_RESUME = "slicedResume";
+    static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer";
     static final double BED = 256, MAX_H = 250;
     private static final int ADD = 1, PAINT = 2, PHOTO3D = 3;
@@ -79,7 +80,10 @@ public class SliceActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private SharedPreferences prefs;
-    private final List<Item> items = new ArrayList<>();
+    private final List<Item> items = new ArrayList<>();          // детали текущего стола
+    private final List<List<Item>> plates = new ArrayList<>();     // все столы (текущий — копия items, сверяется при переключении)
+    private int plate;
+    private LinearLayout plateBar;
     private Item sel;
     private BedView bed;
     private TextView info, settingsLine;
@@ -206,6 +210,14 @@ public class SliceActivity extends Activity {
         undoBtn.setOnClickListener(x -> undoAct());
         redoBtn.setOnClickListener(x -> redoAct());
         bedBox.addView(ur, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        plateBar = new LinearLayout(this);                         // столы: 1 · 2 · ＋ (очередь печати)
+        plateBar.setBackground(shape(T.seg, 12));
+        plateBar.setPadding(px(3), px(3), px(3), px(3));
+        android.widget.FrameLayout.LayoutParams pbl = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
+        pbl.setMargins(0, 0, 0, px(4));
+        bedBox.addView(plateBar, pbl);
+        plates.add(new ArrayList<>());
+        renderPlates();
         updateUndo();
         int screenH = getResources().getDisplayMetrics().heightPixels;     // стол — всегда около половины экрана
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Math.max(px(260), (int) (screenH * 0.46)));
@@ -270,6 +282,7 @@ public class SliceActivity extends Activity {
             title.setText("Продолжение");
             info.setText("Читаю сохранённый стол…");
             addRow.setVisibility(View.GONE);
+            plateBar.setVisibility(View.GONE);                    // продолжение — только тот стол, что печатался
             work.execute(() -> {
                 try {
                     List<Item> got = Scene.load(new File(getFilesDir(), "scene"), opt);
@@ -339,6 +352,46 @@ public class SliceActivity extends Activity {
     }
 
     private volatile Item askColors;
+    private boolean splitPlates;                                   // при загрузке — каждая модель на свой стол
+
+    /** В архиве несколько моделей: собрать в одну деталь, разложить на одном столе или каждую — на свой стол (очередь). */
+    private void multiDialog(List<Item> got, int files, int k, boolean generated, Runnable body) {
+        // похоже на одну собранную модель (части в общих координатах, габариты пересекаются) — советуем «вместе»
+        double[][] bx = new double[got.size()][];
+        for (int i = 0; i < got.size(); i++) {
+            double[] b = {1e18, 1e18, -1e18, -1e18};
+            for (MeshIO.Mesh m : got.get(i).parts) { float[] mb = m.bounds(); b[0] = Math.min(b[0], mb[0]); b[1] = Math.min(b[1], mb[1]); b[2] = Math.max(b[2], mb[3]); b[3] = Math.max(b[3], mb[4]); }
+            bx[i] = b;
+        }
+        int touching = 0;
+        for (int i = 0; i < bx.length; i++) for (int j = i + 1; j < bx.length; j++) if (overlaps(bx[i], bx[j], 0)) touching++;
+        boolean assembled = touching >= got.size() - 1;
+        String[] opts = {
+                "Всё вместе — одна модель, одна нарезка" + (assembled ? " (похоже, это части одной модели)" : ""),
+                "Отдельными деталями на одном столе",
+                "Каждую на свой стол — печать по очереди"};
+        new AlertDialog.Builder(this).setTitle("В архиве моделей: " + files).setCancelable(false).setItems(opts, (d, w) -> {
+            if (w == 2) { splitPlates = true; body.run(); return; }
+            if (w == 1) { body.run(); return; }
+            info.setText("Собираю модель из частей…");
+            work.execute(() -> {
+                Item j = new Item();
+                j.name = got.get(0).name;
+                boolean raw = true;
+                List<MeshIO.Mesh> rp = new ArrayList<>();
+                for (Item it : got) { j.parts.addAll(it.parts); if (it.rawParts == null) raw = false; else rp.addAll(it.rawParts); }
+                try {
+                    if (raw && !rp.isEmpty()) { j.rawParts = rp; j.prepareColors(k); }
+                    else if (Painter.flatColors(j.parts)) Painter.mergeColors(j.parts, k);
+                    if (generated && upsideDown(j.parts)) j.pre = MeshIO.mul(new double[]{1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0}, j.pre);
+                    j.plan = ColorPlan.build(j.parts);
+                    j.measure();
+                } catch (Throwable e) { ui.post(() -> { toast("Не собралось: " + e.getMessage() + " — кладу отдельно"); body.run(); }); return; }
+                final boolean ask = raw;
+                ui.post(() -> { got.clear(); got.add(j); if (ask) askColors = j; body.run(); });
+            });
+        }).show();
+    }
     private volatile int forceK;                                   // сколько цветов сделать при следующей загрузке
     private Object[] photoOpts;                                    // {высота мм, горшок, фото jpeg} для модели по фото
 
@@ -621,6 +674,8 @@ public class SliceActivity extends Activity {
             try {
                 List<MeshIO.Mesh> ms = MeshIO.read(f, nm);
                 final String warn = MeshIO.warning;
+                final int zipFiles = MeshIO.filesInZip;
+                final int kColors;
                 if (ms.isEmpty()) throw new java.io.IOException("в файле нет моделей");
                 List<Item> got = new ArrayList<>();
                 int g = -1;
@@ -640,6 +695,7 @@ public class SliceActivity extends Activity {
                 for (boolean h : slotHas) if (h) loaded++;
                 int k = loaded == 0 ? 4 : loaded;
                 if (forceK > 0) { k = forceK; forceK = 0; }
+                kColors = k;
                 StringBuilder colorNote = new StringBuilder();
                 for (Item it : got) {
                     boolean colored = false;
@@ -671,8 +727,18 @@ public class SliceActivity extends Activity {
                     boolean junk = it.name == null || it.name.isEmpty() || it.name.matches("(?i).*[0-9a-f]{8}-[0-9a-f]{4}.*") || it.name.length() > 40;
                     if (got.size() == 1 || junk) it.name = got.size() == 1 ? fileBase : fileBase + " " + (gi + 1);
                 }
-                ui.post(() -> {
+                Runnable body = () -> {
                     boolean keepPos = is3mf;                    // в проекте 3MF детали уже расставлены
+                    boolean own = splitPlates;
+                    splitPlates = false;
+                    if (own) {                                   // каждая модель — на свой стол (очередь)
+                        syncPlate();
+                        for (int gi = 1; gi < got.size(); gi++) { List<Item> pl = new ArrayList<>(); plates.add(pl); Item it = got.get(gi); placeOn(it, pl); pl.add(it); }
+                        Item first = got.get(0);
+                        got.clear();
+                        got.add(first);
+                        renderPlates();
+                    }
                     for (Item it : got) {
                         if (keepPos) {
                             double[] m0 = null;
@@ -702,8 +768,11 @@ public class SliceActivity extends Activity {
                             .setPositiveButton("Понятно", null).show();
                     if (flipNote.length() > 0) toast("Модель лежала вверх дном — перевернул (кнопка «⤴ Перевернуть» на вкладке «Размер»)");
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
+                    if (own) toast("Модели разложены по столам: " + plates.size() + ". Переключение — внизу стола");
                     changed();
-                });
+                };
+                if (zipFiles > 1 && got.size() > 1) ui.post(() -> multiDialog(got, zipFiles, kColors, generated, body));
+                else ui.post(body);
             } catch (OutOfMemoryError e) {
                 ui.post(() -> new AlertDialog.Builder(this).setTitle("Модель слишком большая для телефона")
                         .setMessage("Не хватило памяти. Выгрузите модель с меньшим числом треугольников (в генераторе — «низкая/средняя детализация», "
@@ -833,6 +902,139 @@ public class SliceActivity extends Activity {
         it.x = bx; it.y = by;
     }
 
+    // ------------------------------------------------------------------ столы и очередь
+    private void syncPlate() { plates.set(plate, new ArrayList<>(items)); }
+
+    private void renderPlates() {
+        if (plateBar == null) return;
+        plateBar.removeAllViews();
+        for (int i = 0; i <= plates.size(); i++) {
+            final int k = i;
+            boolean add = i == plates.size();
+            int n = add ? 0 : (i == plate ? items.size() : plates.get(i).size());
+            TextView t = text(add ? "＋ стол" : (plates.size() == 1 ? "Стол 1" : "Стол " + (i + 1)) + (n > 0 && i != plate ? " ·" + n : ""), 12.5f,
+                    i == plate ? T.on(T.accent) : T.dim, true);
+            t.setPadding(px(10), px(5), px(10), px(5));
+            if (i == plate) t.setBackground(shape(T.accent, 10));
+            t.setOnClickListener(v -> { if (add) { syncPlate(); plates.add(new ArrayList<>()); switchPlate(plates.size() - 1); toast("Новый стол " + plates.size() + " — детали печатаются по очереди, после вашего подтверждения"); } else switchPlate(k); });
+            if (!add) t.setOnLongClickListener(v -> { plateMenu(k); return true; });
+            plateBar.addView(t);
+        }
+    }
+
+    private void switchPlate(int np) {
+        if (np == plate && plates.size() > 0) { renderPlates(); return; }
+        if (editor != null) closeEditor();
+        syncPlate();
+        plate = np;
+        items.clear();
+        items.addAll(plates.get(np));
+        undoStack.clear(); redoStack.clear(); updateUndo();       // история — у каждого стола своя, при смене начинается заново
+        sel = items.isEmpty() ? null : items.get(0);
+        bed.viewDirty = true;
+        info.setText("Стол " + (np + 1) + (items.isEmpty() ? ": пусто — добавьте модель или перенесите деталь («⋯ Ещё» → «→ Стол»)" : ": деталей " + items.size()));
+        renderPlates();
+        changed();
+    }
+
+    private void plateMenu(int k) {
+        if (plates.size() <= 1) return;
+        new AlertDialog.Builder(this).setTitle("Стол " + (k + 1))
+                .setItems(new String[]{"Удалить стол (детали — на стол 1)", "Удалить стол вместе с деталями"}, (d, w) -> {
+                    syncPlate();
+                    List<Item> gone = plates.remove(k);
+                    if (w == 0) { int to = k == 0 ? 0 : 0; plates.get(to).addAll(gone); }
+                    int np = Math.min(plate, plates.size() - 1);
+                    plate = -1;
+                    items.clear();
+                    switchPlateFresh(np);
+                }).show();
+    }
+
+    private void switchPlateFresh(int np) {
+        plate = np;
+        items.clear();
+        items.addAll(plates.get(np));
+        undoStack.clear(); redoStack.clear(); updateUndo();
+        sel = items.isEmpty() ? null : items.get(0);
+        renderPlates();
+        changed();
+    }
+
+    private void moveToPlate(Item it) {
+        syncPlate();
+        String[] opts = new String[plates.size() + 1];
+        for (int i = 0; i < plates.size(); i++) opts[i] = "Стол " + (i + 1) + (i == plate ? " (этот)" : "") + " — деталей " + plates.get(i).size();
+        opts[plates.size()] = "＋ Новый стол";
+        new AlertDialog.Builder(this).setTitle("Перенести «" + it.name + "»").setItems(opts, (d, w) -> {
+            if (w == plate) return;
+            if (w == plates.size()) plates.add(new ArrayList<>());
+            items.remove(it);
+            syncPlate();
+            List<Item> dst = plates.get(w);
+            dst.add(it);
+            placeOn(it, dst);
+            undoStack.clear(); redoStack.clear(); updateUndo();
+            sel = null;
+            renderPlates();
+            toast("«" + it.name + "» — на столе " + (w + 1));
+            changed();
+        }).show();
+    }
+
+    /** Место для детали на другом столе (не на текущем). */
+    private void placeOn(Item it, List<Item> on) {
+        List<Item> keep = new ArrayList<>(items);
+        items.clear(); items.addAll(on); items.remove(it);
+        place(it);
+        items.clear(); items.addAll(keep);
+    }
+
+    private int filledPlates() { syncPlate(); int n = 0; for (List<Item> p : plates) if (!p.isEmpty()) n++; return n; }
+
+    private List<String[]> queueOut;                              // нарезка всех столов: {файл, имя, секунды, граммы}
+    private int queuePos;
+
+    private void sliceAll(File engine) {
+        syncPlate();
+        queueOut = new ArrayList<>();
+        queuePos = -1;
+        nextPlateSlice(engine);
+    }
+
+    private void nextPlateSlice(File engine) {
+        queuePos++;
+        while (queuePos < plates.size() && plates.get(queuePos).isEmpty()) queuePos++;
+        if (queuePos >= plates.size()) { finishQueue(); return; }
+        switchPlateFresh(queuePos);
+        for (Item it : items) if (!fits(it)) { queueOut = null; sel = it; changed(); toast("Стол " + (queuePos + 1) + ": «" + it.name + "» не помещается"); return; }
+        for (int i = 0; i < items.size(); i++) for (int j = i + 1; j < items.size(); j++)
+            if (overlaps(items.get(i).box(), items.get(j).box(), -1)) { queueOut = null; toast("Стол " + (queuePos + 1) + ": детали наезжают — нажмите «Разложить»"); return; }
+        bed.post(() -> runSlice(engine));                          // после перерисовки — картинка стола для агента
+    }
+
+    private void finishQueue() {
+        List<String[]> q = queueOut;
+        queueOut = null;
+        if (q == null || q.isEmpty()) return;
+        StringBuilder s = new StringBuilder();
+        long tot = 0;
+        double g = 0;
+        for (int i = 0; i < q.size(); i++) {
+            long sec = Long.parseLong(q.get(i)[2]);
+            tot += sec; g += Double.parseDouble(q.get(i)[3]);
+            s.append(String.format(Locale.ROOT, "Стол %d: %d ч %02d мин, %.0f г\n", i + 1, sec / 3600, sec % 3600 / 60, Double.parseDouble(q.get(i)[3])));
+        }
+        s.append(String.format(Locale.ROOT, "\nВсего: %d ч %02d мин, %.0f г.\n\nПечать по очереди: стол 1 сразу, каждый следующий — когда прошлый закончится и вы подтвердите, что стол пустой.",
+                tot / 3600, tot % 3600 / 60, g));
+        String[] fs = new String[q.size()], ns = new String[q.size()];
+        for (int i = 0; i < q.size(); i++) { fs[i] = q.get(i)[0]; ns[i] = q.get(i)[1]; }
+        new AlertDialog.Builder(this).setTitle("Готово: столов " + q.size()).setMessage(s.toString())
+                .setPositiveButton("▶ Печатать очередь", (d, w) -> { setResult(RESULT_OK, new Intent().putExtra(RES_QUEUE, fs).putExtra(RES_QUEUE_NAMES, ns)); finish(); })
+                .setNeutralButton("👁 Стол 1", (d, w) -> showPreview(new File(fs[0]), ns[0], null))
+                .setNegativeButton("Изменить", null).show();
+    }
+
     /** Раскладка «полками» по габаритам сверху, всё вместе — по центру стола. Не влезает — пробует повернуть детали. */
     private void arrange(boolean tell) {
         if (!items.isEmpty()) pushHistory();
@@ -880,6 +1082,7 @@ public class SliceActivity extends Activity {
     }
 
     void changed() {
+        renderPlates();
         bed.invalidate();
         renderSel();
     }
@@ -1324,6 +1527,7 @@ public class SliceActivity extends Activity {
             selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
                     btn("По центру", T.btn, v -> { pushHistory(); it.x = BED / 2; it.y = BED / 2; changed(); })));
             selPanel.addView(row(btn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
+                    btn("→ Стол…", T.btn, v -> moveToPlate(it)),
                     btn("Удалить", T.danger, v -> { pushHistory(); items.remove(it); sel = null; changed(); })));
         }
     }
@@ -1804,6 +2008,17 @@ public class SliceActivity extends Activity {
             if (overlaps(items.get(i).box(), items.get(j).box(), -1)) { toast("Детали наезжают друг на друга — нажмите «Разложить»"); return; }
         File engine = new File(getApplicationInfo().nativeLibraryDir, "libcuraengine.so");
         if (!engine.exists()) { toast("Движок нарезки не найден в приложении"); return; }
+        if (!locked() && filledPlates() > 1 && queueOut == null) {
+            new AlertDialog.Builder(this).setTitle("Столов с деталями: " + filledPlates())
+                    .setItems(new String[]{"Все столы — очередь печати", "Только этот стол (" + (plate + 1) + ")"}, (d, w) -> {
+                        if (w == 0) sliceAll(engine); else sliceOne(engine);
+                    }).show();
+            return;
+        }
+        sliceOne(engine);
+    }
+
+    private void sliceOne(File engine) {
         int[] usedCheck = new int[4];
         for (Item it : items) for (ColorPlan.Group g : it.plan.groups) usedCheck[g.ext]++;
         StringBuilder empty = new StringBuilder();
@@ -1826,7 +2041,7 @@ public class SliceActivity extends Activity {
         for (Item it : items) snapshot.add(it.copy());
         String base = items.size() == 1 ? items.get(0).name : items.get(0).name + "_i_eshche_" + (items.size() - 1);
         base = base.replaceAll("(?i)\\.(stl|3mf)$", "");
-        final String outName = SliceInfo.safeName(base + "_" + opt.layer.replace(".", "") + (locked() ? "_prodolzhenie" : "") + ".gcode");
+        final String outName = SliceInfo.safeName(base + (queueOut != null ? "_stol" + (queuePos + 1) : "") + "_" + opt.layer.replace(".", "") + (locked() ? "_prodolzhenie" : "") + ".gcode");
         byte[] expected = null;                                // как должно выглядеть — картинка стола для ИИ-агента
         try {
             android.graphics.Bitmap eb = android.graphics.Bitmap.createBitmap(Math.max(1, bed.getWidth()), Math.max(1, bed.getHeight()), android.graphics.Bitmap.Config.ARGB_8888);
@@ -1884,9 +2099,10 @@ public class SliceActivity extends Activity {
                 File outDir = new File(getFilesDir(), "sliced");
                 outDir.mkdirs();
                 File[] prev = outDir.listFiles();                  // хранить только последние файлы
-                if (prev != null && prev.length > 5) {
+                int keepN = Math.max(5, plates.size() + 3);         // файлы очереди не стираются
+                if (prev != null && prev.length > keepN) {
                     Arrays.sort(prev, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
-                    for (int i = 0; i < prev.length - 5; i++) prev[i].delete();
+                    for (int i = 0; i < prev.length - keepN; i++) prev[i].delete();
                 }
                 File dst = new File(outDir, outName);
                 if (locked()) {                                    // оставить только слои выше места остановки
@@ -1897,10 +2113,15 @@ public class SliceActivity extends Activity {
                     r.grams = ri.grams;
                     r.totalGrams = ri.grams[0] + ri.grams[1] + ri.grams[2] + ri.grams[3];
                 } else if (!r.gcode.renameTo(dst)) { copy(new java.io.FileInputStream(r.gcode), dst); r.gcode.delete(); }
-                ui.post(() -> { dlg.dismiss(); done(dst, outName, r, System.currentTimeMillis() - t0); });
+                ui.post(() -> {
+                    dlg.dismiss();
+                    if (queueOut != null) { queueOut.add(new String[]{dst.getPath(), outName, String.valueOf(r.seconds), String.valueOf(r.totalGrams)}); nextPlateSlice(engine); }
+                    else done(dst, outName, r, System.currentTimeMillis() - t0);
+                });
             } catch (Throwable e) {
                 ui.post(() -> {
                     dlg.dismiss();
+                    queueOut = null;
                     if (cancelled[0]) { toast("Нарезка отменена"); return; }
                     new AlertDialog.Builder(this).setTitle("Не получилось нарезать").setMessage(String.valueOf(e.getMessage()))
                             .setPositiveButton("Понятно", null).show();

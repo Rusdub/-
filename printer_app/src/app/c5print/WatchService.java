@@ -103,6 +103,15 @@ public class WatchService extends Service {
         }).start();
     }
 
+    /** Есть ли следующий стол в очереди — подсказка в уведомлении. */
+    private String queueNote() {
+        try {
+            org.json.JSONArray q = new org.json.JSONArray(prefs.getString("queue", "[]"));
+            int i = prefs.getInt("queueIdx", 0);
+            return i < q.length() ? " Дальше — стол " + (i + 1) + " из " + q.length() + ": откройте приложение и нажмите «Печатать»." : "";
+        } catch (Exception e) { return ""; }
+    }
+
     private void shutdown() {
         running = false;
         Thread t = loop;
@@ -286,7 +295,7 @@ public class WatchService extends Service {
                         alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);
                     }
                     alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
-                            (file.isEmpty() ? "" : "«" + file + "». ") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : ""), false);
+                            (file.isEmpty() ? "" : "«" + file + "». ") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : "") + queueNote(), false);
                     if (tlDir != null && tlCount >= 12) {
                         nm.notify(ID_WATCH, watchNote("Собираю таймлапс…", tlCount + " кадров", 0, false, false));
                         try {

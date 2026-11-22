@@ -11,6 +11,7 @@ public final class Item {
     ColorPlan plan;                              // цвета детали и их головки
     double[] pre = MeshIO.ident();               // повороты «на бок»
     static final double BED = 256;
+    static long PREVIEW_TRIS = 120000;           // треугольников на экране (меньше — быстрее, больше — подробнее)
     double x = BED / 2, y = BED / 2, rot, scale = 1;
     float[][] hull;                              // контур каждой части сверху, мм от центра детали (до масштаба)
     double cx, cy, zmin, w, d, h;                // габариты после pre, до масштаба
@@ -75,6 +76,13 @@ public final class Item {
     void prepareColors(int k) {
         List<MeshIO.Mesh> np = new ArrayList<>();
         for (MeshIO.Mesh r : rawParts) np.add(shallow(r));
+        if (Painter.flatColors(np)) {                            // цвета материалов — точные: только слить лишние, не чистить
+            Painter.mergeColors(np, k);
+            parts = np;
+            refineLevel = 0;
+            speckle = 0;
+            return;
+        }
         Painter.quantize(np, k);
         // «максимально готово»: доводка сильнее, пока остаются крошки, которые не напечатать (меньше ~3 мм²)
         int lv = 1;
@@ -197,8 +205,9 @@ public final class Item {
                 lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
                 lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
             }
-            int target = (int) Math.max(400, 90000L * m.tris() / Math.max(1, total));
-            Object[] r = simplify(lv, m.t, target);
+            int target = (int) Math.max(400, PREVIEW_TRIS * m.tris() / Math.max(1, total));
+            Object[] r;
+            r = preview(lv, m.t, m.tc, target);
             float[] sv = (float[]) r[0];
             int[] st = (int[]) r[1];
             int base = fv.n / 3;
@@ -243,6 +252,28 @@ static final class FloatList_ {
 }
 
 /** Упрощение сетки слиянием вершин по ячейкам (только для показа; режется всегда полная модель). */
+/**
+ * Сетка для экрана: схлопывание рёбер по квадрикам (тонкие детали остаются). Очень большие — сначала грубо до 500 тыс.
+ * решёткой (памяти телефона мало), потом квадриками. keep — исходный треугольник для каждого показанного.
+ */
+static Object[] preview(float[] v, int[] t, int[] tc, int target) {
+    if (t.length / 3 <= target) return new Object[]{v, t, null};
+    try {
+        if (t.length / 3 > 1_000_000) {
+            Object[] g = simplify(v, t, 500_000);
+            int[] gk = (int[]) g[2];
+            int[] gtc = null;
+            if (tc != null && gk != null) { gtc = new int[gk.length]; for (int i = 0; i < gk.length; i++) gtc[i] = tc[gk[i]]; }
+            Object[] r = Decimate.run((float[]) g[0], (int[]) g[1], gtc, target);
+            int[] k = (int[]) r[2];
+            if (k != null && gk != null) for (int i = 0; i < k.length; i++) k[i] = gk[k[i]];
+            else if (k == null) r[2] = gk;
+            return r;
+        }
+        return Decimate.run(v, t, tc, target);
+    } catch (OutOfMemoryError | RuntimeException e) { return simplify(v, t, target); }
+}
+
 static Object[] simplify(float[] v, int[] t, int target) {
     if (t.length / 3 <= target) return new Object[]{v, t, null};
     float[] mn = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, mx = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
