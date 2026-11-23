@@ -30,7 +30,7 @@ public class WatchService extends Service {
     static volatile boolean fixing;                  // агент собирает продолжение — не выключаться, когда печать «закончилась»
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
     private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6, ID_POWER = 7;
-    private long boxAt, boxCamAt;
+    private long boxAt;
     static volatile boolean running;
 
     private volatile Thread loop;
@@ -195,8 +195,7 @@ public class WatchService extends Service {
                     int layer = d.optInt("printLayer", 0);
                     // «чёрный ящик»: где печать сейчас — если пропадёт свет, останется последняя запись
                     BlackBox.record(prefs, d);
-                    BlackBox.ensure(this, prefs);                                    // ходы текущего слоя из файла
-                    BlackBox.savePoint(prefs);                                       // место сопла на момент записи
+                    if (now - boxAt > 10000) { boxAt = now; BlackBox.locate(this, prefs); }      // точное место по файлу
                     if (lastLayer >= 0 && layer > lastLayer && layer - lastLayer <= 20) {
                         double per = (now - lastLayerAt) / 1000.0 / (layer - lastLayer) * Math.max(speed, 10) / 100.0;
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
@@ -329,7 +328,7 @@ public class WatchService extends Service {
                 String text = act && sane && extruding ? "Слой " + d.optInt("printLayer", 0) + " из " + d.optInt("targetPrintLayer", 0)
                         + (p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : file;
                 nm.notify(ID_WATCH, watchNote(title, text, act && sane ? (int) Math.round(p * 1000) : 0, paused, extruding || paused));
-                if (act) sleep = 2000;                                               // чаще — точнее «чёрный ящик»
+                if (act) sleep = 4000;
             } catch (Throwable e) {
                 long gone = System.currentTimeMillis() - lastOk;
                 nm.notify(ID_WATCH, watchNote(wasPrinting ? "⚡ Принтер пропал из сети" : "Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад · жду, когда появится", 0, false, false));
