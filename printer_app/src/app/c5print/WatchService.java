@@ -29,8 +29,7 @@ public class WatchService extends Service {
             ACT_AGENT_FIX = "app.c5print.AGENT_FIX", ACT_AGENT_KEEP = "app.c5print.AGENT_KEEP", ACT_AUDIO = "app.c5print.AUDIO";
     static volatile boolean fixing;                  // агент собирает продолжение — не выключаться, когда печать «закончилась»
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
-    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6, ID_POWER = 7;
-    private long boxAt;
+    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6;
     static volatile boolean running;
 
     private volatile Thread loop;
@@ -153,17 +152,7 @@ public class WatchService extends Service {
                 JSONObject d = client().detail();
                 long now = System.currentTimeMillis();
                 lastOk = now;
-                if (alertedLost) {
-                    alertedLost = false;
-                    nm.cancel(ID_ALERT);
-                    if (wasPrinting) {                                            // свет дали: принтер снова на связи
-                        boolean goes = active(st(d));
-                        note(ID_POWER, goes ? "⚡ Принтер снова в сети — печать идёт" : "⚡ Свет дали — печать оборвалась",
-                                (goes ? "Принтер продолжил сам.\n" : "Не трогайте модель. Если принтер на экране предлагает продолжить — продолжайте там. "
-                                        + "Иначе откройте приложение: «Продолжить точно с места обрыва».\n") + BlackBox.line(prefs), false);
-                        if (!goes) { shutdown(); return; }
-                    }
-                }
+                if (alertedLost) { alertedLost = false; nm.cancel(ID_ALERT); }
                 String s = st(d);
                 boolean act = active(s);
                 boolean paused = s.equals("pause") || s.equals("paused");
@@ -194,8 +183,7 @@ public class WatchService extends Service {
                 if (extruding && sane) {
                     int layer = d.optInt("printLayer", 0);
                     // «чёрный ящик»: где печать сейчас — если пропадёт свет, останется последняя запись
-                    BlackBox.record(prefs, d);
-                    if (now - boxAt > 10000) { boxAt = now; BlackBox.locate(this, prefs); }      // точное место по файлу
+                    if (layer > 0) prefs.edit().putString("runFile", file).putInt("runLayer", layer).putFloat("runProg", (float) p).putLong("runAt", now).apply();
                     if (lastLayer >= 0 && layer > lastLayer && layer - lastLayer <= 20) {
                         double per = (now - lastLayerAt) / 1000.0 / (layer - lastLayer) * Math.max(speed, 10) / 100.0;
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
@@ -331,15 +319,13 @@ public class WatchService extends Service {
                 if (act) sleep = 4000;
             } catch (Throwable e) {
                 long gone = System.currentTimeMillis() - lastOk;
-                nm.notify(ID_WATCH, watchNote(wasPrinting ? "⚡ Принтер пропал из сети" : "Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад · жду, когда появится", 0, false, false));
-                if (wasPrinting && gone > 30 * 1000L && !alertedLost) {
-                    alertedLost = true;                                           // во время печати пропал — чаще всего отключили свет
-                    note(ID_POWER, "⚡ Принтер пропал во время печати",
-                            "Похоже, отключили свет (или Wi-Fi). Последнее, что записано:\n" + BlackBox.line(prefs)
-                                    + "\nКогда принтер снова появится в сети — сообщу.", false);
+                nm.notify(ID_WATCH, watchNote("Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад", 0, false, false));
+                if (wasPrinting && gone > 3 * 60 * 1000L && !alertedLost) {
+                    alertedLost = true;
+                    alert("Нет связи с принтером", "Печать, скорее всего, продолжается, но телефон её не видит. Проверьте Wi-Fi.", false);
                 }
-                if (gone > (wasPrinting ? 12 * 3600 * 1000L : 60 * 60 * 1000L)) { shutdown(); return; }   // ждём свет до 12 часов
-                sleep = wasPrinting ? 20000 : 10000;
+                if (gone > 60 * 60 * 1000L) { shutdown(); return; }
+                sleep = 10000;
             }
             try { Thread.sleep(sleep); } catch (InterruptedException e) { return; }
         }

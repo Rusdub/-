@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.0 · чёрный ящик: точное продолжение, уведомления о свете", T.btn2, v -> toast("«Печать C5» 6.0"));
+        Button bAbout = gtile("ℹ", "Версия", "5.9 · чёрный ящик: продолжение после отключения света", T.btn2, v -> toast("«Печать C5» 5.9"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1245,13 +1245,9 @@ public class MainActivity extends Activity {
         String ec = d.optString("errorCode", "");
         tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
-        if (has && st.equals("printing") && d != null && d.optInt("printLayer", 0) > 0) {     // «чёрный ящик» и при открытом приложении
-            BlackBox.record(prefs, d);
-            if (System.currentTimeMillis() - boxAt > 8000 && !boxBusy) {
-                boxAt = System.currentTimeMillis(); boxBusy = true;
-                work.execute(() -> { try { BlackBox.locate(this, prefs); } finally { boxBusy = false; } });
-            }
-        }
+        if (has && st.equals("printing") && d != null && d.optInt("printLayer", 0) > 0)       // «чёрный ящик» и при открытом приложении
+            prefs.edit().putString("runFile", d.optString("printFileName", "")).putInt("runLayer", d.optInt("printLayer", 0))
+                    .putFloat("runProg", (float) d.optDouble("printProgress", 0)).putLong("runAt", System.currentTimeMillis()).apply();
         if (has && st.equals("completed")) prefs.edit().remove("runAt").apply();
         if (has && d != null && !printing && !st.equals("completed")) outageCheck();
         Object[] qn = queueNext();
@@ -1275,8 +1271,7 @@ public class MainActivity extends Activity {
                 c.add(java.util.Calendar.SECOND, left);
                 t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
             }
-            String box = BlackBox.line(prefs);
-            tvProg.setText(box.isEmpty() ? t : t + "\n" + box);
+            tvProg.setText(t);
         } else {
             bar.setVisibility(printing ? View.VISIBLE : View.GONE);
             bar.setProgress(0); tvPct.setText("");
@@ -1463,8 +1458,6 @@ public class MainActivity extends Activity {
     }
 
     private boolean outageAsked;
-    private long boxAt;
-    private volatile boolean boxBusy;
 
     /**
      * Печать оборвалась (свет, сбой питания): принтер снова на связи и стоит, а последняя запись «чёрного ящика» — посреди печати.
@@ -1483,45 +1476,22 @@ public class MainActivity extends Activity {
         if (!lp0.exists() || !fn.equals(prefs.getString("lastPrintName", ""))) lp0 = new File(new File(getFilesDir(), "sliced"), fn);
         final File lp = lp0;
         boolean ours = lp.exists() && SliceInfo.safeName(Scene.output(new File(getFilesDir(), "scene"))).equals(fn);
-        String msg = BlackBox.line(prefs) + "\n\n" + String.format(Locale.ROOT, "«%s» оборвалась на слое %d (%.0f%%) — последняя запись телефона %s.\n\n"
+        String msg = String.format(Locale.ROOT, "«%s» оборвалась на слое %d (%.0f%%) — последняя запись телефона %s.\n\n"
                 + "1. Если принтер на своём экране предлагает продолжить — продолжайте там (это его родное восстановление).\n"
                 + "2. Если не предлагает — %s\n\nПеред продолжением: модель не трогать, края не должны отойти от стола. Если печать отменяли сами — «Забыть».",
                 fn, layer, prog * 100, when,
-                lp.exists() ? "«Продолжить точно с места обрыва» продолжит тот же файл с той же точки: место сопла, высота, головка и температуры — из файла."
-                        : "файл отправлен не из приложения — продолжение собрать нельзя. Данные выше пригодятся.");
+                ours ? "«Продолжить с этого слоя» соберёт продолжение ровно с него (как супер-старт): ниже ничего печататься не будет."
+                        : "этот файл нарезан не в приложении, собрать продолжение нельзя. Запишите слой — пригодится.");
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("⚡ Печать оборвалась").setMessage(msg)
                 .setNegativeButton("Забыть", (dd, w) -> prefs.edit().remove("runAt").apply())
                 .setNeutralButton("Позже", null);
-        File local = BlackBox.localFile(this, prefs, fn);
-        if (local != null) b.setPositiveButton("▶ Продолжить точно с места обрыва", (dd, w) -> work.execute(() -> {
-            try {
-                Resume.Point pt = BlackBox.locate(this, prefs);
-                if (pt == null) throw new java.io.IOException("место в файле не найдено");
-                String base = fn.replaceAll("(?i)\\.gcode$", "");
-                String outName = SliceInfo.safeName(base + "_prodolzhenie.gcode");
-                File out = new File(new File(getFilesDir(), "sliced"), outName);
-                out.getParentFile().mkdirs();
-                Resume.writeFrom(local, pt, out);
-                StringBuilder tt = new StringBuilder();
-                for (java.util.Map.Entry<Integer, Double> e : pt.temps.entrySet()) tt.append(" ").append(e.getKey() + 1).append(") ").append(Math.round(e.getValue())).append("°");
-                String info = String.format(Locale.ROOT, "Продолжу %s:\nслой %d · Z %.2f мм · X %.2f · Y %.2f\nсопло %d · стол %.0f° · сопла:%s\n\n"
-                        + "Порядок: принтер сам найдёт положение осей (как при старте любого файла), нагрев, прочистка над углом, подвод к месту сверху, "
-                        + "дальше — тот же файл с этой точки.\n\nПеред этим: модель не трогать, края не отошли от стола.",
-                        pt.note, pt.layer, pt.z, pt.x, pt.y, pt.tool + 1, pt.bed, tt);
-                ui.post(() -> new AlertDialog.Builder(this).setTitle("⚡ Продолжение после обрыва").setMessage(info)
-                        .setPositiveButton("Отправить на принтер", (d2, w2) -> {
-                            prefs.edit().remove("runAt").apply();
-                            resumeNext = true;
-                            printDialog(out, outName, SliceInfo.read(out, outName), null);
-                        })
-                        .setNegativeButton("Отмена", null).show());
-            } catch (Throwable e) { ui.post(() -> toast("Не получилось собрать продолжение: " + e.getMessage())); }
-        }));
-        else if (ours) b.setPositiveButton("▶ Продолжить с этого слоя", (dd, w) -> work.execute(() -> {
+        if (ours) b.setPositiveButton("▶ Продолжить с этого слоя", (dd, w) -> work.execute(() -> {
             try {
                 List<Double> zs = Resume.layerZ(lp);
-                int idx = Math.max(1, Math.min(layer, zs.size())) - 1;
+                int idx = Math.max(1, Math.min(layer, zs.size())) - 1;                // слой, на котором оборвалось, — заново
                 double z = zs.get(idx);
+                try { java.nio.file.Files.copy(lp.toPath(), new File(getFilesDir(), "superprint.gcode").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                catch (Exception ignored) { }
                 boolean tower = Resume.towerBelow(lp, z);
                 prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", fn).putBoolean("superEst", false)
                         .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).remove("runAt").apply();
