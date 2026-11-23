@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.0 · чёрный ящик: точное продолжение, уведомления о свете", T.btn2, v -> toast("«Печать C5» 6.0"));
+        Button bAbout = gtile("ℹ", "Версия", "6.1 · место сопла каждую секунду, продолжение с места обрыва", T.btn2, v -> toast("«Печать C5» 6.1"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1133,7 +1133,7 @@ public class MainActivity extends Activity {
                 if (fd != null) last = fd;
                 render(fd, fe);
                 ui.removeCallbacksAndMessages("poll");
-                ui.postAtTime(this::poll, "poll", android.os.SystemClock.uptimeMillis() + (busy(last) ? 2500 : 5000));
+                ui.postAtTime(this::poll, "poll", android.os.SystemClock.uptimeMillis() + (busy(last) ? 1500 : 5000));
             });
         });
     }
@@ -1247,10 +1247,8 @@ public class MainActivity extends Activity {
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
         if (has && st.equals("printing") && d != null && d.optInt("printLayer", 0) > 0) {     // «чёрный ящик» и при открытом приложении
             BlackBox.record(prefs, d);
-            if (System.currentTimeMillis() - boxAt > 8000 && !boxBusy) {
-                boxAt = System.currentTimeMillis(); boxBusy = true;
-                work.execute(() -> { try { BlackBox.locate(this, prefs); } finally { boxBusy = false; } });
-            }
+            BlackBox.ensure(this, prefs);
+            BlackBox.savePoint(prefs);
         }
         if (has && st.equals("completed")) prefs.edit().remove("runAt").apply();
         if (has && d != null && !printing && !st.equals("completed")) outageCheck();
@@ -1275,11 +1273,14 @@ public class MainActivity extends Activity {
                 c.add(java.util.Calendar.SECOND, left);
                 t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
             }
-            String box = BlackBox.line(prefs);
-            tvProg.setText(box.isEmpty() ? t : t + "\n" + box);
+            progBase = t;
+            showProg();
+            ui.removeCallbacksAndMessages("tick");
+            ui.postAtTime(this::tick, "tick", android.os.SystemClock.uptimeMillis() + 1000);
         } else {
             bar.setVisibility(printing ? View.VISIBLE : View.GONE);
             bar.setProgress(0); tvPct.setText("");
+            progBase = "";
             tvProg.setText(printing ? "Нагрев и подготовка — первый слой начнётся через несколько минут." : "");
         }
         speedCard.setVisibility(extruding || paused ? View.VISIBLE : View.GONE);
@@ -1463,8 +1464,19 @@ public class MainActivity extends Activity {
     }
 
     private boolean outageAsked;
-    private long boxAt;
-    private volatile boolean boxBusy;
+    private String progBase = "";
+
+    /** Прогресс + «чёрный ящик»; место сопла пересчитывается каждую секунду. */
+    private void showProg() {
+        String box = BlackBox.line(prefs);
+        tvProg.setText(box.isEmpty() ? progBase : progBase + "\n" + box);
+    }
+
+    private void tick() {
+        if (!resumed || progBase.isEmpty() || !busy(last)) return;
+        showProg();
+        ui.postAtTime(this::tick, "tick", android.os.SystemClock.uptimeMillis() + 1000);
+    }
 
     /**
      * Печать оборвалась (свет, сбой питания): принтер снова на связи и стоит, а последняя запись «чёрного ящика» — посреди печати.
@@ -1508,13 +1520,28 @@ public class MainActivity extends Activity {
                         + "Порядок: принтер сам найдёт положение осей (как при старте любого файла), нагрев, прочистка над углом, подвод к месту сверху, "
                         + "дальше — тот же файл с этой точки.\n\nПеред этим: модель не трогать, края не отошли от стола.",
                         pt.note, pt.layer, pt.z, pt.x, pt.y, pt.tool + 1, pt.bed, tt);
-                ui.post(() -> new AlertDialog.Builder(this).setTitle("⚡ Продолжение после обрыва").setMessage(info)
-                        .setPositiveButton("Отправить на принтер", (d2, w2) -> {
-                            prefs.edit().remove("runAt").apply();
-                            resumeNext = true;
-                            printDialog(out, outName, SliceInfo.read(out, outName), null);
-                        })
-                        .setNegativeButton("Отмена", null).show());
+                ui.post(() -> {
+                    LinearLayout box = new LinearLayout(this);
+                    box.setOrientation(LinearLayout.VERTICAL);
+                    box.setPadding(px(20), px(8), px(20), 0);
+                    box.addView(text(info, 13.5f, 0xFF202124, false));
+                    android.widget.CheckBox ok = new android.widget.CheckBox(this);
+                    ok.setText("Модель на месте, края не отошли от стола, на столе ничего лишнего");
+                    ok.setTextColor(0xFF202124);
+                    box.addView(ok);
+                    ScrollView sv = new ScrollView(this);
+                    sv.addView(box);
+                    AlertDialog dlg = new AlertDialog.Builder(this).setTitle("⚡ Продолжение после обрыва").setView(sv)
+                            .setPositiveButton("Отправить на принтер", (d2, w2) -> {
+                                prefs.edit().remove("runAt").apply();
+                                resumeNext = true;
+                                printDialog(out, outName, SliceInfo.read(out, outName), null);
+                            })
+                            .setNegativeButton("Отмена", null).show();
+                    android.widget.Button send = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+                    send.setEnabled(false);
+                    ok.setOnCheckedChangeListener((x, on) -> send.setEnabled(on));
+                });
             } catch (Throwable e) { ui.post(() -> toast("Не получилось собрать продолжение: " + e.getMessage())); }
         }));
         else if (ours) b.setPositiveButton("▶ Продолжить с этого слоя", (dd, w) -> work.execute(() -> {
