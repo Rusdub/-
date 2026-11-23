@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
+        cleanupAfterUpdate();
         dp = getResources().getDisplayMetrics().density;
         T = Theme.current(this);
         BG = T.bg; CARD = T.card; FG = T.fg; DIM = T.dim; ACCENT = T.accent;
@@ -82,6 +83,21 @@ public class MainActivity extends Activity {
         if (!configured()) settings();
         Plans.rearm(this);                                                   // будильники планов после перезагрузки телефона
         handleIntent(getIntent());
+    }
+
+    /** После обновления: старые незаконченные задачи (супер-пауза, «чёрный ящик», ожидание света) — стереть, уведомления — убрать. */
+    private void cleanupAfterUpdate() {
+        int ver = 0;
+        try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception ignored) { }
+        if (prefs.getInt("cleanedFor", 0) == ver) return;
+        SharedPreferences.Editor e = prefs.edit();
+        for (String k : new String[]{"superZ", "superLayer", "superName", "superEst", "superTower", "superAt",
+                "runAt", "runFile", "runLayer", "runProg", "runProgS", "runTemps", "runPt", "runLayerAt", "runLayerAtSure", "runPrevDur", "runPrevLayer", "boxCamAt"})
+            e.remove(k);
+        e.putInt("cleanedFor", ver).apply();
+        new File(getFilesDir(), "superprint.gcode").delete();
+        new File(getFilesDir(), "box_cam.jpg").delete();
+        try { ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancelAll(); } catch (Throwable ignored) { }
     }
 
     @Override
@@ -257,7 +273,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "5.8 · полное качество: детали, текстуры, просмотр", T.btn2, v -> toast("«Печать C5» 5.8"));
+        Button bAbout = gtile("ℹ", "Версия", "6.3 · без супер-паузы и чёрного ящика", T.btn2, v -> toast("«Печать C5» 6.3"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -425,7 +441,7 @@ public class MainActivity extends Activity {
         bPause = button("⏸  Пауза", T.btn);
         bStop = button("⏹  Стоп", T.danger);
         bPause.setOnClickListener(v -> pauseResume());
-        bPause.setOnLongClickListener(v -> { superPause(); return true; });
+        // супер-пауза убрана: после выключения принтер перед любым файлом ищет высоту стола и упирается в модель
         bSuperPause = button("⏸⏸  Супер-пауза — продолжить потом с этого места", T.btn);
         bSuperPause.setTextSize(13.5f);
         bSuperPause.setOnClickListener(v -> superPause());
@@ -764,7 +780,8 @@ public class MainActivity extends Activity {
         bPlanTile = gtile("⏰", "План", "печать по времени", T.plan, v -> planSource());
         Button bSlice = gtile("✂", "Нарезка", "STL / 3MF в телефоне", T.accent2, v -> openSlicer(null, null));
         bSuper = gtile("▶▶", "Супер-старт", "продолжить с места паузы", T.accent2, v -> superStart());
-        LinearLayout r1 = hrow(8, bSend, bSlice), r2 = hrow(8, bCatalog, bFiles), r3 = hrow(8, bPlanTile, bSuper);
+        LinearLayout r1 = hrow(8, bSend, bSlice), r2 = hrow(8, bCatalog, bFiles), r3 = hrow(8, bPlanTile);
+        bSuper.setVisibility(View.GONE);
         updateSuper();
         ((LinearLayout.LayoutParams) r3.getLayoutParams()).setMargins(0, 0, 0, 0);
         ac.addView(r1); ac.addView(r2); ac.addView(r3);
@@ -1224,7 +1241,7 @@ public class MainActivity extends Activity {
         bPause.setEnabled(has && (paused || st.equals("printing")));
         bPause.setText(paused ? "Продолжить" : "Пауза");
         bStop.setEnabled(printing);
-        if (bSuperPause != null) { bSuperPause.setVisibility(printing ? View.VISIBLE : View.GONE); }
+        if (bSuperPause != null) bSuperPause.setVisibility(View.GONE);
         bPause.setAlpha(bPause.isEnabled() ? 1f : 0.35f);
         bStop.setAlpha(bStop.isEnabled() ? 1f : 0.35f);
         bPause.setVisibility(printing ? View.VISIBLE : View.GONE);
@@ -1521,10 +1538,8 @@ public class MainActivity extends Activity {
 
     private void confirmStop() {
         new AlertDialog.Builder(this).setTitle("Остановить печать?")
-                .setMessage("«Остановить» — печать отменяется полностью.\n\n«Супер-пауза» — печать останавливается, а приложение запоминает высоту. "
-                        + "Потом можно перекрасить или поменять настройки, нарезать заново и «Супер-стартом» продолжить с того же места.")
+                .setMessage("Печать отменится полностью.")
                 .setPositiveButton("Остановить", (d, w) -> send(c -> c.job("cancel"), "Команда «стоп» отправлена"))
-                .setNeutralButton("⏸⏸ Супер-пауза", (d, w) -> superPause())
                 .setNegativeButton("Не останавливать", null).show();
     }
 
