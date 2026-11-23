@@ -30,6 +30,7 @@ public final class Item {
     int refineLevel;                             // сколько раз доводили (0…3): следующее «Довести» — сильнее
     int[][] rawTc;                               // цвета, как пришли из файла (до фильтра при загрузке)
     List<MeshIO.Mesh> rawParts;
+    List<MeshIO.Mesh> holes = new ArrayList<>();  // гнёзда под шипы (пустота) — в тех же осях, что и части
     double speckle;                              // доля «крошек» после подготовки цветов
 
     /** Площадь опоры на столе, мм² (треугольники дна у самого низа): маленькая — модель может оторваться. */
@@ -57,7 +58,7 @@ public final class Item {
         c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
         c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
-        c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc; c.rawParts = rawParts;
+        c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc; c.rawParts = rawParts; c.holes = holes;
         return c;
     }
 
@@ -328,6 +329,10 @@ static List<SliceJob.Part> partsFor(List<Item> items) {
         List<MeshIO.Mesh> placed = new ArrayList<>();
         for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
         parts.addAll(it.plan.sliceParts(placed));
+        if (it.holes != null && !it.holes.isEmpty()) {            // гнёзда под шипы соседней части — пустота
+            int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
+            for (MeshIO.Mesh hm : it.holes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(m), body); hp.hole = true; parts.add(hp); }
+        }
         if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
             List<MeshIO.Mesh> local = new ArrayList<>();
             for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));

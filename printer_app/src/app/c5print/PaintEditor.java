@@ -192,6 +192,23 @@ public final class PaintEditor {
         return n;
     }
 
+    /** Под пальцем: часть << 24 | треугольник, или -1. */
+    public synchronized int pickAt(float x, float y) { return pick(x, y); }
+
+    /** Видимые треугольники внутри контура (для удаления элементов). */
+    public synchronized java.util.List<Integer> inLasso(float[] poly) {
+        java.util.List<Integer> out = new ArrayList<>();
+        if (poly.length < 6) return out;
+        float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
+        for (int i = 0; i < poly.length; i += 2) { x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]); }
+        for (int gy = Math.max(0, (int) (y0 / cell)); gy <= Math.min(gh - 1, (int) (y1 / cell)); gy++)
+            for (int gx = Math.max(0, (int) (x0 / cell)); gx <= Math.min(gw - 1, (int) (x1 / cell)); gx++) {
+                int g = gy * gw + gx;
+                for (int i = gridStart[g]; i < gridStart[g + 1]; i++) { int v = gridItems[i]; if (inside(poly, sx[v >>> 24][v & 0xFFFFFF], sy[v >>> 24][v & 0xFFFFFF])) out.add(v); }
+            }
+        return out;
+    }
+
     /** Контур: видимые треугольники внутри многоугольника (x0,y0,x1,y1,…). */
     public synchronized int lasso(float[] poly, int color) {
         if (poly.length < 6) return 0;

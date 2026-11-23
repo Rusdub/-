@@ -8,7 +8,7 @@ ENGINE_EXE=${ENGINE_EXE:-/home/user/slicer_src/build_win/CuraEngine.stripped.exe
 B=build; rm -rf $B; mkdir -p $B/classes $B/pkg/app
 S=../src/app/c5print
 javac -encoding UTF-8 -nowarn --release 21 -cp ../test/json.jar -d $B/classes \
-  $S/Agent.java $S/AiWatch.java $S/CameraHub.java $S/Cavity.java $S/Colors.java $S/ColorModels.java $S/Meshopt.java $S/Topo.java $S/Subdiv.java $S/Decimate.java $S/ColorPlan.java $S/FfClient.java $S/Gcode.java $S/Item.java \
+  $S/Agent.java $S/AiWatch.java $S/CameraHub.java $S/Cavity.java $S/Colors.java $S/ColorModels.java $S/Meshopt.java $S/Topo.java $S/Subdiv.java $S/Decimate.java $S/MeshCut.java $S/Split.java $S/ColorPlan.java $S/FfClient.java $S/Gcode.java $S/Item.java \
   $S/Materials.java $S/MeshIO.java $S/Painter.java $S/PrintJob.java $S/Resume.java $S/Rtsp.java $S/Scene.java $S/SliceInfo.java $S/SliceJob.java \
   ../src_bridge/app/c5print/Telegram.java src/app/c5print/DeskBridge.java
 (cd $B/classes && unzip -q -o ../../../test/json.jar -x 'META-INF/*')
