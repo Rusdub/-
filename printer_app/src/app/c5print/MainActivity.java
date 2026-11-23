@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.1 · место сопла каждую секунду, продолжение с места обрыва", T.btn2, v -> toast("«Печать C5» 6.1"));
+        Button bAbout = gtile("ℹ", "Версия", "6.2 · супер-пауза в конце слоя, чёрный ящик", T.btn2, v -> toast("«Печать C5» 6.2"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1451,12 +1451,16 @@ public class MainActivity extends Activity {
                                 + "Не снимайте и не сдвигайте её. Потом: «Супер-старт» → перекрасить/настроить → нарезать → печатать.%s", est ? "≈" : "", layer, zs.size(), z,
                                 est ? "\n\nПринтер не сообщает номер слоя для этого файла — слой посчитан по пройденной части файла. "
                                         + "Перед супер-стартом можно поправить на ±слой: измерьте высоту модели линейкой." : ""))
-                        .setPositiveButton("Остановить и запомнить", (dd, w) -> {
+                        .setPositiveButton("Остановить сейчас", (dd, w) -> {
                             prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", fn).putBoolean("superEst", est)
                                     .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).apply();
                             prefs.edit().remove("runAt").apply();
                             send(c -> c.job("cancel"), String.format(Locale.ROOT, "Супер-пауза: остановлено на %.2f мм. Продолжить — «▶▶ Супер-старт» на главном экране", z));
                             updateSuper();
+                        })
+                        .setNeutralButton(est ? "Остановить сейчас " : "⏱ В конце слоя (чище)", (dd, w) -> {
+                            if (est) return;
+                            pauseAtLayerEnd(lp, fn, layer, zs);
                         })
                         .setNegativeButton("Отмена", null).show());
             } catch (Throwable e) { ui.post(() -> toast("Не получилось прочитать файл печати: " + e.getMessage())); }
@@ -1556,6 +1560,48 @@ public class MainActivity extends Activity {
             } catch (Throwable e) { ui.post(() -> toast("Не получилось прочитать файл печати: " + e.getMessage())); }
         }));
         b.show();
+    }
+
+    /**
+     * Супер-пауза на границе слоя: ждём, пока принтер начнёт следующий слой, и сразу останавливаем. Тогда при продолжении
+     * слой печатается с начала и почти ничего не перекрывается (недопечатанного слоя нет).
+     */
+    private void pauseAtLayerEnd(File lp, String fn, int layer, List<Double> zs) {
+        final boolean[] stop = {false};
+        AlertDialog wait = new AlertDialog.Builder(this).setTitle("⏱ Жду конца слоя " + layer)
+                .setMessage("Как только принтер начнёт слой " + (layer + 1) + " — остановлю и запомню. Обычно до нескольких минут.")
+                .setCancelable(false).setNegativeButton("Не останавливать", (d, w) -> stop[0] = true).show();
+        final FfClient c = client();
+        net.execute(() -> {
+            long until = System.currentTimeMillis() + 20 * 60000L;
+            int now = layer;
+            String why = null;
+            while (!stop[0]) {
+                try {
+                    JSONObject d = c.detail();
+                    if (!busy(d)) { why = "печать уже не идёт"; break; }
+                    now = d.optInt("printLayer", layer);
+                    if (now > layer) { c.job("cancel"); break; }
+                } catch (Throwable e) { /* сеть моргнула — пробуем дальше */ }
+                if (System.currentTimeMillis() > until) { why = "слой идёт дольше 20 минут"; break; }
+                try { Thread.sleep(700); } catch (InterruptedException e) { return; }
+            }
+            final int nl = now;
+            final String fwhy = why;
+            ui.post(() -> {
+                wait.dismiss();
+                if (stop[0]) { toast("Супер-пауза отменена — печать идёт"); return; }
+                if (fwhy != null) { toast("Не остановил: " + fwhy); return; }
+                double z = zs.get(Math.min(nl, zs.size()) - 1);
+                boolean tower = false;
+                try { tower = Resume.towerBelow(lp, z); } catch (Throwable ignored) { }
+                prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", nl).putString("superName", fn).putBoolean("superEst", false)
+                        .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).remove("runAt").apply();
+                updateSuper();
+                toast(String.format(Locale.ROOT, "Супер-пауза на границе слоя: остановлено в начале слоя %d (%.2f мм). Продолжить — «▶▶ Супер-старт»", nl, z));
+                poll();
+            });
+        });
     }
 
     private void updateSuper() {
