@@ -18,6 +18,7 @@ public final class MeshCut {
     public static final class Result {
         public MeshIO.Mesh lo, hi;
         public List<double[]> loops = new ArrayList<>();      // по 2 числа на точку: u (вторая горизонтальная ось), z
+        public List<List<double[]>> shells = new ArrayList<>();  // те же контуры по отдельным оболочкам (наложенные куски модели)
     }
 
     /** axis: 0 — плоскость x = c, 1 — плоскость y = c. */
@@ -32,6 +33,24 @@ public final class MeshCut {
         for (int i = 0; i < nw; i++) { d[i] = p[i * 3 + axis] - c; if (Math.abs(d[i]) < 1e-7) d[i] = 1e-7; }   // на плоскости — чуть «после»
         MeshIO.FloatList nv = new MeshIO.FloatList();
         for (double x : p) nv.add((float) x);
+        // оболочки: куски модели, наложенные друг на друга (купол, вставленный в крышу), закрываются каждая своей крышкой
+        int[] nb = Topo.neighbors(m.t, w, nw);
+        int[] comp = new int[nt];
+        java.util.Arrays.fill(comp, -1);
+        int[] stack = new int[nt];
+        for (int s0 = 0; s0 < nt; s0++) {
+            if (comp[s0] >= 0) continue;
+            int sp = 0;
+            stack[sp++] = s0; comp[s0] = s0;
+            while (sp > 0) { int t = stack[--sp]; for (int e = 0; e < 3; e++) { int u = nb[t * 3 + e]; if (u >= 0 && comp[u] < 0) { comp[u] = s0; stack[sp++] = u; } } }
+        }
+        Map<Integer, List<int[]>> segByShell = new HashMap<>();
+        Map<Integer, Double> shellVol = new HashMap<>();                 // знак объёма: «вывернутая» оболочка — полость
+        for (int t = 0; t < nt; t++) {
+            int a = w[m.t[t * 3]] * 3, b = w[m.t[t * 3 + 1]] * 3, c2 = w[m.t[t * 3 + 2]] * 3;
+            double vv = p[a] * (p[b + 1] * p[c2 + 2] - p[b + 2] * p[c2 + 1]) - p[a + 1] * (p[b] * p[c2 + 2] - p[b + 2] * p[c2]) + p[a + 2] * (p[b] * p[c2 + 1] - p[b + 1] * p[c2]);
+            shellVol.merge(comp[t], vv, Double::sum);
+        }
         Map<Long, Integer> mid = new HashMap<>();
         MeshIO.IntList loT = new MeshIO.IntList(), hiT = new MeshIO.IntList(), loC = new MeshIO.IntList(), hiC = new MeshIO.IntList();
         List<int[]> segs = new ArrayList<>();
@@ -52,24 +71,46 @@ public final class MeshCut {
             add(loneHi ? loT : hiT, loneHi ? loC : hiC, ab, b, cc, col);
             add(loneHi ? loT : hiT, loneHi ? loC : hiC, ab, cc, ac, col);
             segs.add(new int[]{ab, ac});
+            segByShell.computeIfAbsent(comp[t], k2 -> new ArrayList<>()).add(new int[]{ab, ac});
             colorCount.merge(col, 1, Integer::sum);
         }
         int capColor = base;
         int bestN = -1;
         for (Map.Entry<Integer, Integer> e : colorCount.entrySet()) if (e.getValue() > bestN) { bestN = e.getValue(); capColor = e.getKey(); }
         float[] pts = nv.toArray();
-        // контуры среза
-        List<int[]> loops = chain(segs);
+        // контуры среза — по оболочкам; крышка: внешние контуры против часовой (в осях u, z), дырки — по часовой
         Result r = new Result();
-        List<double[]> poly = new ArrayList<>();
-        for (int[] lp : loops) {
-            double[] q = new double[lp.length * 2];
-            for (int i = 0; i < lp.length; i++) { q[i * 2] = pts[lp[i] * 3 + ua]; q[i * 2 + 1] = pts[lp[i] * 3 + 2]; }
-            poly.add(q);
-            r.loops.add(q);
+        List<int[]> capTris = new ArrayList<>();
+        List<List<int[]>> gLoops = new ArrayList<>();                    // по оболочкам: контуры (вершины) и их точки
+        List<List<double[]>> gPoly = new ArrayList<>();
+        List<int[]> cavLoops = new ArrayList<>();
+        List<double[]> cavPoly = new ArrayList<>();
+        for (Map.Entry<Integer, List<int[]>> en : segByShell.entrySet()) {
+            boolean cavity = shellVol.getOrDefault(en.getKey(), 0.0) < 0;
+            List<int[]> loops = chain(en.getValue());
+            List<double[]> poly = new ArrayList<>();
+            for (int[] lp : loops) {
+                double[] q = new double[lp.length * 2];
+                for (int i = 0; i < lp.length; i++) { q[i * 2] = pts[lp[i] * 3 + ua]; q[i * 2 + 1] = pts[lp[i] * 3 + 2]; }
+                poly.add(q);
+                r.loops.add(q);
+            }
+            if (cavity) { cavLoops.addAll(loops); cavPoly.addAll(poly); }
+            else if (!loops.isEmpty()) { gLoops.add(loops); gPoly.add(poly); }
         }
-        // крышка: внешние контуры против часовой (в осях u, z), дырки — по часовой
-        List<int[]> capTris = triangulate(loops, poly);
+        // полости — дырками в той оболочке, внутри которой лежат
+        for (int ci = 0; ci < cavLoops.size(); ci++) {
+            double[] q = cavPoly.get(ci);
+            for (int g = 0; g < gPoly.size(); g++) {
+                boolean in = false;
+                for (double[] o : gPoly.get(g)) if (inside(o, q[0], q[1])) in = !in;
+                if (in) { gLoops.get(g).add(cavLoops.get(ci)); gPoly.get(g).add(q); break; }
+            }
+        }
+        for (int g = 0; g < gLoops.size(); g++) {
+            r.shells.add(gPoly.get(g));
+            capTris.addAll(triangulate(gLoops.get(g), gPoly.get(g)));
+        }
         // нормаль крышки: у части «до» — по +оси, у «после» — по −оси; ориентируем треугольники по факту
         for (int[] tr : capTris) {
             double nrm = normalAlong(pts, tr, axis);
@@ -143,6 +184,12 @@ public final class MeshCut {
             if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) in = !in;
         }
         return in;
+    }
+
+    /** Точка внутри материала хоть одной оболочки (внутри каждой — чётно-нечётно). */
+    public static boolean solidAny(List<List<double[]>> shells, double u, double v) {
+        for (List<double[]> sh : shells) if (solid(sh, u, v)) return true;
+        return false;
     }
 
     /** Точка внутри материала среза (чётно-нечётно по всем контурам). */

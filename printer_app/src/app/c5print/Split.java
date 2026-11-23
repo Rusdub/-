@@ -46,13 +46,13 @@ public final class Split {
     }
 
     /** Места шипов на срезе: внутри материала, не ближе 6 мм к краю, пониже (основание крепче), по краям среза. */
-    static List<double[]> pinSpots(List<double[]> loops) {
+    static List<double[]> pinSpots(List<double[]> loops, List<List<double[]>> shells) {
         double u0 = 1e18, u1 = -1e18, z1 = -1e18;
         for (double[] q : loops) for (int i = 0; i < q.length; i += 2) { u0 = Math.min(u0, q[i]); u1 = Math.max(u1, q[i]); z1 = Math.max(z1, q[i + 1]); }
         List<double[]> cand = new ArrayList<>();
         double need = PIN + GAP + 2.5;
         for (double z = 0; z <= z1; z += 1.5) for (double u = u0; u <= u1; u += 1.5)
-            if (MeshCut.solid(loops, u, z) && MeshCut.edgeDist(loops, u, z) >= need) cand.add(new double[]{u, z});
+            if (MeshCut.solidAny(shells, u, z) && edgeOk(shells, u, z, need)) cand.add(new double[]{u, z});
         List<double[]> out = new ArrayList<>();
         if (cand.isEmpty()) return out;
         double zLow = 1e18;
@@ -87,6 +87,15 @@ public final class Split {
         return m;
     }
 
+    /** Край — только настоящий: точки на расстоянии need вокруг тоже внутри материала (наложенные куски не мешают). */
+    static boolean edgeOk(List<List<double[]>> shells, double u, double z, double need) {
+        for (int k = 0; k < 12; k++) {
+            double a = Math.PI * 2 * k / 12;
+            if (!MeshCut.solidAny(shells, u + Math.cos(a) * need, z + Math.sin(a) * need)) return false;
+        }
+        return true;
+    }
+
     /** Разрезать: части по порядку вдоль оси; на стыке — шипы на предыдущей части, гнёзда — в следующей. */
     public static List<Item> split(Item it, Plan p, boolean pins) {
         List<MeshIO.Mesh> rest = local(it);
@@ -97,12 +106,14 @@ public final class Split {
         for (double c : p.cuts) {
             List<MeshIO.Mesh> lo = new ArrayList<>(), hi = new ArrayList<>();
             List<double[]> loops = new ArrayList<>();
+            List<List<double[]>> shells = new ArrayList<>();
             Map<Integer, Double> colArea = new HashMap<>();
             for (MeshIO.Mesh m : rest) {
                 MeshCut.Result r = MeshCut.cut(m, p.axis, c);
                 if (r.lo.tris() > 0) lo.add(r.lo);
                 if (r.hi.tris() > 0) hi.add(r.hi);
                 loops.addAll(r.loops);
+                shells.addAll(r.shells);
                 int col = m.tc == null ? m.color : 0;
                 if (m.tc != null) for (int t = 0; t < m.tc.length; t++) colArea.merge(m.tc[t], 1.0, Double::sum);
                 else colArea.merge(col, (double) m.tris(), Double::sum);
@@ -111,7 +122,7 @@ public final class Split {
             double ba = -1;
             for (Map.Entry<Integer, Double> e : colArea.entrySet()) if (e.getValue() > ba) { ba = e.getValue(); body = e.getKey(); }
             List<MeshIO.Mesh> hiHoles = new ArrayList<>();
-            if (pins) for (double[] s : pinSpots(loops)) {
+            if (pins) for (double[] s : pinSpots(loops, shells)) {
                 MeshIO.Mesh pin = MeshCut.pin(p.axis, c, s[0], s[1], c - 1.0, c + OUT, PIN);
                 MeshIO.Mesh host = null;                                       // шип — в саму деталь (одна сетка: срастается при нарезке)
                 for (MeshIO.Mesh m : lo) if (host == null || m.tris() > host.tris()) host = m;

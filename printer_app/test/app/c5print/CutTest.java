@@ -73,6 +73,17 @@ public class CutTest {
         check(r.totalGrams > 1, "часть " + (i + 1) + " режется движком");
       }
     }
+    // модель из наложенных кусков (купола в крыше, минареты в основании): каждый кусок закрыт своей крышкой
+    String obj = System.getenv("MOSQUE_OBJ");
+    if (obj != null && new File(obj).exists()) {
+      List<MeshIO.Mesh> mm = MeshIO.read(new File(obj), "mosque.obj");
+      Item mo = new Item(); mo.parts.addAll(mm); mo.plan = ColorPlan.build(mm); mo.measure();
+      Split.Plan mp = Split.plan(Split.local(mo), 3);
+      List<Item> mps = Split.split(mo, mp, true);
+      int openE = 0; for (Item x : mps) for (MeshIO.Mesh m : x.parts) openE += open(m);
+      System.out.printf(Locale.ROOT, "    мечеть-образец: частей %d, шипов %d, открытых рёбер %d%n", mps.size(), mp.pins, openE);
+      check(mps.size() == 3 && mp.pins >= 2 && openE == 0, "наложенные куски закрыты, шипы на месте");
+    }
     System.out.println(fails == 0 ? "ВСЁ ХОРОШО" : "ОШИБОК: " + fails);
   }
 }
