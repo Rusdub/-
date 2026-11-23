@@ -182,8 +182,6 @@ public class WatchService extends Service {
                 // режим «Авто»: мелкие быстрые слои — медленнее (успевают остыть), длинные — быстрее
                 if (extruding && sane) {
                     int layer = d.optInt("printLayer", 0);
-                    // «чёрный ящик»: где печать сейчас — если пропадёт свет, останется последняя запись
-                    if (layer > 0) prefs.edit().putString("runFile", file).putInt("runLayer", layer).putFloat("runProg", (float) p).putLong("runAt", now).apply();
                     if (lastLayer >= 0 && layer > lastLayer && layer - lastLayer <= 20) {
                         double per = (now - lastLayerAt) / 1000.0 / (layer - lastLayer) * Math.max(speed, 10) / 100.0;
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
@@ -292,7 +290,6 @@ public class WatchService extends Service {
                 }
                 if (!act && wasPrinting) {
                     boolean ok = s.equals("completed") || s.equals("ready");
-                    if (s.equals("completed")) prefs.edit().remove("runAt").apply();          // допечаталась — не обрыв
                     if (ok && file.contains("_prodolzhenie") && !prefs.getBoolean("superVerified", false)) {
                         prefs.edit().putBoolean("superVerified", true).apply();            // продолжение допечаталось — можно доверять автоисправлению
                         alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);

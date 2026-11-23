@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "5.9 · чёрный ящик: продолжение после отключения света", T.btn2, v -> toast("«Печать C5» 5.9"));
+        Button bAbout = gtile("ℹ", "Версия", "5.8 · полное качество: детали, текстуры, просмотр", T.btn2, v -> toast("«Печать C5» 5.8"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1245,11 +1245,6 @@ public class MainActivity extends Activity {
         String ec = d.optString("errorCode", "");
         tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
-        if (has && st.equals("printing") && d != null && d.optInt("printLayer", 0) > 0)       // «чёрный ящик» и при открытом приложении
-            prefs.edit().putString("runFile", d.optString("printFileName", "")).putInt("runLayer", d.optInt("printLayer", 0))
-                    .putFloat("runProg", (float) d.optDouble("printProgress", 0)).putLong("runAt", System.currentTimeMillis()).apply();
-        if (has && st.equals("completed")) prefs.edit().remove("runAt").apply();
-        if (has && d != null && !printing && !st.equals("completed")) outageCheck();
         Object[] qn = queueNext();
         if (qn != null) {
             tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
@@ -1448,57 +1443,12 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Остановить и запомнить", (dd, w) -> {
                             prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", fn).putBoolean("superEst", est)
                                     .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).apply();
-                            prefs.edit().remove("runAt").apply();
                             send(c -> c.job("cancel"), String.format(Locale.ROOT, "Супер-пауза: остановлено на %.2f мм. Продолжить — «▶▶ Супер-старт» на главном экране", z));
                             updateSuper();
                         })
                         .setNegativeButton("Отмена", null).show());
             } catch (Throwable e) { ui.post(() -> toast("Не получилось прочитать файл печати: " + e.getMessage())); }
         });
-    }
-
-    private boolean outageAsked;
-
-    /**
-     * Печать оборвалась (свет, сбой питания): принтер снова на связи и стоит, а последняя запись «чёрного ящика» — посреди печати.
-     * Показываем точное место и даём продолжить ровно с него (тот же путь, что супер-старт).
-     */
-    private void outageCheck() {
-        long at = prefs.getLong("runAt", 0);
-        if (at == 0 || outageAsked || System.currentTimeMillis() - at < 90_000) return;
-        float prog = prefs.getFloat("runProg", 0);
-        if (prog >= 0.995f) { prefs.edit().remove("runAt").apply(); return; }
-        outageAsked = true;
-        String fn = prefs.getString("runFile", "");
-        int layer = prefs.getInt("runLayer", 0);
-        String when = new java.text.SimpleDateFormat("d MMM HH:mm", new Locale("ru")).format(new java.util.Date(at));
-        File lp0 = new File(getFilesDir(), "lastprint.gcode");
-        if (!lp0.exists() || !fn.equals(prefs.getString("lastPrintName", ""))) lp0 = new File(new File(getFilesDir(), "sliced"), fn);
-        final File lp = lp0;
-        boolean ours = lp.exists() && SliceInfo.safeName(Scene.output(new File(getFilesDir(), "scene"))).equals(fn);
-        String msg = String.format(Locale.ROOT, "«%s» оборвалась на слое %d (%.0f%%) — последняя запись телефона %s.\n\n"
-                + "1. Если принтер на своём экране предлагает продолжить — продолжайте там (это его родное восстановление).\n"
-                + "2. Если не предлагает — %s\n\nПеред продолжением: модель не трогать, края не должны отойти от стола. Если печать отменяли сами — «Забыть».",
-                fn, layer, prog * 100, when,
-                ours ? "«Продолжить с этого слоя» соберёт продолжение ровно с него (как супер-старт): ниже ничего печататься не будет."
-                        : "этот файл нарезан не в приложении, собрать продолжение нельзя. Запишите слой — пригодится.");
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("⚡ Печать оборвалась").setMessage(msg)
-                .setNegativeButton("Забыть", (dd, w) -> prefs.edit().remove("runAt").apply())
-                .setNeutralButton("Позже", null);
-        if (ours) b.setPositiveButton("▶ Продолжить с этого слоя", (dd, w) -> work.execute(() -> {
-            try {
-                List<Double> zs = Resume.layerZ(lp);
-                int idx = Math.max(1, Math.min(layer, zs.size())) - 1;                // слой, на котором оборвалось, — заново
-                double z = zs.get(idx);
-                try { java.nio.file.Files.copy(lp.toPath(), new File(getFilesDir(), "superprint.gcode").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
-                catch (Exception ignored) { }
-                boolean tower = Resume.towerBelow(lp, z);
-                prefs.edit().putFloat("superZ", (float) z).putInt("superLayer", layer).putString("superName", fn).putBoolean("superEst", false)
-                        .putBoolean("superTower", tower).putLong("superAt", System.currentTimeMillis()).remove("runAt").apply();
-                ui.post(() -> { updateSuper(); superStart(); });
-            } catch (Throwable e) { ui.post(() -> toast("Не получилось прочитать файл печати: " + e.getMessage())); }
-        }));
-        b.show();
     }
 
     private void updateSuper() {
@@ -1573,7 +1523,7 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Остановить печать?")
                 .setMessage("«Остановить» — печать отменяется полностью.\n\n«Супер-пауза» — печать останавливается, а приложение запоминает высоту. "
                         + "Потом можно перекрасить или поменять настройки, нарезать заново и «Супер-стартом» продолжить с того же места.")
-                .setPositiveButton("Остановить", (d, w) -> { prefs.edit().remove("runAt").apply(); send(c -> c.job("cancel"), "Команда «стоп» отправлена"); })
+                .setPositiveButton("Остановить", (d, w) -> send(c -> c.job("cancel"), "Команда «стоп» отправлена"))
                 .setNeutralButton("⏸⏸ Супер-пауза", (d, w) -> superPause())
                 .setNegativeButton("Не останавливать", null).show();
     }
