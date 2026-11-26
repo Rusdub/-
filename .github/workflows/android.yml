@@ -1,0 +1,53 @@
+name: Android debug APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Установить зависимости
+        run: npm ci
+
+      - name: Проверка генератора (замкнутость тела, скорость, совпадение тени)
+        run: |
+          node scripts/check-watertight.mjs
+          node scripts/bench-generator.mjs
+
+      - name: Сборка веб-части и синхронизация с Android
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Сборка debug-APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Выложить APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TenImeni-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

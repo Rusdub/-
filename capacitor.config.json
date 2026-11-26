@@ -1,0 +1,8 @@
+{
+  "appId": "ru.tenimeni.app",
+  "appName": "Тень Имени",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#14110e"
+  }
+}
