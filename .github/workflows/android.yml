@@ -34,6 +34,7 @@ jobs:
           node scripts/check-watertight.mjs
           node scripts/bench-generator.mjs
           node scripts/check-carve.mjs
+          node scripts/check-tree.mjs
 
       - name: Сборка веб-части и синхронизация с Android
         run: |

@@ -235,3 +235,33 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 .menu .seg button { flex: 1; justify-content: center; border: 1px solid var(--line2); border-radius: 12px; padding: 10px; font-size: 14px; }
 .menu .seg button.on { border-color: var(--copper); color: var(--copper); }
 .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-bot)); transform: translateX(-50%); background: var(--card2); border: 1px solid var(--copper); color: var(--ink); padding: 11px 16px; border-radius: 14px; z-index: 60; font-size: 14px; max-width: 90%; text-align: center; transition: opacity .3s; box-shadow: 0 8px 30px #0006; }
+
+/* ───── Студия: один экран ───── */
+.st-top { padding: 0 14px 6px; display: flex; flex-direction: column; gap: 6px; }
+.field.sm { padding: 9px 12px; font-size: 22px; border-radius: 12px; }
+.hscroll { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.hscroll::-webkit-scrollbar { display: none; }
+.hscroll .chip { flex: none; padding: 6px 12px; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+.hscroll .chip svg { width: 16px; height: 16px; }
+.hscroll .chip.st { font-family: system-ui, sans-serif; font-size: 13px; }
+.stage { flex: 1; position: relative; min-height: 0; overflow: hidden; background: var(--scene); }
+.stage #c3d { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
+.pcbadge { position: absolute; left: 12px; top: 10px; background: color-mix(in srgb, var(--bg) 78%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px; text-align: center; pointer-events: none; }
+.pcbadge b { display: block; font-family: var(--serif); font-size: 30px; line-height: 1; color: var(--moss); }
+.pcbadge.wn b { color: var(--copper); } .pcbadge.bd b { color: var(--bad); }
+.pcbadge span { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--quiet); }
+.busy { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--quiet); background: color-mix(in srgb, var(--bg) 70%, transparent); padding: 5px 11px; border-radius: 12px; pointer-events: none; }
+.busy.on { display: flex; }
+.busy i { width: 8px; height: 8px; border-radius: 50%; background: var(--copper); animation: breathe 1s infinite; }
+.miniwall { position: absolute; right: 10px; top: 10px; width: 40%; max-width: 230px; aspect-ratio: 1.35; padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #8e8577; transition: all .25s ease, opacity .6s; z-index: 3; }
+.miniwall canvas { width: 100%; height: 100%; display: block; }
+.miniwall span { position: absolute; left: 6px; bottom: 5px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; background: #10140fb0; color: #E7ECDF; padding: 2px 6px; border-radius: 6px; }
+.miniwall.big { width: calc(100% - 20px); max-width: none; aspect-ratio: auto; height: 58%; }
+.ov { position: absolute; left: 10px; right: 10px; bottom: 10px; background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px; z-index: 2; }
+.ovr { display: grid; grid-template-columns: 18px 64px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; }
+.ovr svg { width: 18px; height: 18px; color: var(--copper); }
+.ovr input[type=range] { height: 28px; }
+.ovr b { text-align: right; font-weight: 600; color: var(--copper); font-size: 13px; }
+.st-bot { background: var(--bg); }
+.st-bot .btn { padding: 12px 8px; font-size: 14px; justify-content: center; }
+.st-bot .btn svg { width: 18px; height: 18px; }

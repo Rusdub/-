@@ -5,12 +5,14 @@
 import { mulberry, vnoise, edt, thin, label, dilate } from './grid.js';
 import { rasterShadow, compareWithMask, compareCarve } from './raster.js';
 import { leaf, rod, fin, pedestal, soupVolume } from './parts.js';
+import { growTree } from './sctree.js';
 
 /* Семейства: tubes — ветки-трубки вдоль скелета букв, разведённые по глубине (природные формы);
    slab — сплошной объём вдоль лучей (камень, волна, складки); carve — цельный предмет со сквозными
    каналами вдоль лучей (ажур: слово светом внутри тени). */
 const STYLE = {
-  tree:    { fam: 'tubes', lean: 'fan', trunk: 0.3, fanK: 1.0, crownFrom: 0.45, leaves: 420, leafLen: 10, leafUp: 0.55, crownDepth: 1.0 },
+  tree:    { fam: 'sc' },   // Space Colonization: ствол → ветки к буквам → лепестки
+  bush:    { fam: 'tubes', lean: 'fan', trunk: 0.3, fanK: 1.0, crownFrom: 0.45, leaves: 420, leafLen: 10, leafUp: 0.55, crownDepth: 1.0 },
   bonsai:  { fam: 'tubes', lean: 'scurve', trunk: 0.2, fanK: 0.8, crownFrom: 0.5, leaves: 300, leafLen: 6, leafUp: 0.15, crownDepth: 0.6 },
   branch:  { fam: 'tubes', lean: 'reach', trunk: 0, fanK: 1.0, crownFrom: 0.15, leaves: 480, leafLen: 12, leafUp: 0.25, crownDepth: 0.8 },
   coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
@@ -152,6 +154,7 @@ export function generate(job, progress = () => {}) {
     for (let i = 0; i < R * C; i++) if (lab[i] && !isMain[lab[i]]) { mask[i] = 0; lab[i] = 0; }
   }
   const baseRow = maxRow;
+  if (S.fam === 'sc') return generateSC(job, { p, R, C, cell, mask, lab, ncomp, isMain, baseRow, maxRow, minRow, rnd }, progress, t0);
   progress(0.08, 'Карта расстояний');
   const e = edt(mask.map(v => v ? 0 : 1), R, C);
   progress(0.14, 'Скелет');
@@ -723,4 +726,33 @@ function generateCarve(job, word, S, progress, t0) {
     },
   };
   return { msg, transfer: [P.buffer, Tr.buffer, shadow.buffer, cmp.err.buffer, ideal.buffer, sil.buffer] };
+}
+
+/* ───────── Дерево Space Colonization ───────── */
+function generateSC(job, ctx, progress, t0) {
+  const { p, R, C, cell, mask, baseRow } = ctx;
+  progress(0.1, 'Ствол и ветки');
+  const tr = growTree(ctx);
+  progress(0.75, 'Проверка тени');
+  const cx0 = (C - 1) / 2, sub = 2, mC = Math.round(C * 0.18) + 4, mR = Math.round(R * 0.12) + 4;
+  const view = { u0: (-0.5 - mC - cx0) * cell, v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
+  const lampG = { Lx: p.lampX, Ly: p.lampY, D: p.D, Wb: p.Wb };
+  const blurPx = (p.lampDiam * (1 - p.s0) / p.s0) / view.px;
+  const parts = [{ pos: tr.wood, idx: null }, { pos: tr.stalks, idx: null }, { pos: tr.petals, idx: null }, { pos: tr.ped, idx: null }];
+  const shadow = rasterShadow(parts, lampG, view, null);
+  const cmp = compareWithMask(shadow, view, mask, R, C, mC, mR, sub, baseRow, blurPx);
+  const maskOut = new Uint8Array(mask);
+  const st = tr.stats;
+  const msg = {
+    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true,
+    birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
+    mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
+    metrics: {
+      iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: st.vol / 1000, area: st.area / 100,
+      pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
+      nLeaves: st.petals, nEdge: st.petals, nMarks: 0, nodes: st.nodes, attractors: st.attractors, reached: st.reached, iter: st.iter, stray: 0,
+      blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
+    },
+  };
+  return { msg, transfer: [tr.wood.buffer, tr.petals.buffer, tr.stalks.buffer, tr.ped.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer] };
 }
