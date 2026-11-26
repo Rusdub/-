@@ -3,17 +3,28 @@
    Точка надписи на стене W = (u, Wb + v, 0); точка объекта P = L + s·(W − L), s ∈ (0, 1).
    Сдвиг точки вдоль луча (изменение s) не меняет тень — это и есть свобода формы. */
 import { mulberry, vnoise, edt, thin, label, dilate } from './grid.js';
-import { rasterShadow, compareWithMask } from './raster.js';
+import { rasterShadow, compareWithMask, compareCarve } from './raster.js';
 import { leaf, rod, fin, pedestal, soupVolume } from './parts.js';
 
+/* Семейства: tubes — ветки-трубки вдоль скелета букв, разведённые по глубине (природные формы);
+   slab — сплошной объём вдоль лучей (камень, волна, складки); carve — цельный предмет со сквозными
+   каналами вдоль лучей (ажур: слово светом внутри тени). */
 const STYLE = {
-  tree:   { lean: 0.0009, crown: 'tree',  leaves: 420, leafLen: 10, leafUp: 0.55 },
-  branch: { lean: 0.0012, crown: 'branch', leaves: 520, leafLen: 12, leafUp: 0.25 },
-  bonsai: { lean: 0.0015, crown: 'bonsai', leaves: 240, leafLen: 7,  leafUp: 0.15 },
-  stone:  { lean: 0,      crown: 'stone',  leaves: 0 },
-  bird:   { lean: 0.0010, crown: 'bird',   leaves: 160, leafLen: 11, leafUp: 0.3 },
-  wave:   { lean: 0,      crown: 'wave',   leaves: 0 },
+  tree:    { fam: 'tubes', lean: 'fan', trunk: 0.3, fanK: 1.0, crownFrom: 0.45, leaves: 420, leafLen: 10, leafUp: 0.55, crownDepth: 1.0 },
+  bonsai:  { fam: 'tubes', lean: 'scurve', trunk: 0.2, fanK: 0.8, crownFrom: 0.5, leaves: 300, leafLen: 6, leafUp: 0.15, crownDepth: 0.6 },
+  branch:  { fam: 'tubes', lean: 'reach', trunk: 0, fanK: 1.0, crownFrom: 0.15, leaves: 480, leafLen: 12, leafUp: 0.25, crownDepth: 0.8 },
+  coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
+  roots:   { fam: 'tubes', lean: 'wave', trunk: 0, fanK: 1.2, leaves: 0 },
+  bird:    { fam: 'tubes', lean: 'fan', trunk: 0.2, fanK: 0.8, crownFrom: 0.45, leaves: 160, leafLen: 11, leafUp: 0.3, crownDepth: 0.6, bird: true },
+  stone:   { fam: 'slab', lean: 0, crown: 'stone', leaves: 0 },
+  wave:    { fam: 'slab', lean: 0, crown: 'wave', leaves: 0 },
+  ribbon:  { fam: 'slab', lean: 0, crown: 'ribbon', leaves: 0 },
+  vase:    { fam: 'carve', shape: 'vase' },
+  lamp:    { fam: 'carve', shape: 'cylinder' },
+  sphere:  { fam: 'carve', shape: 'sphere' },
+  lantern: { fam: 'carve', shape: 'box' },
 };
+export const FAMILY = Object.fromEntries(Object.entries(STYLE).map(([k, v]) => [k, v.fam]));
 
 /* Surface nets только по столбцам, где поле не пустое (сильно быстрее на телефоне) */
 function surfaceNets(F, nx, ny, nz, colK0, colK1) {
@@ -65,6 +76,35 @@ function surfaceNets(F, nx, ny, nz, colK0, colK1) {
   return { V: new Float32Array(V), T: new Uint32Array(T) };
 }
 
+function fixCheckerboard(Fld, nx, ny, nz, colK0, colK1) {
+  // «шахматные» грани (две клетки внутри только по диагонали) дают неманифолдные рёбра — соединяем их
+  {
+    const sz = nx * ny, st = [1, nx, sz];
+    for (let it = 0; it < 3; it++) {
+      let fixed = 0;
+      for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+        const col = x + nx * y; if (colK1[col] < 0 && colK1[col + 1] < 0 && colK1[col + nx] < 0 && colK1[col + nx + 1] < 0) continue;
+        let ka = nz, kb = -1;
+        for (const j of [col, col + 1, col + nx, col + nx + 1]) if (colK1[j] >= 0) { ka = Math.min(ka, colK0[j]); kb = Math.max(kb, colK1[j]); }
+        for (let z = Math.max(0, ka - 1); z <= Math.min(nz - 2, kb + 1); z++) {
+          const i = col + sz * z;
+          for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) {
+            const i1 = i + st[a], i2 = i + st[b], i3 = i + st[a] + st[b];
+            const p0 = Fld[i] > 0, p1 = Fld[i1] > 0, p2 = Fld[i2] > 0, p3 = Fld[i3] > 0;
+            if (p0 === p3 && p1 === p2 && p0 !== p1) {
+              // поднимаем «внешнюю» клетку с наибольшим значением
+              const [u, v] = p0 ? [i1, i2] : [i, i3];
+              const w = Fld[u] > Fld[v] ? u : v; Fld[w] = 0.05; fixed++;
+              const wc = w % sz; if (colK1[wc] < 0) { colK0[wc] = colK1[wc] = (w / sz) | 0; } else { colK0[wc] = Math.min(colK0[wc], (w / sz) | 0); colK1[wc] = Math.max(colK1[wc], (w / sz) | 0); }
+            }
+          }
+        }
+      }
+      if (!fixed) break;
+    }
+  }
+}
+
 function taubin(P, T, iters) {
   const n = P.length / 3, deg = new Int32Array(n + 1);
   for (let i = 0; i < T.length; i += 3) { deg[T[i]] += 2; deg[T[i + 1]] += 2; deg[T[i + 2]] += 2; }
@@ -98,7 +138,8 @@ export function generate(job, progress = () => {}) {
   progress(0.03, 'Маска');
   // 1. маска = буквы, утолщённые так, чтобы штрих был ≥ 3 полутеней
   const mask = dilate(ink, R, C, p.dilMM, cell);
-  const { lab, n: ncomp } = label(mask, R, C);
+  if (S.fam === 'carve') return generateCarve(job, mask, S, progress, t0);
+  let { lab, n: ncomp } = label(mask, R, C);
   let maxRow = 0, minRow = R;
   for (let i = 0; i < R * C; i++) if (mask[i]) { const r = (i / C) | 0; if (r > maxRow) maxRow = r; if (r < minRow) minRow = r; }
   if (maxRow < minRow) throw new Error('Пустая маска');
@@ -107,6 +148,9 @@ export function generate(job, progress = () => {}) {
   for (let i = 0; i < R * C; i++) if (lab[i]) compLow[lab[i]] = Math.max(compLow[lab[i]], (i / C) | 0);
   const isMain = new Uint8Array(ncomp + 1);
   for (let k = 1; k <= ncomp; k++) isMain[k] = compLow[k] >= maxRow - band ? 1 : 0;
+  if (p.marks === 'remove') {   // отдельные точки и огласовки убрать
+    for (let i = 0; i < R * C; i++) if (lab[i] && !isMain[lab[i]]) { mask[i] = 0; lab[i] = 0; }
+  }
   const baseRow = maxRow;
   progress(0.08, 'Карта расстояний');
   const e = edt(mask.map(v => v ? 0 : 1), R, C);
@@ -128,15 +172,45 @@ export function generate(job, progress = () => {}) {
   }
   const gtip = Float32Array.from(g);
   for (let h = order.length - 1; h >= 0; h--) { const q = order[h]; if (par[q] >= 0) gtip[par[q]] = Math.max(gtip[par[q]], gtip[q]); }
-  // 4. ветки расходятся по глубине: на развилках новый «наклон» вдоль луча
-  for (const q of order) {
-    const pq = par[q]; if (pq < 0) continue;
-    let ln = lean[pq];
-    if (par[pq] < 0) ln = (rnd() * 2 - 1) * leanMax * 0.6;
-    else if (deg[pq] > 2) ln = (rnd() * 2 - 1) * leanMax;
-    lean[q] = ln;
-    const step = (g[q] - g[pq]) * cell, ramp = 0.4 + 0.6 * Math.min(1, g[q] * cell / 60);
-    sC[q] = Math.min(p.s0 + 0.09, Math.max(p.s0 - 0.09, sC[pq] + ln * step * ramp));
+  // 4. ветки расходятся по глубине (вдоль лучей) — тень от этого не меняется
+  const hTot = hRows * cell;
+  const spread = Math.min(0.16, Math.max(0.04, (S.fanK || 1) * 0.5 * hTot * p.s0 / D));
+  if (S.fam === 'tubes') {
+    const raw = new Float32Array(R * C), ph = new Float32Array(R * C), seg = new Float32Array(R * C);
+    const L0 = spread / (0.45 * hTot);                       // наклон, s на мм длины ветки
+    for (const q of order) if (par[q] < 0) { raw[q] = p.s0 + (rnd() - 0.5) * spread * 0.35; ph[q] = rnd() * 6.283; }
+    for (const q of order) {
+      const pq = par[q]; if (pq < 0) continue;
+      const h = g[q] * cell, step = (g[q] - g[pq]) * cell, fork = deg[pq] > 2 || par[pq] < 0;
+      let ln = lean[pq]; ph[q] = ph[pq] + (fork && deg[pq] > 2 ? (rnd() - 0.5) * 3 : 0); seg[q] = fork ? 0 : seg[pq] + step;
+      if (S.lean === 'fan' || S.lean === 'scurve') {
+        if (fork) ln = (rnd() < 0.5 ? -1 : 1) * L0 * (0.6 + 0.8 * rnd()) * (S.lean === 'scurve' ? 0.6 : 1);
+        else if (seg[q] > 45) { ln += (rnd() - 0.5) * L0 * 0.9; seg[q] = 0; }       // ветка изгибается
+        const tz = S.trunk * hTot; if (h < tz) ln *= 0.15 + 0.85 * h / tz;          // ствол почти вертикален
+      } else if (S.lean === 'reach') {
+        if (par[pq] < 0) ln = (rnd() < 0.5 ? -1 : 1) * L0 * 1.1;
+        else if (fork) ln = lean[pq] * (0.5 + rnd());
+        else if (seg[q] > 45) { ln *= 0.8 + 0.4 * rnd(); seg[q] = 0; }
+      }
+      lean[q] = ln;
+      raw[q] = raw[pq] + ln * step;
+    }
+    for (const q of order) {
+      let x = raw[q];
+      const h = g[q] * cell;
+      if (S.lean === 'scurve') x += spread * 0.45 * Math.sin(6.283 * h / (0.55 * hTot) + ph[q]);
+      if (S.lean === 'wave') x += spread * 0.5 * Math.sin(6.283 * h / 95 + ph[q]) * Math.min(1, h / 25);
+      sC[q] = p.s0 + spread * Math.tanh((x - p.s0) / spread);
+    }
+    // сглаживание вдоль скелета
+    for (let it = 0; it < 4; it++) for (const q of order) {
+      if (par[q] < 0) continue;
+      let sum = sC[q] * 2, n = 2;
+      for (const o of N8) if (sk[q + o]) { sum += sC[q + o]; n++; }
+      sC[q] = sum / n;
+    }
+  } else {
+    for (const q of order) { const pq = par[q]; if (pq >= 0) sC[q] = sC[pq]; }
   }
   // ближайшая точка скелета для каждой клетки маски
   const near = new Int32Array(R * C).fill(-1); const qq = [];
@@ -156,7 +230,7 @@ export function generate(job, progress = () => {}) {
     for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const i = r * C + c; if (!mask[i]) continue; let s = 0, w = 0; for (let d = -rad; d <= rad; d++) { const rr = r + d; if (rr < 0 || rr >= R) continue; const j = rr * C + c; if (mask[j]) { s += B[j]; w++; } } D2[i] = s / w; }
     return D2;
   };
-  const Cb = blur(blur(Cc, 3), 3);
+  const Cb = S.fam === 'tubes' ? Cc : blur(blur(Cc, 3), 3);
   const cx0 = (C - 1) / 2;
   const U = (c) => (c - cx0) * cell + ux, Vv = (r) => (baseRow - r) * cell;
   const rayLen = (u, v) => Math.hypot(u - Lx, Wb + v - Ly, D);
@@ -176,6 +250,11 @@ export function generate(job, progress = () => {}) {
     const u = U(c), v = Vv(r), dist = rayLen(u, v);
     if (style === 'stone') Cb[i] = p.s0 + 0.02 * vnoise(c / 18, r / 18, 0, p.seed);
     if (style === 'wave') Cb[i] = p.s0 + 0.045 * Math.sin(v / 55 + u / 120 + (lab[i] || 0));
+    if (S.crown === 'ribbon') {   // лента, сложенная гармошкой: тонкий лист, зигзаг вдоль лучей
+      const per = 70, A = 0.012 + 0.02 * lush, f = ((u + 0.35 * v) / per) - Math.floor((u + 0.35 * v) / per);
+      Cb[i] = p.s0 + A * (2 * Math.abs(2 * f - 1) - 1);
+      H[i] = Math.max(1.8 / dist, 0.65 * 4 * A * cell * 1.06 / per); crownDom[i] = 0; continue;
+    }
     const s = Cb[i], ee = Math.min(e[i], Rn[i]);
     // «стволы и ветки»: круглое сечение
     const trunk = s * cell * Math.sqrt(Math.max(ee * (2 * Rn[i] - ee), 0)) / dist * 0.95 + 0.0015;
@@ -198,20 +277,42 @@ export function generate(job, progress = () => {}) {
       if (dd < 1) crown = birdA * Math.sqrt(1 - dd * dd) * Math.pow(ee / Rn[i], 0.25);
     }
     H[i] = Math.max(trunk, crown); crownDom[i] = crown > trunk ? 1 : 0;
+    if (S.fam === 'tubes') crownDom[i] = S.leaves && Fr[i] >= S.crownFrom ? 1 : 0;
   }
   // птица: тело вытянуто вдоль луча, голова и хвост — сдвиг по s
   const birdBlobs = [];
-  if (style === 'bird' && birdR) {
+  if (style === 'bird' && birdR && S.fam !== 'tubes') {
     const sc = Cb[ebest];
     birdBlobs.push({ r: birdR0 - birdR * 0.35, c: birdC0, R: birdR * 0.6, s: sc + birdA * 1.0, A: birdA * 0.45 });   // голова
     birdBlobs.push({ r: birdR0 + birdR * 0.15, c: birdC0, R: birdR * 0.45, s: sc - birdA * 1.15, A: birdA * 0.55 }); // хвост
   }
-  // 5. поле h − |s − c| в координатах (столбец, строка, s)
+  // 5. тело — поле в координатах (столбец, строка, s)
   let smin = 1, smax = 0, dsum = 0, dn = 0;
-  for (let i = 0; i < R * C; i++) if (mask[i]) { smin = Math.min(smin, Cb[i] - 1.35 * H[i]); smax = Math.max(smax, Cb[i] + 1.35 * H[i]); }
-  for (const b of birdBlobs) { smin = Math.min(smin, b.s - 1.2 * b.A); smax = Math.max(smax, b.s + 1.2 * b.A); }
   for (let i = 0; i < R * C; i += 7) if (mask[i]) { const r = (i / C) | 0, c = i % C; dsum += rayLen(U(c), Vv(r)); dn++; }
   const dmean = dsum / Math.max(1, dn), target = Math.max(0.7, cell * p.s0 * 0.9) / dmean;
+  // трубки: сферы вдоль скелета; проекция сферы радиуса e·cell·s — диск радиуса e клеток, т.е. внутри буквы
+  const pts = [];
+  if (S.fam === 'tubes') {
+    const gl = new Float32Array(R * C).fill(-1e9), sl = new Float32Array(R * C);
+    for (const q of order) {
+      const pq = par[q], last = pq >= 0 ? gl[pq] : -1e9, lastS = pq >= 0 ? sl[pq] : sC[q];
+      const depthJump = Math.abs(sC[q] - lastS) * D / Math.max(0.5, e[q] * cell * sC[q]);   // скачок вдоль луча в радиусах
+      if (pq < 0 || deg[q] !== 2 || g[q] - last >= Math.max(1, e[q] * 0.35) || depthJump > 0.35) { pts.push([(q / C) | 0, q % C, sC[q], e[q]]); gl[q] = g[q]; sl[q] = sC[q]; }
+      else { gl[q] = last; sl[q] = lastS; }
+      if (S.knobs && deg[q] === 1 && pq >= 0) {     // коралл: бугорки на концах
+        const dS_ = e[q] * cell * sC[q] / rayLen(U(q % C), Vv((q / C) | 0));
+        pts.push([(q / C) | 0, q % C, sC[q] + 1.5 * dS_, e[q] * 0.85], [(q / C) | 0, q % C, sC[q] - 1.5 * dS_, e[q] * 0.8]);
+      }
+    }
+    if (S.bird && ebest >= 0) {                     // птица: овальное тело вдоль луча
+      const r0 = birdR0, c0 = birdC0, eb = e[ebest], sb = sC[near[ebest]] + (rnd() < 0.5 ? -1 : 1) * spread * 0.25;
+      const step = eb * cell * sb / rayLen(U(c0), Vv(r0)) * 0.85;
+      [0.5, 0.78, 0.95, 1, 0.97, 0.88, 0.72, 0.55].forEach((f, j) => pts.push([r0, c0, sb + (j - 3.5) * step * (0.9 + 0.3 * lush), eb * f]));
+    }
+    for (const [r, c, sq, ee] of pts) { const hs = (ee + 2) * cell * sq / rayLen(U(c), Vv(r)); smin = Math.min(smin, sq - hs); smax = Math.max(smax, sq + hs); }
+  }
+  for (let i = 0; i < R * C; i++) if (mask[i]) { smin = Math.min(smin, Cb[i] - 1.35 * H[i]); smax = Math.max(smax, Cb[i] + 1.35 * H[i]); }
+  for (const b of birdBlobs) { smin = Math.min(smin, b.s - 1.2 * b.A); smax = Math.max(smax, b.s + 1.2 * b.A); }
   const NK = Math.max(40, Math.min(220, Math.ceil((smax - smin) / target)));
   const dS = (smax - smin) / NK, S0 = smin - dS;
   const nx = C + 2, ny = R + 2, nz = NK + 3;
@@ -219,6 +320,33 @@ export function generate(job, progress = () => {}) {
   const colK0 = new Int32Array(nx * ny).fill(nz), colK1 = new Int32Array(nx * ny).fill(-1);
   const nsc = style === 'stone' ? 0.35 : 0.25, nfreq = style === 'stone' ? 16 : 10;
   progress(0.3, 'Объём');
+  if (S.fam === 'tubes') {
+    const colPos = new Uint8Array(nx * ny);
+    for (const [rq, cq, sq, ee] of pts) {
+      const dist = rayLen(U(cq), Vv(rq)), lat = cell * sq, rho = (ee + 0.5) * lat, rad = Math.ceil(ee + 1.5);
+      for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+        const r = rq + dr, c = cq + dc; if (r < 0 || c < 0 || r >= R || c >= C || !mask[r * C + c]) continue;
+        const dl = Math.hypot(dr, dc) * lat; if (dl > rho + lat) continue;
+        const hs = Math.sqrt(Math.max(0, (rho + lat) ** 2 - dl * dl)) / dist;
+        const k0 = Math.max(0, Math.floor((sq - hs - S0) / dS)), k1 = Math.min(nz - 1, Math.ceil((sq + hs - S0) / dS));
+        const col = (c + 1) + nx * (r + 1);
+        if (k0 < colK0[col]) colK0[col] = k0; if (k1 > colK1[col]) colK1[col] = k1;
+        for (let k = k0; k <= k1; k++) {
+          const ds = (S0 + k * dS - sq) * dist, f = (rho - Math.hypot(dl, ds)) / lat;
+          const v = f > 1 ? 1 : f < -1 ? -1 : f, idx = col + nx * ny * k;
+          if (v > Fld[idx]) { Fld[idx] = v; if (v > 0) colPos[col] = 1; }
+        }
+      }
+    }
+    // клетки буквы, не накрытые ни одной сферой (острые углы), — тонкая пластина вдоль луча
+    for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+      const i = r * C + c, col = (c + 1) + nx * (r + 1); if (!mask[i] || colPos[col]) continue;
+      const cc = Cb[i], hc = Math.max(H[i] * 0.5, 0.9 * cell * cc / rayLen(U(c), Vv(r)));
+      const k0 = Math.max(0, Math.floor((cc - 1.4 * hc - S0) / dS) - 1), k1 = Math.min(nz - 1, Math.ceil((cc + 1.4 * hc - S0) / dS) + 1);
+      colK0[col] = Math.min(colK0[col], k0); colK1[col] = Math.max(colK1[col], k1);
+      for (let k = k0; k <= k1; k++) { const idx = col + nx * ny * k, v = Math.max(-1, Math.min(1, (hc - Math.abs(S0 + k * dS - cc)) / dS)); if (v > Fld[idx]) Fld[idx] = v; }
+    }
+  } else {
   for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
     const i = r * C + c; if (!mask[i]) continue;
     const hc = H[i], cc = Cb[i];
@@ -238,32 +366,8 @@ export function generate(job, progress = () => {}) {
       Fld[col + nx * ny * k] = Math.max(-1, Math.min(1, f / dS));   // ±1: граница ровно посередине между клетками
     }
   }
-  // «шахматные» грани (две клетки внутри только по диагонали) дают неманифолдные рёбра — соединяем их
-  {
-    const sz = nx * ny, st = [1, nx, sz];
-    for (let it = 0; it < 3; it++) {
-      let fixed = 0;
-      for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
-        const col = x + nx * y; if (colK1[col] < 0 && colK1[col + 1] < 0 && colK1[col + nx] < 0 && colK1[col + nx + 1] < 0) continue;
-        let ka = nz, kb = -1;
-        for (const j of [col, col + 1, col + nx, col + nx + 1]) if (colK1[j] >= 0) { ka = Math.min(ka, colK0[j]); kb = Math.max(kb, colK1[j]); }
-        for (let z = Math.max(0, ka - 1); z <= Math.min(nz - 2, kb + 1); z++) {
-          const i = col + sz * z;
-          for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) {
-            const i1 = i + st[a], i2 = i + st[b], i3 = i + st[a] + st[b];
-            const p0 = Fld[i] > 0, p1 = Fld[i1] > 0, p2 = Fld[i2] > 0, p3 = Fld[i3] > 0;
-            if (p0 === p3 && p1 === p2 && p0 !== p1) {
-              // поднимаем «внешнюю» клетку с наибольшим значением
-              const [u, v] = p0 ? [i1, i2] : [i, i3];
-              const w = Fld[u] > Fld[v] ? u : v; Fld[w] = 0.05; fixed++;
-              const wc = w % sz; if (colK1[wc] < 0) { colK0[wc] = colK1[wc] = (w / sz) | 0; } else { colK0[wc] = Math.min(colK0[wc], (w / sz) | 0); colK1[wc] = Math.max(colK1[wc], (w / sz) | 0); }
-            }
-          }
-        }
-      }
-      if (!fixed) break;
-    }
   }
+  fixCheckerboard(Fld, nx, ny, nz, colK0, colK1);
   progress(0.45, 'Поверхность');
   const sn = surfaceNets(Fld, nx, ny, nz, colK0, colK1);
   const tField = performance.now();
@@ -271,7 +375,7 @@ export function generate(job, progress = () => {}) {
   const P = new Float32Array(sn.V.length);
   const toWorld = (cf, rf, s, out, o) => { const u = U(cf), v = Vv(rf); out[o] = Lx + s * (u - Lx); out[o + 1] = Ly + s * (Wb + v - Ly); out[o + 2] = D + s * (0 - D); };
   for (let j = 0; j < sn.V.length; j += 3) toWorld(sn.V[j] - 1, sn.V[j + 1] - 1, S0 + sn.V[j + 2] * dS, P, j);
-  taubin(P, sn.T, 5);
+  taubin(P, sn.T, S.fam === 'tubes' ? 8 : 5);
   const T = sn.T;
   let vol = 0, area = 0;
   for (let j = 0; j < T.length; j += 3) {
@@ -308,7 +412,7 @@ export function generate(job, progress = () => {}) {
       if (birdR && Math.hypot(r - birdR0, c - birdC0) < birdR * 1.1) continue;     // не на птице
       const len = S.leafLen + rnd() * 8, wid = len * (0.36 + rnd() * 0.12);
       // а) свободный лист вдоль луча
-      const side = rnd() < 0.5 ? -1 : 1, sl = Cb[i] + side * H[i] * (1.0 + 0.3 * rnd()) + side * 0.004;
+      const side = rnd() < 0.5 ? -1 : 1, sl = Cb[i] + side * (H[i] * (1.0 + 0.3 * rnd()) + 0.004 + rnd() * (0.006 + 0.03 * lush) * (S.crownDepth || 1));
       if (sl > 0.08 && sl < 0.92) {
         const Pb = W3(r, c, sl);
         let placed = false;
@@ -361,7 +465,7 @@ export function generate(job, progress = () => {}) {
   for (let k = 1; k <= ncomp; k++) if (isMain[k] && root[k] >= 0) { const q = root[k], w = W3((q / C) | 0, q % C, sC[q]); rx0 = Math.min(rx0, w[0]); rx1 = Math.max(rx1, w[0]); rz0 = Math.min(rz0, w[2]); rz1 = Math.max(rz1, w[2]); }
   let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
   for (let j = 0; j < P.length; j += 3) { bx0 = Math.min(bx0, P[j]); bx1 = Math.max(bx1, P[j]); bz0 = Math.min(bz0, P[j + 2]); bz1 = Math.max(bz1, P[j + 2]); }
-  const ped = { cx: (rx0 + rx1) / 2, cz: (rz0 + rz1) / 2, rx: (rx1 - rx0) / 2 + Math.max(12, 0.12 * (bx1 - bx0)), rz: (rz1 - rz0) / 2 + Math.max(12, 0.14 * (bz1 - bz0)) };
+  const ped = { cx: (rx0 + rx1) / 2, cz: (rz0 + rz1) / 2, rx: (rx1 - rx0) / 2 + Math.max(18, 0.2 * (bx1 - bx0)), rz: (rz1 - rz0) / 2 + Math.max(18, 0.22 * (bz1 - bz0)) };
   const topY = (z) => Ly + (1 - z / D) * (Wb - Ly) + 0.3;
   ped.hMin = topY(ped.cz + ped.rz); ped.hMax = topY(ped.cz - ped.rz);
   const pedTris = [];
@@ -417,4 +521,206 @@ export function generate(job, progress = () => {}) {
     },
   };
   return { msg, transfer: [P.buffer, T.buffer, posLeaves.buffer, posTwigs.buffer, posPed.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer] };
+}
+
+/* ───────── Ажур: цельный предмет, сквозные каналы вдоль лучей → слово светом внутри тени ───────── */
+function generateCarve(job, word, S, progress, t0) {
+  const p = job.params, cell = job.cell, R0 = job.R, C0 = job.C;
+  const Lx = p.lampX, Ly = p.lampY, D = p.D, Wb = p.Wb, s0 = p.s0, T = 3.6;
+  let minR = R0, maxR = -1, minC = C0, maxC = -1;
+  for (let i = 0; i < R0 * C0; i++) if (word[i]) { const r = (i / C0) | 0, c = i % C0; if (r < minR) minR = r; if (r > maxR) maxR = r; if (c < minC) minC = c; if (c > maxC) maxC = c; }
+  if (maxR < 0) throw new Error('Пустая маска');
+  const cx00 = (C0 - 1) / 2, base0 = maxR;
+  const wordW = (maxC - minC + 1) * cell, wordH = (maxR - minR + 1) * cell;
+  const uc = ((minC + maxC) / 2 - cx00) * cell;
+  const marginW = 0.1 * Math.max(wordW, wordH) + 4 * cell;
+  // ось предмета — на луче к центру надписи, на доле пути s0
+  const xc = Lx + s0 * (uc - Lx), zc = D * (1 - s0);
+  // нужная полуширина (мир) по высоте мира y: надпись + поле, увеличенная для передней стенки
+  const half = new Float32Array(R0);
+  for (let r = 0; r < R0; r++) { let m = -1; for (let c = 0; c < C0; c++) if (word[r * C0 + c]) m = Math.max(m, Math.abs((c - cx00) * cell - uc)); half[r] = m; }
+  const mRows = Math.ceil(marginW / cell);
+  const reqWall = (hw) => {    // полуширина на стене для высоты hw (с полем)
+    const r = Math.round(base0 - (hw - Wb) / cell); let m = -1;
+    for (let rr = r - mRows; rr <= r + mRows; rr++) if (rr >= 0 && rr < R0 && half[rr] >= 0) m = Math.max(m, half[rr]);
+    return m < 0 ? -1 : m + marginW;
+  };
+  let Rmax = 0; for (let r = minR; r <= maxR; r++) Rmax = Math.max(Rmax, half[r] + marginW);
+  Rmax *= s0;
+  const sF = Math.max(0.12, s0 - Rmax / D);                       // передняя стенка ближе к лампе
+  const hwTop = Wb + wordH + marginW, hwLow = Wb - marginW;
+  let H = Math.max(Ly + sF * (hwTop - Ly), 20);
+  const yLowWord = Math.max(0, Ly + s0 * (hwLow - Ly));
+  const shape = S.shape;
+  const sc = s0;                                                  // ширина силуэта — с глубины оси
+  const reqY = (y) => { const hw = Ly + (y - Ly) / sc; const w = reqWall(hw); return w < 0 ? 0 : w * sc; };
+  let Rp, sd, Rb, Htop = H;
+  if (shape === 'cylinder') {
+    const Rc = Rmax * 1.03;
+    Rp = () => Rc; Rb = Rc;
+  } else if (shape === 'vase') {
+    const prof = (t) => { t = Math.min(1, Math.max(0, t)); return 0.7 + 0.3 * Math.sin(Math.PI * Math.min(1, 0.1 + t * 0.85)) + (t > 0.9 ? (t - 0.9) * 0.8 : 0); };
+    H = Math.max(H, 1.4 * Rmax); Htop = H;                       // ваза выше, чем шире
+    let K = Rmax * 1.02;                                            // плавная форма вазы, не уже надписи
+    for (let y = 0; y <= H; y += H / 80) { const rq = reqY(y); if (rq > 0) K = Math.max(K, rq * 1.03 / prof(y / H)); }
+    Rp = (y) => K * prof(y / H); Rb = K * 1.05;
+    for (let y = 0; y <= H; y += H / 60) Rb = Math.max(Rb, Rp(y));
+  }
+  let ycS = 0, Rs = 0, hx = 0, hz = 0, cth = 1, sth = 0;
+  if (shape === 'sphere') {
+    ycS = (yLowWord + H) / 2;
+    Rs = Math.hypot(Rmax, (H - yLowWord) / 2) * 1.05; Rb = Rs; Htop = ycS + 0.86 * Rs;
+  } else if (shape === 'box') {
+    hx = Rmax * 1.03; hz = hx * 0.85; Rb = Math.hypot(hx, hz);
+    const th = Math.atan2(Lx - xc, D - zc); cth = Math.cos(th); sth = Math.sin(th);
+  }
+  const SD = (x, y, z) => {          // знаковое расстояние до стенок (отрицательно — внутри материала)
+    if (y < -1) return 1;
+    if (shape === 'sphere') {
+      const d3 = Math.hypot(x - xc, y - ycS, z - zc) - Rs;
+      let f = Math.max(Math.abs(d3 + T / 2) - T / 2, -y, y - Htop);
+      if (ycS - Rs < 0) { const rr = Math.sqrt(Math.max(0, Rs * Rs - ycS * ycS)); f = Math.min(f, Math.max(y - T, -y, Math.hypot(x - xc, z - zc) - rr)); }
+      return f;
+    }
+    let d;
+    if (shape === 'box') { const lx = (x - xc) * cth - (z - zc) * sth, lz = (x - xc) * sth + (z - zc) * cth; d = Math.max(Math.abs(lx) - hx, Math.abs(lz) - hz); }
+    else d = Math.hypot(x - xc, z - zc) - Rp(Math.max(0, Math.min(H, y)));
+    const side = Math.max(Math.abs(d + T / 2) - T / 2, -y, y - H);
+    const bottom = Math.max(y - T, -y, d);
+    return Math.min(side, bottom);
+  };
+  // сетка: проекция ограничивающего цилиндра на стену
+  let uMin = 1e9, uMax = -1e9, hMin = 1e9, hMax = -1e9;
+  for (const yy of [0, Htop + 2]) for (let a = 0; a < 16; a++) {
+    const x = xc + (Rb + T) * Math.cos(a * Math.PI / 8), z = zc + (Rb + T) * Math.sin(a * Math.PI / 8), t = D / (D - z);
+    const wx = Lx + t * (x - Lx), wy = Ly + t * (yy - Ly);
+    uMin = Math.min(uMin, wx); uMax = Math.max(uMax, wx); hMin = Math.min(hMin, wy); hMax = Math.max(hMax, wy);
+  }
+  const cLo = Math.floor(uMin / cell + cx00) - 2, cHi = Math.ceil(uMax / cell + cx00) + 2;
+  const rLo = Math.floor(base0 - (hMax - Wb) / cell) - 2, rHi = Math.ceil(base0 - (hMin - Wb) / cell) + 2;
+  const offC = -Math.min(0, cLo), offR = -Math.min(0, rLo);
+  const C = Math.max(C0 + offC, cHi + offC + 1), R = Math.max(R0 + offR, rHi + offR + 1);
+  const cx0 = cx00 + offC, baseRow = base0 + offR;
+  const carve = new Uint8Array(R * C);
+  for (let r = 0; r < R0; r++) for (let c = 0; c < C0; c++) if (word[r * C0 + c]) carve[(r + offR) * C + c + offC] = 1;
+  const U = (c) => (c - cx0) * cell, HW = (r) => Wb + (baseRow - r) * cell;
+  const smin = Math.max(0.03, 1 - (zc + Rb + T + 2) / D), smax = Math.min(0.97, 1 - (zc - Rb - T - 2) / D);
+  const dmean = Math.hypot(uc - Lx, Wb + wordH / 2 - Ly, D);
+  const target = Math.max(0.7, cell * s0 * 0.8) / dmean;
+  const NK = Math.max(40, Math.min(190, Math.ceil((smax - smin) / target)));
+  const dS = (smax - smin) / NK, S0 = smin - dS;
+  const nx = C + 2, ny = R + 2, nz = NK + 3, sz = nx * ny;
+  const Fld = new Float32Array(sz * nz).fill(-1);
+  const colK0 = new Int32Array(sz).fill(nz), colK1 = new Int32Array(sz).fill(-1);
+  const sil = new Uint8Array(R * C);
+  // орнамент-маскировка: отверстия только в ОДНОЙ из двух стенок на луче — свет не проходит, тень не меняется,
+  // а буквы на самом предмете теряются в узоре
+  const dWord = edt(carve, R, C), strokeMM = Math.max(8, p.dilMM * 2 + 6);
+  const orn = p.lush > 0.02 ? (() => {
+    const sp = Math.max(10, strokeMM * (2.6 - 1.2 * p.lush)), rad = sp * (0.2 + 0.14 * p.lush), rowH = sp * 0.866;
+    return (u, hw, i) => {
+      if (dWord[i] < 2.2) return 0;                                    // возле букв стенку не трогаем
+      const j = Math.round(hw / rowH), off = (j & 1) * sp / 2, k = Math.round((u - off) / sp);
+      const du = u - off - k * sp, dv = hw - j * rowH;
+      if (du * du + dv * dv > rad * rad) return 0;
+      return ((k + j) & 1) ? 1 : 2;                                     // 1 — передняя стенка, 2 — задняя
+    };
+  })() : null;
+  let nOrn = 0;
+  const colBuf = new Float32Array(nz);
+  progress(0.15, 'Форма предмета');
+  const fillCol = (r, c, useCarve) => {
+    const u = U(c), hw = HW(r), col = (c + 1) + nx * (r + 1);
+    // интервал s, где луч внутри ограничивающего цилиндра
+    const ax = Lx - xc, az = D - zc, bx = u - Lx, bz = -D;
+    const A = bx * bx + bz * bz, B = 2 * (ax * bx + az * bz), Cq = ax * ax + az * az - (Rb + T + 1) ** 2, disc = B * B - 4 * A * Cq;
+    if (disc <= 0) return;
+    const sq = Math.sqrt(disc); let sa = (-B - sq) / (2 * A), sb = (-B + sq) / (2 * A);
+    const k0 = Math.max(0, Math.floor((sa - S0) / dS) - 1), k1 = Math.min(nz - 1, Math.ceil((sb - S0) / dS) + 1);
+    let any = false, kk0 = nz, kk1 = -1;
+    const stepMM = dS * Math.hypot(u - Lx, hw - Ly, D);
+    const ornT = useCarve && orn && !carve[r * C + c] ? orn(u, hw, r * C + c) : 0;
+    if (ornT) colBuf.fill(-1, k0, k1 + 1);
+    for (let k = k0; k <= k1; k++) {
+      const s = S0 + k * dS, x = Lx + s * (u - Lx), y = Ly + s * (hw - Ly), z = D * (1 - s);
+      const sdv = SD(x, y, z), f = -sdv / Math.max(cell * s, stepMM);
+      if (f <= -1) { const jump = Math.floor((0.7 * sdv - cell * s) / stepMM); if (jump > 1) k += jump - 1; continue; }   // далеко от стенки — шагаем крупно
+      { let v = f > 1 ? 1 : f; if (v > 0) any = true; if (useCarve && carve[r * C + c]) v = -1; Fld[col + sz * k] = v; if (ornT) colBuf[k] = v; if (k < kk0) kk0 = k; if (k > kk1) kk1 = k; }
+    }
+    if (ornT && kk1 >= 0) {           // ровно две стенки на луче → открываем только одну из них
+      const runs = []; let st = -1;
+      for (let k = kk0; k <= kk1 + 1; k++) { const pos = k <= kk1 && colBuf[k] > 0; if (pos && st < 0) st = k; if (!pos && st >= 0) { runs.push([st, k - 1]); st = -1; } }
+      if (runs.length === 2) { const [a, b] = runs[ornT - 1]; for (let k = a - 1; k <= b + 1; k++) if (k >= 0 && k < nz) Fld[col + sz * k] = -1; nOrn++; }
+    }
+    if (any) sil[r * C + c] = 1;
+    if (kk1 >= 0) { colK0[col] = Math.min(colK0[col], kk0); colK1[col] = Math.max(colK1[col], kk1); }
+  };
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) fillCol(r, c, true);
+  progress(0.35, 'Перемычки');
+  // перемычки: материал вне букв должен быть одним куском (островки в «о», «ه» иначе выпадут)
+  const solid = new Uint8Array(R * C), bridge = new Uint8Array(R * C);
+  for (let i = 0; i < R * C; i++) solid[i] = sil[i] && !carve[i] ? 1 : 0;
+  const N4 = [-C, C, -1, 1];
+  for (let pass = 0; pass < 40; pass++) {
+    const lab = new Int32Array(R * C); let n = 0, best = 0, bestSize = 0; const sizes = [0];
+    for (let i = 0; i < R * C; i++) if (solid[i] && !lab[i]) {
+      n++; let cnt = 0; const st = [i]; lab[i] = n;
+      while (st.length) { const q = st.pop(); cnt++; const r = (q / C) | 0, c = q % C; for (const o of N4) { const w = q + o; if (w < 0 || w >= R * C || (o === -1 && c === 0) || (o === 1 && c === C - 1)) continue; if (solid[w] && !lab[w]) { lab[w] = n; st.push(w); } } }
+      sizes.push(cnt); if (cnt > bestSize) { bestSize = cnt; best = n; }
+    }
+    if (n <= 1) break;
+    // BFS от главного куска через вырезанные клетки до ближайшего другого куска
+    const prev = new Int32Array(R * C).fill(-2), qq = [];
+    for (let i = 0; i < R * C; i++) if (lab[i] === best) { prev[i] = -1; qq.push(i); }
+    let hit = -1;
+    for (let h = 0; h < qq.length && hit < 0; h++) {
+      const q = qq[h], c = q % C;
+      for (const o of N4) { const w = q + o; if (w < 0 || w >= R * C || (o === -1 && c === 0) || (o === 1 && c === C - 1) || prev[w] !== -2 || !sil[w]) continue; prev[w] = q; if (lab[w] && lab[w] !== best) { hit = w; break; } qq.push(w); }
+    }
+    if (hit < 0) break;
+    for (let q = prev[hit]; q >= 0 && !(lab[q] === best); q = prev[q]) { bridge[q] = 1; solid[q] = 1; }
+  }
+  let nBridges = 0;
+  for (let i = 0; i < R * C; i++) if (bridge[i]) { nBridges++; fillCol((i / C) | 0, i % C, false); }
+  fixCheckerboard(Fld, nx, ny, nz, colK0, colK1);
+  progress(0.5, 'Поверхность');
+  const sn = surfaceNets(Fld, nx, ny, nz, colK0, colK1);
+  const tField = performance.now();
+  progress(0.7, 'Сглаживание');
+  const P = new Float32Array(sn.V.length);
+  for (let j = 0; j < sn.V.length; j += 3) {
+    const u = U(sn.V[j] - 1), hw = HW(sn.V[j + 1] - 1), s = S0 + sn.V[j + 2] * dS;
+    P[j] = Lx + s * (u - Lx); P[j + 1] = Ly + s * (hw - Ly); P[j + 2] = D * (1 - s);
+  }
+  taubin(P, sn.T, 9);
+  const Tr = sn.T; let vol = 0, area = 0;
+  for (let j = 0; j < Tr.length; j += 3) {
+    const a = 3 * Tr[j], b = 3 * Tr[j + 1], c = 3 * Tr[j + 2];
+    const ux_ = P[b] - P[a], uy_ = P[b + 1] - P[a + 1], uz_ = P[b + 2] - P[a + 2], vx_ = P[c] - P[a], vy_ = P[c + 1] - P[a + 1], vz_ = P[c + 2] - P[a + 2];
+    area += 0.5 * Math.hypot(uy_ * vz_ - uz_ * vy_, uz_ * vx_ - ux_ * vz_, ux_ * vy_ - uy_ * vx_);
+    vol += (P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c])) / 6;
+  }
+  if (vol < 0) { for (let j = 0; j < Tr.length; j += 3) { const t = Tr[j + 1]; Tr[j + 1] = Tr[j + 2]; Tr[j + 2] = t; } vol = -vol; }
+  progress(0.82, 'Проверка тени');
+  const sub = 2, mC = 4, mR = 4;
+  const view = { u0: U(-0.5 - mC), v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
+  const lampG = { Lx, Ly, D, Wb };
+  const blurPx = (p.lampDiam * (1 - s0) / s0) / view.px;
+  const shadow = rasterShadow([{ pos: P, idx: Tr }], lampG, view, null);
+  const ideal = new Uint8Array(R * C);                      // идеальная тень: силуэт минус буквы
+  for (let i = 0; i < R * C; i++) ideal[i] = sil[i] && !carve[i] ? 1 : 0;
+  const rowLimit = Math.min(R - 1, Math.floor(baseRow + Wb / cell));   // ниже уровня стола стены нет
+  const cmp = compareCarve(shadow, view, ideal, sil, R, C, mC, mR, sub, rowLimit, blurPx);
+  const empty = new Float32Array(0);
+  const msg = {
+    pos: P, idx: Tr, leaves: empty, twigs: new Float32Array(0), ped: new Float32Array(0),
+    pedInfo: { cx: xc, cz: zc, rx: Rb, rz: Rb, hMin: 0, hMax: 0 }, carve: true, shape,
+    mask: ideal, region: sil, rowLimit, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
+    metrics: {
+      iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: vol / 1000, area: area / 100, pedVol: 0, leafVol: 0, twigVol: 0,
+      nLeaves: 0, nEdge: 0, nMarks: 0, nBridges, nOrn, stray: 0, blur: p.lampDiam * (1 - s0) / s0,
+      ms: Math.round(performance.now() - t0), msField: Math.round(tField - t0), grid: `${C}×${R}×${NK}`, tris: Tr.length / 3,
+    },
+  };
+  return { msg, transfer: [P.buffer, Tr.buffer, shadow.buffer, cmp.err.buffer, ideal.buffer, sil.buffer] };
 }

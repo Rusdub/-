@@ -73,7 +73,7 @@ export function compareWithMask(img, view, mask, R, C, mC, mR, sub, baseRow, blu
     for (let cc = 0; cc < VC; cc++) {
       let ca = 0, cb = 0;
       const y0 = rr * sub, x0 = cc * sub;
-      for (let dy = 0; dy < sub; dy++) for (let dx = 0; dx < sub; dx++) { const i = (y0 + dy) * W + x0 + dx; if (dark[i] >= 0.5) ca++; if (ideal[i] >= 0.5) cb++; }
+      for (let dy = 0; dy < sub; dy++) for (let dx = 0; dx < sub; dx++) { const i = (y0 + dy) * W + x0 + dx; if (dark[i] >= 0.5 || (dark[i] >= 0.3 && ideal[i] < 0.1)) ca++; if (ideal[i] >= 0.5) cb++; }   // заметная нитка (≥30 %) тоже считается
       const a = ca >= half ? 1 : 0, b = cb >= half ? 1 : 0;
       if (a && !b && r > baseRow - band) continue;  // край тени подставки у линии низа
       if (a && b) I++; if (a || b) U++;
@@ -106,4 +106,37 @@ export function blurBox(src, W, H, r) {
   for (let y = 0; y < H; y++) { const o = y * W; pass(W, (i) => out[o + i], (i, v) => { out[o + i] = v; }); }
   for (let x = 0; x < W; x++) pass(H, (i) => out[i * W + x], (i, v) => { out[i * W + x] = v; });
   return out;
+}
+
+/** Ажур: слово — это СВЕТ внутри тени предмета. Сравниваем освещённые места внутри силуэта. */
+export function compareCarve(img, view, idealDark, region, R, C, mC, mR, sub, rowLimit, blurPx = 0) {
+  const W = view.W, H = view.H;
+  const dark = blurBox(img, W, H, blurPx / 2);
+  const mr = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) { const r = ((y / sub) | 0) - mR; if (r < 0 || r >= R) continue; for (let x = 0; x < W; x++) { const c = ((x / sub) | 0) - mC; if (c >= 0 && c < C && idealDark[r * C + c]) mr[y * W + x] = 1; } }
+  const ideal = blurBox(mr, W, H, blurPx / 2);
+  let I = 0, U = 0, extra = 0, miss = 0, M = 0;
+  const half = (sub * sub) / 2, VC = (W / sub) | 0, VR = (H / sub) | 0;
+  const err = new Uint8Array(VC * VR);
+  // край силуэта (там, где стенка идёт вдоль луча) не сравниваем: слово всегда внутри
+  const band = Math.ceil(blurPx / 2 / sub) + 1;
+  const inner = new Uint8Array(R * C);
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    if (!region[r * C + c]) continue; let ok = 1;
+    for (let d = 1; d <= band && ok; d++) { if (c - d < 0 || c + d >= C || r - d < 0 || r + d >= R || !region[r * C + c - d] || !region[r * C + c + d] || !region[(r - d) * C + c] || !region[(r + d) * C + c]) ok = 0; }
+    inner[r * C + c] = ok;
+  }
+  for (let rr = 0; rr < VR; rr++) {
+    const r = rr - mR; if (r < 0 || r >= R || r > rowLimit) continue;
+    for (let cc = 0; cc < VC; cc++) {
+      const c = cc - mC; if (c < 0 || c >= C || !inner[r * C + c]) continue;
+      let ca = 0, cb = 0;
+      for (let dy = 0; dy < sub; dy++) for (let dx = 0; dx < sub; dx++) { const i = (rr * sub + dy) * W + cc * sub + dx; if (dark[i] < 0.5) ca++; if (ideal[i] < 0.5) cb++; }
+      const a = ca >= half ? 1 : 0, b = cb >= half ? 1 : 0;    // 1 = светло
+      if (a && b) I++; if (a || b) U++; if (b) M++;
+      if (b && !a) { extra++; err[rr * VC + cc] = 1; }        // должно быть светло, а темно (перемычка/стенка)
+      if (a && !b) { miss++; err[rr * VC + cc] = 2; }         // лишний свет
+    }
+  }
+  return { iou: I / Math.max(1, U), extra: extra / Math.max(1, M), miss: miss / Math.max(1, M), err, VC, VR };
 }

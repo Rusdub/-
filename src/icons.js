@@ -1,11 +1,23 @@
 /* Иллюстрации и тонкие линейные иконки (всё встроено — офлайн) */
+export const GROUPS = [
+  { id: 'nature', name: 'Природа', note: 'ветки и корни растут внутри букв, листья — ребром к свету' },
+  { id: 'lace', name: 'Ажур', note: 'цельный предмет со сквозными каналами: слово появляется светом внутри тени' },
+  { id: 'plastic', name: 'Пластика', note: 'сплошная форма: камень, волна, сложенная лента' },
+];
 export const STYLES = [
-  { id: 'tree', name: 'Дерево', img: './img/obj_tree.jpg' },
-  { id: 'branch', name: 'Ветка с листьями', img: './img/obj_branch.jpg' },
-  { id: 'bonsai', name: 'Бонсай', img: './img/obj_bonsai.jpg' },
-  { id: 'stone', name: 'Камень', img: './img/obj_stone.jpg' },
-  { id: 'bird', name: 'Птица на ветке', img: './img/obj_bird.jpg' },
-  { id: 'wave', name: 'Волна', img: './img/obj_wave.jpg' },
+  { id: 'tree', g: 'nature', name: 'Дерево', img: './img/obj_tree.jpg' },
+  { id: 'branch', g: 'nature', name: 'Ветка с листьями', img: './img/obj_branch.jpg' },
+  { id: 'bonsai', g: 'nature', name: 'Бонсай', img: './img/obj_bonsai.jpg' },
+  { id: 'bird', g: 'nature', name: 'Птица на ветке', img: './img/obj_bird.jpg' },
+  { id: 'coral', g: 'nature', name: 'Коралл', img: './img/obj_coral.jpg' },
+  { id: 'roots', g: 'nature', name: 'Корни, лианы', img: './img/obj_roots.jpg' },
+  { id: 'vase', g: 'lace', name: 'Ваза', img: './img/obj_vase.jpg' },
+  { id: 'lamp', g: 'lace', name: 'Абажур', img: './img/obj_lamp.jpg' },
+  { id: 'sphere', g: 'lace', name: 'Шар', img: './img/obj_sphere.jpg' },
+  { id: 'lantern', g: 'lace', name: 'Фонарь', img: './img/obj_lantern.jpg' },
+  { id: 'stone', g: 'plastic', name: 'Камень', img: './img/obj_stone.jpg' },
+  { id: 'wave', g: 'plastic', name: 'Волна', img: './img/obj_wave.jpg' },
+  { id: 'ribbon', g: 'plastic', name: 'Складки', img: './img/obj_ribbon.jpg' },
 ];
 
 const P = {

@@ -15,8 +15,10 @@ const fontWeight = (id) => (FONTS.find(f => f.id === id) || FONTS[0]).weight;
 export const isArabic = (t) => /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/.test(t);
 
 export const LAMPS = { point: 3, soft: 8 };   // диаметр светящейся части, мм
-export const LAMP_HEIGHT = 30;                // центр лампы над столом, мм
+export const LAMP_HEIGHT = 15;                // центр лампы над столом, мм (лампа лежит на столе)
 const TARGET_CELLS = 30000;                   // размер сетки — компромисс скорость/точность
+const CARVE = new Set(['vase', 'lamp', 'sphere', 'lantern']);
+export const isCarve = (style) => CARVE.has(style);
 
 /** Понятные величины → геометрия для генератора */
 export function geometry(P, aspect) {
@@ -80,7 +82,8 @@ export async function buildInk(P) {
   if (x1 < 0) throw new Error(P.mode === 'image' ? 'На картинке нет тёмных участков' : 'Введите слово');
   const iw = x1 - x0 + 1, ih = y1 - y0 + 1, aspect = iw / ih;
   const geom = geometry(P, aspect);
-  const cell = Math.max(geom.wordH / 170, Math.sqrt(geom.wordH * geom.wordW / TARGET_CELLS));
+  const cells = isCarve(P.style) ? 12000 : TARGET_CELLS;      // у ажура сетка шире надписи (весь предмет)
+  const cell = Math.max(geom.wordH / (isCarve(P.style) ? 110 : 170), Math.sqrt(geom.wordH * geom.wordW / cells));
   const padMM = 0.07 * geom.wordH + 4 * cell;
   const pad = Math.ceil(padMM / cell) + 2;
   const rows = Math.max(4, Math.round(geom.wordH / cell)), cols = Math.max(4, Math.round(geom.wordW / cell));

@@ -33,6 +33,7 @@ jobs:
         run: |
           node scripts/check-watertight.mjs
           node scripts/bench-generator.mjs
+          node scripts/check-carve.mjs
 
       - name: Сборка веб-части и синхронизация с Android
         run: |

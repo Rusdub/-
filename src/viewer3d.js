@@ -24,6 +24,7 @@ export class Viewer3D {
       body: new THREE.MeshStandardMaterial({ color: 0x7a5034, roughness: 0.55, metalness: 0.05 }),
       leaf: new THREE.MeshStandardMaterial({ color: 0x6f9a3e, roughness: 0.6, side: THREE.DoubleSide }),
       ped: new THREE.MeshStandardMaterial({ color: 0x3b3029, roughness: 0.7 }),
+      clay: new THREE.MeshStandardMaterial({ color: 0xd9c7a8, roughness: 0.6, side: THREE.DoubleSide }),
     };
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0x232a20, roughness: 0.95 }));
     floor.rotation.x = -Math.PI / 2; this.floor = floor; this.scene.add(floor);
@@ -48,7 +49,7 @@ export class Viewer3D {
       if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.computeVertexNormals(); this.inner.add(new THREE.Mesh(g, mat));
     };
-    add(d.pos, d.idx, this.mats.body); add(d.twigs, null, this.mats.body); add(d.leaves, null, this.mats.leaf); add(d.ped, null, this.mats.ped);
+    add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body); add(d.twigs, null, this.mats.body); add(d.leaves, null, this.mats.leaf); add(d.ped, null, this.mats.ped);
     const pi = d.pedInfo;
     this.pivot.position.set(pi.cx, 0, pi.cz); this.inner.position.set(-pi.cx, 0, -pi.cz);
     this.pivot.rotation.y = 0;
@@ -60,7 +61,7 @@ export class Viewer3D {
     // смотрим со стороны лампы чуть сбоку: видно и объём, и что это «дерево»
     const L = d.lamp, dir = new THREE.Vector3(L.Lx - c.x, 0, L.D - c.z).normalize();
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    const v = dir.multiplyScalar(-0.35).add(side.multiplyScalar(1)).add(new THREE.Vector3(0, 0.35, 0)).normalize();
+    const v = (d.carve ? dir.multiplyScalar(0.95).add(side.multiplyScalar(0.45)) : dir.multiplyScalar(-0.35).add(side.multiplyScalar(1))).add(new THREE.Vector3(0, 0.35, 0)).normalize();
     this.camera.position.copy(c).addScaledVector(v, r * 2.1);
     this.camera.near = r / 50; this.camera.far = r * 50; this.camera.updateProjectionMatrix();
     this.controls.update();

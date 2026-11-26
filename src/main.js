@@ -1,9 +1,9 @@
 import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import './style.css';
-import { previewMask, buildInk, FONTS, isArabic, geometry } from './mask.js';
+import { previewMask, buildInk, FONTS, isArabic, geometry, isCarve } from './mask.js';
 import { drawWall, drawMaskPreview } from './wall.js';
-import { STYLES, I, KNOT, CORNER, divider } from './icons.js';
+import { STYLES, GROUPS, I, KNOT, CORNER, divider } from './icons.js';
 import { Viewer3D } from './viewer3d.js';
 import { buildStlFiles, soupArea } from './stl.js';
 import { schemeSvg } from './scheme.js';
@@ -11,11 +11,11 @@ import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 20, beta: 0, Dcm: 90, pos: 0.4, lamp: 'soft',
+  alpha: 20, beta: 0, Dcm: 90, pos: 0.4, lamp: 'soft', marks: 'rods',
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -148,6 +148,7 @@ function step1(el) {
       <div class="sl"><div class="row"><span>Порог чёрного</span><b id="thrV"></b></div><input type="range" id="thr" min="20" max="235" step="1" value="${P.imgThreshold}"></div>
       <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="inv" ${P.imgInvert ? 'checked' : ''}> Тень — светлые места</label>
     </div>
+    <label class="hint" style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="marks" ${P.marks !== 'remove' ? 'checked' : ''}> Точки и огласовки держать на тонких ножках (снимите — уберём их)</label>
     <canvas class="wallprev" id="prev"></canvas>
     <p class="hint" id="prevHint">…</p>
   </div>
@@ -173,6 +174,7 @@ function step1(el) {
   $('#rmImg', el).onclick = () => { set({ mode: 'text', image: null }); sync(); refresh(); };
   rng($('#thr', el)).addEventListener('input', (e) => { set({ imgThreshold: +e.target.value }); sync(); refresh(); });
   $('#inv', el).onchange = (e) => { set({ imgInvert: e.target.checked }); refresh(); };
+  $('#marks', el).onchange = (e) => { set({ marks: e.target.checked ? 'rods' : 'remove' }); };
   $('#next', el).onclick = () => { if (P.mode === 'text' && !(P.text || '').trim()) { toast('Введите слово или выберите предустановку'); return; } go('step2'); };
   let t = null, ver = 0;
   const refresh = () => {
@@ -204,8 +206,10 @@ async function shrinkImage(file) {
 function step2(el) {
   el.innerHTML = `${topbar('Шаг 2 · Объект', 2)}
   <div class="scroll">
-    <div class="objs">${STYLES.map(s => `<button class="obj" data-s="${s.id}"><img src="${s.img}" alt=""><span>${s.name}</span><i class="ck">${I('check')}</i></button>`).join('')}</div>
-    <div class="sl"><div class="row"><span>Пышность</span><b id="lushV"></b></div><input type="range" id="lush" min="0" max="1" step="0.05" value="${P.lush}"></div>
+    <div class="chips" id="groups" style="margin-bottom:10px">${GROUPS.map(g => `<button class="chip" data-g="${g.id}">${g.name}</button>`).join('')}</div>
+    <p class="hint" id="gnote" style="margin:0 0 12px"></p>
+    <div class="objs" id="objs"></div>
+    <div class="sl" id="lushBox"><div class="row"><span>Пышность</span><b id="lushV"></b></div><input type="range" id="lush" min="0" max="1" step="0.05" value="${P.lush}"></div>
     <div class="sl"><div class="row"><span>Размер</span><b id="sizeV"></b></div><input type="range" id="size" min="10" max="30" step="1" value="${P.sizeCm}">
       <div class="ends"><span>10 см</span><span>30 см</span></div></div>
     <p class="hint">Размер — наибольшая сторона объекта без подставки.</p>
@@ -213,13 +217,26 @@ function step2(el) {
   </div>
   <div class="bottom"><button class="btn serif" id="next">Далее</button></div>`;
   wireBack(el);
+  let grp = (STYLES.find(x => x.id === P.style) || STYLES[0]).g;
+  const drawObjs = () => {
+    $('#objs', el).innerHTML = STYLES.filter(x => x.g === grp).map(x => `<button class="obj" data-s="${x.id}"><img src="${x.img}" alt=""><span>${x.name}</span><i class="ck">${I('check')}</i></button>`).join('');
+    $$('.obj', el).forEach(p => p.onclick = () => { set({ style: p.dataset.s }); sync(); });
+    $$('#groups .chip', el).forEach(c => c.classList.toggle('on', c.dataset.g === grp));
+    $('#gnote', el).textContent = GROUPS.find(g => g.id === grp).note;
+  };
+  $$('#groups .chip', el).forEach(c => c.onclick = () => {
+    grp = c.dataset.g; drawObjs();
+    if (!STYLES.find(x => x.id === P.style && x.g === grp)) set({ style: STYLES.find(x => x.g === grp).id });
+    sync();
+  });
+  drawObjs();
   const sync = () => {
+    $('#lushBox', el).querySelector('.row span').textContent = isCarve(P.style) ? 'Узор (прячет слово на предмете)' : 'Пышность';
     $$('.obj', el).forEach(p => p.classList.toggle('on', p.dataset.s === P.style));
     $('#lushV', el).textContent = Math.round(P.lush * 100) + '%';
     $('#sizeV', el).textContent = P.sizeCm + ' см';
     $('#seedV', el).textContent = '№ ' + P.seed;
   };
-  $$('.obj', el).forEach(p => p.onclick = () => { set({ style: p.dataset.s }); sync(); });
   rng($('#lush', el)).addEventListener('input', (e) => { set({ lush: +e.target.value }); sync(); });
   rng($('#size', el)).addEventListener('input', (e) => { set({ sizeCm: +e.target.value }); sync(); });
   $('#reseed', el).onclick = () => { set({ seed: (P.seed * 7 + 3) % 9973 }); sync(); toast('Новая геометрия — та же тень'); };
@@ -329,7 +346,7 @@ async function compute(prog) {
   const g = m.geom;
   if (!genWorker) genWorker = new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' });
   const id = ++jobId;
-  const params = { style: P.style, lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: 0, dilMM: m.dilMM };
+  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: 0, dilMM: m.dilMM };
   return new Promise((resolve, reject) => {
     genWorker.onmessage = (e) => {
       const d = e.data; if (d.id !== jobId) return;
@@ -439,12 +456,13 @@ function result(el) {
     $('#schS', el).textContent = `Лампа ${cm(res.g.D * si.k)} см от стены · объект ${cm(d.pedInfo.cz * si.k)} см · угол ${Math.abs(res.P.alpha)}°`;
     $('#schMini', el).innerHTML = miniScheme(res.P);
     const notes = [];
+    if (d.carve) notes.push('Ажур: слово появится светом внутри тени предмета. Тонкие перемычки держат «островки» внутри букв.');
     if (si.k < 1) notes.push(`Для стола ${bed}×${bed} мм модель уменьшится до ${Math.round(si.k * 100)}% — схема уже пересчитана.`);
     if (m.iou < 0.97 && res.P.lamp === 'point' && m.nEdge) notes.push('С точечной лампой видны нитки от листьев — выберите обычную лампу или уменьшите пышность.');
     else if (m.iou < 0.97) notes.push('Нажмите «лишняя тень», чтобы увидеть, где тень выходит за буквы.');
     notes.push(`Расчёт ${m.ms} мс · ${Math.round(m.tris / 1000)} тыс. треугольников · листьев ${m.nLeaves}.`);
     $('#note', el).textContent = notes.join(' ');
-    shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx.slice() }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mask: d.mask.slice(), R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
+    shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx.slice() }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mode: d.carve ? 'carve' : 'mask', mask: d.mask.slice(), region: d.region ? d.region.slice() : null, rowLimit: d.rowLimit, R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
     setTimeout(() => {
       try {
         const c = $('#cwall', el); if (!c) return;
@@ -476,7 +494,7 @@ function miniScheme(p) {
 /* ───────── экспорт ───────── */
 function exportScreen(el, opts) {
   if (!last) { go('home'); return; }
-  let mode = opts.mode || 'one';
+  let mode = last.d.carve ? 'one' : (opts.mode || 'one');
   const draw = () => {
     const d = last.d, si = sizeInfo(d), gr = grams(d, si.k), nm = baseName();
     const pic = last.snap || './img/obj_' + last.P.style + '.jpg';
@@ -486,10 +504,10 @@ function exportScreen(el, opts) {
       <button class="opt ${mode === 'one' ? 'on' : ''}" data-m="one"><div class="pic"><img src="${pic}" alt=""></div><div>
         <span class="pill">одним файлом</span><h3>Одним файлом</h3><div class="sub">Единый STL-файл</div>
         <div class="file">${I('file')}<div>${nm}.stl<small>≈ ${gr.all} г PETG</small></div></div></div></button>
-      <button class="opt ${mode === 'two' ? 'on' : ''}" data-m="two"><div class="pic"><img src="${pic}" alt="" style="filter:saturate(1.4) hue-rotate(-8deg)"></div><div>
+      ${d.carve ? '' : `<button class="opt ${mode === 'two' ? 'on' : ''}" data-m="two"><div class="pic"><img src="${pic}" alt="" style="filter:saturate(1.4) hue-rotate(-8deg)"></div><div>
         <span class="pill c">двумя цветами</span><h3>Двумя цветами</h3><div class="sub">Ствол и листья отдельно</div>
         <div class="file">${I('file')}<div>${nm}_stvol.stl<small>≈ ${gr.trunk} г PETG</small></div></div>
-        ${d.leaves.length ? `<div class="file">${I('fileLines')}<div>${nm}_listya.stl<small>≈ ${Math.max(1, gr.leaves)} г PETG</small></div></div>` : '<div class="file muted">У этой формы нет листьев</div>'}</div></button>
+        ${d.leaves.length ? `<div class="file">${I('fileLines')}<div>${nm}_listya.stl<small>≈ ${Math.max(1, gr.leaves)} г PETG</small></div></div>` : '<div class="file muted">У этой формы нет листьев</div>'}</div></button>`}
       <div class="inforow">
         <div>${I('ruler')}<div><small>Размер</small><b>${sizeStr(si).replace(' см', '')}<br>см</b></div></div>
         <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>

@@ -18,7 +18,7 @@ function synth(R, C) {
   return ink;
 }
 const R = 130, C = 230, wordH = 400, cell = wordH / (R - 20);
-for (const style of ['tree', 'branch', 'bonsai', 'stone', 'bird', 'wave']) {
+for (const style of (process.env.STYLES || 'tree,bonsai,branch,coral,roots,bird,stone,wave,ribbon').split(',')) {
   const ink = synth(R, C);
   const lampDiam = +(process.env.LAMP || 8), s0 = 0.42, pen = lampDiam * (1 - s0) / s0;
   const dilMM = dilationFor(ink, R, C, cell, pen, wordH);
