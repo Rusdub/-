@@ -1,7 +1,9 @@
+import '@fontsource/cormorant-garamond/500.css';
+import '@fontsource/cormorant-garamond/600.css';
 import './style.css';
-import { buildInk, previewMask, FONTS, isArabic, geometry } from './mask.js';
+import { previewMask, buildInk, FONTS, isArabic, geometry } from './mask.js';
 import { drawWall, drawMaskPreview } from './wall.js';
-import { STYLES, LAMP_ICONS } from './icons.js';
+import { STYLES, I, KNOT, CORNER, divider } from './icons.js';
 import { Viewer3D } from './viewer3d.js';
 import { buildStlFiles, soupArea } from './stl.js';
 import { schemeSvg } from './scheme.js';
@@ -9,120 +11,184 @@ import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
 
+const VERSION = '1.1.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
-  style: 'tree', lush: 0.6, sizeCm: 20, seed: 7,
+  style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
   alpha: 20, beta: 0, Dcm: 90, pos: 0.4, lamp: 'soft',
 };
 const PRESETS = [
-  { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' }, { label: 'Мухаммад', text: 'محمد' },
-  { label: 'Марьям', text: 'مريم' }, { label: 'Имя', text: '' },
+  { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
+  { label: 'Мухаммад', text: 'محمد' }, { label: 'Марьям', text: 'مريم' },
 ];
-const STEPS = ['Тень', 'Объект', 'Свет', 'Результат'];
-const BED = 256;
+const BEDS = [180, 220, 256, 300];
+const LS = { onb: 'tenimeni.onboarded', theme: 'tenimeni.theme', bed: 'tenimeni.bed' };
+const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* */ } } };
 
 let P = { ...DEFAULTS, ...(loadCurrent() || {}) };
-let step = 0;
+let bed = +ls.get(LS.bed, 256) || 256;
 const app = document.getElementById('app');
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function set(patch) { Object.assign(P, patch); saveCurrent(P); }
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const set = (patch) => { Object.assign(P, patch); saveCurrent(P); };
+const styleName = (id) => (STYLES.find(s => s.id === id) || STYLES[0]).name;
+const projTitle = (p) => p.mode === 'image' ? 'Свой рисунок' : ((p.text || '').trim() || '—');
 
-app.innerHTML = `
-<header class="top"><h1>ТЕНЬ ИМЕНИ<small>свет → объект → тень</small></h1><button class="iconbtn" id="projBtn">Проекты</button></header>
-<nav class="steps">${STEPS.map((s, i) => `<button data-i="${i}"><b>${i + 1}</b>${s}</button>`).join('')}</nav>
-<main id="screen"></main>
-<footer class="bar"><button class="btn ghost" id="back">Назад</button><button class="btn" id="next">Далее</button></footer>`;
-$$('nav.steps button').forEach(b => b.onclick = () => go(+b.dataset.i));
-$('#back').onclick = () => go(step - 1);
-$('#next').onclick = () => go(step + 1);
-$('#projBtn').onclick = openProjects;
+/* ───────── тема ───────── */
+function applyTheme() {
+  const t = ls.get(LS.theme, 'dark');
+  const dark = t === 'auto' ? !matchMedia('(prefers-color-scheme: light)').matches : t !== 'light';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#10140F' : '#F4EFE6');
+  return dark;
+}
+const isDark = () => document.documentElement.dataset.theme !== 'light';
+applyTheme();
+matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => { if (ls.get(LS.theme) === 'auto') applyTheme(); });
 
-let leaveHook = null;
-function go(i) {
-  if (i < 0 || i > 3) return;
+/* ───────── роутер ───────── */
+let route = null, leaveHook = null;
+const BACK = { step1: 'home', step2: 'step1', step3: 'step2', result: 'step3', export: 'result' };
+function go(name, opts = {}) {
   if (leaveHook) { leaveHook(); leaveHook = null; }
-  step = i;
-  $$('nav.steps button').forEach((b, k) => { b.classList.toggle('on', k === i); b.classList.toggle('done', k < i); });
-  $('#back').style.visibility = i === 0 ? 'hidden' : 'visible';
-  $('#next').style.display = i === 3 ? 'none' : '';
-  $('#next').textContent = i === 2 ? 'Построить объект →' : 'Далее →';
-  const scr = $('#screen'); scr.scrollTop = 0;
-  [screenShadow, screenObject, screenLight, screenResult][i](scr);
+  closeModal(true);
+  route = name;
+  const el = document.createElement('div'); el.className = 'screen';
+  app.replaceChildren(el);
+  ({ onboarding, home, step1, step2, step3, result, export: exportScreen })[name](el, opts);
+}
+function back() {
+  if (closeModal()) return true;
+  if (route === 'onboarding' || route === 'home') return false;
+  go(BACK[route] || 'home'); return true;
+}
+function topbar(title, step, right = '') {
+  return `<div class="topbar"><button class="ib" data-back aria-label="Назад">${I('back')}</button>
+    <div class="ttl">${title}</div>${right || '<span style="width:44px"></span>'}</div>
+    ${step ? `<div class="progress-line">${[1, 2, 3, 4].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : ''}`;
+}
+function wireBack(el) { $$('[data-back]', el).forEach(b => b.onclick = back); }
+function rng(input) { const f = () => { const p = (input.value - input.min) / (input.max - input.min) * 100; input.style.setProperty('--p', p + '%'); }; input.addEventListener('input', f); f(); return input; }
+
+/* ───────── онбординг ───────── */
+function onboarding(el) {
+  let i = 0;
+  const pages = [
+    () => `<div class="pager">1 из 3</div>
+      <div class="art"><video src="./img/hero.mp4" poster="./img/hero_poster.jpg" autoplay muted loop playsinline></video></div>
+      <h2>Днём — обычный объект</h2>${divider()}<p>Вечером включаете свет — и&nbsp;появляется слово</p>`,
+    () => `<div class="pager">2 / 3</div>
+      <h2 class="copper" style="margin-top:9vh">Три шага</h2>${divider()}
+      <p>Напишите слово, выберите форму, поставьте лампу. Приложение само построит модель</p>
+      <div class="art" style="flex:1;align-items:flex-start;margin-top:4vh"><div class="steps3">
+        <div class="s"><div class="box">${I('pen')}</div><span>СЛОВО</span></div><div class="arr">${I('back').replace('class="i"', 'class="i" style="transform:scaleX(-1)"')}</div>
+        <div class="s"><div class="box">${I('treeL')}</div><span>ОБЪЕКТ</span></div><div class="arr">${I('back').replace('class="i"', 'class="i" style="transform:scaleX(-1)"')}</div>
+        <div class="s"><div class="box">${I('lantern')}</div><span>СВЕТ</span></div></div></div>`,
+    () => `<div class="pager">3 / 3</div>
+      <div class="art"><img src="./img/onb3.jpg" alt=""></div>
+      <h2>Подарок со смыслом</h2>${divider()}<p>Имя ребёнка, слово из Корана или свой рисунок — появляется, только когда зажигается свет</p>`,
+  ];
+  const draw = () => {
+    el.innerHTML = `<div class="corner tl">${CORNER}</div><div class="onb">${pages[i]()}
+      <div class="dots">${[0, 1, 2].map(k => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      <button class="btn serif" id="next">${i === 2 ? 'Начать' : 'Далее'}</button></div>
+      ${i < 2 ? '<button class="skip" id="skip">Пропустить</button>' : ''}`;
+    $('#next', el).onclick = () => { if (i < 2) { i++; draw(); } else finish(); };
+    $('#skip', el)?.addEventListener('click', finish);
+  };
+  const finish = () => { ls.set(LS.onb, '1'); go('home'); };
+  // свайп
+  let x0 = null;
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx < -50 && i < 2) { i++; draw(); } else if (dx > 50 && i > 0) { i--; draw(); } });
+  draw();
 }
 
-/* ───────────── 1. ТЕНЬ ───────────── */
-function screenShadow(el) {
+/* ───────── главная: проекты ───────── */
+function home(el) {
+  const list = listProjects();
   el.innerHTML = `
-  <section class="card">
-    <div class="seg"><button data-m="text">Слово</button><button data-m="image">Картинка</button></div>
-    <div id="textBox">
-      <input type="text" id="text" dir="auto" placeholder="Введите слово или имя" value="${esc(P.text)}">
-      <div class="chips">${PRESETS.map((p, i) => `<span class="chip" data-i="${i}">${p.label}${p.text ? `<span class="ar">${p.text}</span>` : ''}</span>`).join('')}</div>
+    <div class="home-head"><div class="logo">${KNOT}</div><button class="ib more" id="menu" aria-label="Меню">${I('more')}</button>
+      <h1>Тень Имени</h1>${divider()}<div class="sub">Скульптура, которая пишет словом</div></div>
+    <div class="scroll" style="padding-top:18px">
+      ${list.length ? `<div class="label"><span class="label-u">Проекты</span><span>${list.length} из 10</span></div>` + list.map(p => `
+        <div class="proj" data-id="${p.id}"><img class="th" src="${p.thumb || './img/hero_poster.jpg'}" alt="">
+          <div class="pt"><b dir="auto">${esc(projTitle(p.params))}</b>
+          <div class="meta">${new Date(p.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}<i></i>${styleName(p.params.style)}${p.stats ? `<i></i><span class="pc">${Math.round(p.stats.iou * 100)}%</span>` : ''}</div></div>
+          <button class="ib del" data-del="${p.id}" aria-label="Удалить">${I('trash')}</button></div>`).join('')
+      : `<div class="empty"><img src="./img/onb1.jpg" alt=""><p>Здесь появятся ваши проекты.<br>Последние 10 сохраняются автоматически.</p></div>`}
     </div>
-    <div id="imgBox">
-      <div class="filebtn"><img id="imgThumb" alt=""><button class="btn ghost" id="pickImg">Выбрать картинку…</button></div>
-      <input type="file" id="file" accept="image/*" hidden>
-      <label class="f">Порог чёрного <span class="v" id="thrV"></span></label>
-      <input type="range" id="thr" min="20" max="235" step="1" value="${P.imgThreshold}">
-      <label class="toggle"><input type="checkbox" id="inv" ${P.imgInvert ? 'checked' : ''}> Тень — светлые места</label>
-      <p class="hint">Подойдёт чёрный рисунок или надпись на белом фоне. Тень = тёмные места.</p>
+    <div class="bottom"><button class="btn ghost serif" id="new">${I('plus')} Новый проект</button></div>`;
+  $('#new', el).onclick = () => { P = { ...DEFAULTS, seed: 1 + Math.floor(Math.random() * 9000) }; saveCurrent(P); go('step1'); };
+  $('#menu', el).onclick = openMenu;
+  $$('.proj', el).forEach(row => row.onclick = (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { if (confirm('Удалить проект?')) { deleteProject(del.dataset.del); go('home'); } return; }
+    const p = list.find(x => x.id === row.dataset.id); if (!p) return;
+    P = { ...DEFAULTS, ...p.params }; saveCurrent(P); go('result');
+  });
+}
+
+/* ───────── шаг 1: тень ───────── */
+function step1(el) {
+  el.innerHTML = `${topbar('Шаг 1 · Тень', 1)}
+  <div class="scroll">
+    <input class="field" id="text" dir="auto" placeholder="Введите слово или имя" value="${esc(P.mode === 'text' ? P.text : '')}">
+    <div class="label"><span class="label-u">Предустановки</span></div>
+    <div class="chips">${PRESETS.map((p, i) => `<button class="chip" data-i="${i}">${p.label}</button>`).join('')}</div>
+    <div id="fontBox"><div class="label"><span class="label-u">Шрифт</span></div>
+    <div class="fonts">${FONTS.map(f => `<button data-f="${f.id}"><span class="smp" style="font-family:'${f.id}';font-weight:${f.weight}"></span><span>${f.name}</span></button>`).join('')}</div>
+    <p class="hint" id="fontHint"></p></div>
+    <button class="btn ghost upload" id="pick">${I('image')} Загрузить картинку</button>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div id="imgBox" class="card" style="margin-top:12px;display:none">
+      <div class="imgrow"><img id="thumb" alt=""><div style="flex:1"><b>Своя картинка</b><div class="hint" style="margin:2px 0 0">Тень = тёмные места</div></div>
+        <button class="ib" id="rmImg" aria-label="Убрать">${I('close')}</button></div>
+      <div class="sl"><div class="row"><span>Порог чёрного</span><b id="thrV"></b></div><input type="range" id="thr" min="20" max="235" step="1" value="${P.imgThreshold}"></div>
+      <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="inv" ${P.imgInvert ? 'checked' : ''}> Тень — светлые места</label>
     </div>
-  </section>
-  <section class="card" id="fontCard"><h3>Шрифт</h3>
-    <div class="grid2">${FONTS.map(f => `<div class="pick" data-f="${f.id}"><div class="sample" style="font-family:'${f.id}';font-weight:${f.weight}"></div><div class="nm">${f.name}</div><div class="sub">${f.note}</div></div>`).join('')}</div>
-    <p class="hint" id="fontHint"></p>
-  </section>
-  <section class="card"><h3>Так будет на стене</h3>
     <canvas class="wallprev" id="prev"></canvas>
     <p class="hint" id="prevHint">…</p>
-  </section>`;
+  </div>
+  <div class="bottom"><button class="btn serif" id="next">Далее</button></div>`;
+  wireBack(el);
   const sync = () => {
-    $$('.seg button', el).forEach(b => b.classList.toggle('on', b.dataset.m === P.mode));
-    $('#textBox', el).style.display = P.mode === 'text' ? '' : 'none';
-    $('#imgBox', el).style.display = P.mode === 'image' ? '' : 'none';
-    $('#fontCard', el).style.display = P.mode === 'text' ? '' : 'none';
-    $$('.chip', el).forEach(c => c.classList.toggle('on', PRESETS[c.dataset.i].text && PRESETS[c.dataset.i].text === P.text));
-    const sample = (P.text || '').trim() || 'الله';
-    $$('.pick', el).forEach(p => { p.classList.toggle('on', p.dataset.f === P.font); $('.sample', p).textContent = sample.length > 9 ? sample.slice(0, 9) + '…' : sample; });
-    const ar = isArabic(sample), arFont = P.font !== 'Montserrat';
-    $('#fontHint', el).textContent = ar && !arFont ? 'В Montserrat нет арабских букв — будет использован Amiri.' : !ar && arFont && /[А-Яа-яЁё]/.test(sample) ? 'В арабских шрифтах нет кириллицы — будет использован Montserrat.' : '';
+    const sample = P.mode === 'text' ? ((P.text || '').trim() || 'الله') : 'الله';
+    $$('.chip', el).forEach(c => c.classList.toggle('on', P.mode === 'text' && PRESETS[c.dataset.i].text === P.text));
+    $$('.fonts button', el).forEach(b => { b.classList.toggle('on', b.dataset.f === P.font); $('.smp', b).textContent = sample.length > 6 ? sample.slice(0, 6) : sample; });
+    const ar = isArabic(sample);
+    $('#fontHint', el).textContent = ar && P.font === 'Montserrat' ? 'В Montserrat нет арабских букв — будет Amiri.' : !ar && P.font !== 'Montserrat' && /[А-Яа-яЁё]/.test(sample) ? 'В арабских шрифтах нет кириллицы — будет Montserrat.' : '';
+    $('#fontBox', el).style.opacity = P.mode === 'image' ? .4 : 1;
+    $('#imgBox', el).style.display = P.mode === 'image' && P.image ? '' : 'none';
+    $('#pick', el).style.display = P.mode === 'image' && P.image ? 'none' : '';
+    if (P.image) $('#thumb', el).src = P.image;
     $('#thrV', el).textContent = P.imgThreshold;
-    if (P.image) $('#imgThumb', el).src = P.image;
-    $('#imgThumb', el).style.display = P.image ? '' : 'none';
   };
-  $$('.seg button', el).forEach(b => b.onclick = () => { set({ mode: b.dataset.m }); sync(); refresh(); if (P.mode === 'image' && !P.image) $('#file', el).click(); });
-  $('#text', el).oninput = (e) => { set({ text: e.target.value }); sync(); refresh(); };
-  $$('.chip', el).forEach(c => c.onclick = () => {
-    const pr = PRESETS[c.dataset.i];
-    if (!pr.text) { const t = $('#text', el); t.value = ''; set({ text: '' }); t.focus(); sync(); return; }
-    set({ text: pr.text, font: isArabic(pr.text) && P.font === 'Montserrat' ? 'Amiri' : P.font }); $('#text', el).value = pr.text; sync(); refresh();
-  });
-  $$('.pick', el).forEach(p => p.onclick = () => { set({ font: p.dataset.f }); sync(); refresh(); });
-  $('#pickImg', el).onclick = () => $('#file', el).click();
-  $('#file', el).onchange = async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    set({ image: await shrinkImage(f), mode: 'image' }); sync(); refresh();
-  };
-  $('#thr', el).oninput = (e) => { set({ imgThreshold: +e.target.value }); sync(); refresh(); };
+  $('#text', el).oninput = (e) => { set({ text: e.target.value, mode: 'text' }); sync(); refresh(); };
+  $$('.chip', el).forEach(c => c.onclick = () => { const t = PRESETS[c.dataset.i].text; set({ text: t, mode: 'text', font: P.font === 'Montserrat' ? 'Amiri' : P.font }); $('#text', el).value = t; sync(); refresh(); });
+  $$('.fonts button', el).forEach(b => b.onclick = () => { set({ font: b.dataset.f, mode: 'text' }); sync(); refresh(); });
+  $('#pick', el).onclick = () => $('#file', el).click();
+  $('#file', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; set({ image: await shrinkImage(f), mode: 'image' }); sync(); refresh(); };
+  $('#rmImg', el).onclick = () => { set({ mode: 'text', image: null }); sync(); refresh(); };
+  rng($('#thr', el)).addEventListener('input', (e) => { set({ imgThreshold: +e.target.value }); sync(); refresh(); });
   $('#inv', el).onchange = (e) => { set({ imgInvert: e.target.checked }); refresh(); };
+  $('#next', el).onclick = () => { if (P.mode === 'text' && !(P.text || '').trim()) { toast('Введите слово или выберите предустановку'); return; } go('step2'); };
   let t = null, ver = 0;
   const refresh = () => {
     clearTimeout(t);
     t = setTimeout(async () => {
       const v = ++ver;
       try {
-        const m = await previewMask(P); if (v !== ver || step !== 0) return;
+        const m = await previewMask(P); if (v !== ver || route !== 'step1') return;
         drawMaskPreview($('#prev', el), m);
-        $('#prevHint', el).innerHTML = `Высота тени ≈ <b>${Math.round(m.geom.wordH / 10)} см</b>. Штрих утолщён на <b>${m.dilMM.toFixed(0)} мм</b>, чтобы мягкий край тени (≈ ${m.geom.penumbra.toFixed(0)} мм) не съел буквы.`;
-      } catch (err) { if (v === ver) { $('#prevHint', el).textContent = err.message; const c = $('#prev', el); c.getContext('2d').clearRect(0, 0, c.width, c.height); } }
+        $('#prevHint', el).innerHTML = `Так тень ляжет на стену: высота ≈ <b>${Math.round(m.geom.wordH / 10)} см</b>. Штрих утолщён на ${m.dilMM.toFixed(0)} мм, чтобы мягкий край (≈ ${m.geom.penumbra.toFixed(0)} мм) не съел буквы.`;
+      } catch (err) { if (v === ver) $('#prevHint', el).textContent = err.message; }
     }, 120);
   };
   sync(); refresh();
-  document.fonts.ready.then(() => step === 0 && refresh());
+  document.fonts.ready.then(() => { if (route === 'step1') { sync(); refresh(); } });
 }
-
 async function shrinkImage(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -134,219 +200,129 @@ async function shrinkImage(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/* ───────────── 2. ОБЪЕКТ ───────────── */
-function screenObject(el) {
-  el.innerHTML = `
-  <section class="card"><h3>Что отбрасывает тень</h3>
-    <div class="grid3">${STYLES.map(s => `<div class="pick" data-s="${s.id}">${s.svg}<div class="nm">${s.name}</div></div>`).join('')}</div>
-  </section>
-  <section class="card">
-    <label class="f">Пышность <span class="v" id="lushV"></span></label>
-    <input type="range" id="lush" min="0" max="1" step="0.05" value="${P.lush}">
-    <div class="ends"><span>строже</span><span>пышнее</span></div>
-    <label class="f">Размер объекта <span class="v" id="sizeV"></span></label>
-    <input type="range" id="size" min="10" max="30" step="1" value="${P.sizeCm}">
-    <div class="ends"><span>10 см</span><span>30 см</span></div>
-    <p class="hint">Размер — наибольшая сторона объекта (без подставки). Больше 24 см — при экспорте модель будет уменьшена под стол 256×256 мм.</p>
-    <button class="btn ghost" id="reseed" style="width:100%;margin-top:12px">🎲 Другой вариант <span id="seedV" style="opacity:.6"></span></button>
-  </section>`;
+/* ───────── шаг 2: объект ───────── */
+function step2(el) {
+  el.innerHTML = `${topbar('Шаг 2 · Объект', 2)}
+  <div class="scroll">
+    <div class="objs">${STYLES.map(s => `<button class="obj" data-s="${s.id}"><img src="${s.img}" alt=""><span>${s.name}</span><i class="ck">${I('check')}</i></button>`).join('')}</div>
+    <div class="sl"><div class="row"><span>Пышность</span><b id="lushV"></b></div><input type="range" id="lush" min="0" max="1" step="0.05" value="${P.lush}"></div>
+    <div class="sl"><div class="row"><span>Размер</span><b id="sizeV"></b></div><input type="range" id="size" min="10" max="30" step="1" value="${P.sizeCm}">
+      <div class="ends"><span>10 см</span><span>30 см</span></div></div>
+    <p class="hint">Размер — наибольшая сторона объекта без подставки.</p>
+    <button class="btn ghost" id="reseed" style="width:100%;margin-top:16px">Другой вариант <span id="seedV" class="muted" style="font-size:13px"></span></button>
+  </div>
+  <div class="bottom"><button class="btn serif" id="next">Далее</button></div>`;
+  wireBack(el);
   const sync = () => {
-    $$('.pick', el).forEach(p => p.classList.toggle('on', p.dataset.s === P.style));
+    $$('.obj', el).forEach(p => p.classList.toggle('on', p.dataset.s === P.style));
     $('#lushV', el).textContent = Math.round(P.lush * 100) + '%';
     $('#sizeV', el).textContent = P.sizeCm + ' см';
-    $('#seedV', el).textContent = '№' + P.seed;
+    $('#seedV', el).textContent = '№ ' + P.seed;
   };
-  $$('.pick', el).forEach(p => p.onclick = () => { set({ style: p.dataset.s }); sync(); });
-  $('#lush', el).oninput = (e) => { set({ lush: +e.target.value }); sync(); };
-  $('#size', el).oninput = (e) => { set({ sizeCm: +e.target.value }); sync(); };
-  $('#reseed', el).onclick = () => { set({ seed: (P.seed * 7 + 3) % 9973 }); sync(); toast('Новый вариант — увидите его на шаге «Результат»'); };
+  $$('.obj', el).forEach(p => p.onclick = () => { set({ style: p.dataset.s }); sync(); });
+  rng($('#lush', el)).addEventListener('input', (e) => { set({ lush: +e.target.value }); sync(); });
+  rng($('#size', el)).addEventListener('input', (e) => { set({ sizeCm: +e.target.value }); sync(); });
+  $('#reseed', el).onclick = () => { set({ seed: (P.seed * 7 + 3) % 9973 }); sync(); toast('Новая геометрия — та же тень'); };
+  $('#next', el).onclick = () => go('step3');
   sync();
 }
 
-/* ───────────── 3. СВЕТ ───────────── */
-function screenLight(el) {
-  el.innerHTML = `
-  <section class="card"><h3>Угол света к стене</h3>
-    <svg class="dial" id="dialA" viewBox="0 0 300 200"></svg>
-    <div class="dialval"><span id="aV"></span><small>0° — прямо на стену · тяните лампу</small></div>
-    <div class="steppers"><button data-d="-5">−</button><button data-d="5">+</button></div>
-  </section>
-  <section class="card"><h3>Высота лампы</h3>
-    <svg class="dial" id="dialB" viewBox="0 0 300 160"></svg>
-    <div class="dialval"><span id="bV"></span><small>0° — лампа на уровне низа надписи · тяните лампу</small></div>
-    <div class="steppers"><button data-b="-1">−</button><button data-b="1">+</button></div>
-  </section>
-  <section class="card">
-    <label class="f">Расстояние лампа — стена <span class="v" id="dV"></span></label>
-    <input type="range" id="D" min="50" max="200" step="5" value="${P.Dcm}">
-    <label class="f">Где стоит объект <span class="v" id="posV"></span></label>
-    <input type="range" id="pos" min="0" max="1" step="0.05" value="${P.pos}">
-    <div class="ends"><span>ближе к лампе</span><span>ближе к стене</span></div>
-  </section>
-  <section class="card"><h3>Лампа</h3>
-    <div class="grid2">
-      <div class="pick" data-l="point">${LAMP_ICONS.point}<div class="nm">Точечная</div><div class="sub">чёткая тень</div></div>
-      <div class="pick" data-l="soft">${LAMP_ICONS.soft}<div class="nm">Обычная</div><div class="sub">мягкая тень, листья почти не видны</div></div>
+/* ───────── шаг 3: свет ───────── */
+function step3(el) {
+  el.innerHTML = `${topbar('Шаг 3 · Свет', 3)}
+  <div class="scroll">
+    <div class="scene3">
+      <svg class="side" id="side" viewBox="0 -40 340 205"></svg>
+      <div class="cap">вид сбоку · тяните лампу вверх-вниз</div>
+      <svg class="top" id="top" viewBox="0 0 340 215"></svg>
+      <div class="cap">вид сверху · тяните лампу и объект</div>
     </div>
+    <div class="prow">${I('angle')}<span>Угол света</span><input type="range" id="alpha" min="-60" max="60" step="1" value="${P.alpha}"><b id="aV"></b></div>
+    <div class="prow">${I('height')}<span>Высота лампы</span><input type="range" id="beta" min="0" max="25" step="1" value="${P.beta}"><b id="bV"></b></div>
+    <div class="prow">${I('width')}<span>Расстояние до стены</span><input type="range" id="D" min="50" max="200" step="5" value="${P.Dcm}"><b id="dV"></b></div>
+    <div class="prow">${I('pos')}<span>Объект от стены</span><input type="range" id="pos" min="0" max="1" step="0.05" value="${1 - P.pos}"><b id="pV"></b></div>
+    <div class="lampsw">${I('lamp')}<span id="lp">Точечная</span><button class="switch" id="sw" aria-label="Тип лампы"></button><span id="ls">Обычная</span></div>
     <p class="hint" id="penHint"></p>
-  </section>`;
+  </div>
+  <div class="bottom"><button class="btn serif" id="next">Построить объект</button></div>`;
+  wireBack(el);
   const sync = () => {
     const g = geometry(P, 3);
-    $('#aV', el).textContent = (P.alpha > 0 ? '+' : '') + P.alpha + '°';
+    $('#aV', el).textContent = P.alpha + '°';
     $('#bV', el).textContent = P.beta + '°';
     $('#dV', el).textContent = P.Dcm + ' см';
-    $('#posV', el).textContent = 'до стены ' + Math.round(g.objToWall / 10) + ' см';
-    $$('.pick', el).forEach(p => p.classList.toggle('on', p.dataset.l === P.lamp));
-    $('#penHint', el).innerHTML = `Мягкий край тени ≈ <b>${g.penumbra.toFixed(0)} мм</b> → штрихи букв будут не тоньше <b>${(3 * g.penumbra).toFixed(0)} мм</b>.`;
-    drawDialA($('#dialA', el), g); drawDialB($('#dialB', el), g);
+    $('#pV', el).textContent = Math.round(g.objToWall / 10) + ' см';
+    $('#sw', el).classList.toggle('r', P.lamp === 'soft');
+    $('#lp', el).classList.toggle('on', P.lamp === 'point'); $('#ls', el).classList.toggle('on', P.lamp === 'soft');
+    $('#penHint', el).innerHTML = P.lamp === 'point'
+      ? `Точечная лампа — самая чёткая тень (край ≈ ${g.penumbra.toFixed(0)} мм). Нитки от листьев будут заметнее.`
+      : `Обычная лампа — мягкий край ≈ <b>${g.penumbra.toFixed(0)} мм</b>: листья почти не видны, буквы не тоньше ${(3 * g.penumbra).toFixed(0)} мм.`;
+    for (const id of ['alpha', 'beta', 'D', 'pos']) { const r = $('#' + id, el); r.value = id === 'alpha' ? P.alpha : id === 'beta' ? P.beta : id === 'D' ? P.Dcm : 1 - P.pos; r.dispatchEvent(new Event('fill')); }
+    drawSide($('#side', el), g); drawTop($('#top', el), g);
   };
-  const dragA = (ev) => { const p = svgPoint($('#dialA', el), ev); let a = Math.atan2(p.x - 150, p.y - 22) * 180 / Math.PI; a = Math.max(-60, Math.min(60, Math.round(a))); set({ alpha: a }); sync(); };
-  const dragB = (ev) => { const p = svgPoint($('#dialB', el), ev); let b = Math.atan2(p.y - 40, p.x - 22) * 180 / Math.PI; b = Math.max(0, Math.min(25, Math.round(b))); set({ beta: b }); sync(); };
-  dragHandler($('#dialA', el), dragA); dragHandler($('#dialB', el), dragB);
-  $$('[data-d]', el).forEach(b => b.onclick = () => { set({ alpha: Math.max(-60, Math.min(60, P.alpha + +b.dataset.d)) }); sync(); });
-  $$('[data-b]', el).forEach(b => b.onclick = () => { set({ beta: Math.max(0, Math.min(25, P.beta + +b.dataset.b)) }); sync(); });
-  $('#D', el).oninput = (e) => { set({ Dcm: +e.target.value }); sync(); };
-  $('#pos', el).oninput = (e) => { set({ pos: +e.target.value }); sync(); };
-  $$('.pick', el).forEach(p => p.onclick = () => { set({ lamp: p.dataset.l }); sync(); });
+  const bind = (id, fn) => { const r = rng($('#' + id, el)); r.addEventListener('fill', () => r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min) * 100 + '%')); r.addEventListener('input', () => { fn(+r.value); sync(); }); };
+  bind('alpha', v => set({ alpha: v })); bind('beta', v => set({ beta: v })); bind('D', v => set({ Dcm: v })); bind('pos', v => set({ pos: Math.round((1 - v) * 20) / 20 }));
+  $('#sw', el).onclick = () => { set({ lamp: P.lamp === 'soft' ? 'point' : 'soft' }); sync(); };
+  $('#lp', el).onclick = () => { set({ lamp: 'point' }); sync(); }; $('#ls', el).onclick = () => { set({ lamp: 'soft' }); sync(); };
+  // перетаскивание
+  drag($('#side', el), (p) => { const b = Math.atan2(138 - p.y, 300 - 40) * 180 / Math.PI; set({ beta: Math.max(0, Math.min(25, Math.round(b))) }); sync(); });
+  let target = null;
+  drag($('#top', el), (p, first) => {
+    const cx = 170, cy = 22, R = 175, a = P.alpha * Math.PI / 180, lx = cx + R * Math.sin(a), ly = cy + R * Math.cos(a), s0 = geometry(P, 3).s0;
+    const ox = lx + s0 * (cx - lx), oy = ly + s0 * (cy - ly);
+    if (first) target = Math.hypot(p.x - ox, p.y - oy) < Math.hypot(p.x - lx, p.y - ly) && Math.hypot(p.x - ox, p.y - oy) < 40 ? 'obj' : 'lamp';
+    if (target === 'lamp') { let d = Math.atan2(p.x - cx, p.y - cy) * 180 / Math.PI; set({ alpha: Math.max(-60, Math.min(60, Math.round(d))) }); }
+    else { const vx = cx - lx, vy = cy - ly, s = ((p.x - lx) * vx + (p.y - ly) * vy) / (vx * vx + vy * vy); const sc = Math.max(0.3, Math.min(0.6, s)); set({ pos: Math.round((0.6 - sc) / 0.3 * 20) / 20 }); }
+    sync();
+  });
+  $('#next', el).onclick = () => go('result');
   sync();
 }
 function svgPoint(svg, ev) {
   const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
-  return { x: (ev.clientX - r.left) / r.width * vb.width, y: (ev.clientY - r.top) / r.height * vb.height };
+  return { x: vb.x + (ev.clientX - r.left) / r.width * vb.width, y: vb.y + (ev.clientY - r.top) / r.height * vb.height };
 }
-function dragHandler(svg, fn) {
+function drag(svg, fn) {
   let on = false;
-  svg.addEventListener('pointerdown', (e) => { on = true; svg.setPointerCapture(e.pointerId); fn(e); });
-  svg.addEventListener('pointermove', (e) => { if (on) fn(e); });
-  svg.addEventListener('pointerup', () => { on = false; });
-  svg.addEventListener('pointercancel', () => { on = false; });
+  svg.addEventListener('pointerdown', (e) => { on = true; svg.setPointerCapture(e.pointerId); fn(svgPoint(svg, e), true); });
+  svg.addEventListener('pointermove', (e) => { if (on) fn(svgPoint(svg, e), false); });
+  const off = () => { on = false; }; svg.addEventListener('pointerup', off); svg.addEventListener('pointercancel', off);
 }
-function drawDialA(svg, g) {
-  const cx = 150, cy = 22, R = 160, a = P.alpha * Math.PI / 180;
+function drawSide(svg, g) {
+  const wx = 40, ty = 150, lx = 300, ly = 138, b = P.beta * Math.PI / 180;
+  const yb = ly - (lx - wx) * Math.tan(b), yt = yb - 46;
+  const s0 = g.s0, ox = lx + s0 * (wx - lx), oyb = ly + s0 * (yb - ly), oyt = ly + s0 * (yt - ly);
+  svg.innerHTML = `<defs><linearGradient id="cone" x1="1" x2="0"><stop offset="0" stop-color="#ffe7b0" stop-opacity=".55"/><stop offset="1" stop-color="#ffe7b0" stop-opacity=".04"/></linearGradient></defs>
+    <path d="M${wx} -40 V${ty}" style="stroke:var(--line2)" stroke-width="2"/><path d="M${wx - 10} ${ty} H335" style="stroke:var(--line2)" stroke-width="2"/>
+    <path d="M${lx} ${ly} L${wx} ${yt - 8} L${wx} ${Math.max(yb + 8, ty - 1)} Z" fill="url(#cone)"/>
+    <rect x="${wx - 4}" y="${yt}" width="4" height="${yb - yt}" style="fill:var(--ink)" opacity=".85"/>
+    <path d="M${lx} ${ly} L${wx} ${yb}" style="stroke:var(--copper)" stroke-dasharray="3 4"/>
+    <rect x="${ox - 14}" y="${oyb}" width="28" height="${ty - oyb}" style="fill:var(--card2);stroke:var(--line2)"/>
+    <path d="M${ox} ${oyb} C${ox - 9} ${oyb - 8} ${ox - 7} ${(oyb + oyt) / 2} ${ox - 3} ${oyt} M${ox} ${oyb} C${ox + 8} ${(oyb + oyt) / 2} ${ox + 4} ${oyt + 6} ${ox + 6} ${oyt}" style="stroke:var(--copper)" stroke-width="2.4" fill="none"/>
+    <circle cx="${ox - 3}" cy="${oyt}" r="7" style="fill:var(--moss)" opacity=".9"/>
+    <path d="M${lx} ${ly + 6} V${ty}" style="stroke:var(--copper)" stroke-width="1.5"/><path d="M${lx - 8} ${ty} H${lx + 8}" style="stroke:var(--copper)" stroke-width="1.5"/>
+    <circle cx="${lx}" cy="${ly}" r="7" fill="#ffe7a8" style="stroke:var(--copper)" stroke-width="2"/>
+    <text x="${(lx + wx) / 2 + 30}" y="${ly + (yb - ly) * 0.38 - 8}" font-size="12" style="fill:var(--copper)">${P.beta}°</text>`;
+}
+function drawTop(svg, g) {
+  const cx = 170, cy = 22, R = 175, a = P.alpha * Math.PI / 180;
   const lx = cx + R * Math.sin(a), ly = cy + R * Math.cos(a);
   const s0 = g.s0, ox = lx + s0 * (cx - lx), oy = ly + s0 * (cy - ly);
   const arc = (deg) => [cx + R * Math.sin(deg * Math.PI / 180), cy + R * Math.cos(deg * Math.PI / 180)];
   const [x0, y0] = arc(-60), [x1, y1] = arc(60);
-  svg.innerHTML = `
-    <rect x="0" y="6" width="300" height="12" fill="#cbbfa9"/><rect x="112" y="16" width="76" height="5" fill="#2c241e"/>
-    <text x="150" y="13" font-size="9" text-anchor="middle" fill="#5d5042">СТЕНА</text>
-    <path d="M${x0} ${y0} A${R} ${R} 0 0 0 ${x1} ${y1}" stroke="#3a3128" stroke-width="10" fill="none" stroke-linecap="round"/>
-    <path d="M150 22 L150 ${cy + R}" stroke="#5d5042" stroke-dasharray="3 4"/>
-    <path d="M${lx} ${ly} L112 20 M${lx} ${ly} L188 20" stroke="#e8c26a" stroke-width="1.5" stroke-dasharray="5 4"/>
-    <circle cx="${ox}" cy="${oy}" r="9" fill="#7fa84a" stroke="#7a5034" stroke-width="3"/>
-    <circle cx="${lx}" cy="${ly}" r="13" fill="#ffe7a8" stroke="#1d1915" stroke-width="3"/>
-    <text x="10" y="195" font-size="11" fill="#a89a84">вид сверху</text>`;
-}
-function drawDialB(svg, g) {
-  const wx = 22, wy = 40, R = 250, b = P.beta * Math.PI / 180;
-  const lx = wx + R * Math.cos(b), ly = wy + R * Math.sin(b);
-  const s0 = g.s0, ox = lx + s0 * (wx - lx), oy = ly + s0 * (wy - ly);
-  const [ex, ey] = [wx + R * Math.cos(25 * Math.PI / 180), wy + R * Math.sin(25 * Math.PI / 180)];
-  svg.innerHTML = `
-    <rect x="6" y="0" width="12" height="160" fill="#cbbfa9"/><rect x="16" y="${wy - 34}" width="5" height="34" fill="#2c241e"/>
-    <path d="M${wx + R} ${wy} A${R} ${R} 0 0 1 ${ex} ${ey}" stroke="#3a3128" stroke-width="10" fill="none" stroke-linecap="round"/>
-    <path d="M${lx} ${ly} L${wx} ${wy} M${lx} ${ly} L${wx} ${wy - 34}" stroke="#e8c26a" stroke-width="1.5" stroke-dasharray="5 4"/>
-    <path d="M${ox - 4} ${oy} L${ox - 4} ${oy - 18 * (1 - s0)} " stroke="#7a5034" stroke-width="4"/>
-    <circle cx="${ox}" cy="${oy - 20 * (1 - s0)}" r="7" fill="#7fa84a"/>
-    <rect x="${ox - 22}" y="${Math.max(oy, ly) + 10}" width="${lx - ox + 40}" height="4" fill="#5d4a3a" transform="rotate(0)"/>
-    <circle cx="${lx}" cy="${ly}" r="11" fill="#ffe7a8" stroke="#1d1915" stroke-width="3"/>
-    <text x="200" y="20" font-size="11" fill="#a89a84">вид сбоку</text>`;
+  svg.innerHTML = `<rect x="0" y="10" width="340" height="10" style="fill:var(--line2)"/><rect x="128" y="18" width="84" height="5" style="fill:var(--ink)"/>
+    <text x="8" y="36" font-size="10" letter-spacing="2" style="fill:var(--quiet)">СТЕНА</text>
+    <path d="M${x0} ${y0} A${R} ${R} 0 0 0 ${x1} ${y1}" style="stroke:var(--line)" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <path d="M${cx} 22 V${cy + R}" style="stroke:var(--dim)" stroke-dasharray="2 4"/>
+    <path d="M${lx} ${ly} L128 21 M${lx} ${ly} L212 21" style="stroke:var(--copper)" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <circle cx="${ox}" cy="${oy}" r="11" style="fill:var(--moss);stroke:var(--copper)" stroke-width="2"/>
+    <circle cx="${lx}" cy="${ly}" r="13" fill="#ffe7a8" style="stroke:var(--copper)" stroke-width="2.5"/>
+    <text x="${lx + (a >= 0 ? -20 : 20)}" y="${ly + 4}" text-anchor="${a >= 0 ? 'end' : 'start'}" font-size="13" style="fill:var(--copper)">${P.alpha}°</text>`;
 }
 
-/* ───────────── 4. РЕЗУЛЬТАТ ───────────── */
+/* ───────── расчёт ───────── */
 let genWorker = null, shWorker = null, jobId = 0, last = null, lastKey = null;
 const keyOf = () => JSON.stringify(P);
-
-function screenResult(el) {
-  el.innerHTML = `
-  <div class="result">
-    <div class="pane"><div class="lbl">Так выглядит объект</div><canvas id="c3d"></canvas>
-      <div class="progress" id="prog"><div class="pl" id="progL">Подготовка…</div><div class="barw"><div class="barf" id="progF"></div></div></div></div>
-    <div class="pane"><div class="lbl">Так выглядит тень</div><div class="tools"><button id="errBtn">лишняя тень</button></div><canvas id="cwall"></canvas></div>
-    <div class="legend" id="legend" style="display:none"><span><i style="background:#eb3a2d"></i>лишняя тень</span><span><i style="background:#3c96e6"></i>не хватает тени</span></div>
-    <div class="rot"><label class="f">Повернуть объект <span class="v" id="rotV">0°</span></label>
-      <input type="range" id="rot" min="-180" max="180" step="1" value="0"></div>
-    <div class="stats">
-      <div><b id="sIou">—</b><span>Тень совпадает</span></div>
-      <div><b id="sSize">—</b><span>Размер</span></div>
-      <div><b id="sG">—</b><span>PETG</span></div>
-    </div>
-    <div class="actions">
-      <button class="btn" id="saveStl">Сохранить STL</button>
-      <button class="btn ghost" id="scheme">Схема установки</button>
-      <button class="btn ghost" id="share">Поделиться</button>
-    </div>
-    <p class="hint" id="resHint"></p>
-  </div>`;
-  const viewer = new Viewer3D($('#c3d', el));
-  let showErr = false, curAng = 0, alive = true;
-  leaveHook = () => { alive = false; viewer.dispose(); };
-  const drawShadow = (img, iou) => {
-    if (!last || !alive) return;
-    const d = last.d;
-    drawWall($('#cwall', el), { img, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, err: d.err, errVC: d.errVC, errSub: d.sub, showErr: showErr && curAng === 0 });
-    setIou(iou);
-  };
-  const setIou = (iou) => { const v = Math.round(iou * 1000) / 10; const e = $('#sIou', el); e.textContent = (v >= 99.95 ? 100 : v.toFixed(v >= 10 ? 0 : 1)) + '%'; e.className = iou >= 0.97 ? 'ok' : iou >= 0.9 ? 'wn' : 'bd'; };
-  $('#errBtn', el).onclick = () => { showErr = !showErr; $('#errBtn', el).classList.toggle('on', showErr); $('#legend', el).style.display = showErr ? '' : 'none'; if (last && curAng === 0) drawShadow(last.d.shadow, last.d.metrics.iou); };
-  // поворот: тень считается в отдельном потоке тем же растеризатором
-  let shBusy = false, shPending = null;
-  const reqShadow = (ang) => {
-    if (!last) return;
-    if (ang === 0) { shPending = null; drawShadow(last.d.shadow, last.d.metrics.iou); return; }
-    if (shBusy) { shPending = ang; return; }
-    shBusy = true; shWorker.postMessage({ type: 'angle', ang });
-  };
-  if (!shWorker) shWorker = new Worker(new URL('./engine/shadow.worker.js', import.meta.url), { type: 'module' });
-  shWorker.onmessage = (e) => {
-    shBusy = false;
-    if (e.data.ang === curAng * Math.PI / 180 && curAng !== 0) drawShadow(e.data.img, e.data.iou);
-    if (shPending !== null) { const a = shPending; shPending = null; reqShadow(a); }
-  };
-  $('#rot', el).oninput = (e) => {
-    let a = +e.target.value; if (Math.abs(a) <= 3) a = 0;
-    curAng = a; $('#rotV', el).textContent = a + '°';
-    viewer.setRotation(a * Math.PI / 180); reqShadow(a * Math.PI / 180);
-  };
-  $('#rot', el).onchange = (e) => { if (Math.abs(+e.target.value) <= 3) e.target.value = 0; };
-  $('#saveStl', el).onclick = () => doSave();
-  $('#scheme', el).onclick = () => openScheme();
-  $('#share', el).onclick = () => doShare();
-
-  const show = (res) => {
-    last = res;
-    const d = res.d;
-    viewer.setModel(d);
-    curAng = 0; $('#rot', el).value = 0; $('#rotV', el).textContent = '0°';
-    drawShadow(d.shadow, d.metrics.iou);
-    const si = sizeInfo(d), k = si.k;
-    $('#sSize', el).textContent = `${cm1(si.x * k)}×${cm1(si.z * k)}×${cm1(si.y * k)}`;
-    $('#sSize', el).nextElementSibling.textContent = 'Ш×Г×В, см';
-    $('#sG', el).textContent = '≈ ' + grams(d, k) + ' г';
-    const m = d.metrics;
-    const notes = [];
-    if (k < 1) notes.push(`Для печати модель будет уменьшена до ${Math.round(k * 100)}% (стол 256×256 мм) — схема установки уже пересчитана.`);
-    if (m.iou < 0.97 && P.lamp === 'point' && m.nEdge) notes.push('С точечной лампой видны нитки от листьев. Выберите «обычную» лампу или уменьшите пышность.');
-    else if (m.iou < 0.97) notes.push('Нажмите «лишняя тень», чтобы увидеть, где тень выходит за буквы.');
-    notes.push(`Расчёт ${m.ms} мс · сетка ${m.grid} · ${Math.round(m.tris / 1000)} тыс. треугольников · листьев ${m.nLeaves}`);
-    $('#resHint', el).textContent = notes.join(' ');
-    shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx.slice() }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mask: d.mask.slice(), R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
-    // миниатюра для «Проектов»
-    setTimeout(() => {
-      try {
-        const c = $('#cwall', el); if (!c) return;
-        const t = document.createElement('canvas'); t.width = 240; t.height = Math.round(240 * c.height / c.width); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
-        saveProject({ ...P }, t.toDataURL('image/jpeg', 0.7), { iou: m.iou });
-      } catch (e) { /* */ }
-    }, 60);
-  };
-  const prog = (p, label) => { if (!alive) return; $('#prog', el).style.display = ''; $('#progF', el).style.width = Math.round(p * 100) + '%'; $('#progL', el).textContent = label + ' · ' + Math.round(p * 100) + '%'; };
-  if (last && lastKey === keyOf()) { $('#prog', el).style.display = 'none'; show(last); return; }
-  prog(0.01, 'Подготовка маски');
-  compute(prog).then(res => { if (!alive) return; $('#prog', el).style.display = 'none'; show(res); })
-    .catch(err => { if (!alive) return; $('#prog', el).innerHTML = `<div class="errbox">Не получилось: ${esc(err.message || err)}<br><br><button class="btn ghost" id="retry">Назад к шагу 1</button></div>`; $('#retry', el).onclick = () => go(0); });
-}
-
 async function compute(prog) {
   const key = keyOf();
   const m = await buildInk(P);
@@ -364,97 +340,241 @@ async function compute(prog) {
     genWorker.postMessage({ id, params, R: m.R, C: m.C, cell: m.cell, ink: m.ink }, [m.ink.buffer]);
   });
 }
-
-const cm1 = (mm) => Math.round(mm / 10);
-function sizeInfo(d) {
+function sizeInfo(d, bedMM = bed) {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const A of [d.pos, d.twigs, d.leaves, d.ped]) for (let j = 0; j < A.length; j += 3) {
     const x = A[j], y = A[j + 1], z = A[j + 2];
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
   }
   const x = x1 - x0, y = y1 - Math.min(0, y0), z = z1 - z0;
-  const k = Math.min(1, (BED - 8) / Math.max(x, z), (BED - 8) / y);
+  const k = Math.min(1, (bedMM - 8) / Math.max(x, z), (bedMM - 8) / y);
   return { x, y, z, k };
 }
 function grams(d, k) {   // 3 стенки 1,2 мм + 15 % заполнения, PETG 1,27 г/см³
   const m = d.metrics, k2 = k * k, k3 = k2 * k;
   const shellOf = (V, A) => { const sh = Math.min(V, A * 0.12); return sh + 0.15 * (V - sh); };
-  const body = shellOf(m.vol * k3, m.area * k2);
-  const ped = shellOf(m.pedVol * k3, soupArea(d.ped) / 100 * k2);
-  return Math.round((body + ped + (m.leafVol + m.twigVol) * k3) * 1.27);
+  const trunk = shellOf(m.vol * k3, m.area * k2) + shellOf(m.pedVol * k3, soupArea(d.ped) / 100 * k2) + m.twigVol * k3;
+  const leaves = m.leafVol * k3;
+  return { trunk: Math.round(trunk * 1.27), leaves: Math.round(leaves * 1.27), all: Math.round((trunk + leaves) * 1.27) };
 }
+const cm = (mm) => Math.round(mm / 10);
+const sizeStr = (si) => `${cm(si.x * si.k)}×${cm(si.z * si.k)}×${cm(si.y * si.k)} см`;
 function baseName() {
   const t = new Date(), p = (n) => String(n).padStart(2, '0');
-  return `TenImeni_${STYLES.find(s => s.id === P.style)?.id || 'obj'}_${t.getFullYear()}${p(t.getMonth() + 1)}${p(t.getDate())}_${p(t.getHours())}${p(t.getMinutes())}`;
+  return `TenImeni_${P.style}_${p(t.getDate())}${p(t.getMonth() + 1)}_${p(t.getHours())}${p(t.getMinutes())}`;
 }
 
-async function doSave() {
+/* ───────── результат ───────── */
+function result(el) {
+  el.innerHTML = `${topbar('Результат', 4, `<button class="ib" id="toExp" aria-label="К экспорту">${I('checkHex')}</button>`)}
+  <div class="scroll">
+    <div class="res-hero"><span class="tag">Так выглядит объект</span><canvas id="c3d"></canvas>
+      <div class="calc" id="calc"><div class="tree">${I('treeL')}</div><div class="pl" id="calcL">Подготовка…</div><div class="barw"><div class="barf" id="calcF"></div></div></div></div>
+    <div class="wallbox"><span class="tag">Так выглядит тень</span><button class="errb" id="errB">лишняя тень</button><canvas id="cwall"></canvas></div>
+    <div class="legend" id="legend" style="display:none"><span><i style="background:#eb3a2d"></i>лишняя тень</span><span><i style="background:#3c96e6"></i>не хватает тени</span></div>
+    <div class="match"><small>Совпадение тени:</small><div class="pc" id="pc">—</div></div>
+    <div class="sl"><div class="row"><span>Повернуть объект</span><b id="rotV">0°</b></div>
+      <input type="range" id="rot" min="-90" max="90" step="1" value="0"><div class="ticks">${'<i></i>'.repeat(9)}</div></div>
+    <div class="facts">
+      <div class="fact">${I('cube')}<div><small>Размеры</small><b id="fSize">—</b></div></div>
+      <div class="fact">${I('leaf')}<div><small>Материал</small><b id="fG">—</b></div></div>
+    </div>
+    <div class="schemecard" id="sch"><div class="t"><b>Схема установки</b><small id="schS">—</small></div><svg class="mini" viewBox="0 0 110 70" id="schMini"></svg></div>
+    <p class="hint" id="note"></p>
+    <div class="acts">
+      <button class="btn moss" id="save">Сохранить STL ${I('download')}</button>
+      <button class="btn line" id="two">Два цвета ${I('palette')}</button>
+      <button class="btn line" id="share">Поделиться ${I('share')}</button>
+    </div>
+  </div>`;
+  wireBack(el);
+  const viewer = new Viewer3D($('#c3d', el)); viewer.setTheme(isDark());
+  let showErr = false, curAng = 0, alive = true, anim = null;
+  leaveHook = () => { alive = false; cancelAnimationFrame(anim); if (last) { try { last.snap = viewer.snapshot(); } catch (e) { /* */ } } viewer.dispose(); };
+  const setPc = (iou) => {
+    const v = iou * 100, e = $('#pc', el);
+    e.innerHTML = `${v >= 99.95 ? 100 : Math.round(v)}%${iou >= 0.97 ? I('leaf') : ''}`;
+    e.className = 'pc ' + (iou >= 0.97 ? '' : iou >= 0.9 ? 'wn' : 'bd');
+  };
+  const drawShadow = (img, iou) => {
+    if (!last || !alive) return;
+    const d = last.d;
+    drawWall($('#cwall', el), { img, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, err: d.err, errVC: d.errVC, errSub: d.sub, showErr: showErr && curAng === 0 });
+    setPc(iou);
+  };
+  $('#errB', el).onclick = () => { showErr = !showErr; $('#errB', el).classList.toggle('on', showErr); $('#legend', el).style.display = showErr ? '' : 'none'; if (last && curAng === 0) drawShadow(last.d.shadow, last.d.metrics.iou); };
+  // поворот: тень в отдельном потоке тем же растеризатором
+  let busy = false, pending = null;
+  const req = (deg) => {
+    if (!last) return;
+    if (deg === 0) { pending = null; drawShadow(last.d.shadow, last.d.metrics.iou); return; }
+    if (busy) { pending = deg; return; }
+    busy = true; shWorker.postMessage({ type: 'angle', ang: deg * Math.PI / 180 });
+  };
+  if (!shWorker) shWorker = new Worker(new URL('./engine/shadow.worker.js', import.meta.url), { type: 'module' });
+  shWorker.onmessage = (e) => {
+    busy = false;
+    if (alive && curAng !== 0) drawShadow(e.data.img, e.data.iou);
+    if (pending !== null) { const a = pending; pending = null; req(a); }
+  };
+  const setAng = (a) => {
+    curAng = a; const r = $('#rot', el); r.value = a; r.style.setProperty('--p', (a + 90) / 180 * 100 + '%');
+    $('#rotV', el).textContent = a + '°'; viewer.setRotation(a * Math.PI / 180); req(a);
+  };
+  rng($('#rot', el)).addEventListener('input', (e) => { cancelAnimationFrame(anim); let a = +e.target.value; if (Math.abs(a) <= 3) a = 0; setAng(a); });
+  $('#save', el).onclick = () => go('export', { mode: 'one' });
+  $('#two', el).onclick = () => go('export', { mode: 'two' });
+  $('#toExp', el).onclick = () => go('export', { mode: 'one' });
+  $('#share', el).onclick = () => doShare('one');
+  $('#sch', el).onclick = openScheme;
+
+  const show = (res, animate) => {
+    const d = res.d;
+    viewer.setModel(d);
+    setAng(0);
+    const si = sizeInfo(d), gr = grams(d, si.k), m = d.metrics;
+    $('#fSize', el).textContent = sizeStr(si);
+    $('#fG', el).innerHTML = `≈${gr.all} г <em>PETG</em>`;
+    const sp = schemeSvg(res.g, d.pedInfo, res.P, si.k);
+    $('#schS', el).textContent = `Лампа ${cm(res.g.D * si.k)} см от стены · объект ${cm(d.pedInfo.cz * si.k)} см · угол ${Math.abs(res.P.alpha)}°`;
+    $('#schMini', el).innerHTML = miniScheme(res.P);
+    const notes = [];
+    if (si.k < 1) notes.push(`Для стола ${bed}×${bed} мм модель уменьшится до ${Math.round(si.k * 100)}% — схема уже пересчитана.`);
+    if (m.iou < 0.97 && res.P.lamp === 'point' && m.nEdge) notes.push('С точечной лампой видны нитки от листьев — выберите обычную лампу или уменьшите пышность.');
+    else if (m.iou < 0.97) notes.push('Нажмите «лишняя тень», чтобы увидеть, где тень выходит за буквы.');
+    notes.push(`Расчёт ${m.ms} мс · ${Math.round(m.tris / 1000)} тыс. треугольников · листьев ${m.nLeaves}.`);
+    $('#note', el).textContent = notes.join(' ');
+    shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx.slice() }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mask: d.mask.slice(), R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
+    setTimeout(() => {
+      try {
+        const c = $('#cwall', el); if (!c) return;
+        const t = document.createElement('canvas'); t.width = 240; t.height = Math.round(240 * c.height / c.width); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+        res.shadowPng = c.toDataURL('image/png');
+        saveProject({ ...res.P }, t.toDataURL('image/jpeg', 0.72), { iou: m.iou });
+        res.snap = viewer.snapshot();
+      } catch (e) { /* */ }
+    }, 80);
+    if (animate) {   // «вау»: тень рассыпана и собирается в слово
+      const A = 80, dur = 2800, hold = 700; setAng(A); const t0 = performance.now() + hold;
+      const step = (now) => { if (!alive) return; const t = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - t, 3); setAng(Math.round(A * (1 - e))); if (t < 1) anim = requestAnimationFrame(step); };
+      setTimeout(() => { if (alive) anim = requestAnimationFrame(step); }, 150);
+    }
+  };
+  const prog = (p, label) => { if (!alive) return; $('#calc', el).style.display = ''; $('#calcF', el).style.width = Math.round(p * 100) + '%'; $('#calcL', el).textContent = label + ' · ' + Math.round(p * 100) + '%'; };
+  if (last && lastKey === keyOf()) { $('#calc', el).style.display = 'none'; show(last, false); return; }
+  prog(0.01, 'Готовлю маску');
+  compute(prog).then(res => { if (!alive) return; $('#calc', el).style.display = 'none'; show(res, true); })
+    .catch(err => { if (!alive) return; $('#calc', el).innerHTML = `<div class="errbox">Не получилось: ${esc(err.message || err)}<br><br><button class="btn ghost" id="retry">К шагу 1</button></div>`; $('#retry', el).onclick = () => go('step1'); });
+}
+function miniScheme(p) {
+  const a = p.alpha * Math.PI / 180, lx = 55 + 50 * Math.sin(a), ly = 8 + 55 * Math.cos(a);
+  return `<path d="M5 6H105" style="stroke:var(--line2)" stroke-width="3"/><path d="M40 8H70" style="stroke:var(--ink)" stroke-width="2"/>
+    <path d="M${lx} ${ly} L40 8 M${lx} ${ly} L70 8" style="stroke:var(--copper)" stroke-dasharray="2 2"/>
+    <circle cx="${lx + (55 - lx) * 0.5}" cy="${ly + (8 - ly) * 0.5}" r="5" style="fill:var(--moss)"/><circle cx="${lx}" cy="${ly}" r="5" fill="#ffe7a8" style="stroke:var(--copper)"/>`;
+}
+
+/* ───────── экспорт ───────── */
+function exportScreen(el, opts) {
+  if (!last) { go('home'); return; }
+  let mode = opts.mode || 'one';
+  const draw = () => {
+    const d = last.d, si = sizeInfo(d), gr = grams(d, si.k), nm = baseName();
+    const pic = last.snap || './img/obj_' + last.P.style + '.jpg';
+    el.innerHTML = `${topbar('<span class="serif">Тень Имени</span><small>Экспорт модели</small>', 0, `<span class="ib">${I('checkHex')}</span>`)}
+    <div class="scroll">
+      <div class="exp-h"><h2>Готово к печати</h2>${divider()}<p>Модель готова к экспорту для 3D-печати.<br>Выберите вариант сохранения.</p></div>
+      <button class="opt ${mode === 'one' ? 'on' : ''}" data-m="one"><div class="pic"><img src="${pic}" alt=""></div><div>
+        <span class="pill">одним файлом</span><h3>Одним файлом</h3><div class="sub">Единый STL-файл</div>
+        <div class="file">${I('file')}<div>${nm}.stl<small>≈ ${gr.all} г PETG</small></div></div></div></button>
+      <button class="opt ${mode === 'two' ? 'on' : ''}" data-m="two"><div class="pic"><img src="${pic}" alt="" style="filter:saturate(1.4) hue-rotate(-8deg)"></div><div>
+        <span class="pill c">двумя цветами</span><h3>Двумя цветами</h3><div class="sub">Ствол и листья отдельно</div>
+        <div class="file">${I('file')}<div>${nm}_stvol.stl<small>≈ ${gr.trunk} г PETG</small></div></div>
+        ${d.leaves.length ? `<div class="file">${I('fileLines')}<div>${nm}_listya.stl<small>≈ ${Math.max(1, gr.leaves)} г PETG</small></div></div>` : '<div class="file muted">У этой формы нет листьев</div>'}</div></button>
+      <div class="inforow">
+        <div>${I('ruler')}<div><small>Размер</small><b>${sizeStr(si).replace(' см', '')}<br>см</b></div></div>
+        <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>
+        <div>${I('bed')}<div><small>Стол</small><b>${bed} × ${bed}<br>мм</b></div></div>
+      </div>
+      <div class="label">Стол принтера${si.k < 1 ? `<b>масштаб ${Math.round(si.k * 100)}%</b>` : '<b>1:1</b>'}</div>
+      <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
+      <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>
+    </div>
+    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить в Загрузки</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>`;
+    wireBack(el);
+    $$('.opt', el).forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
+    $$('.beds button', el).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); draw(); });
+    $('#save', el).onclick = () => doSave(mode);
+    $('#share', el).onclick = () => doShare(mode);
+  };
+  draw();
+}
+function filesFor(mode) {
+  const k = sizeInfo(last.d).k, all = buildStlFiles(last.d, k, baseName());
+  return mode === 'two' ? all.slice(1) : all.slice(0, 1);
+}
+async function doSave(mode) {
   if (!last) return;
   try {
-    const k = sizeInfo(last.d).k;
-    const files = buildStlFiles(last.d, k, baseName());
+    const files = filesFor(mode);
     toast('Сохраняю…');
     const r = await saveToDownloads(files);
-    toast(`Сохранено в ${r.where}: ${files.length} файла STL (всё, ствол, листья)`, 4500);
+    toast(`Сохранено в ${r.where}: ${files.map(f => f.name).join(', ')}`, 4500);
   } catch (e) { toast('Не удалось сохранить: ' + (e.message || e), 5000); }
 }
-async function doShare() {
+async function doShare(mode) {
   if (!last) return;
   try {
-    const c = $('#cwall');
-    const png = dataUrlToBytes(c.toDataURL('image/png'));
-    const k = sizeInfo(last.d).k, name = baseName();
-    const files = [{ name: name + '_ten.png', data: png, mime: 'image/png' }, buildStlFiles(last.d, k, name)[0]];
-    await shareFiles(files, `Тень Имени: «${P.mode === 'text' ? P.text : 'картинка'}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%`);
+    const png = last.shadowPng ? dataUrlToBytes(last.shadowPng) : null;
+    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...filesFor(mode)];
+    await shareFiles(files, `Тень Имени: «${projTitle(last.P)}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%`);
   } catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось поделиться: ' + (e.message || e), 4000); }
 }
 
-/* ───────────── Модальные окна ───────────── */
+/* ───────── окна ───────── */
 let modalClose = null;
 function modal(html) {
-  closeModal();
-  const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet">${html}</div>`;
+  closeModal(true);
+  const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
   m.onclick = (e) => { if (e.target === m) closeModal(); };
   document.body.appendChild(m);
   modalClose = () => m.remove();
   return m;
 }
 function closeModal() { if (modalClose) { modalClose(); modalClose = null; return true; } return false; }
-
 function openScheme() {
   if (!last) return;
   const k = sizeInfo(last.d).k;
   const { svg, notes } = schemeSvg(last.g, last.d.pedInfo, last.P, k);
-  const m = modal(`<h2>Схема установки</h2>${svg}<ol>${notes.map(n => `<li>${n}</li>`).join('')}</ol><button class="btn" id="mclose" style="width:100%">Понятно</button>`);
-  $('#mclose', m).onclick = closeModal;
+  const m = modal(`<h2>Схема установки</h2>${divider()}${svg}<ol>${notes.map(n => `<li>${n}</li>`).join('')}</ol><button class="btn" id="mc" style="width:100%">Понятно</button>`);
+  $('#mc', m).onclick = () => closeModal();
 }
-
-function openProjects() {
-  const list = listProjects();
-  const names = Object.fromEntries(STYLES.map(s => [s.id, s.name]));
-  const m = modal(`<h2>Последние проекты</h2>${list.length ? '' : '<p class="hint">Пока пусто — проект сохраняется после расчёта.</p>'}
-    ${list.map(p => `<div class="proj" data-id="${p.id}"><img src="${p.thumb || ''}" alt=""><div class="pt"><b dir="auto">${esc(p.params.mode === 'image' ? 'Картинка' : p.params.text || '—')}</b>
-    <span>${names[p.params.style] || ''} · ${new Date(p.date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${p.stats ? ' · ' + Math.round(p.stats.iou * 100) + '%' : ''}</span></div>
-    <button class="del" data-del="${p.id}" aria-label="Удалить">×</button></div>`).join('')}
-    <button class="btn ghost" id="mclose" style="width:100%;margin-top:8px">Закрыть</button>`);
-  $('#mclose', m).onclick = closeModal;
-  $$('.proj', m).forEach(row => row.onclick = (e) => {
-    if (e.target.dataset.del) { deleteProject(e.target.dataset.del); openProjects(); return; }
-    const p = list.find(x => x.id === row.dataset.id); if (!p) return;
-    P = { ...DEFAULTS, ...p.params }; saveCurrent(P); closeModal(); go(3);
-  });
+function openMenu() {
+  const t = ls.get(LS.theme, 'dark');
+  const m = modal(`<h2>Тень Имени</h2>${divider()}<div class="menu">
+    <div class="label" style="margin-top:4px">Тема</div>
+    <div class="seg">${[['dark', 'Тёмная'], ['light', 'Светлая'], ['auto', 'Как в системе']].map(([v, n]) => `<button data-t="${v}" class="${t === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <button id="mOnb">${I('sun')} Показать вступление</button>
+    <button id="mHow">${I('book')} Как поставить лампу и напечатать</button>
+    <button id="mAbout">${I('leaf')} О приложении</button></div>`);
+  $$('[data-t]', m).forEach(b => b.onclick = () => { ls.set(LS.theme, b.dataset.t); applyTheme(); openMenu(); });
+  $('#mOnb', m).onclick = () => go('onboarding');
+  $('#mHow', m).onclick = () => modal(`<h2>Как это работает</h2>${divider()}<ol>
+    <li>Объект и лампа стоят на одном столе, стена ровная и светлая.</li>
+    <li>Поставьте лампу и объект по «Схеме установки» (экран результата) — там все расстояния в сантиметрах и угол в градусах.</li>
+    <li>Выключите верхний свет. Поворачивайте объект, пока тень не соберётся в слово.</li>
+    <li>Лампа: для чёткой тени — маленький светодиод без рассеивателя; «обычная» лампа даёт мягкий край, в котором тонкие листья почти не видны.</li>
+    <li>Печать: PETG, слой 0,16–0,2 мм, 3 стенки, поддержки «дерево». Листья 1,2 мм — печатать медленнее.</li>
+    <li>Два цвета: загрузите «ствол» и «листья» вместе как одну деталь и назначьте разные филаменты.</li></ol>
+    <button class="btn" id="mc" style="width:100%">Понятно</button>`).querySelector('#mc').onclick = () => closeModal();
+  $('#mAbout', m).onclick = () => modal(`<h2>О приложении</h2>${divider()}<p class="hint" style="text-align:center">Версия ${VERSION}. Работает без интернета.<br>Шрифты: Amiri, Reem Kufi, Noto Naskh Arabic, Montserrat, Cormorant Garamond (SIL OFL).<br>3D: three.js. Расчёт тени — луч за лучом, на телефоне.</p>
+    <button class="btn" id="mc" style="width:100%;margin-top:14px">Закрыть</button>`).querySelector('#mc').onclick = () => closeModal();
 }
-
 let toastT = null;
-function toast(text, ms = 2500) {
+function toast(text, ms = 2600) {
   let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
   t.textContent = text; t.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { t.style.opacity = 0; }, ms);
 }
 
-// Кнопка «Назад» на Android: закрыть окно → предыдущий шаг → выход
-if (isNative()) {
-  App.addListener('backButton', () => { if (closeModal()) return; if (step > 0) go(step - 1); else App.exitApp(); });
-}
-
-go(0);
+if (isNative()) App.addListener('backButton', () => { if (!back()) App.exitApp(); });
+go(ls.get(LS.onb) ? 'home' : 'onboarding');
 window.__tenimeni = { get P() { return P; }, get last() { return last; }, go };

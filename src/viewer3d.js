@@ -25,13 +25,14 @@ export class Viewer3D {
       leaf: new THREE.MeshStandardMaterial({ color: 0x6f9a3e, roughness: 0.6, side: THREE.DoubleSide }),
       ped: new THREE.MeshStandardMaterial({ color: 0x3b3029, roughness: 0.7 }),
     };
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0x3a3029, roughness: 0.95 }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({ color: 0x232a20, roughness: 0.95 }));
     floor.rotation.x = -Math.PI / 2; this.floor = floor; this.scene.add(floor);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas);
     this.alive = true;
     const loop = () => { if (!this.alive) return; requestAnimationFrame(loop); this.controls.update(); this.renderer.render(this.scene, this.camera); };
     loop();
   }
+  setTheme(dark) { this.scene.background = new THREE.Color(dark ? 0x161a14 : 0xece5d8); this.floor.material.color.set(dark ? 0x232a20 : 0xd9cfbe); }
   resize() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return;
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
