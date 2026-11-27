@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print.bridge"
-    android:versionCode="37" android:versionName="6.7">
+    android:versionCode="38" android:versionName="6.8">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -45,6 +45,12 @@
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name="app.c5print.CatalogActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name="app.c5print.WatchService" android:exported="false" />
+        <receiver android:name="app.c5print.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name="app.c5print.PlanService" android:exported="false" />
         <service android:name="app.c5print.BridgeService" android:exported="false" />
         <receiver android:name="app.c5print.Plans$Receiver" android:exported="true">

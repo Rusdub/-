@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
         buildUi();
         if (!configured()) settings();
         Plans.rearm(this);                                                   // будильники планов после перезагрузки телефона
+        ensureWatch();                                                       // слежение — всегда, само ждёт начала печати
         handleIntent(getIntent());
     }
 
@@ -265,7 +266,7 @@ public class MainActivity extends Activity {
         bBridge = gtile("🌍", "Telegram", "", T.remote, v -> bridgeSettings());
         bAi = gtile("🤖", "ИИ-слежение", "", T.btn, v -> aiSettings());
         more.addView(hrow(10, bBridge, bAi));
-        bWatch = gtile("🔔", "Слежение", "", T.btn, v -> toggleWatch());
+        bWatch = gtile("🔔", "Слежение", "", T.btn, v -> watchDialog());
         bLapse = gtile("🎞", "Таймлапс", "", T.btn, v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
         more.addView(hrow(10, bWatch, bLapse));
         bRef = gtile("📸", "Пустой стол", "", T.btn, v -> rememberBed());
@@ -273,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.7 · ваши температуры держатся до конца печати", T.btn2, v -> toast("«Печать C5» 6.7"));
+        Button bAbout = gtile("ℹ", "Версия", "6.8 · слежение всегда, проверка что мешает", T.btn2, v -> toast("«Печать C5» 6.8"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1087,9 +1088,46 @@ public class MainActivity extends Activity {
         else if (WatchService.running) startService(new Intent(this, WatchService.class).setAction(WatchService.ACT_QUIT));
     }
 
-    /** Запустить фоновое слежение, если идёт печать и оно разрешено. */
+    /** Что мешает слежению: служба, уведомления, экономия батареи, последний ответ принтера — и как исправить. */
+    private void watchDialog() {
+        boolean on = prefs.getBoolean("watch", true);
+        boolean notif = android.os.Build.VERSION.SDK_INT < 33 || checkSelfPermission("android.permission.POST_NOTIFICATIONS") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        boolean battery = android.os.Build.VERSION.SDK_INT < 23 || pm.isIgnoringBatteryOptimizations(getPackageName());
+        long ok = prefs.getLong("watchOk", 0);
+        String err = prefs.getString("watchErr", "");
+        String when = ok == 0 ? "ещё не было" : new java.text.SimpleDateFormat("d MMM HH:mm:ss", new Locale("ru")).format(new java.util.Date(ok));
+        StringBuilder m = new StringBuilder();
+        m.append(on ? "✓ Включено" : "✗ Выключено").append("\n");
+        m.append(WatchService.running ? "✓ Работает в фоне" : "✗ Сейчас не работает").append("\n");
+        m.append(notif ? "✓ Уведомления разрешены" : "✗ Уведомления запрещены — вы ничего не увидите").append("\n");
+        m.append(battery ? "✓ Батарея: без ограничений" : "✗ Телефон может усыплять слежение (экономия батареи)").append("\n");
+        m.append("Последний ответ принтера: ").append(when);
+        if (!err.isEmpty() && prefs.getLong("watchErrAt", 0) > ok) m.append("\nОшибка связи: ").append(err);
+        m.append("\n\nСлежение работает всё время: ждёт начала печати (даже начатой с принтера), сообщает о паузе, ошибке и окончании, держит ваши температуры.");
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("🔔 Слежение").setMessage(m.toString())
+                .setNegativeButton(on ? "Выключить" : "Включить", (d, w) -> toggleWatch());
+        if (on && (!notif || !battery)) b.setPositiveButton("Исправить", (d, w) -> fixWatch(notif, battery));
+        else if (on) b.setPositiveButton("Перезапустить", (d, w) -> { try { WatchService.start(this); toast("Слежение перезапущено"); } catch (Throwable e) { toast("Не запустилось: " + e.getMessage()); } });
+        b.show();
+    }
+
+    private void fixWatch(boolean notif, boolean battery) {
+        if (!notif && android.os.Build.VERSION.SDK_INT >= 33) {
+            if (shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS") || !askedNotif) { askedNotif = true; requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7); }
+            else startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        }
+        if (!battery && android.os.Build.VERSION.SDK_INT >= 23) {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
+            catch (Throwable e) { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+            toast("Выберите «Разрешить». На Samsung ещё: Настройки → Батарея → Ограничения фона → убрать «Печать C5» из спящих");
+        }
+        try { WatchService.start(this); } catch (Throwable ignored) { }
+    }
+
+    /** Запустить фоновое слежение (оно само ждёт начала печати). */
     private void ensureWatch() {
-        if (!prefs.getBoolean("watch", true) || WatchService.running || last == null || !busy(last)) return;
+        if (!prefs.getBoolean("watch", true) || WatchService.running || !configured()) return;
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             if (!askedNotif) { askedNotif = true; requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7); }
         }

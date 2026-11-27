@@ -132,7 +132,16 @@ public class WatchService extends Service {
         return !(s.isEmpty() || s.equals("ready") || s.equals("completed") || s.equals("cancel") || s.equals("cancelled") || s.equals("error"));
     }
 
+    /** Слежение работает всё время, пока включено: ждёт печать, следит за ней, после конца — снова ждёт. */
     private void run() {
+        while (loop == Thread.currentThread()) {
+            cycle();
+            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    /** Одна печать: от ожидания до её конца (выход — печать закончилась). */
+    private void cycle() {
         boolean wasPrinting = false, alertedPause = false, alertedLost = false;
         String alertedError = "", file = "";
         long lastOk = System.currentTimeMillis(), idleSince = System.currentTimeMillis();
@@ -304,26 +313,26 @@ public class WatchService extends Service {
                             if (u != null) lapseNote(u, tlCount);
                         } catch (Throwable e) { note(ID_LAPSE, "Таймлапс не собрался", String.valueOf(e.getMessage()), false); }
                     }
-                    shutdown();
-                    return;
+                    return;                                                          // печать закончилась — ждём следующую
                 }
-                if (!act && now - idleSince > 3 * 60 * 1000L) { shutdown(); return; }
 
-                String title = MainActivity.stateRu(d) + (act && sane && extruding ? String.format(Locale.ROOT, " · %.0f%%", p * 100) : "");
+                String title = !act ? "Слежение · жду печать" : MainActivity.stateRu(d) + (sane && extruding ? String.format(Locale.ROOT, " · %.0f%%", p * 100) : "");
                 int dur = (int) d.optDouble("printDuration", 0);
                 String text = act && sane && extruding ? "Слой " + d.optInt("printLayer", 0) + " из " + d.optInt("targetPrintLayer", 0)
-                        + (p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : file;
+                        + (p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : !act ? "Принтер: " + MainActivity.stateRu(d) : file;
                 nm.notify(ID_WATCH, watchNote(title, text, act && sane ? (int) Math.round(p * 1000) : 0, paused, extruding || paused));
                 if (act) sleep = TempHold.any(prefs) ? 1500 : 4000;                   // держим ваши температуры — проверяем чаще
+                else sleep = 20000;                                                    // ждём печать — реже, бережём батарею
+                prefs.edit().putLong("watchOk", now).putString("watchErr", "").apply();
             } catch (Throwable e) {
                 long gone = System.currentTimeMillis() - lastOk;
-                nm.notify(ID_WATCH, watchNote("Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад", 0, false, false));
+                nm.notify(ID_WATCH, watchNote("Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад · жду", 0, false, false));
+                prefs.edit().putString("watchErr", FfClient.explain(e)).putLong("watchErrAt", System.currentTimeMillis()).apply();
                 if (wasPrinting && gone > 3 * 60 * 1000L && !alertedLost) {
                     alertedLost = true;
                     alert("Нет связи с принтером", "Печать, скорее всего, продолжается, но телефон её не видит. Проверьте Wi-Fi.", false);
                 }
-                if (gone > 60 * 60 * 1000L) { shutdown(); return; }
-                sleep = 10000;
+                sleep = gone > 10 * 60 * 1000L ? 60000 : 10000;                         // долго нет связи — проверяем реже, но не бросаем
             }
             try { Thread.sleep(sleep); } catch (InterruptedException e) { return; }
         }
