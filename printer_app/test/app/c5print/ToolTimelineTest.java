@@ -23,6 +23,12 @@ public class ToolTimelineTest {
     // через сколько минут: следующее включение после середины, с подгонкой под реальную скорость
     double minNext = 1e9; for (ToolTimeline.Info x : mid) if (x.used && !x.active && x.nextMin >= 0) minNext = Math.min(minNext, x.nextMin);
     check(minNext < 1e9 && minNext >= 0, "время до следующего включения посчитано");
+    ToolTimeline.Now n = t.now(0.5, t.total * 0.5 * 1.3);
+    int act = -1; for (int i = 0; i < 4; i++) if (mid[i].active) act = i;
+    double soonest = 1e9; for (int i = 0; i < 4; i++) if (n.toUse[i] >= 0) soonest = Math.min(soonest, n.toUse[i]);
+    System.out.printf(Locale.ROOT, "    сейчас сопло %d, после смены %.0f с, до смены %.0f с, k=%.2f; рабочие температуры файла %s%n", n.active + 1, n.sinceChange, n.toChange, n.k, Arrays.toString(t.temp));
+    check(n.active == act && Math.abs(n.toChange - soonest) < 1e-6 && Math.abs(n.k - 1.3) < 0.05, "умный режим: активное сопло, время до смены (с поправкой на реальную скорость)");
+    check(t.temp[0] >= 170, "рабочая температура сопел прочитана из файла");
     System.out.println(fails == 0 ? "ВСЁ ХОРОШО" : "ОШИБОК: " + fails);
   }
 }

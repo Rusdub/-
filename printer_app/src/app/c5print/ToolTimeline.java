@@ -20,6 +20,7 @@ public final class ToolTimeline {
     public byte[] tool = new byte[0];
     public float[] time = new float[0];          // секунды по файлу
     public long size;
+    public int[] temp = new int[4];              // рабочая температура каждого сопла по файлу (0 — нет)
     public double total;
     long[] sOff; float[] sTime;                  // опорные точки «байт → секунда»
 
@@ -66,6 +67,10 @@ public final class ToolTimeline {
                 if (l.length() >= 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1)) && (l.length() == 2 || !Character.isDigit(l.charAt(2)))) {
                     int k = l.charAt(1) - '0';
                     if (k != cur) { tl.add(k); offs.add(here); cur = k; }
+                } else if (l.startsWith("M104") || l.startsWith("M109")) {                  // рабочая температура сопла (последняя)
+                    double sv = num(l, 'S'), tv = num(l, 'T');
+                    int k = tv >= 0 ? (int) tv : cur;
+                    if (sv >= 170 && k >= 0 && k < 4) t.temp[k] = (int) Math.round(sv);
                 } else if (l.startsWith(";TIME:")) {
                     try { totalCura = Double.parseDouble(l.substring(6).trim()); } catch (NumberFormatException ignored) { }
                 } else if (l.startsWith(";TIME_ELAPSED:")) {
@@ -136,6 +141,25 @@ public final class ToolTimeline {
         }
         if (last >= 0) r[last].active = true;
         return r;
+    }
+
+    /** Где печать: активное сопло, сколько секунд (по-настоящему) до следующей смены и до следующего включения каждого. */
+    public static final class Now { public int active = -1; public double sinceChange = 0; public double toChange = -1; public double[] toUse = {-1, -1, -1, -1}; public double k = 1; }
+
+    public Now now(double progress, double elapsed) {
+        long cur = (long) (Math.max(0, Math.min(1, progress)) * size);
+        double tc = timeAt(cur);
+        Now n = new Now();
+        n.k = tc > 120 && elapsed > 60 ? Math.max(0.3, Math.min(4, elapsed / tc)) : 1;
+        for (int e = 0; e < off.length; e++) {
+            int tl = tool[e] & 0xFF;
+            if (off[e] <= cur) { n.active = tl; n.sinceChange = Math.max(0, (tc - time[e]) * n.k); continue; }
+            double dt = Math.max(0, (time[e] - tc) * n.k);
+            if (n.toChange < 0) n.toChange = dt;
+            if (tl < 4 && n.toUse[tl] < 0) n.toUse[tl] = dt;
+        }
+        if (n.toChange < 0) n.toChange = Math.max(0, (total - tc) * n.k);              // до конца печати смен нет
+        return n;
     }
 
     /** Коротко для плашки: «12 мин», «1 ч 05». */

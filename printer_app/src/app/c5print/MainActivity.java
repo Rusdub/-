@@ -177,10 +177,10 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    private static final String[] MODES = {"quiet", "normal", "fast", "auto"};
-    private static final String[] MODE_NAMES = {"Тихий", "Средний", "Быстрый", "Авто"};
-    private static final int[] MODE_SPEED = {60, 100, 130, 0};
-    private final Button[] bMode = new Button[4];
+    private static final String[] MODES = {"quiet", "normal", "fast", "auto", "smart"};
+    private static final String[] MODE_NAMES = {"Тихий", "Средний", "Быстрый", "Авто", "🧠 Умный"};
+    private static final int[] MODE_SPEED = {60, 100, 130, 0, 0};
+    private final Button[] bMode = new Button[5];
     private TextView tvPct, tvSpeedHint, tvDot;
     private LinearLayout speedCard, camHolder;
     private Button bWatch, bSharp, bLapse, bAi, bCatalog, bCam2, bAgent, bDesk;
@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.9 · смены цветов: сколько было, сколько осталось, когда", T.btn2, v -> toast("«Печать C5» 6.9"));
+        Button bAbout = gtile("ℹ", "Версия", "7.0 · умный режим: подогрев заранее, спячка, скорость по сменам", T.btn2, v -> toast("«Печать C5» 7.0"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -629,6 +629,14 @@ public class MainActivity extends Activity {
             seg.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         speedCard.addView(seg);
+        Button sm = new Button(this);                                        // «Умный» — отдельной строкой, крупно
+        sm.setText(MODE_NAMES[4] + " — подогрев, спячка и скорость по сменам сопел"); sm.setAllCaps(false); sm.setTextSize(13.5f); sm.setTextColor(FG);
+        sm.setStateListAnimator(null); sm.setBackground(null); sm.setMinHeight(px(44)); sm.setMinimumHeight(px(44));
+        sm.setOnClickListener(v -> setMode(4));
+        bMode[4] = sm;
+        LinearLayout.LayoutParams smp = new LinearLayout.LayoutParams(-1, -2);
+        smp.setMargins(0, px(6), 0, 0);
+        speedCard.addView(sm, smp);
         tvSpeedHint = text("", 13, DIM, false);
         tvSpeedHint.setPadding(0, px(10), 0, 0);
         speedCard.addView(tvSpeedHint);
@@ -1058,9 +1066,10 @@ public class MainActivity extends Activity {
     private void renderModes(JSONObject d) {
         String mode = prefs.getString("speedMode", "normal");
         int speed = d == null ? 100 : (int) Math.round(d.optDouble("printSpeedAdjust", 100));
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < bMode.length; i++) {
+            if (bMode[i] == null) continue;
             boolean on = MODES[i].equals(mode);
-            bMode[i].setBackground(on ? shape(ACCENT, 11) : null);
+            bMode[i].setBackground(on ? shape(ACCENT, 11) : i == 4 ? shape(T.seg, 14) : null);
             bMode[i].setTextColor(on ? Color.WHITE : DIM);
         }
         String h;
@@ -1068,6 +1077,8 @@ public class MainActivity extends Activity {
             case "quiet": h = "Тише и аккуратнее, печать дольше."; break;
             case "fast": h = "Быстрее, но шумнее; на тонких деталях качество может упасть."; break;
             case "auto": h = "Приложение само меняет скорость: мелкие быстрые слои печатает медленнее, чтобы успевали остыть, длинные — быстрее. Нужно включённое слежение."; break;
+            case "smart": h = "По сменам сопел: греет сопло за минуту до очереди, отработавшее — в спячку; долгий кусок одним соплом — 130 %, перед сменой — 100 %; первые 30 мин — 60 %, стол 85°, сопло 245°."
+                    + (SmartPrint.status.isEmpty() ? "" : "\n" + SmartPrint.status); break;
             default: h = "Скорости как заданы в файле при нарезке.";
         }
         tvSpeedHint.setText("Сейчас " + speed + "%. " + h);
@@ -1404,47 +1415,19 @@ public class MainActivity extends Activity {
         renderHeat(d);
     }
 
-    private static volatile ToolTimeline toolTl;
-    private static volatile String toolTlKey = "";
-    private volatile boolean toolTlBusy;
-
-    /** Копия печатаемого файла на телефоне: отправленная приложением или нарезанная в нём. */
-    private File printedFile(String fn) {
-        if (fn.isEmpty()) return null;
-        String local = prefs.getString("printFileLocal", "");
-        File a = new File(getFilesDir(), "printfile.bin");
-        if (a.exists() && (fn.equalsIgnoreCase(local) || SliceInfo.safeName(local).equalsIgnoreCase(fn))) return a;
-        File b = new File(getFilesDir(), "lastprint.gcode");
-        if (b.exists() && fn.equalsIgnoreCase(prefs.getString("lastPrintName", ""))) return b;
-        File c = new File(new File(getFilesDir(), "sliced"), fn);
-        return c.exists() ? c : null;
-    }
-
-    private boolean toolReady(JSONObject d) {
-        File f = d == null ? null : printedFile(d.optString("printFileName", ""));
-        return f != null && toolTlKey.equals(d.optString("printFileName", "") + ":" + f.getPath() + ":" + f.length());
-    }
-
     /** Смены сопла для слота: по копии печатаемого файла и привязке «пластик файла → слот». null — неизвестно. */
     private ToolTimeline.Info toolInfo(JSONObject d, int slotId) {
         if (d == null || !busy(d) || d.optDouble("printDuration", 0) <= 0) return null;
-        String fn = d.optString("printFileName", "");
-        File f = printedFile(fn);
-        if (f == null) return null;
-        String key = fn + ":" + f.getPath() + ":" + f.length();
-        if (!key.equals(toolTlKey)) {
-            if (!toolTlBusy) { toolTlBusy = true; work.execute(() -> { try { toolTl = ToolTimeline.build(f); toolTlKey = key; } catch (Throwable ignored) { } finally { toolTlBusy = false; } }); }
-            return null;
-        }
-        int tool = slotId - 1;                                              // простой G-code: пластик N — слот N
-        try {
-            JSONArray m = new JSONArray(prefs.getString("printMaps", "[]"));
-            if (m.length() > 0) { tool = -1; for (int i = 0; i < m.length(); i++) if (m.getJSONObject(i).optInt("slotId") == slotId) tool = m.getJSONObject(i).optInt("toolId"); }
-        } catch (Exception ignored) { }
-        if (tool < 0 || tool > 3 || toolTl == null) return null;
-        ToolTimeline.Info[] all = toolTl.at(d.optDouble("printProgress", 0), d.optDouble("printDuration", 0));
+        ToolTimeline t = SmartPrint.timeline(this, prefs, d.optString("printFileName", ""));
+        if (t == null) return null;
+        int tool = -1;
+        for (int k = 0; k < 4; k++) if (SmartPrint.slotOf(prefs, k) == slotId) tool = k;
+        if (tool < 0) return null;
+        ToolTimeline.Info[] all = t.at(d.optDouble("printProgress", 0), d.optDouble("printDuration", 0));
         return all[tool].used ? all[tool] : null;
     }
+
+    private boolean toolReady(JSONObject d) { return d != null && SmartPrint.timeline(this, prefs, d.optString("printFileName", "")) != null; }
 
     /** Кольцо прогресса, значок состояния, температуры в одну строку. */
     private void renderHero(JSONObject d) {
