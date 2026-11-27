@@ -12,10 +12,10 @@ import { growTree } from './sctree.js';
    каналами вдоль лучей (ажур: слово светом внутри тени). */
 const STYLE = {
   // Space Colonization: ствол → ветки к буквам → лепестки. Разный характер — разные параметры роста.
-  tree:    { fam: 'sc', petals: 120, petalsLush: 20, petalLen: 10, stalk: 20, up: 0.32, jitter: 0.12, split: 0.4, wobble: 0.6 },
-  bonsai:  { fam: 'sc', petals: 120, petalsLush: 15, petalLen: 7, stalk: 12, up: 0.12, jitter: 0.2, split: 0.28, wobble: 1.6, density: 0.8 },
-  branch:  { fam: 'sc', petals: 125, petalsLush: 15, petalLen: 12, stalk: 16, up: 0.05, jitter: 0.1, split: 0.15, wobble: 1.0, density: 0.9 },
-  bush:    { fam: 'sc', petals: 130, petalsLush: 10, petalLen: 8, stalk: 18, up: 0.22, jitter: 0.25, split: 0.12, wobble: 0.4, density: 1.2 },
+  tree:    { fam: 'sc', petals: 100, petalsLush: 40, petalLen: 13, stalk: 20, up: 0.32, jitter: 0.12, split: 0.4, wobble: 0.6 },
+  bonsai:  { fam: 'sc', petals: 100, petalsLush: 30, petalLen: 10, stalk: 12, up: 0.12, jitter: 0.2, split: 0.28, wobble: 1.6, density: 0.8 },
+  branch:  { fam: 'sc', petals: 100, petalsLush: 30, petalLen: 14, stalk: 16, up: 0.05, jitter: 0.1, split: 0.15, wobble: 1.0, density: 0.9 },
+  bush:    { fam: 'sc', petals: 110, petalsLush: 30, petalLen: 11, stalk: 18, up: 0.22, jitter: 0.25, split: 0.12, wobble: 0.4, density: 1.2 },
   coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
   roots:   { fam: 'tubes', lean: 'wave', trunk: 0, fanK: 1.2, leaves: 0 },
   bird:    { fam: 'tubes', lean: 'fan', trunk: 0.2, fanK: 0.8, crownFrom: 0.45, leaves: 160, leafLen: 11, leafUp: 0.3, crownDepth: 0.6, bird: true },

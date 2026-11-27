@@ -260,7 +260,7 @@ export function growTree(ctx) {
     }
   }
   // толщина по да Винчи: от концов к стволу (α = 2,1), но не толще «запаса» буквы в проекции
-  const rTip = Math.max(0.75, 0.9 * cell * s0 * 0.45), rStem = 0.6, rMin = 0.6;
+  const rTip = Math.max(0.95, 0.9 * cell * s0 * 0.5), rStem = 0.6, rMin = 0.6;   // концы веток заметные, без «щетины»
   const radii = () => {
     const N = X.length, nChild = new Int32Array(N); for (let i = 0; i < N; i++) if (par[i] >= 0) nChild[par[i]]++;
     const rA = new Float64Array(N);
@@ -292,7 +292,7 @@ export function growTree(ctx) {
     const order = []; for (let i = 0; i < R * C; i++) if (mask[i] && !cov[i]) order.push(i);
     for (let k = order.length - 1; k > 0; k--) { const j = (rnd() * (k + 1)) | 0; [order[k], order[j]] = [order[j], order[k]]; }
     for (const i of order) {
-      if (cov[i] || added > 3000) continue;
+      if (cov[i] || added > 1600) continue;
       const r = (i / C) | 0, c = i % C, best = nm[i];
       if (best < 0 || comp[best] !== lab[i]) continue;
       const [rb, cb] = proj(P3(best)); if ((rb - r) ** 2 + (cb - c) ** 2 > 1100) continue;
@@ -339,12 +339,13 @@ export function growTree(ctx) {
   for (let i = firstSC; i < N; i++) if (!nChild[i]) tips.push(i);
   if (!tips.length) for (let i = 0; i < N; i++) if (!nChild[i]) tips.push(i);
   const yMin = Math.min(...tips.map(i => Y[i])), yMax = Math.max(...tips.map(i => Y[i])) + 1e-6;
-  const tw = new Map(tips.map(i => [i, rnd() + 0.6 * (Y[i] - yMin) / (yMax - yMin)]));   // по всей кроне, чуть чаще сверху
+  const eAt = (i) => { const ci = cellOf(P3(i)); return ci >= 0 && mask[ci] ? Math.min(1, e[ci] / 4) : 0; };
+  const tw = new Map(tips.map(i => [i, rnd() + 0.6 * (Y[i] - yMin) / (yMax - yMin) + 0.8 * eAt(i)]));   // по всей кроне, чаще в толстых местах букв   // по всей кроне, чуть чаще сверху
   tips.sort((i, j) => tw.get(j) - tw.get(i));
   const nPet = Math.round(st.petals + st.petalsLush * lush), th = 1.0;
   const L = [Lx, Ly, D];
   let tries = 0, placed = 0, attempt = 0;
-  for (let k = 0; placed < nPet && tips.length && attempt < nPet * 12; k++, attempt++) {
+  for (let k = 0; placed < nPet && tips.length && attempt < nPet * 30; k++, attempt++) {
     const t = tips[k % tips.length], T0 = P3(t);
     const rh = norm([T0[0] - L[0], T0[1] - L[1], T0[2] - L[2]]);
     // ножка вдоль луча (тень — точка): глубина 0,2–0,9 от длины ножки
@@ -357,13 +358,15 @@ export function growTree(ctx) {
     const t1 = norm(cross(n, w)), t2 = norm(cross(n, t1)), beta = rnd() * Math.PI * 2;
     let a = [Math.cos(beta) * t1[0] + Math.sin(beta) * t2[0], Math.cos(beta) * t1[1] + Math.sin(beta) * t2[1], Math.cos(beta) * t1[2] + Math.sin(beta) * t2[2]];
     if (a[1] < -0.2) a = a.map(v => -v);                           // лепестки чаще смотрят вверх
-    const b = norm(cross(n, a)), len = st.petalLen * (0.85 + 0.6 * rnd()), wid = len * (0.42 + 0.1 * rnd());
+    const b = norm(cross(n, a)), len = st.petalLen * (0.85 + 0.6 * rnd()) * Math.max(0.5, 1 - attempt / (nPet * 30) * 0.7), wid = len * (0.42 + 0.1 * rnd());
     const Cc = [B[0] + a[0] * len * 0.5, B[1] + a[1] * len * 0.5, B[2] + a[2] * len * 0.5];
-    const outside = [[B, 0, 0], [Cc, 1, 0], [Cc, 0.5, 1], [Cc, 0.5, -1]].reduce((n0, [Q, ka, kb]) => {
-      const X0 = [Q[0] + a[0] * len * 0.5 * ka + b[0] * wid * 0.5 * kb, Q[1] + a[1] * len * 0.5 * ka + b[1] * wid * 0.5 * kb, Q[2] + a[2] * len * 0.5 * ka + b[2] * wid * 0.5 * kb];
-      const ci = cellOf(X0); return n0 + (ci < 0 || !mask[ci] ? 1 : 0);
-    }, 0);
-    if (outside > 0) { if (tries < 5) { tries++; k--; } else tries = 0; continue; }   // тень лепестка вылезает за букву — другой поворот или другой кончик
+    // тень лепестка целиком внутри буквы (с запасом в клетку): проверяем 9 точек контура
+    let outside = 0;
+    for (const [ta, tb] of [[0, 0], [0.25, 0.6], [0.25, -0.6], [0.5, 1], [0.5, -1], [0.75, 0.6], [0.75, -0.6], [1, 0], [0.5, 0]]) {
+      const X0 = [B[0] + a[0] * len * ta + b[0] * wid * 0.5 * tb, B[1] + a[1] * len * ta + b[1] * wid * 0.5 * tb, B[2] + a[2] * len * ta + b[2] * wid * 0.5 * tb];
+      const ci = cellOf(X0); if (ci < 0 || !mask[ci] || e[ci] < 1.2) { outside++; break; }
+    }
+    if (outside > 0) { if (tries < 8) { tries++; k--; } else tries = 0; continue; }   // тень лепестка вылезает за букву — другой поворот или другой кончик
     tries = 0; placed++;
     const s1 = stalks.length / 3; rod(stalks, T0, B, 0.6, 5); for (let j = s1; j < stalks.length / 3; j++) stalkBirth.push(1);
     const p1 = petals.length / 3;
@@ -376,31 +379,68 @@ export function growTree(ctx) {
   for (const r of roots) { rx0 = Math.min(rx0, X[r]); rx1 = Math.max(rx1, X[r]); rz0 = Math.min(rz0, Z[r]); rz1 = Math.max(rz1, Z[r]); }
   for (let i = 0; i < N; i++) { bx0 = Math.min(bx0, X[i]); bx1 = Math.max(bx1, X[i]); bz0 = Math.min(bz0, Z[i]); bz1 = Math.max(bz1, Z[i]); }
   const ped = { cx: xc, cz: zc, rx: Rb + 6, rz: Rb + 6 };                // круглая подставка, ось дерева — её центр
-  ped.hMin = topY(ped.cz + ped.rz); ped.hMax = topY(ped.cz - ped.rz);
-  const pedTris = []; pedestal(pedTris, ped, topY);
-  // корни по верху подставки: наполовину утоплены, выступают на ~0,4 r — тень остаётся у нижней линии
+  const PED_H = 8, plane = (z) => Ly + (1 - z / D) * (Wb - Ly);
+  const tallTrunk = plane(zc) - PED_H > 22;                          // слово поднято — под кроной есть место для ствола
+  const pedTop = tallTrunk ? () => PED_H : topY;
+  ped.hMin = pedTop(ped.cz + ped.rz); ped.hMax = pedTop(ped.cz - ped.rz);
+  const pedTris = []; pedestal(pedTris, ped, pedTop);
   const insidePed = (x, z) => ((x - ped.cx) / (ped.rx - 4)) ** 2 + ((z - ped.cz) / (ped.rz - 4)) ** 2 <= 1;
-  const rootTube = (x0, z0, x1, z1, r0, r1, bend) => {
-    const seg = 10; let px = x0, pz = z0, pr = r0;
-    const nx = -(z1 - z0), nz = x1 - x0, nl = Math.hypot(nx, nz) || 1;
-    for (let j = 1; j <= seg; j++) {
-      const t = j / seg, b = Math.sin(Math.PI * t) * bend;
-      const x = x0 + (x1 - x0) * t + nx / nl * b, z = z0 + (z1 - z0) * t + nz / nl * b, r = r0 + (r1 - r0) * t;
-      if (!insidePed(x, z)) break;
-      const f = wood.length / 3;
-      frustum(wood, [px, topY(pz) - 0.55 * pr, pz], [x, topY(z) - 0.55 * r, z], pr, r, 6);
-      for (let q = f; q < wood.length / 3; q++) woodBirth.push(0);
-      px = x; pz = z; pr = r;
+  const tube = (pts, r0, r1, b) => {           // гладкая трубка по точкам, радиус плавно r0 → r1
+    for (let j = 1; j < pts.length; j++) {
+      const t0 = (j - 1) / (pts.length - 1), t1 = j / (pts.length - 1), f = wood.length / 3;
+      frustum(wood, pts[j - 1], pts[j], r0 + (r1 - r0) * t0, r0 + (r1 - r0) * t1, 10);
+      if (j < pts.length - 1) ball(wood, pts[j], r0 + (r1 - r0) * t1);
+      for (let q = f; q < wood.length / 3; q++) woodBirth.push(b);
     }
   };
-  const rs = [...roots].sort((a, b) => X[a] - X[b]);
-  const rRoot = Math.min(3.2, 1.6 + 1.2 * lush);
-  for (let j = 0; j + 1 < rs.length; j++) rootTube(X[rs[j]], Z[rs[j]], X[rs[j + 1]], Z[rs[j + 1]], rRoot, rRoot * 0.9, (rnd() - 0.5) * 18);
-  for (const r of rs) {                       // корни-лапы вокруг каждого ствола
-    const nRoots = 3 + Math.round(2 * lush);
-    for (let q = 0; q < nRoots; q++) {
-      const a = (q / nRoots) * Math.PI * 2 + rnd() * 0.8, L = 14 + 16 * rnd();
-      rootTube(X[r], Z[r], X[r] + Math.cos(a) * L, Z[r] + Math.sin(a) * L, rRoot * 0.9, 0.9, (rnd() - 0.5) * 8);
+  if (tallTrunk) {
+    // ВЫСОКИЙ СТВОЛ. Всё ниже плоскости «лампа — низ слова» отбрасывает тень ПОД слово, поэтому здесь можно
+    // ставить настоящий толстый ствол: от плоской подставки вверх до развилки, а от неё «руки» к стволам букв.
+    const rr = roots.map(r => rad[r]);
+    const rMain = Math.max(5, 1.15 * Math.pow(rr.reduce((a, v) => a + Math.pow(Math.max(v, 2.2), ALPHA), 0), 1 / ALPHA));   // да Винчи
+    const yTop = plane(zc) - Math.max(rMain, 6);
+    const lean = (rnd() - 0.5) * Math.min(Rb * 0.4, 25), ph = rnd() * 6.28;
+    const trunk = [];
+    for (let j = 0; j <= 10; j++) {              // изгиб как у бонсая, в пределах подставки
+      const t = j / 10, sway = Math.sin(ph + t * 3.2) * lean * Math.sin(Math.PI * t);
+      trunk.push([xc + sway * Math.cos(ph), PED_H - 2 + (yTop - PED_H + 2) * t, zc + sway * Math.sin(ph) * 0.6]);
+    }
+    tube(trunk, rMain * 1.25, rMain, 0);
+    const crotch = trunk[trunk.length - 1];
+    for (let q = 0; q < roots.length; q++) {     // руки к основаниям букв — чуть ниже плоскости света
+      const r = roots[q], end = [X[r], plane(Z[r]) - Math.max(rr[q], 2.2) * 0.6, Z[r]];
+      const mid = [(crotch[0] + end[0]) / 2, Math.min(plane((crotch[2] + end[2]) / 2) - Math.max(rr[q], 2.2) - 1, (crotch[1] + end[1]) / 2 + 6), (crotch[2] + end[2]) / 2];
+      tube([crotch, mid, end], Math.max(rMain * 0.75, rr[q]), Math.max(rr[q], 2.2), 0.05);
+    }
+    for (let q = 0; q < 5; q++) {                // корни-лапы у основания ствола по подставке
+      const a = (q / 5) * Math.PI * 2 + rnd() * 0.7, L = rMain * 2.2 + 10 * rnd();
+      const x1 = xc + Math.cos(a) * L, z1 = zc + Math.sin(a) * L;
+      if (insidePed(x1, z1)) tube([[xc, PED_H + rMain * 0.5, zc], [x1, PED_H + 0.6, z1]], rMain * 0.55, 1.2, 0);
+    }
+  } else {
+    // корни по верху подставки: наполовину утоплены, выступают на ~0,4 r — тень остаётся у нижней линии
+    const rootTube = (x0, z0, x1, z1, r0, r1, bend) => {
+      const seg = 10; let px = x0, pz = z0, pr = r0;
+      const nx = -(z1 - z0), nz = x1 - x0, nl = Math.hypot(nx, nz) || 1;
+      for (let j = 1; j <= seg; j++) {
+        const t = j / seg, b = Math.sin(Math.PI * t) * bend;
+        const x = x0 + (x1 - x0) * t + nx / nl * b, z = z0 + (z1 - z0) * t + nz / nl * b, r = r0 + (r1 - r0) * t;
+        if (!insidePed(x, z)) break;
+        const f = wood.length / 3;
+        frustum(wood, [px, topY(pz) - 0.55 * pr, pz], [x, topY(z) - 0.55 * r, z], pr, r, 6);
+        for (let q = f; q < wood.length / 3; q++) woodBirth.push(0);
+        px = x; pz = z; pr = r;
+      }
+    };
+    const rs = [...roots].sort((a, b) => X[a] - X[b]);
+    const rRoot = Math.min(3.2, 1.6 + 1.2 * lush);
+    for (let j = 0; j + 1 < rs.length; j++) rootTube(X[rs[j]], Z[rs[j]], X[rs[j + 1]], Z[rs[j + 1]], rRoot, rRoot * 0.9, (rnd() - 0.5) * 18);
+    for (const r of rs) {
+      const nRoots = 3 + Math.round(2 * lush);
+      for (let q = 0; q < nRoots; q++) {
+        const a = (q / nRoots) * Math.PI * 2 + rnd() * 0.8, L = 14 + 16 * rnd();
+        rootTube(X[r], Z[r], X[r] + Math.cos(a) * L, Z[r] + Math.sin(a) * L, rRoot * 0.9, 0.9, (rnd() - 0.5) * 8);
+      }
     }
   }
   return {

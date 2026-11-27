@@ -14,7 +14,7 @@ export const FONTS = [
 const fontWeight = (id) => (FONTS.find(f => f.id === id) || FONTS[0]).weight;
 export const isArabic = (t) => /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/.test(t);
 
-export const LAMPS = { point: 3, soft: 8 };   // диаметр светящейся части, мм
+export const LAMPS = { point: 3, soft: 8, spot: 2 };   // диаметр светящейся части, мм; spot — направленный (узкий конус)
 export const LAMP_HEIGHT = 15;                // центр лампы над столом, мм (лампа лежит на столе)
 const TARGET_CELLS = 30000;                   // размер сетки — компромисс скорость/точность
 const CARVE = new Set(['vase', 'lamp', 'sphere', 'lantern']);
@@ -28,7 +28,8 @@ export function geometry(P, aspect) {
   const objMax = P.sizeCm * 10;
   const wordH = objMax / s0 / Math.max(1, aspect);
   const wordW = wordH * aspect;
-  const Wb = LAMP_HEIGHT + D * Math.tan(P.beta * Math.PI / 180);
+  // «ствол»: модель поднимается на trunkCm — слово на стене выше, а под кроной (ниже плоскости света) растёт ствол
+  const Wb = LAMP_HEIGHT + D * Math.tan((P.beta || 0) * Math.PI / 180) + (P.trunkCm || 0) * 10 / s0;
   const wordX = P.wordX || 0;                                          // центр слова на стене (двигается вместе с моделью)
   const lampX = wordX + D * Math.tan(P.alpha * Math.PI / 180);
   const penumbra = lampDiam * (1 - s0) / s0;

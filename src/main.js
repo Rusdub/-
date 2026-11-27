@@ -13,11 +13,11 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
+  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -157,9 +157,15 @@ function studio(el) {
     <div class="pcbadge" id="pc"><b>—</b><span>тень совпадает</span></div>
     <div class="busy" id="busy"><i></i><span id="busyL">растёт…</span></div>
     <div class="ghud" id="hud"></div>
+    <div class="lamps" id="lampTypes">
+      <button data-l="point">${I('pos')}<span>Точечный</span></button>
+      <button data-l="soft">${I('sun')}<span>Мягкий</span></button>
+      <button data-l="spot">${I('lamp')}<span>Направленный</span></button>
+    </div>
     <div class="gtip" id="tip">
       <div><b>Палец на модели</b> — двигать по столу</div>
-      <div><b>Два пальца</b> — повернуть · щипок — размер</div>
+      <div><b>Два пальца</b> — повернуть · щипок — размер · вверх — ствол выше</div>
+      <div><b>Палец на слове</b> (на стене) — двигать слово</div>
       <div><b>Палец на лампе</b> — двигать · удержать и вести — яркость</div>
       <div><b>Двойное касание модели</b> — вернуть на место</div>
       <small>коснитесь, чтобы начать</small>
@@ -187,7 +193,10 @@ function studio(el) {
     $$('#styles .chip', el).forEach(c => c.classList.toggle('on', c.dataset.s === P.style));
     $('#fontChip', el).innerHTML = `Шрифт: <b style="font-family:'${P.font}'">${FONT_SHORT[P.font] || P.font}</b>`;
     $('#imgChip', el).classList.toggle('on', P.mode === 'image');
+    $$('#lampTypes button', el).forEach(b => b.classList.toggle('on', b.dataset.l === P.lamp));
   };
+  $$('#lampTypes button', el).forEach(b => b.onclick = () => { set({ lamp: b.dataset.l }); stage.setLampType(P.lamp); sync(); hud(b.textContent.trim()); schedule(0); });
+  stage.setLampType(P.lamp);
   // ── пересчёт модели (дебаунс + очередь: считается последнее состояние)
   const schedule = (ms = 220) => { clearTimeout(tmr); tmr = setTimeout(run, ms); };
   const run = async () => {
@@ -256,7 +265,8 @@ function studio(el) {
   const pts = new Map();
   let mode = null, st = null, lpTimer = 0, lastTap = 0;
   const angOf = (a, b) => Math.atan2(b.y - a.y, b.x - a.x), distOf = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
-  const end2 = () => {                // конец жеста двумя пальцами: размер → пересчёт; поворот остаётся «физическим»
+  const end2 = () => {                // конец жеста двумя пальцами: размер/ствол → пересчёт; поворот остаётся «физическим»
+    if (st && st.kind === 'lift') { stage.setStretch(1); if (pose.trunk !== undefined && pose.trunk !== P.trunkCm) { set({ trunkCm: pose.trunk }); schedule(0); } pose.trunk = undefined; return; }
     if (pose.scale !== 1) {
       const sz = Math.max(10, Math.min(30, Math.round(P.sizeCm * pose.scale)));
       pose.scale = 1; stage.setPose(pose.ang, pose.dx, pose.dz, 1);
@@ -268,7 +278,7 @@ function studio(el) {
     if (pts.size === 2) {
       clearTimeout(lpTimer); stage.controls.enabled = false;
       const [a, b] = [...pts.values()];
-      mode = 'two'; st = { ang: angOf(a, b), dist: distOf(a, b), pAng: pose.ang };
+      mode = 'two'; st = { ang: angOf(a, b), dist: distOf(a, b), pAng: pose.ang, cy: (a.y + b.y) / 2, trunk: P.trunkCm || 0, kind: null };
       return;
     }
     if (pts.size > 2 || !last) return;
@@ -277,6 +287,7 @@ function studio(el) {
     stage.controls.enabled = false; mode = hit;
     st = { x: e.clientX, y: e.clientY, tp: stage.tablePoint(e.clientX, e.clientY), dx: pose.dx, dz: pose.dz, lamp: { ...stage.lampPos }, bright: P.bright || 1, moved: false };
     try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+    if (hit === 'wall') st.wp = stage.wallPoint(e.clientX, e.clientY);
     if (hit === 'lamp') lpTimer = setTimeout(() => { if (st && !st.moved && mode === 'lamp') { mode = 'bright'; hud('Яркость: ведите вверх-вниз'); navigator.vibrate?.(12); } }, 450);
   }, { capture: true });
   stageEl.addEventListener('pointermove', (e) => {
@@ -284,6 +295,14 @@ function studio(el) {
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (mode === 'two' && pts.size >= 2) {
       const [a, b] = [...pts.values()];
+      const dCy = (a.y + b.y) / 2 - st.cy, dDist = distOf(a, b) - st.dist, dAng = Math.abs(angOf(a, b) - st.ang);
+      if (!st.kind && Math.max(Math.abs(dCy), Math.abs(dDist), dAng * 80) > 18) st.kind = Math.abs(dCy) > 2 * Math.abs(dDist) && dAng < 0.25 ? 'lift' : 'turn';
+      if (st.kind === 'lift') {          // два пальца вверх — ствол растёт, модель поднимается
+        const tr = Math.max(0, Math.min(20, Math.round((st.trunk - dCy / 14) * 2) / 2));
+        pose.trunk = tr; stage.setStretch(1 + (tr - (P.trunkCm || 0)) * 10 / 200);
+        hud(`Ствол ${tr} см`); return;
+      }
+      if (!st.kind) return;
       let ang = st.pAng - (angOf(a, b) - st.ang);
       const deg = Math.round(((ang * 180 / Math.PI) + 540) % 360 - 180);
       ang = Math.abs(deg) <= 3 ? 0 : deg * Math.PI / 180;
@@ -292,13 +311,19 @@ function studio(el) {
       hud(`Поворот ${Math.round(pose.ang * 180 / Math.PI)}° · размер ${Math.round(P.sizeCm * pose.scale)} см`);
       reqShadow(); return;
     }
-    if (!st || (mode !== 'model' && mode !== 'lamp' && mode !== 'bright')) return;
+    if (!st || (mode !== 'model' && mode !== 'lamp' && mode !== 'bright' && mode !== 'wall')) return;
     if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 6) { st.moved = true; if (mode === 'lamp') clearTimeout(lpTimer); }
     if (!st.moved) return;
     if (mode === 'bright') {
       const b = Math.max(0.3, Math.min(1.8, st.bright + (st.y - e.clientY) / 220));
       P.bright = b; stage.setBright(b); if (curImg) stage.setShadow(curImg, curDark, last.d.blurPx, last.g.wordX);
       hud(`Яркость ${Math.round(b * 100)} %`); return;
+    }
+    if (mode === 'wall') {              // слово по стене: вбок и вверх-вниз (вверх — модель выше на стволе)
+      const wp = stage.wallPoint(e.clientX, e.clientY); if (!wp || !st.wp) return;
+      st.wdx = wp.x - st.wp.x; st.wdy = Math.max(-((P.trunkCm || 0) * 10 / last.g.s0), wp.y - st.wp.y);
+      stage.moveShadow(st.wdx, st.wdy);
+      hud(`Слово: ${st.wdx > 0 ? '→' : '←'} ${Math.abs(Math.round(st.wdx / 10))} см · ${st.wdy >= 0 ? '↑' : '↓'} ${Math.abs(Math.round(st.wdy / 10))} см`); return;
     }
     const tp = stage.tablePoint(e.clientX, e.clientY); if (!tp || !st.tp) return;
     if (mode === 'model') {
@@ -341,6 +366,12 @@ function studio(el) {
       const wx = P.wordX || 0, z = lampOverride.D;
       set({ Dcm: Math.max(50, Math.min(200, Math.round(z / 10))), alpha: Math.max(-60, Math.min(60, Math.round(Math.atan((lampOverride.Lx - wx) / z) * 180 / Math.PI))) });
       schedule(0);
+    } else if (mode === 'wall' && st && st.moved && st.wdx !== undefined) {
+      const g = last.g, wordX = Math.round((P.wordX || 0) + st.wdx);
+      const trunkCm = Math.max(0, Math.min(20, Math.round(((P.trunkCm || 0) + st.wdy * g.s0 / 10) * 2) / 2));
+      // лампа стоит на месте — свет поворачивается к слову
+      const alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((g.lampX - wordX) / g.D) * 180 / Math.PI)));
+      set({ wordX, trunkCm, alpha }); schedule(0);
     } else if (mode === 'bright') set({ bright: P.bright });
     if (!pts.size) { mode = null; st = null; stage.controls.enabled = true; }
   };
