@@ -5,17 +5,17 @@
 import { mulberry, vnoise, edt, thin, label, dilate } from './grid.js';
 import { rasterShadow, compareWithMask, compareCarve, layeredDark } from './raster.js';
 import { leaf, rod, fin, pedestal, soupVolume } from './parts.js';
-import { growTree } from './sctree.js';
+import { growSculpture } from './sculpt.js';
 
 /* Семейства: tubes — ветки-трубки вдоль скелета букв, разведённые по глубине (природные формы);
    slab — сплошной объём вдоль лучей (камень, волна, складки); carve — цельный предмет со сквозными
    каналами вдоль лучей (ажур: слово светом внутри тени). */
 const STYLE = {
   // Space Colonization: ствол → ветки к буквам → лепестки. Разный характер — разные параметры роста.
-  tree:    { fam: 'sc', petals: 100, petalsLush: 40, petalLen: 13, stalk: 20, up: 0.32, jitter: 0.12, split: 0.4, wobble: 0.6 },
-  bonsai:  { fam: 'sc', petals: 100, petalsLush: 30, petalLen: 10, stalk: 12, up: 0.12, jitter: 0.2, split: 0.28, wobble: 1.6, density: 0.8 },
-  branch:  { fam: 'sc', petals: 100, petalsLush: 30, petalLen: 14, stalk: 16, up: 0.05, jitter: 0.1, split: 0.15, wobble: 1.0, density: 0.9 },
-  bush:    { fam: 'sc', petals: 110, petalsLush: 30, petalLen: 11, stalk: 18, up: 0.22, jitter: 0.25, split: 0.12, wobble: 0.4, density: 1.2 },
+  tree:    { fam: 'sc', form: 'tree', limbs: 4, crotch: 0.5, lean: 0.4, petals: 95, petalsLush: 25, petalLen: 10, stalk: 14, up: 0.4, jitter: 0.15 },
+  bonsai:  { fam: 'sc', form: 'tree', limbs: 3, crotch: 0.35, lean: 1.0, petals: 85, petalsLush: 25, petalLen: 9, stalk: 10, up: 0.25, jitter: 0.25 },
+  branch:  { fam: 'sc', form: 'tree', limbs: 3, crotch: 0.7, lean: 0.7, petals: 85, petalsLush: 25, petalLen: 11, stalk: 12, up: 0.15, jitter: 0.12 },
+  bush:    { fam: 'sc', form: 'bush', petals: 100, petalsLush: 20, petalLen: 9, stalk: 14, up: 0.4, jitter: 0.2 },
   coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
   roots:   { fam: 'tubes', lean: 'wave', trunk: 0, fanK: 1.2, leaves: 0 },
   bird:    { fam: 'tubes', lean: 'fan', trunk: 0.2, fanK: 0.8, crownFrom: 0.45, leaves: 160, leafLen: 11, leafUp: 0.3, crownDepth: 0.6, bird: true },
@@ -735,7 +735,7 @@ function generateCarve(job, word, S, progress, t0) {
 function generateSC(job, ctx, progress, t0) {
   const { p, R, C, cell, mask, baseRow } = ctx;
   progress(0.1, 'Ствол и ветки');
-  const tr = growTree(ctx);
+  const tr = growSculpture(ctx);
   progress(0.75, 'Проверка тени');
   const cx0 = (C - 1) / 2, sub = 2, mC = Math.round(C * 0.35) + 4, mR = Math.round(R * 0.25) + 4;
   const view = { u0: (-0.5 - mC - cx0) * cell + (p.wordX || 0), v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
@@ -752,13 +752,13 @@ function generateSC(job, ctx, progress, t0) {
   const maskOut = new Uint8Array(mask);
   const st = tr.stats;
   const msg = {
-    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true, dark,
+    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris,
     birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: st.vol / 1000, area: st.area / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.petals, nEdge: st.petals, nMarks: 0, trunks: st.trunks, parts: 1, removed: 0, nodes: st.nodes, attractors: st.attractors, reached: st.reached, iter: st.iter, stray: 0,
+      nLeaves: st.petals, nEdge: st.edgeOn, nMarks: 0, trunks: st.trunks, limbs: st.limbs, form: st.form, nodesSC: st.nodesSC, lsysIter: st.lsysIter, edgeOn: st.edgeOn, depthSd: st.depthSd, rTrunk: st.rTrunk, rTip: st.rTip, woodVol: st.volWood / 1000, parts: 1, removed: 0, nodes: st.nodes, attractors: st.attractors, reached: st.reached, iter: st.iter, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };

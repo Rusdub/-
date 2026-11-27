@@ -57,6 +57,7 @@ export class Stage3D {
     const patch = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.uGrow = this.grow; sh.vertexShader = 'attribute float birth;\nvarying float vBirth;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBirth = birth;'); sh.fragmentShader = 'uniform float uGrow;\nvarying float vBirth;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vBirth > uGrow) discard;'); }; return m; };
     this.mats = {
       body: patch(new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.45, metalness: 0.25 })),
+      trunk: patch(new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.7, metalness: 0.1 })),   // ствол и главные ветви (свободная зона)
       leaf: patch(new THREE.MeshStandardMaterial({ color: 0xc9925a, roughness: 0.35, metalness: 0.55, side: THREE.DoubleSide })),
       ped: patch(new THREE.MeshStandardMaterial({ color: 0x2b211a, roughness: 0.6 })),
       clay: patch(new THREE.MeshStandardMaterial({ color: 0xd9c7a8, roughness: 0.6, side: THREE.DoubleSide })),
@@ -80,7 +81,10 @@ export class Stage3D {
       g.setAttribute('birth', new THREE.BufferAttribute(birth && birth.length === pos.length / 3 ? birth : new Float32Array(pos.length / 3), 1));
       g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.model = true; this.inner.add(m);
     };
-    add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body, bt.body); add(d.twigs, null, this.mats.body, bt.twigs); add(d.leaves, null, this.mats.leaf, bt.leaves); add(d.ped, null, this.mats.ped, null);
+    const nT = !d.idx && d.trunkTris ? d.trunkTris * 9 : 0;   // первые trunkTris треугольников — ствол
+    if (nT) { add(d.pos.subarray(0, nT), null, this.mats.trunk, bt.body && bt.body.subarray(0, nT / 3)); add(d.pos.subarray(nT), null, this.mats.body, bt.body && bt.body.subarray(nT / 3)); }
+    else add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body, bt.body);
+    add(d.twigs, null, this.mats.body, bt.twigs); add(d.leaves, null, this.mats.leaf, bt.leaves); add(d.ped, null, this.mats.ped, null);
     const pi = d.pedInfo;
     this.center = { x: pi.cx, z: pi.cz };
     this.pivot.position.set(pi.cx, 0, pi.cz); this.inner.position.set(-pi.cx, 0, -pi.cz); this.inner.scale.setScalar(1);

@@ -13,7 +13,7 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -571,6 +571,7 @@ function exportScreen(el, opts) {
         <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>
         <div>${I('bed')}<div><small>Стол</small><b>${bed} × ${bed}<br>мм</b></div></div>
       </div>
+      ${d.sc ? `<p class="hint">${d.metrics.form === 'bush' ? `Куст: ${d.metrics.trunks} стеблей (L-система)` : `Дерево: ствол ⌀${(d.metrics.rTrunk * 2 * si.k).toFixed(1)} мм + ${d.metrics.limbs} ветви`} · ${d.metrics.nodes} узлов · ${d.metrics.nLeaves} лепестков · совпадение тени ${Math.round(d.metrics.iou * 100)} %</p>` : ''}
       <div class="label">Стол принтера${si.k < 1 ? `<b>масштаб ${Math.round(si.k * 100)}%</b>` : '<b>1:1</b>'}</div>
       <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
       <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>

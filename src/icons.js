@@ -8,6 +8,7 @@ export const STYLES = [
   { id: 'tree', g: 'nature', name: 'Дерево', img: './img/obj_tree.jpg' },
   { id: 'branch', g: 'nature', name: 'Ветка с листьями', img: './img/obj_branch.jpg' },
   { id: 'bonsai', g: 'nature', name: 'Бонсай', img: './img/obj_bonsai.jpg' },
+  { id: 'bush', g: 'nature', name: 'Куст', img: './img/obj_bush.jpg' },
   { id: 'bird', g: 'nature', name: 'Птица на ветке', img: './img/obj_bird.jpg' },
   { id: 'coral', g: 'nature', name: 'Коралл', img: './img/obj_coral.jpg' },
   { id: 'roots', g: 'nature', name: 'Корни, лианы', img: './img/obj_roots.jpg' },

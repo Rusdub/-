@@ -3,7 +3,7 @@
 
 // Контур листа в локальных координатах: x ∈ [-0.5, 0.5] (длина), y — ширина, z ∈ [-0.5, 0.5] (толщина)
 const LEAF_N = 7;
-const LEAF_OUTLINE = (() => {
+export const LEAF_OUTLINE = (() => {
   const pts = [];
   for (let i = 0; i <= LEAF_N; i++) { const t = i / LEAF_N, x = t - 0.5, w = 0.5 * Math.pow(Math.sin(Math.PI * t), 0.85) * (1 - 0.25 * t); pts.push([x, w]); }
   for (let i = LEAF_N - 1; i >= 1; i--) { const t = i / LEAF_N, x = t - 0.5, w = 0.5 * Math.pow(Math.sin(Math.PI * t), 0.85) * (1 - 0.25 * t); pts.push([x, -w]); }

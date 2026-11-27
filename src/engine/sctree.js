@@ -480,3 +480,5 @@ const OCT = (() => {
   return out;
 })();
 function ball(out, c, r) { for (const [a, b, d] of OCT) tri(out, [c[0] + a[0] * r, c[1] + a[1] * r, c[2] + a[2] * r], [c[0] + b[0] * r, c[1] + b[1] * r, c[2] + b[2] * r], [c[0] + d[0] * r, c[1] + d[1] * r, c[2] + d[2] * r]); }
+
+export { Heap, dijkstra, pathTo, frustum, ball, norm, cross, perp };
