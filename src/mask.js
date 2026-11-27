@@ -29,9 +29,10 @@ export function geometry(P, aspect) {
   const wordH = objMax / s0 / Math.max(1, aspect);
   const wordW = wordH * aspect;
   const Wb = LAMP_HEIGHT + D * Math.tan(P.beta * Math.PI / 180);
-  const lampX = D * Math.tan(P.alpha * Math.PI / 180);
+  const wordX = P.wordX || 0;                                          // центр слова на стене (двигается вместе с моделью)
+  const lampX = wordX + D * Math.tan(P.alpha * Math.PI / 180);
   const penumbra = lampDiam * (1 - s0) / s0;
-  return { D, s0, lampDiam, wordH, wordW, Wb, lampX, lampY: LAMP_HEIGHT, penumbra, objToWall: D * (1 - s0) };
+  return { D, s0, lampDiam, wordH, wordW, Wb, lampX, wordX, lampY: LAMP_HEIGHT, penumbra, objToWall: D * (1 - s0) };
 }
 
 /** Рисует источник (текст или картинку) в большой канвас и возвращает обрезанный ч/б прямоугольник. */

@@ -46,11 +46,13 @@ const pathTo = (prev, t) => { const p = []; for (let q = t; q >= 0; q = prev[q])
 export function growTree(ctx) {
   const { p, R, C, cell, mask, lab, ncomp, isMain, baseRow, maxRow, minRow, rnd } = ctx;
   const Lx = p.lampX, Ly = p.lampY, D = p.D, Wb = p.Wb, s0 = p.s0, lush = p.lush;
-  const cx0 = (C - 1) / 2;
-  const U = (c) => (c - cx0) * cell, V = (r) => (baseRow - r) * cell;
+  const cx0 = (C - 1) / 2, ux = p.wordX || 0;
+  // параметры стиля: дерево / бонсай / ветка / куст — один алгоритм, разный характер роста
+  const st = { petals: 120, petalsLush: 20, petalLen: 9, stalk: 20, up: 0.32, jitter: 0.12, split: 0.4, wobble: 0.6, density: 1, ...(ctx.S || {}) };
+  const U = (c) => (c - cx0) * cell + ux, V = (r) => (baseRow - r) * cell;
   const W3 = (r, c, s) => [Lx + s * (U(c) - Lx), Ly + s * (Wb + V(r) - Ly), D * (1 - s)];
   const sOf = (P) => 1 - P[2] / D;
-  const proj = (P) => { const t = D / (D - P[2]); const wx = Lx + t * (P[0] - Lx), wy = Ly + t * (P[1] - Ly); return [baseRow - (wy - Wb) / cell, wx / cell + cx0]; };
+  const proj = (P) => { const t = D / (D - P[2]); const wx = Lx + t * (P[0] - Lx), wy = Ly + t * (P[1] - Ly); return [baseRow - (wy - Wb) / cell, (wx - ux) / cell + cx0]; };
   const cellOf = (P) => { const [rf, cf] = proj(P); const r = Math.round(rf), c = Math.round(cf); return r < 0 || c < 0 || r >= R || c >= C ? -1 : r * C + c; };
   const e = edt(mask.map(v => v ? 0 : 1), R, C);                 // расстояние до фона (в клетках)
   // косой свет: тень шара на стене вытянута в 1/cos(угла падения) раз → допустимый радиус меньше
@@ -114,7 +116,7 @@ export function growTree(ctx) {
   const cArea = new Int32Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) cArea[lab[i]]++;
   const compCx = new Float64Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) compCx[lab[i]] += i % C;
   for (let k = 1; k <= ncomp; k++) compCx[k] /= Math.max(1, cArea[k]);
-  const splitRow = Math.round(maxRow - 0.4 * hRows), bandRows = Math.max(2, Math.round(0.06 * hRows));
+  const splitRow = Math.round(maxRow - st.split * hRows), bandRows = Math.max(2, Math.round(0.06 * hRows));
   const roots = [], hasTrunk = new Uint8Array(ncomp + 1);
   const compLow = new Int32Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) compLow[lab[i]] = Math.max(compLow[lab[i]], (i / C) | 0);
   for (let k = 1; k <= ncomp; k++) {
@@ -130,7 +132,7 @@ export function growTree(ctx) {
     if (bk < 0) continue;
     const djk = dijkstra(mask, e, R, C, bk);
     let split = bk, bestS = 1e30;
-    const sRow = Math.round(compLow[k] - 0.4 * (compLow[k] - minRow));
+    const sRow = Math.round(compLow[k] - st.split * (compLow[k] - minRow));
     for (let i = 0; i < R * C; i++) {
       if (lab[i] !== k) continue; const r = (i / C) | 0; if (r > sRow + 2 || r < sRow - 6) continue;
       const sc = djk.dist[i] + Math.abs(i % C - compCx[k]) * 0.6 - e[i] * 3; if (sc < bestS) { bestS = sc; split = i; }
@@ -142,7 +144,7 @@ export function growTree(ctx) {
     const rootN = addNode(W3(maxRow, cb, hasLeg ? sLeg : sB), -1, 0, 0);
     let top = rootN;
     if (hasLeg) { const leg = []; for (let r = maxRow; r >= rb; r--) leg.push(r * C + cb); top = walk(leg, rootN, sLeg, sLeg, 0, 0, 0); }
-    if (split !== bk) walk(pathTo(djk.prev, split), top, sB, sB + (rnd() - 0.5) * spread * 0.4, 0, 0, 0.6);
+    if (split !== bk) walk(pathTo(djk.prev, split), top, sB, sB + (rnd() - 0.5) * spread * 0.4, 0, 0, st.wobble);
     roots.push(rootN); hasTrunk[k] = 1;
   }
   if (!roots.length) throw new Error('Пустая маска');
@@ -186,7 +188,7 @@ export function growTree(ctx) {
   }
   // 4. аттракторы на лучах пикселей маски
   const ax = [], ay = [], az = [], acomp = [];
-  const keep = Math.min(1, Math.max((700 + 500 * lush) / Math.max(1, nInk), 0.16 + 0.1 * lush));   // плотность аттракторов
+  const keep = Math.min(1, st.density * Math.max((700 + 500 * lush) / Math.max(1, nInk), 0.16 + 0.1 * lush));   // плотность аттракторов
   for (let i = 0; i < R * C; i++) {
     if (!mask[i] || rnd() > keep) continue;
     const rr = (i / C) | 0, cc = i % C;
@@ -227,7 +229,7 @@ export function growTree(ctx) {
     for (const [i, v] of acc) {
       const l = Math.hypot(v[0], v[1], v[2]); if (l < 1e-6) continue;
       // лёгкая тяга вверх и шум — живее
-      const nx = v[0] / l + (rnd() - 0.5) * 0.12, ny = v[1] / l + 0.32 + (rnd() - 0.5) * 0.12, nz = v[2] / l + (rnd() - 0.5) * 0.12, nl = Math.hypot(nx, ny, nz);   // рост вверх
+      const nx = v[0] / l + (rnd() - 0.5) * st.jitter, ny = v[1] / l + st.up + (rnd() - 0.5) * st.jitter, nz = v[2] / l + (rnd() - 0.5) * st.jitter, nl = Math.hypot(nx, ny, nz);   // рост вверх
       const P = [X[i] + step * nx / nl, Y[i] + step * ny / nl, Z[i] + step * nz / nl];
       const ci = cellOf(P); if (ci < 0 || !mask[ci] || lab[ci] !== comp[i]) continue;   // рост только внутри своей буквы
       if (!inCyl(P)) continue;                                        // крона — строго над подставкой
@@ -339,14 +341,14 @@ export function growTree(ctx) {
   const yMin = Math.min(...tips.map(i => Y[i])), yMax = Math.max(...tips.map(i => Y[i])) + 1e-6;
   const tw = new Map(tips.map(i => [i, rnd() + 0.6 * (Y[i] - yMin) / (yMax - yMin)]));   // по всей кроне, чуть чаще сверху
   tips.sort((i, j) => tw.get(j) - tw.get(i));
-  const nPet = Math.round(120 + 40 * lush), th = 1.0;
+  const nPet = Math.round(st.petals + st.petalsLush * lush), th = 1.0;
   const L = [Lx, Ly, D];
   let tries = 0, placed = 0, attempt = 0;
   for (let k = 0; placed < nPet && tips.length && attempt < nPet * 12; k++, attempt++) {
     const t = tips[k % tips.length], T0 = P3(t);
     const rh = norm([T0[0] - L[0], T0[1] - L[1], T0[2] - L[2]]);
     // ножка вдоль луча (тень — точка): глубина 0,2–0,9 от длины ножки
-    const depth = 0.2 + 0.7 * rnd(); let sl = (rnd() < 0.5 ? -1 : 1) * depth * 14;
+    const depth = 0.2 + 0.7 * rnd(); let sl = (rnd() < 0.5 ? -1 : 1) * depth * st.stalk;            // глубина 0,2–0,9 длины ножки
     let B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl];
     if (!inCyl(B)) { sl = -sl; B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl]; if (!inCyl(B)) { sl = 0; B = T0; } }
     // нормаль лепестка под 70–85° к лучу → пластина почти ребром
@@ -355,7 +357,7 @@ export function growTree(ctx) {
     const t1 = norm(cross(n, w)), t2 = norm(cross(n, t1)), beta = rnd() * Math.PI * 2;
     let a = [Math.cos(beta) * t1[0] + Math.sin(beta) * t2[0], Math.cos(beta) * t1[1] + Math.sin(beta) * t2[1], Math.cos(beta) * t1[2] + Math.sin(beta) * t2[2]];
     if (a[1] < -0.2) a = a.map(v => -v);                           // лепестки чаще смотрят вверх
-    const b = norm(cross(n, a)), len = 7 + 5 * rnd(), wid = len * (0.42 + 0.1 * rnd());
+    const b = norm(cross(n, a)), len = st.petalLen * (0.85 + 0.6 * rnd()), wid = len * (0.42 + 0.1 * rnd());
     const Cc = [B[0] + a[0] * len * 0.5, B[1] + a[1] * len * 0.5, B[2] + a[2] * len * 0.5];
     const outside = [[B, 0, 0], [Cc, 1, 0], [Cc, 0.5, 1], [Cc, 0.5, -1]].reduce((n0, [Q, ka, kb]) => {
       const X0 = [Q[0] + a[0] * len * 0.5 * ka + b[0] * wid * 0.5 * kb, Q[1] + a[1] * len * 0.5 * ka + b[1] * wid * 0.5 * kb, Q[2] + a[2] * len * 0.5 * ka + b[2] * wid * 0.5 * kb];

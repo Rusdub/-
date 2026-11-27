@@ -14,7 +14,7 @@ function check(name, pos, idx) {
 }
 const R = 120, C = 200, ink = new Uint8Array(R * C);
 for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { if (c > 40 && c < 52 && r > 20 && r < 110) ink[r * C + c] = 1; if (r > 100 && r < 110 && c > 30 && c < 170) ink[r * C + c] = 1; if (Math.hypot(r - 60, c - 120) < 30 && Math.hypot(r - 60, c - 120) > 20) ink[r * C + c] = 1; if (Math.hypot(r - 15, c - 120) < 6) ink[r * C + c] = 1; }
-const d = generate({ params: { style: 'bush', lush: 0.8, seed: 3, s0: 0.42, D: 900, lampX: 200, lampY: 30, Wb: 100, lampDiam: 8, wordX: 0, dilMM: 2 }, R, C, cell: 3, ink }).msg;
+const d = generate({ params: { style: 'coral', lush: 0.8, seed: 3, s0: 0.42, D: 900, lampX: 200, lampY: 30, Wb: 100, lampDiam: 8, wordX: 0, dilMM: 2 }, R, C, cell: 3, ink }).msg;
 let bad = check('тело', d.pos, d.idx);
 // мелкие детали — суп из отдельных призм; проверяем по-детально (вершины совпадают только внутри детали)
 bad += check('подст.', d.ped, null);

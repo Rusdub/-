@@ -269,3 +269,10 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 .sheet .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .grid2 .chip { justify-content: flex-start; }
+/* жесты */
+.stage { touch-action: none; }
+.ghud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); background: color-mix(in srgb, var(--bg) 78%, transparent); border: 1px solid var(--copper); color: var(--ink); border-radius: 14px; padding: 7px 14px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+.ghud.on { opacity: 1; }
+.gtip { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 24px; background: color-mix(in srgb, var(--bg) 82%, transparent); font-size: 15px; text-align: center; color: var(--quiet); }
+.gtip b { color: var(--copper); font-weight: 600; }
+.gtip small { margin-top: 10px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }

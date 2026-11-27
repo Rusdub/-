@@ -11,10 +11,11 @@ import { growTree } from './sctree.js';
    slab — сплошной объём вдоль лучей (камень, волна, складки); carve — цельный предмет со сквозными
    каналами вдоль лучей (ажур: слово светом внутри тени). */
 const STYLE = {
-  tree:    { fam: 'sc' },   // Space Colonization: ствол → ветки к буквам → лепестки
-  bush:    { fam: 'tubes', lean: 'fan', trunk: 0.3, fanK: 1.0, crownFrom: 0.45, leaves: 420, leafLen: 10, leafUp: 0.55, crownDepth: 1.0 },
-  bonsai:  { fam: 'tubes', lean: 'scurve', trunk: 0.2, fanK: 0.8, crownFrom: 0.5, leaves: 300, leafLen: 6, leafUp: 0.15, crownDepth: 0.6 },
-  branch:  { fam: 'tubes', lean: 'reach', trunk: 0, fanK: 1.0, crownFrom: 0.15, leaves: 480, leafLen: 12, leafUp: 0.25, crownDepth: 0.8 },
+  // Space Colonization: ствол → ветки к буквам → лепестки. Разный характер — разные параметры роста.
+  tree:    { fam: 'sc', petals: 120, petalsLush: 20, petalLen: 10, stalk: 20, up: 0.32, jitter: 0.12, split: 0.4, wobble: 0.6 },
+  bonsai:  { fam: 'sc', petals: 120, petalsLush: 15, petalLen: 7, stalk: 12, up: 0.12, jitter: 0.2, split: 0.28, wobble: 1.6, density: 0.8 },
+  branch:  { fam: 'sc', petals: 125, petalsLush: 15, petalLen: 12, stalk: 16, up: 0.05, jitter: 0.1, split: 0.15, wobble: 1.0, density: 0.9 },
+  bush:    { fam: 'sc', petals: 130, petalsLush: 10, petalLen: 8, stalk: 18, up: 0.22, jitter: 0.25, split: 0.12, wobble: 0.4, density: 1.2 },
   coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
   roots:   { fam: 'tubes', lean: 'wave', trunk: 0, fanK: 1.2, leaves: 0 },
   bird:    { fam: 'tubes', lean: 'fan', trunk: 0.2, fanK: 0.8, crownFrom: 0.45, leaves: 160, leafLen: 11, leafUp: 0.3, crownDepth: 0.6, bird: true },
@@ -154,7 +155,7 @@ export function generate(job, progress = () => {}) {
     for (let i = 0; i < R * C; i++) if (lab[i] && !isMain[lab[i]]) { mask[i] = 0; lab[i] = 0; }
   }
   const baseRow = maxRow;
-  if (S.fam === 'sc') return generateSC(job, { p, R, C, cell, mask, lab, ncomp, isMain, baseRow, maxRow, minRow, rnd }, progress, t0);
+  if (S.fam === 'sc') return generateSC(job, { p, S, R, C, cell, mask, lab, ncomp, isMain, baseRow, maxRow, minRow, rnd }, progress, t0);
   progress(0.08, 'Карта расстояний');
   const e = edt(mask.map(v => v ? 0 : 1), R, C);
   progress(0.14, 'Скелет');
@@ -536,13 +537,13 @@ function generateCarve(job, word, S, progress, t0) {
   if (maxR < 0) throw new Error('Пустая маска');
   const cx00 = (C0 - 1) / 2, base0 = maxR;
   const wordW = (maxC - minC + 1) * cell, wordH = (maxR - minR + 1) * cell;
-  const uc = ((minC + maxC) / 2 - cx00) * cell;
+  const uc = ((minC + maxC) / 2 - cx00) * cell + (p.wordX || 0);
   const marginW = 0.1 * Math.max(wordW, wordH) + 4 * cell;
   // ось предмета — на луче к центру надписи, на доле пути s0
   const xc = Lx + s0 * (uc - Lx), zc = D * (1 - s0);
   // нужная полуширина (мир) по высоте мира y: надпись + поле, увеличенная для передней стенки
   const half = new Float32Array(R0);
-  for (let r = 0; r < R0; r++) { let m = -1; for (let c = 0; c < C0; c++) if (word[r * C0 + c]) m = Math.max(m, Math.abs((c - cx00) * cell - uc)); half[r] = m; }
+  for (let r = 0; r < R0; r++) { let m = -1; for (let c = 0; c < C0; c++) if (word[r * C0 + c]) m = Math.max(m, Math.abs((c - cx00) * cell + (p.wordX || 0) - uc)); half[r] = m; }
   const mRows = Math.ceil(marginW / cell);
   const reqWall = (hw) => {    // полуширина на стене для высоты hw (с полем)
     const r = Math.round(base0 - (hw - Wb) / cell); let m = -1;
@@ -597,7 +598,7 @@ function generateCarve(job, word, S, progress, t0) {
   let uMin = 1e9, uMax = -1e9, hMin = 1e9, hMax = -1e9;
   for (const yy of [0, Htop + 2]) for (let a = 0; a < 16; a++) {
     const x = xc + (Rb + T) * Math.cos(a * Math.PI / 8), z = zc + (Rb + T) * Math.sin(a * Math.PI / 8), t = D / (D - z);
-    const wx = Lx + t * (x - Lx), wy = Ly + t * (yy - Ly);
+    const wx = Lx + t * (x - Lx) - (p.wordX || 0), wy = Ly + t * (yy - Ly);
     uMin = Math.min(uMin, wx); uMax = Math.max(uMax, wx); hMin = Math.min(hMin, wy); hMax = Math.max(hMax, wy);
   }
   const cLo = Math.floor(uMin / cell + cx00) - 2, cHi = Math.ceil(uMax / cell + cx00) + 2;
@@ -607,7 +608,7 @@ function generateCarve(job, word, S, progress, t0) {
   const cx0 = cx00 + offC, baseRow = base0 + offR;
   const carve = new Uint8Array(R * C);
   for (let r = 0; r < R0; r++) for (let c = 0; c < C0; c++) if (word[r * C0 + c]) carve[(r + offR) * C + c + offC] = 1;
-  const U = (c) => (c - cx0) * cell, HW = (r) => Wb + (baseRow - r) * cell;
+  const U = (c) => (c - cx0) * cell + (p.wordX || 0), HW = (r) => Wb + (baseRow - r) * cell;
   const smin = Math.max(0.03, 1 - (zc + Rb + T + 2) / D), smax = Math.min(0.97, 1 - (zc - Rb - T - 2) / D);
   const dmean = Math.hypot(uc - Lx, Wb + wordH / 2 - Ly, D);
   const target = Math.max(0.7, cell * s0 * 0.8) / dmean;
@@ -737,7 +738,7 @@ function generateSC(job, ctx, progress, t0) {
   const tr = growTree(ctx);
   progress(0.75, 'Проверка тени');
   const cx0 = (C - 1) / 2, sub = 2, mC = Math.round(C * 0.35) + 4, mR = Math.round(R * 0.25) + 4;
-  const view = { u0: (-0.5 - mC - cx0) * cell, v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
+  const view = { u0: (-0.5 - mC - cx0) * cell + (p.wordX || 0), v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
   const lampG = { Lx: p.lampX, Ly: p.lampY, D: p.D, Wb: p.Wb };
   const blurPx = (p.lampDiam * (1 - p.s0) / p.s0) / view.px;
   const parts = [{ pos: tr.wood, idx: null }, { pos: tr.stalks, idx: null }, { pos: tr.petals, idx: null }, { pos: tr.ped, idx: null }];

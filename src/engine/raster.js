@@ -22,7 +22,7 @@ export function rasterShadow(parts, L, view, rot, out) {
     const X = new Float32Array(nV), Y = new Float32Array(nV), ok = new Uint8Array(nV);
     for (let v = 0, j = 0; v < nV; v++, j += 3) {
       let x = P[j], y = P[j + 1], z = P[j + 2];
-      if (rot) { const dx = x - rcx, dz = z - rcz; x = rcx + dx * ca - dz * sa; z = rcz + dx * sa + dz * ca; }
+      if (rot) { const dx = x - rcx, dz = z - rcz; x = rcx + dx * ca - dz * sa + (rot.dx || 0); z = rcz + dx * sa + dz * ca + (rot.dz || 0); }   // поворот вокруг оси подставки + сдвиг по столу
       const den = D - z;
       if (den < 1) { ok[v] = 0; continue; }
       const t = D / den, wx = Lx + t * (x - Lx), wy = Ly + t * (y - Ly);
