@@ -1,0 +1,153 @@
+package app.c5print;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Смены сопел по файлу печати: где в файле и на какой минуте каждое сопло берётся в работу. По месту печати
+ * (доля пройденного файла) — сколько раз сопло уже включалось, сколько ещё осталось и через сколько минут
+ * следующее включение. Время — по меткам файла (Cura ;TIME_ELAPSED, Orca/Bambu M73 R), подогнано под реальный ход печати.
+ * .gcode и .gcode.3mf. Без Android.
+ */
+public final class ToolTimeline {
+    public long[] off = new long[0];
+    public byte[] tool = new byte[0];
+    public float[] time = new float[0];          // секунды по файлу
+    public long size;
+    public double total;
+    long[] sOff; float[] sTime;                  // опорные точки «байт → секунда»
+
+    public static final class Info { public int done, left; public double nextMin = -1; public boolean active, used; }
+
+    public static ToolTimeline build(File f) throws IOException {
+        if (isZip(f)) {
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) {
+                for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
+                    java.util.zip.ZipEntry ze = e.nextElement();
+                    if (ze.getName().toLowerCase(Locale.ROOT).endsWith(".gcode")) try (InputStream in = z.getInputStream(ze)) { return read(in); }
+                }
+            }
+            throw new IOException("в файле нет G-code");
+        }
+        try (InputStream in = new FileInputStream(f)) { return read(in); }
+    }
+
+    static boolean isZip(File f) throws IOException {
+        byte[] h = new byte[2];
+        try (InputStream in = new FileInputStream(f)) { if (in.read(h) < 2) return false; }
+        return h[0] == 'P' && h[1] == 'K';
+    }
+
+    static ToolTimeline read(InputStream raw) throws IOException {
+        ToolTimeline t = new ToolTimeline();
+        MeshIO.IntList tl = new MeshIO.IntList();
+        List<Long> offs = new ArrayList<>(), sO = new ArrayList<>();
+        MeshIO.FloatList sT = new MeshIO.FloatList();
+        double totalCura = 0, m73Total = -1;
+        int cur = -1;
+        long pos = 0, lineStart = 0;
+        try (InputStream in = new BufferedInputStream(raw, 1 << 16)) {
+            StringBuilder lb = new StringBuilder(96);
+            int ch;
+            while (true) {
+                ch = in.read();
+                if (ch != '\n' && ch >= 0) { if (lb.length() < 200) lb.append((char) ch); pos++; continue; }
+                if (ch >= 0) pos++;
+                String l = lb.toString().trim();
+                lb.setLength(0);
+                long here = lineStart;
+                lineStart = pos;
+                if (l.length() >= 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1)) && (l.length() == 2 || !Character.isDigit(l.charAt(2)))) {
+                    int k = l.charAt(1) - '0';
+                    if (k != cur) { tl.add(k); offs.add(here); cur = k; }
+                } else if (l.startsWith(";TIME:")) {
+                    try { totalCura = Double.parseDouble(l.substring(6).trim()); } catch (NumberFormatException ignored) { }
+                } else if (l.startsWith(";TIME_ELAPSED:")) {
+                    try { sO.add(here); sT.add(Float.parseFloat(l.substring(14).trim())); } catch (NumberFormatException ignored) { }
+                } else if (l.startsWith("M73 ") && l.contains(" R")) {                       // Orca/Bambu: осталось минут
+                    try {
+                        double r = num(l, 'R');
+                        if (r >= 0) { if (m73Total < 0) m73Total = r * 60; sO.add(here); sT.add((float) (m73Total - r * 60)); }
+                    } catch (Exception ignored) { }
+                }
+                if (ch < 0) break;
+            }
+        }
+        t.size = pos;
+        t.total = totalCura > 0 ? totalCura : Math.max(m73Total, 0);
+        if (sO.isEmpty() && t.total > 0) { sO.add(0L); sT.add(0); sO.add(pos); sT.add((float) t.total); }
+        t.sOff = new long[sO.size()];
+        for (int i = 0; i < t.sOff.length; i++) t.sOff[i] = sO.get(i);
+        t.sTime = sT.toArray();
+        t.off = new long[offs.size()];
+        for (int i = 0; i < t.off.length; i++) t.off[i] = offs.get(i);
+        int[] tt = tl.toArray();
+        t.tool = new byte[tt.length];
+        t.time = new float[tt.length];
+        for (int i = 0; i < tt.length; i++) { t.tool[i] = (byte) tt[i]; t.time[i] = (float) t.timeAt(t.off[i]); }
+        return t;
+    }
+
+    static double num(String l, char k) {
+        String c = l.contains(";") ? l.substring(0, l.indexOf(';')) : l;
+        for (String q : c.split(" ")) if (q.length() > 1 && q.charAt(0) == k) try { return Double.parseDouble(q.substring(1)); } catch (NumberFormatException ignored) { }
+        return -1;
+    }
+
+    /** Секунда по файлу для байта (между опорными точками — по доле байтов). */
+    public double timeAt(long o) {
+        if (sOff == null || sOff.length == 0) return total > 0 && size > 0 ? total * o / size : 0;
+        int i = java.util.Arrays.binarySearch(sOff, o);
+        if (i >= 0) return sTime[i];
+        i = -i - 1;
+        if (i == 0) return sTime[0] * (sOff[0] > 0 ? (double) o / sOff[0] : 0);
+        if (i >= sOff.length) return sTime[sOff.length - 1];
+        double f = (double) (o - sOff[i - 1]) / Math.max(1, sOff[i] - sOff[i - 1]);
+        return sTime[i - 1] + (sTime[i] - sTime[i - 1]) * f;
+    }
+
+    /**
+     * Для каждого сопла (0–3): progress — доля пройденного файла (как сообщает принтер), elapsed — сколько печать
+     * уже идёт, секунд (для подгонки времени под реальную скорость).
+     */
+    public Info[] at(double progress, double elapsed) {
+        long cur = (long) (Math.max(0, Math.min(1, progress)) * size);
+        double tc = timeAt(cur);
+        double k = tc > 120 && elapsed > 60 ? Math.max(0.3, Math.min(4, elapsed / tc)) : 1;
+        Info[] r = new Info[4];
+        for (int i = 0; i < 4; i++) r[i] = new Info();
+        int last = -1;
+        for (int e = 0; e < off.length; e++) {
+            int tl = tool[e] & 0xFF;
+            if (tl > 3) continue;
+            Info in = r[tl];
+            in.used = true;
+            if (off[e] <= cur) { in.done++; last = tl; }
+            else {
+                in.left++;
+                if (in.nextMin < 0) in.nextMin = Math.max(0, (time[e] - tc) * k / 60);
+            }
+        }
+        if (last >= 0) r[last].active = true;
+        return r;
+    }
+
+    /** Коротко для плашки: «12 мин», «1 ч 05». */
+    public static String shortText(double min) {
+        int m = (int) Math.round(min);
+        return m < 60 ? Math.max(1, m) + " мин" : String.format(Locale.ROOT, "%d ч %02d", m / 60, m % 60);
+    }
+
+    /** «через 12 мин», «через 1 ч 05 мин». */
+    public static String inText(double min) {
+        if (min < 1) return "меньше минуты";
+        int m = (int) Math.round(min);
+        return m < 60 ? m + " мин" : String.format(Locale.ROOT, "%d ч %02d мин", m / 60, m % 60);
+    }
+}

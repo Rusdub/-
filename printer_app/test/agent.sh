@@ -20,3 +20,4 @@ java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.MeshyTest 18888
 java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.MultiTest ${MOSQUE_STL:-/tmp/claude-0/-home-user--/ad066143-3e20-5ec4-8667-cc54b6dff996/scratchpad/mosque_test.stl}
 MOSQUE_OBJ=test/data/mosque_sample.obj java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.CutTest test/relief_test.3mf $ENGINE
 java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.TempFixTest
+java -Dstdout.encoding=UTF-8 -cp $CP app.c5print.ToolTimelineTest ${TOOLS_GCODE:-/tmp/claude-0/-home-user--/ad066143-3e20-5ec4-8667-cc54b6dff996/scratchpad/c3/seven.3mf.gcode}

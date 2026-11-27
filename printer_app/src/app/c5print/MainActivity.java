@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.8 · слежение всегда, проверка что мешает", T.btn2, v -> toast("«Печать C5» 6.8"));
+        Button bAbout = gtile("ℹ", "Версия", "6.9 · смены цветов: сколько было, сколько осталось, когда", T.btn2, v -> toast("«Печать C5» 6.9"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1374,10 +1374,76 @@ public class MainActivity extends Activity {
             TextView k = text("слот " + sl.id, 11.5f, DIM, false);
             k.setGravity(Gravity.CENTER);
             c.addView(k);
+            ToolTimeline.Info ti = toolInfo(d, sl.id);
+            if (ti != null) {                                              // смены этого цвета: когда снова в работу и сколько осталось
+                String pill;
+                int bg, fg;
+                if (ti.active) { pill = "▶ сейчас"; bg = 0xFF1E8E3E; fg = 0xFFFFFFFF; }
+                else if (ti.left == 0) { pill = "✓ всё"; bg = T.seg; fg = DIM; }
+                else { pill = ti.nextMin < 1 ? "⏱ вот-вот" : "⏱ " + ToolTimeline.shortText(ti.nextMin); bg = ti.nextMin < 3 ? 0xFFE8A33D : T.seg; fg = ti.nextMin < 3 ? 0xFF1A1A1A : FG; }
+                TextView pv = text(pill, 11.5f, fg, true);
+                pv.setGravity(Gravity.CENTER);
+                pv.setPadding(px(8), px(3), px(8), px(3));
+                pv.setBackground(shape(bg, 10));
+                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+                pl.setMargins(0, px(6), 0, px(2));
+                pl.gravity = Gravity.CENTER_HORIZONTAL;
+                c.addView(pv, pl);
+                TextView cnt = text("вкл. " + ti.done + " · ещё " + ti.left, 11, DIM, false);
+                cnt.setGravity(Gravity.CENTER);
+                c.addView(cnt);
+            } else if (busy(d) && sl.has && toolReady(d)) {
+                TextView nu = text("не нужен", 11, DIM, false);
+                nu.setGravity(Gravity.CENTER);
+                nu.setPadding(0, px(6), 0, 0);
+                c.addView(nu);
+            }
             slotsRow.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         }
         renderHero(d);
         renderHeat(d);
+    }
+
+    private static volatile ToolTimeline toolTl;
+    private static volatile String toolTlKey = "";
+    private volatile boolean toolTlBusy;
+
+    /** Копия печатаемого файла на телефоне: отправленная приложением или нарезанная в нём. */
+    private File printedFile(String fn) {
+        if (fn.isEmpty()) return null;
+        String local = prefs.getString("printFileLocal", "");
+        File a = new File(getFilesDir(), "printfile.bin");
+        if (a.exists() && (fn.equalsIgnoreCase(local) || SliceInfo.safeName(local).equalsIgnoreCase(fn))) return a;
+        File b = new File(getFilesDir(), "lastprint.gcode");
+        if (b.exists() && fn.equalsIgnoreCase(prefs.getString("lastPrintName", ""))) return b;
+        File c = new File(new File(getFilesDir(), "sliced"), fn);
+        return c.exists() ? c : null;
+    }
+
+    private boolean toolReady(JSONObject d) {
+        File f = d == null ? null : printedFile(d.optString("printFileName", ""));
+        return f != null && toolTlKey.equals(d.optString("printFileName", "") + ":" + f.getPath() + ":" + f.length());
+    }
+
+    /** Смены сопла для слота: по копии печатаемого файла и привязке «пластик файла → слот». null — неизвестно. */
+    private ToolTimeline.Info toolInfo(JSONObject d, int slotId) {
+        if (d == null || !busy(d) || d.optDouble("printDuration", 0) <= 0) return null;
+        String fn = d.optString("printFileName", "");
+        File f = printedFile(fn);
+        if (f == null) return null;
+        String key = fn + ":" + f.getPath() + ":" + f.length();
+        if (!key.equals(toolTlKey)) {
+            if (!toolTlBusy) { toolTlBusy = true; work.execute(() -> { try { toolTl = ToolTimeline.build(f); toolTlKey = key; } catch (Throwable ignored) { } finally { toolTlBusy = false; } }); }
+            return null;
+        }
+        int tool = slotId - 1;                                              // простой G-code: пластик N — слот N
+        try {
+            JSONArray m = new JSONArray(prefs.getString("printMaps", "[]"));
+            if (m.length() > 0) { tool = -1; for (int i = 0; i < m.length(); i++) if (m.getJSONObject(i).optInt("slotId") == slotId) tool = m.getJSONObject(i).optInt("toolId"); }
+        } catch (Exception ignored) { }
+        if (tool < 0 || tool > 3 || toolTl == null) return null;
+        ToolTimeline.Info[] all = toolTl.at(d.optDouble("printProgress", 0), d.optDouble("printDuration", 0));
+        return all[tool].used ? all[tool] : null;
     }
 
     /** Кольцо прогресса, значок состояния, температуры в одну строку. */
@@ -2363,6 +2429,10 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) { }
                     String dip = prefs.getString("deskIp", "");                      // и ноутбуку-мосту — для супер-паузы и агента
                     if (!dip.isEmpty()) { File lpf = lp; net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), lpf, name); } catch (Throwable ignored) { } }); }
+                }
+                if (f != null) {                                                    // копия файла и привязки — для «сколько смен и когда»
+                    try { java.nio.file.Files.copy(f.toPath(), new File(getFilesDir(), "printfile.bin").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        prefs.edit().putString("printFileLocal", name).putString("printMaps", maps == null ? "[]" : maps.toString()).apply(); } catch (Exception ignored) { }
                 }
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
                         (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),
