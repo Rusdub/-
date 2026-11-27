@@ -164,6 +164,7 @@ public class WatchService extends Service {
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
 
                 if (act) { wasPrinting = true; idleSince = now; }
+                TempHold.enforce(prefs, d, act, client());                       // ручные температуры — до конца печати
                 String cu = d.optString("cameraStreamUrl", "");
                 camUrl = cu.isEmpty() ? "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream" : cu;
                 String err = d.optString("errorCode", "");
@@ -313,7 +314,7 @@ public class WatchService extends Service {
                 String text = act && sane && extruding ? "Слой " + d.optInt("printLayer", 0) + " из " + d.optInt("targetPrintLayer", 0)
                         + (p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : file;
                 nm.notify(ID_WATCH, watchNote(title, text, act && sane ? (int) Math.round(p * 1000) : 0, paused, extruding || paused));
-                if (act) sleep = 4000;
+                if (act) sleep = TempHold.any(prefs) ? 1500 : 4000;                   // держим ваши температуры — проверяем чаще
             } catch (Throwable e) {
                 long gone = System.currentTimeMillis() - lastOk;
                 nm.notify(ID_WATCH, watchNote("Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад", 0, false, false));

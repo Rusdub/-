@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.6 · температуры под заправленный пластик", T.btn2, v -> toast("«Печать C5» 6.6"));
+        Button bAbout = gtile("ℹ", "Версия", "6.7 · ваши температуры держатся до конца печати", T.btn2, v -> toast("«Печать C5» 6.7"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -702,7 +702,8 @@ public class MainActivity extends Activity {
             int tgt = i < 4 ? (ntt == null ? 0 : (int) Math.round(ntt.optDouble(i))) : i == 4 ? (int) Math.round(d.optDouble("platTargetTemp")) : (int) Math.round(d.optDouble("chamberTargetTemp"));
             tempCur[i].setText(Math.round(cur) + "°");
             tempCur[i].setTextColor(tgt > 0 && Math.abs(cur - tgt) > 3 ? 0xFFFFB067 : FG);
-            tempTgt[i].setText(tgt > 0 ? "→ " + tgt + "°" : "выкл");
+            int hold = TempHold.get(prefs, i);
+            tempTgt[i].setText((tgt > 0 ? "→ " + tgt + "°" : "выкл") + (hold > 0 ? "  🔒" + hold + "°" : ""));
             tempTgt[i].setTextColor(tgt > 0 ? T.accentSoft : DIM);
         }
     }
@@ -825,7 +826,10 @@ public class MainActivity extends Activity {
                     int bed = -200, ch = -200;
                     if (i < 4) n[i] = v; else if (i == 4) bed = v; else ch = v;
                     final int fb = bed, fc = ch;
-                    send(c -> c.temperature(n, fb, fc), names[i] + ": " + (v == 0 ? "выключено" : "цель " + v + "°"));
+                    boolean printing = busy(last);
+                    if (printing) TempHold.set(prefs, last.optString("printFileName", ""), i, v);   // держать до конца печати
+                    send(c -> c.temperature(n, fb, fc), names[i] + ": " + (v == 0 ? "выключено" : "цель " + v + "°")
+                            + (printing && v > 0 ? " — держу до конца печати, и после смены сопла тоже" : ""));
                 })
                 .setNegativeButton("Отмена", null).show();
     }
@@ -1262,6 +1266,10 @@ public class MainActivity extends Activity {
         String ec = d.optString("errorCode", "");
         tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
+        if (has && d != null && TempHold.any(prefs)) {                          // ваши температуры — держать до конца печати
+            final JSONObject fd = d; final boolean act = printing; final FfClient fc = client();
+            net.execute(() -> TempHold.enforce(prefs, fd, act, fc));
+        }
         Object[] qn = queueNext();
         if (qn != null) {
             tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
