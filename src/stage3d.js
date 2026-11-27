@@ -39,17 +39,23 @@ export class Stage3D {
     this.wallTex.colorSpace = THREE.SRGBColorSpace;
     this.wallMat = new THREE.MeshBasicMaterial({ map: this.wallTex, transparent: true, depthWrite: false });   // тень — тёмный слой поверх освещённой стены
     this.wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.wallMat); this.wall.position.z = 0.5; this.scene.add(this.wall);
-    // лампа-фонарь
+    // лампа на ОСНОВАНИИ: диск на полу + стойка (растёт по высоте) + фонарь-головка в точке света
     this.lamp = new THREE.Group();
     const metal = new THREE.MeshStandardMaterial({ color: 0x5a4632, metalness: 0.7, roughness: 0.35 });
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(16, 19, 6, 24), metal); base.position.y = 3;
-    const cage = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 34, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a2c1f, metalness: 0.6, roughness: 0.4, wireframe: true }));
-    cage.position.y = 23;
+    this.lampBase = new THREE.Mesh(new THREE.CylinderGeometry(30, 36, 10, 32), metal); this.lampBase.position.y = 5;
+    this.lampBase.userData.part = 'base';
+    this.pole = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 1, 12), metal); this.pole.userData.part = 'base';
+    this.head = new THREE.Group();
+    const cage = new THREE.Mesh(new THREE.CylinderGeometry(13, 13, 30, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a2c1f, metalness: 0.6, roughness: 0.4, wireframe: true }));
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 4, 16), metal); cap.position.y = -17;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(16, 14, 8), metal); roof.position.y = 22;
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(7, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd38a }));
     this.halo = new THREE.Mesh(new THREE.SphereGeometry(30, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffb25a, transparent: true, opacity: 0.3, depthWrite: false }));
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(16, 14, 8), metal); roof.position.y = 47;
-    this.lamp.add(base, cage, roof, this.glow, this.halo);
+    for (const m of [cage, cap, roof, this.glow, this.halo]) m.userData.part = 'head';
+    this.head.add(cage, cap, roof, this.glow, this.halo);
+    this.lamp.add(this.lampBase, this.pole, this.head);
     this.scene.add(this.lamp);
+    this.fp = null;                                                   // вид от первого лица: { yaw, pitch }
     // модель: pivot — ось подставки (поворот и сдвиг по столу)
     this.pivot = new THREE.Group(); this.scene.add(this.pivot);
     this.inner = new THREE.Group(); this.pivot.add(this.inner);
@@ -66,7 +72,7 @@ export class Stage3D {
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas);
     this.alive = true;
-    const loop = () => { if (!this.alive) return; requestAnimationFrame(loop); this.controls.update(); this.renderer.render(this.scene, this.camera); };
+    const loop = () => { if (!this.alive) return; requestAnimationFrame(loop); if (!this.fp) this.controls.update(); this.renderer.render(this.scene, this.camera); };
     loop();
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
@@ -94,7 +100,7 @@ export class Stage3D {
     const v = d.view, top = d.lamp.Wb + v.v1;
     const xs = [d.lamp.Lx, pi.cx, v.u0, v.u0 + v.W * v.px], x0 = Math.min(...xs) - 220, x1 = Math.max(...xs) + 220;
     const w = x1 - x0, cx = (x0 + x1) / 2, depth = d.lamp.D + 320;
-    const height = Math.max(top + 140, 520, w / Math.max(0.45, this.camera.aspect || 0.6) * 0.92);   // куб заполняет вертикальный экран
+    const height = Math.max(top + 140, 520, d.lamp.Ly + 90, w / Math.max(0.45, this.camera.aspect || 0.6) * 0.92);   // куб заполняет вертикальный экран
     const c = this.cube;
     c.back.scale.set(w, height, 1); c.back.position.set(cx, height / 2, -0.5);
     c.left.scale.set(depth, height, 1); c.left.position.set(x0, height / 2, depth / 2);
@@ -103,7 +109,7 @@ export class Stage3D {
     c.floor.scale.set(w, depth, 1); c.floor.position.set(cx, -0.2, depth / 2);
     this.box = { x0, x1, depth, height };
     this.spot.target.position.set(d.view.u0 + d.view.W * d.view.px / 2, top - d.view.H * d.view.px * 0.45, 0);
-    if (!keepView || !this.framed) this.frame(d);
+    if (this.fp) this.setFirstPerson(true); else if (!keepView || !this.framed) this.frame(d);
   }
   /** кадр: модель, лампа и пятно тени на стене */
   frame(d) {
@@ -112,13 +118,47 @@ export class Stage3D {
     const cx = (b.x0 + b.x1) / 2, w = b.x1 - b.x0;
     const vf = THREE.MathUtils.degToRad(this.camera.fov) / 2, hf = Math.atan(Math.tan(vf) * this.camera.aspect);
     const dist = Math.max((w / 2) / Math.tan(hf), (b.height / 2) / Math.tan(vf)) * 1.02;
+    this.maxDist = dist * 1.6;
     const target = new THREE.Vector3(cx, b.height * 0.36, b.depth * 0.3);
     this.controls.target.copy(target);
     this.camera.position.set(cx, b.height * 0.5, dist * 0.95);
     this.camera.near = 10; this.camera.far = dist * 6; this.camera.updateProjectionMatrix(); this.controls.update();
     this.framed = true;
   }
-  setLamp(x, y, z) { this.lamp.position.set(x, 0, z); this.glow.position.y = y; this.halo.position.y = y; this.lampLight.position.set(x, Math.max(y, 25), z); this.spot.position.set(x, Math.max(y, 25), z); this.lampPos = { x, y, z }; }
+  /** лампа: основание на полу в (x, z), стойка до высоты y, свет — в головке */
+  setLamp(x, y, z) {
+    this.lamp.position.set(x, 0, z);
+    const ph = Math.max(1, y - 19 - 10); this.pole.scale.y = ph; this.pole.position.y = 10 + ph / 2;
+    this.head.position.y = y;
+    this.lampLight.position.set(x, y, z); this.spot.position.set(x, y, z); this.lampPos = { x, y, z };
+    if (this.box && y + 60 > this.box.height) this.fitHeight(y + 60);
+  }
+  fitHeight(h) { const c = this.cube, b = this.box; b.height = h; c.back.scale.y = h; c.back.position.y = h / 2; c.left.scale.y = h; c.left.position.y = h / 2; c.right.scale.y = h; c.right.position.y = h / 2; c.ceil.position.y = h; }
+  /** вид от первого лица: камера внутри куба на уровне глаз (за лампой), взгляд — на стену с тенью */
+  setFirstPerson(on) {
+    const b = this.box; if (!b) return;
+    this.controls.enabled = !on;
+    if (!on) { this.fp = null; this.camera.fov = 38; this.camera.updateProjectionMatrix(); this.controls.enabled = true; this.frame(); return; }
+    const cx = (b.x0 + b.x1) / 2, eye = Math.min(b.height * 0.62, Math.max(160, (this.Wb || 100) + 40));
+    this.fp = { yaw: 0, pitch: 0, pos: new THREE.Vector3(cx, eye, b.depth - 40) };
+    const tgt = this.spot.target.position;                            // центр слова на стене
+    this.fp.yaw = Math.atan2(tgt.x - cx, b.depth - 40 - tgt.z); this.fp.pitch = Math.atan2(tgt.y - eye, b.depth - 40 - tgt.z);
+    this.camera.fov = 62; this.camera.near = 5; this.camera.updateProjectionMatrix();
+    this.applyFp();
+  }
+  applyFp() {
+    const f = this.fp; f.pitch = Math.max(-1.2, Math.min(1.2, f.pitch));
+    this.camera.position.copy(f.pos);
+    this.camera.lookAt(f.pos.x + Math.sin(f.yaw) * Math.cos(f.pitch), f.pos.y + Math.sin(f.pitch), f.pos.z - Math.cos(f.yaw) * Math.cos(f.pitch));
+  }
+  /** взгляд от первого лица: палец по экрану — повернуть голову */
+  look(dx, dy) { if (!this.fp) return; this.fp.yaw += dx * 0.005; this.fp.pitch -= dy * 0.005; this.applyFp(); }
+  /** шаг вперёд/назад (от первого лица) или приближение (обычный вид): k > 1 — ближе */
+  zoom(k) {
+    if (this.fp) { this.camera.fov = Math.max(22, Math.min(80, this.camera.fov / k)); this.camera.updateProjectionMatrix(); return; }
+    const t = this.controls.target, p = this.camera.position, v = p.clone().sub(t);
+    const len = Math.max(120, Math.min(this.maxDist || 8000, v.length() / k)); v.setLength(len); p.copy(t).add(v); this.controls.update();
+  }
   /** тип света: point — точечный, soft — мягкий, spot — направленный (узкий конус) */
   setLampType(t) { this.lampType = t; this.spot.visible = t === 'spot'; this.lampLight.visible = t !== 'spot'; this.setBright(this.bright); }
   setBright(b) {
@@ -165,7 +205,8 @@ export class Stage3D {
     const r = this.canvas.getBoundingClientRect();
     this.ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
-    const lampHit = this.ray.intersectObjects(this.lamp.children, false)[0];
+    const lampHit = this.ray.intersectObjects(this.lamp.children, true)[0];
+    const lampPart = lampHit ? (lampHit.object.userData.part === 'base' ? 'base' : 'lamp') : null;
     const modelHit = this.ray.intersectObjects(this.inner.children, false)[0];
     // лампа маленькая — даём ей «запас» вокруг
     if (!lampHit && this.lampPos) {
@@ -173,7 +214,12 @@ export class Stage3D {
       const sx = (p.x + 1) / 2 * r.width + r.left, sy = (1 - p.y) / 2 * r.height + r.top;
       if (Math.hypot(sx - cx, sy - cy) < 34) return 'lamp';
     }
-    if (lampHit && (!modelHit || lampHit.distance < modelHit.distance)) return 'lamp';
+    if (lampHit && (!modelHit || lampHit.distance < modelHit.distance)) return lampPart;
+    if (this.lampPos) {                                               // основание — тоже с запасом
+      const p = new THREE.Vector3(this.lampPos.x, 5, this.lampPos.z).project(this.camera);
+      const sx = (p.x + 1) / 2 * r.width + r.left, sy = (1 - p.y) / 2 * r.height + r.top;
+      if (Math.hypot(sx - cx, sy - cy) < 30) return 'base';
+    }
     if (modelHit) return 'model';
     if (this.ray.intersectObject(this.wall, false)[0]) return 'wall';   // слово на стене — двигать пальцем
     // дерево ажурное — палец часто попадает между ветками: берём модель по её габариту на экране
@@ -196,6 +242,14 @@ export class Stage3D {
     this.ray.setFromCamera(this.ndc, this.camera);
     const p = new THREE.Vector3();
     return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null;
+  }
+  /** точка под пальцем на вертикальной плоскости z = const (для подъёма лампы) */
+  verticalPoint(cx, cy, z) {
+    const r = this.canvas.getBoundingClientRect();
+    this.ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
+    this.ray.setFromCamera(this.ndc, this.camera);
+    const p = new THREE.Vector3();
+    return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), p) ? p : null;
   }
   /** точка на задней стене (z = 0) под пальцем */
   wallPoint(cx, cy) {

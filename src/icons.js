@@ -51,6 +51,7 @@ const P = {
   pen: '<path d="M14.5 3.5l6 6-9.5 9.5-6 1 1-6z"/><path d="M5 19l5-5"/><circle cx="11" cy="13" r="1.2"/>',
   treeL: '<path d="M12 21V11M12 15l-4-3M12 13l4-3M12 11l-2.5-4M12 11l2.5-4"/><path d="M6 12.5a4 4 0 0 1 1-7.5 5 5 0 0 1 10 0 4 4 0 0 1 1 7.5"/><path d="M8.5 21h7"/>',
   lantern: '<path d="M12 2v3M9.5 5h5M8 7.5h8M9 19.5h6M12 19.5v2.5"/><path d="M8 7.5c-2.5 3.5-2.5 8.5 0 12h8c2.5-3.5 2.5-8.5 0-12"/><path d="M12 7.5v12M9.8 7.5c-1.2 3.5-1.2 8.5 0 12M14.2 7.5c1.2 3.5 1.2 8.5 0 12"/>',
+  eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>',
 };
 export const I = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;

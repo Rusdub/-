@@ -6,18 +6,20 @@ import { drawWall, drawMaskPreview } from './wall.js';
 import { STYLES, GROUPS, I, KNOT, CORNER, divider } from './icons.js';
 import { Viewer3D } from './viewer3d.js';
 import { Stage3D } from './stage3d.js';
-import { buildStlFiles, soupArea } from './stl.js';
+import { soupArea } from './stl.js';
+import { buildExport, colorParts } from './export3d.js';
+import { soupVolume } from './engine/parts.js';
 import { schemeSvg } from './scheme.js';
 import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.js';
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
+  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6, lampH: 8, petalMode: 'edge',   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -162,11 +164,13 @@ function studio(el) {
       <button data-l="soft">${I('sun')}<span>Мягкий</span></button>
       <button data-l="spot">${I('lamp')}<span>Направленный</span></button>
     </div>
+    <button class="fpbtn" id="fp" aria-label="Вид от первого лица">${I('eye')}<span>Глазами</span></button>
     <div class="gtip" id="tip">
-      <div><b>Палец на модели</b> — двигать по столу</div>
-      <div><b>Два пальца</b> — повернуть · щипок — размер · вверх — ствол выше</div>
-      <div><b>Палец на слове</b> (на стене) — двигать слово</div>
-      <div><b>Палец на лампе</b> — двигать · удержать и вести — яркость</div>
+      <div><b>Палец на модели</b> — двигать по полу</div>
+      <div><b>Два пальца на модели</b> — повернуть · щипок — размер · вверх — ствол длиннее</div>
+      <div><b>Щипок по пустому месту</b> — приблизить / отдалить · <b>«Глазами»</b> — вид от первого лица</div>
+      <div><b>Основание лампы</b> — двигать по полу · <b>лампу</b> вверх-вниз — стойка растёт</div>
+      <div><b>Удержать лампу</b> и вести — яркость · <b>палец на слове</b> — двигать слово</div>
       <div><b>Двойное касание модели</b> — вернуть на место</div>
       <small>коснитесь, чтобы начать</small>
     </div>
@@ -174,7 +178,7 @@ function studio(el) {
   <div class="bottom st-bot">
     <button class="btn line" id="sch">${I('scheme')} Схема</button>
     <button class="btn line" id="shd">${I('image')} Тень</button>
-    <button class="btn" id="stl">${I('download')} STL</button>
+    <button class="btn" id="stl">${I('download')} STL/OBJ/3MF</button>
   </div>`;
   wireBack(el);
   const stage = new Stage3D($('#c3d', el)), stageEl = $('#stage', el);
@@ -278,21 +282,30 @@ function studio(el) {
     if (pts.size === 2) {
       clearTimeout(lpTimer); stage.controls.enabled = false;
       const [a, b] = [...pts.values()];
+      // щипок по пустому месту — камера (приблизить/отдалить), по модели — жесты модели
+      const onModel = mode === 'model' || stage.pick((a.x + b.x) / 2, (a.y + b.y) / 2) === 'model';
+      if (!onModel || !last) { mode = 'cam'; st = { dist: distOf(a, b) }; return; }
       mode = 'two'; st = { ang: angOf(a, b), dist: distOf(a, b), pAng: pose.ang, cy: (a.y + b.y) / 2, trunk: P.trunkCm || 0, kind: null };
       return;
     }
     if (pts.size > 2 || !last) return;
     const hit = stage.pick(e.clientX, e.clientY);
-    if (!hit) { mode = 'orbit'; stage.controls.enabled = true; return; }
+    if (!hit) { if (stage.fp) { mode = 'look'; st = { x: e.clientX, y: e.clientY }; stage.controls.enabled = false; return; } mode = 'orbit'; stage.controls.enabled = true; return; }
     stage.controls.enabled = false; mode = hit;
     st = { x: e.clientX, y: e.clientY, tp: stage.tablePoint(e.clientX, e.clientY), dx: pose.dx, dz: pose.dz, lamp: { ...stage.lampPos }, bright: P.bright || 1, moved: false };
     try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* */ }
     if (hit === 'wall') st.wp = stage.wallPoint(e.clientX, e.clientY);
+    if (hit === 'lamp') st.lampY = stage.lamp.position && stage.lampPos.y;
     if (hit === 'lamp') lpTimer = setTimeout(() => { if (st && !st.moved && mode === 'lamp') { mode = 'bright'; hud('Яркость: ведите вверх-вниз'); navigator.vibrate?.(12); } }, 450);
   }, { capture: true });
   stageEl.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (mode === 'cam' && pts.size >= 2) {
+      const [a, b] = [...pts.values()], dd = distOf(a, b);
+      stage.zoom(dd / Math.max(1, st.dist)); st.dist = dd; return;
+    }
+    if (mode === 'look' && st) { stage.look(e.clientX - st.x, e.clientY - st.y); st.x = e.clientX; st.y = e.clientY; return; }
     if (mode === 'two' && pts.size >= 2) {
       const [a, b] = [...pts.values()];
       const dCy = (a.y + b.y) / 2 - st.cy, dDist = distOf(a, b) - st.dist, dAng = Math.abs(angOf(a, b) - st.ang);
@@ -311,13 +324,21 @@ function studio(el) {
       hud(`Поворот ${Math.round(pose.ang * 180 / Math.PI)}° · размер ${Math.round(P.sizeCm * pose.scale)} см`);
       reqShadow(); return;
     }
-    if (!st || (mode !== 'model' && mode !== 'lamp' && mode !== 'bright' && mode !== 'wall')) return;
+    if (!st || (mode !== 'model' && mode !== 'lamp' && mode !== 'base' && mode !== 'bright' && mode !== 'wall')) return;
     if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 6) { st.moved = true; if (mode === 'lamp') clearTimeout(lpTimer); }
     if (!st.moved) return;
     if (mode === 'bright') {
       const b = Math.max(0.3, Math.min(1.8, st.bright + (st.y - e.clientY) / 220));
       P.bright = b; stage.setBright(b); if (curImg) stage.setShadow(curImg, curDark, last.d.blurPx, last.g.wordX);
       hud(`Яркость ${Math.round(b * 100)} %`); return;
+    }
+    if (mode === 'lamp') {              // лампу вверх-вниз — стойка основания растёт, свет поднимается
+      const hp = stage.verticalPoint(e.clientX, e.clientY, st.lamp.z), h0 = stage.verticalPoint(st.x, st.y, st.lamp.z);
+      if (!hp || !h0) return;
+      const y = Math.max(40, Math.min(300, Math.round((st.lamp.y + 0.5 * (hp.y - h0.y)) / 5) * 5));
+      stage.setLamp(st.lamp.x, y, st.lamp.z); stage.setBright(stage.bright);
+      lampOverride = { Lx: st.lamp.x, Ly: y, D: st.lamp.z, Wb: last.d.lamp.Wb };
+      hud(`Лампа на высоте ${Math.round(y / 10)} см`); reqShadow(); return;
     }
     if (mode === 'wall') {              // слово по стене: вбок и вверх-вниз (вверх — модель выше на стволе)
       const wp = stage.wallPoint(e.clientX, e.clientY); if (!wp || !st.wp) return;
@@ -332,12 +353,12 @@ function studio(el) {
       pose.dz = Math.max(60 - c.z, Math.min(Lz - 120 - c.z, st.dz + tp.z - st.tp.z));   // между стеной и лампой
       stage.setPose(pose.ang, pose.dx, pose.dz, pose.scale);
       hud(`Объект: ${Math.round((c.z + pose.dz) / 10)} см от стены`); reqShadow();
-    } else if (mode === 'lamp') {
+    } else if (mode === 'base') {        // основание лампы — по полу; тень и свет сразу
       const c = stage.center, mz = c.z + pose.dz;
       const z = Math.max(Math.max(500, mz + 150), Math.min(2000, st.lamp.z + tp.z - st.tp.z));
       const wx = P.wordX || 0, maxX = Math.tan(60 * Math.PI / 180) * z;
       const x = Math.max(wx - maxX, Math.min(wx + maxX, st.lamp.x + tp.x - st.tp.x));
-      stage.setLamp(x, st.lamp.y, z);
+      stage.setLamp(x, st.lamp.y, z); stage.setBright(stage.bright);
       lampOverride = { Lx: x, Ly: st.lamp.y, D: z, Wb: last.d.lamp.Wb };
       hud(`Лампа: ${Math.round(z / 10)} см от стены · ${Math.round(Math.atan((x - wx) / z) * 180 / Math.PI)}°`); reqShadow();
     }
@@ -346,6 +367,7 @@ function studio(el) {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId); clearTimeout(lpTimer);
     if (mode === 'two') { if (pts.size < 2) { end2(); mode = pts.size ? 'done' : null; } return; }
+    if (mode === 'cam') { if (pts.size < 2) mode = pts.size ? 'done' : null; if (!pts.size) stage.controls.enabled = !stage.fp; return; }
     if (mode === 'done') { if (!pts.size) mode = null; return; }
     if (mode === 'model' && st) {
       if (!st.moved) {                    // двойное касание — вернуть на «родное» место и угол
@@ -363,6 +385,8 @@ function studio(el) {
         set({ wordX, pos, alpha }); schedule(0);
       }
     } else if (mode === 'lamp' && st && st.moved && lampOverride) {
+      set({ lampH: lampOverride.Ly / 10 }); schedule(0);   // новая высота света → модель перестраивается (ствол под неё)
+    } else if (mode === 'base' && st && st.moved && lampOverride) {
       const wx = P.wordX || 0, z = lampOverride.D;
       set({ Dcm: Math.max(50, Math.min(200, Math.round(z / 10))), alpha: Math.max(-60, Math.min(60, Math.round(Math.atan((lampOverride.Lx - wx) / z) * 180 / Math.PI))) });
       schedule(0);
@@ -373,7 +397,7 @@ function studio(el) {
       const alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((g.lampX - wordX) / g.D) * 180 / Math.PI)));
       set({ wordX, trunkCm, alpha }); schedule(0);
     } else if (mode === 'bright') set({ bright: P.bright });
-    if (!pts.size) { mode = null; st = null; stage.controls.enabled = true; }
+    if (!pts.size) { mode = null; st = null; stage.controls.enabled = !stage.fp; }
   };
   stageEl.addEventListener('pointerup', up); stageEl.addEventListener('pointercancel', up);
 
@@ -387,7 +411,8 @@ function studio(el) {
   $('#gear', el).onclick = () => openSettings(() => { sync(); schedule(0); });
   $('#sch', el).onclick = () => openTopView(() => schedule(0));
   $('#shd', el).onclick = () => openShadowView();
-  $('#stl', el).onclick = () => { if (last) go('export', { mode: 'one' }); };
+  $('#stl', el).onclick = () => { if (last) go('export', { mode: 'colors' }); };
+  $('#fp', el).onclick = (e) => { const on = !stage.fp; stage.setFirstPerson(on); e.currentTarget.classList.toggle('on', on); hud(on ? 'Вид от первого лица · палец — осмотреться · щипок — ближе' : 'Обычный вид'); };
   sync();
   if (last && lastKey === keyOf()) { shownKey = shapeKey(); show(last, false); } else schedule(0);
   document.fonts.ready.then(() => { if (alive && !last) schedule(0); });
@@ -470,6 +495,9 @@ function openSettings(onChange) {
     <div class="sl"><div class="row"><span>Высота света (лампа ниже надписи)</span><b id="bV">${P.beta}°</b></div><input type="range" id="be" min="0" max="25" step="1" value="${P.beta}"></div>
     <div class="sl"><div class="row"><span>Лампа — стена</span><b id="dV">${P.Dcm} см</b></div><input type="range" id="dd" min="50" max="200" step="5" value="${P.Dcm}"></div>
     <div class="sl"><div class="row"><span>Объект от стены</span><b id="pV">${Math.round(g.objToWall / 10)} см</b></div><input type="range" id="pp" min="0" max="1" step="0.05" value="${1 - P.pos}"></div>
+    <div class="sl"><div class="row"><span>Высота лампы (стойка основания)</span><b id="hV">${P.lampH ?? 8} см</b></div><input type="range" id="lh" min="4" max="30" step="1" value="${P.lampH ?? 8}"></div>
+    ${['tree', 'bush', 'bonsai', 'branch'].includes(P.style) ? `<div class="label">Лепестки</div>
+    <div class="menu"><div class="seg"><button data-pm="edge" class="${(P.petalMode || 'edge') === 'edge' ? 'on' : ''}">Почти ребром — лёгкие</button><button data-pm="face" class="${P.petalMode === 'face' ? 'on' : ''}">Лицом к свету — тень полнее</button></div></div>` : ''}
     <div class="label">Лампа</div>
     <div class="menu"><div class="seg"><button data-l="point" class="${P.lamp === 'point' ? 'on' : ''}">Точечная — чёткая</button><button data-l="soft" class="${P.lamp === 'soft' ? 'on' : ''}">Обычная — мягкая</button></div></div>
     <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mk" ${P.marks !== 'remove' ? 'checked' : ''}> Точки и огласовки — на тонких ножках</label>
@@ -485,6 +513,8 @@ function openSettings(onChange) {
   bind('be', v => { upd({ beta: v }); $('#bV', m).textContent = v + '°'; });
   bind('dd', v => { upd({ Dcm: v }); $('#dV', m).textContent = v + ' см'; $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
   bind('pp', v => { upd({ pos: Math.round((1 - v) * 20) / 20 }); $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
+  bind('lh', v => { upd({ lampH: v }); $('#hV', m).textContent = v + ' см'; });
+  $$('[data-pm]', m).forEach(b => b.onclick = () => { upd({ petalMode: b.dataset.pm }); $$('[data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); });
   bind('thr', v => { upd({ imgThreshold: v }); $('#tV', m).textContent = v; });
   $$('[data-l]', m).forEach(b => b.onclick = () => { upd({ lamp: b.dataset.l }); $$('[data-l]', m).forEach(x => x.classList.toggle('on', x === b)); });
   $('#mk', m).onchange = (e) => upd({ marks: e.target.checked ? 'rods' : 'remove' });
@@ -514,7 +544,7 @@ async function compute(prog) {
   const g = m.geom;
   if (!genWorker) genWorker = new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' });
   const id = ++jobId;
-  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM };
+  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, petalMode: P.petalMode || 'edge' };
   return new Promise((resolve, reject) => {
     genWorker.onmessage = (e) => {
       const d = e.data; if (d.id !== jobId) return;
@@ -550,22 +580,32 @@ function baseName() {
 }
 
 /* ───────── экспорт ───────── */
+let expFmt = 'stl', expSplit = true;
+function partGrams(soup, k) {   // 3 стенки 1,2 мм + 15 % заполнения, PETG 1,27 г/см³
+  const V = Math.abs(soupVolume(soup)) / 1000 * k ** 3, A = soupArea(soup) / 100 * k * k, sh = Math.min(V, A * 0.12);
+  return Math.max(1, Math.round((sh + 0.15 * (V - sh)) * 1.27));
+}
 function exportScreen(el, opts) {
   if (!last) { go('home'); return; }
-  let mode = last.d.carve ? 'one' : (opts.mode || 'one');
+  if (opts.fmt) expFmt = opts.fmt;
   const draw = () => {
     const d = last.d, si = sizeInfo(d), gr = grams(d, si.k), nm = baseName();
+    const parts = colorParts(d), ext = expFmt === '3mf' ? '3mf' : expFmt;
     const pic = last.snap || './img/obj_' + last.P.style + '.jpg';
+    const files = expFmt === 'stl'
+      ? (expSplit ? parts.map(p => ({ n: `${nm}_${p.key}.stl`, p })) : [{ n: `${nm}.stl` }])
+      : expFmt === 'obj' ? [{ n: `${nm}.obj`, sub: expSplit ? 'объекты по цветам + цвета вершин' : 'одна сетка' }, { n: `${nm}.mtl`, sub: 'цвета материалов' }]
+      : [{ n: `${nm}.3mf`, sub: expSplit ? `${parts.length} объекта с цветами — слайсер разложит по филаментам` : 'одна сетка' }];
     el.innerHTML = `${topbar('<span class="serif">Тень Имени</span><small>Экспорт модели</small>', 0, `<span class="ib">${I('checkHex')}</span>`)}
     <div class="scroll">
-      <div class="exp-h"><h2>Готово к печати</h2>${divider()}<p>Модель готова к экспорту для 3D-печати.<br>Выберите вариант сохранения.</p></div>
-      <button class="opt ${mode === 'one' ? 'on' : ''}" data-m="one"><div class="pic"><img src="${pic}" alt=""></div><div>
-        <span class="pill">одним файлом</span><h3>Одним файлом</h3><div class="sub">Единый STL-файл</div>
-        <div class="file">${I('file')}<div>${nm}.stl<small>≈ ${gr.all} г PETG</small></div></div></div></button>
-      ${d.carve ? '' : `<button class="opt ${mode === 'two' ? 'on' : ''}" data-m="two"><div class="pic"><img src="${pic}" alt="" style="filter:saturate(1.4) hue-rotate(-8deg)"></div><div>
-        <span class="pill c">двумя цветами</span><h3>Двумя цветами</h3><div class="sub">Ствол и листья отдельно</div>
-        <div class="file">${I('file')}<div>${nm}_stvol.stl<small>≈ ${gr.trunk} г PETG</small></div></div>
-        ${d.leaves.length ? `<div class="file">${I('fileLines')}<div>${nm}_listya.stl<small>≈ ${Math.max(1, gr.leaves)} г PETG</small></div></div>` : '<div class="file muted">У этой формы нет листьев</div>'}</div></button>`}
+      <div class="exp-h"><h2>Готово к печати</h2>${divider()}<p>Модель сразу разделена по цветам печати.<br>Выберите формат.</p></div>
+      <div class="menu"><div class="seg fmt">${['stl', 'obj', '3mf'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div></div>
+      <div class="opt on" style="cursor:default"><div class="pic"><img src="${pic}" alt=""></div><div>
+        <span class="pill c">${expSplit ? 'по цветам' : 'одним телом'}</span><h3>${expSplit ? `${parts.length} цвета` : 'Один цвет'}</h3>
+        <div class="swatches">${parts.map(p => `<span title="${p.name}"><i style="background:rgb(${p.color.join(',')})"></i>${p.name} · ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
+        ${files.map(f => `<div class="file">${I(f.p ? 'fileLines' : 'file')}<div>${f.n}<small>${f.p ? `${f.p.name} · ≈ ${partGrams(f.p.soup, si.k)} г PETG` : f.sub || `≈ ${gr.all} г PETG`}</small></div></div>`).join('')}
+      </div></div>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 2px 10px"><input type="checkbox" id="split" ${expSplit ? 'checked' : ''}> Разделить по цветам (ствол, ветви, лепестки, подставка)</label>
       <div class="inforow">
         <div>${I('ruler')}<div><small>Размер</small><b>${sizeStr(si).replace(' см', '')}<br>см</b></div></div>
         <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>
@@ -576,38 +616,36 @@ function exportScreen(el, opts) {
       <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
       <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>
     </div>
-    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить в Загрузки</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>
+    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить ${ext.toUpperCase()}</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>
     ${orderEnabled() ? `<div class="bottom" style="padding-top:0"><button class="btn ghost serif" id="order">Заказать готовую скульптуру</button></div>` : ''}`;
     wireBack(el);
-    $$('.opt', el).forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
+    $$('[data-f]', el).forEach(b => b.onclick = () => { expFmt = b.dataset.f; draw(); });
+    $('#split', el).onchange = (e) => { expSplit = e.target.checked; draw(); };
     $$('.beds button', el).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); draw(); });
-    $('#save', el).onclick = () => doSave(mode);
-    $('#share', el).onclick = () => doShare(mode);
+    $('#save', el).onclick = () => doSave();
+    $('#share', el).onclick = () => doShare();
     $('#order', el)?.addEventListener('click', () => openOrder({
       word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
-      match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => filesFor('one')[0].data,
+      match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, sizeInfo(last.d).k, baseName(), 'stl', false)[0].data,
     }, { modal, closeModal, toast }));
   };
   draw();
 }
-function filesFor(mode) {
-  const k = sizeInfo(last.d).k, all = buildStlFiles(last.d, k, baseName());
-  return mode === 'two' ? all.slice(1) : all.slice(0, 1);
-}
-async function doSave(mode) {
+function filesFor() { return buildExport(last.d, sizeInfo(last.d).k, baseName(), expFmt, expSplit); }
+async function doSave() {
   if (!last) return;
   try {
-    const files = filesFor(mode);
+    const files = filesFor();
     toast('Сохраняю…');
     const r = await saveToDownloads(files);
     toast(`Сохранено в ${r.where}: ${files.map(f => f.name).join(', ')}`, 4500);
   } catch (e) { toast('Не удалось сохранить: ' + (e.message || e), 5000); }
 }
-async function doShare(mode) {
+async function doShare() {
   if (!last) return;
   try {
     const png = last.shadowPng ? dataUrlToBytes(last.shadowPng) : null;
-    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...filesFor(mode)];
+    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...filesFor()];
     await shareFiles(files, `Тень Имени: «${projTitle(last.P)}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%`);
   } catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось поделиться: ' + (e.message || e), 4000); }
 }

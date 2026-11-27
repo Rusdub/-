@@ -24,7 +24,7 @@ import { leaf, rod, pedestal, LEAF_OUTLINE } from './parts.js';
 import { dijkstra, pathTo, frustum, ball, norm, cross, perp } from './sctree.js';
 
 const ALPHA = 2.1;
-export const NODE_MAX = 120;
+export const NODE_MAX = 100;
 const R_TIP = 1.0, R_MIN = 0.5, R_STEM = 0.6;           // кончик (≥ 0,4 мм — печатается), минимум, стебель над фоном
 
 export function growSculpture(ctx) {
@@ -292,7 +292,7 @@ export function growSculpture(ctx) {
 
   // ── 2б. РУКИ: самая далёкая от ветвей часть буквы получает свою толстую ветвь (от ближайшего узла по
   //    пути внутри буквы), пока такие части есть и хватает бюджета (остаток — на SC)
-  for (let round = 0; round < 12 && budget() > 30; round++) {
+  for (let round = 0; round < 12 && budget() > 24; round++) {
     const prevC = new Int32Array(R * C).fill(-2), seedN = new Int32Array(R * C).fill(-1), dC = new Int32Array(R * C).fill(-1), qq = [];
     for (let i = 0; i < X.length; i++) { if (kind[i] < 2) continue; const ci = cellOf(P3(i)); if (ci >= 0 && mask[ci] && prevC[ci] === -2) { prevC[ci] = -1; seedN[ci] = i; dC[ci] = 0; qq.push(ci); } }
     for (let h = 0; h < qq.length; h++) { const v = qq[h], vc = v % C; for (const o of [-C, C, -1, 1]) { const w = v + o; if (w < 0 || w >= R * C || (o === -1 && vc === 0) || (o === 1 && vc === C - 1) || prevC[w] !== -2 || !mask[w]) continue; prevC[w] = v; dC[w] = dC[v] + 1; seedN[w] = seedN[v]; qq.push(w); } }
@@ -431,17 +431,18 @@ export function growSculpture(ctx) {
   const petals = [], petBirth = [], stalks = [], stalkBirth = [];
   let placed = 0, edgeOn = 0, volPet = 0;
   const depths = [];
-  const makeCand = (an, edge) => {
+  const edgeMode = (p.petalMode || 'edge') === 'edge';            // по умолчанию — крупные лепестки почти ребром к свету
+  const makeCand = (an, edge, shrink = 1) => {
     const T0 = an.P, rh = norm([T0[0] - L[0], T0[1] - L[1], T0[2] - L[2]]);
     const depth = 0.2 + 0.7 * rnd(); let sl = (rnd() < 0.5 ? -1 : 1) * depth * st.stalk;
     let B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl];
     if (!inCyl(B)) { sl = -sl; B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl]; if (!inCyl(B)) { sl = 0; B = T0; } }
-    const w = perp(rh, rnd), phi = (edge ? 80 + 8 * rnd() : 5 + 10 * rnd()) * Math.PI / 180;   // угол нормали к лучу
+    const w = perp(rh, rnd), phi = (edge ? (edgeMode ? 75 + 10 * rnd() : 80 + 8 * rnd()) : 5 + 10 * rnd()) * Math.PI / 180;   // угол нормали к лучу: 75–85° — почти ребро
     const n = norm([Math.cos(phi) * rh[0] + Math.sin(phi) * w[0], Math.cos(phi) * rh[1] + Math.sin(phi) * w[1], Math.cos(phi) * rh[2] + Math.sin(phi) * w[2]]);
     const t1 = norm(cross(n, w)), t2 = norm(cross(n, t1)), beta = rnd() * Math.PI * 2;
     let a = [Math.cos(beta) * t1[0] + Math.sin(beta) * t2[0], Math.cos(beta) * t1[1] + Math.sin(beta) * t2[1], Math.cos(beta) * t1[2] + Math.sin(beta) * t2[2]];
     if (a[1] < -0.3) a = a.map(v => -v);                                 // лепестки чаще смотрят вверх
-    const b = norm(cross(n, a)), len = (8 + 4 * rnd()) * st.petalLen / 10, wid = len * (0.42 + 0.14 * rnd());
+    const b = norm(cross(n, a)), len = (edge && edgeMode ? 12 + 4 * rnd() : 8 + 4 * rnd()) * st.petalLen / 10 * shrink, wid = len * (0.42 + 0.14 * rnd());
     const Cc = [B[0] + a[0] * len * 0.5, B[1] + a[1] * len * 0.5, B[2] + a[2] * len * 0.5];
     const at = (x, y) => [Cc[0] + a[0] * len * x + b[0] * wid * y, Cc[1] + a[1] * len * x + b[1] * wid * y, Cc[2] + a[2] * len * x + b[2] * wid * y];
     const poly = [];
@@ -465,10 +466,10 @@ export function growSculpture(ctx) {
     let best = null, bestAn = null;
     for (const an of anchors) {
       if (an.used >= 4) continue;
-      for (let k = 0; k < 3; k++) { const cd = makeCand(an, false); if (cd && (!best || cd.score > best.score)) { best = cd; bestAn = an; } }
+      for (let k = 0; k < 3; k++) { const cd = makeCand(an, edgeMode); if (cd && (!best || cd.score > best.score)) { best = cd; bestAn = an; } }
     }
     if (!best) {                                                        // в тонких штрихах — лепесток ребром (тень — штрих)
-      for (const an of anchors) { if (an.used >= 4) continue; for (let k = 0; k < 4; k++) { const cd = makeCand(an, true); if (cd && (!best || cd.score > best.score)) { best = cd; bestAn = an; } } }
+      for (const an of anchors) { if (an.used >= 4) continue; for (let k = 0; k < 4; k++) { const cd = makeCand(an, true, edgeMode ? 0.65 : 1); if (cd && (!best || cd.score > best.score)) { best = cd; bestAn = an; } } }
       if (!best) break;
     }
     bestAn.used++; placed++; if (best.edge) edgeOn++;
@@ -510,7 +511,7 @@ export function growSculpture(ctx) {
     stats: {
       form: st.form, trunks: bush ? groups.length : 1, limbs: groups.filter(g => g.length).length, entries: entries.length,
       nodes: N + flareNodes, nodesSC: N - firstSC, attractors: nAttr, reached, iter, lsysIter: lsys.iters, lsysSegs: lsys.segs,
-      petals: placed, edgeOn, depthSd: sd, vol: volWood + volPet, volWood, volPet, area,
+      petals: placed, edgeOn, petalMode: edgeMode ? 'edge' : 'face', depthSd: sd, vol: volWood + volPet, volWood, volPet, area,
       rTrunk: roots.length ? rad[trunkTop >= 0 ? trunkTop : roots[0]] : 0, rTip: R_TIP, tall,
     },
   };
