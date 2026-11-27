@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "6.5 · разрез на части с шипами, удаление надписей", T.btn2, v -> toast("«Печать C5» 6.5"));
+        Button bAbout = gtile("ℹ", "Версия", "6.6 · температуры под заправленный пластик", T.btn2, v -> toast("«Печать C5» 6.6"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -2179,6 +2179,11 @@ public class MainActivity extends Activity {
         flow.setChecked(prefs.getBoolean("flow", false));
         lapse.setChecked(prefs.getBoolean("lapse", false));
         l.addView(lev); l.addView(flow); l.addView(lapse);
+        final CheckBox fixT = new CheckBox(this);                         // файл под другой пластик — исправить температуры
+        fixT.setText("Температуры — под заправленный пластик (исправлю в файле: и после каждой смены сопла)");
+        fixT.setChecked(prefs.getBoolean("fixTemps", true));
+        fixT.setVisibility(View.GONE);
+        if (f != null) l.addView(fixT);
         if (resume) {                                       // на столе стоит недопечатанная модель
             lev.setChecked(false); lev.setEnabled(false); flow.setChecked(false); flow.setEnabled(false);
             clean.setText("Модель на месте, её не трогали; вокруг чисто; дверца закрыта");
@@ -2203,17 +2208,22 @@ public class MainActivity extends Activity {
         final AlertDialog dlg = db.create();
         final Runnable check = () -> {
             StringBuilder w = new StringBuilder();
-            boolean dup = false;
+            boolean dup = false, mism = spins.isEmpty() && fixedMismatch(tools, sl);
             for (int i = 0; i < spins.size(); i++) {
                 Slot s = sl.get(spins.get(i).getSelectedItemPosition());
                 SliceInfo.Filament t = tools.get(i);
                 if (!s.has) w.append("Пластик ").append(t.id).append(": слот ").append(s.id).append(" пуст.\n");
-                else if (!sameMaterial(t.type, s.material))
+                else if (!sameMaterial(t.type, s.material)) {
+                    mism = true;
                     w.append("Пластик ").append(t.id).append(": файл нарезан под ").append(t.type).append(", а в слоте ").append(s.id).append(" — ")
-                            .append(s.material).append(". Температуры будут от ").append(t.type).append(".\n");
+                            .append(s.material).append(fixT.isChecked() && f != null && TempFix.nozzle(s.material) > 0
+                                    ? String.format(Locale.ROOT, ". Температура будет под %s: %d°.\n", s.material, TempFix.nozzle(s.material))
+                                    : ". Температуры будут от " + t.type + ".\n");
+                }
                 for (int j = 0; j < i; j++) if (spins.get(j).getSelectedItemPosition() == spins.get(i).getSelectedItemPosition()) dup = true;
             }
             if (dup) w.append("Два пластика назначены на один слот.\n");
+            fixT.setVisibility(mism && f != null ? View.VISIBLE : View.GONE);
             warn.setText(spins.isEmpty() ? fixedWarn[0] : w.toString().trim());
             Button ok = dlg.getButton(AlertDialog.BUTTON_POSITIVE);
             if (ok != null) ok.setEnabled(clean.isChecked() && !dup);
@@ -2224,6 +2234,7 @@ public class MainActivity extends Activity {
         };
         for (Spinner sp : spins) sp.setOnItemSelectedListener(osl);
         clean.setOnCheckedChangeListener((b, c) -> check.run());
+        fixT.setOnCheckedChangeListener((b, c) -> { prefs.edit().putBoolean("fixTemps", c).apply(); check.run(); });
         dlg.setOnShowListener(d -> {
             check.run();
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
@@ -2241,10 +2252,46 @@ public class MainActivity extends Activity {
                 prefs.edit().putBoolean("lev", lev.isChecked()).putBoolean("flow", flow.isChecked()).putBoolean("lapse", lapse.isChecked()).apply();
                 dlg.dismiss();
                 if (resume) { prefs.edit().remove("superZ").apply(); updateSuper(); }
-                start(f, isStored ? name : SliceInfo.safeName(name), lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps);
+                // сопло → нужная температура (только там, где пластик в слоте не тот, под который нарезан файл)
+                java.util.Map<Integer, Integer> want = new java.util.HashMap<>();
+                int bedT = 0;
+                for (int i = 0; i < tools.size(); i++) {
+                    SliceInfo.Filament t = tools.get(i);
+                    Slot s = null;
+                    if (!spins.isEmpty()) s = sl.get(spins.get(i).getSelectedItemPosition());
+                    else for (Slot x : sl) if (x.id == t.id) s = x;
+                    if (s == null || !s.has || sameMaterial(t.type, s.material) || TempFix.nozzle(s.material) == 0) continue;
+                    want.put(t.id - 1, TempFix.nozzle(s.material));
+                    bedT = Math.max(bedT, TempFix.bed(s.material));
+                }
+                final String sendName = isStored ? name : SliceInfo.safeName(name);
+                if (f == null || want.isEmpty() || !fixT.isChecked()) { start(f, sendName, lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps); return; }
+                final int fb = bedT;
+                final AlertDialog wt = new AlertDialog.Builder(this).setMessage("Исправляю температуры под заправленный пластик…").setCancelable(false).show();
+                work.execute(() -> {
+                    try {
+                        File out = new File(getCacheDir(), "fixed_" + sendName);
+                        TempFix.Result r = TempFix.fix(f, out, want, fb);
+                        ui.post(() -> {
+                            wt.dismiss();
+                            StringBuilder sb = new StringBuilder();
+                            for (java.util.Map.Entry<Integer, int[]> e : r.tools.entrySet()) sb.append(String.format(Locale.ROOT, " сопло %d: %d°→%d°;", e.getKey() + 1, e.getValue()[0], e.getValue()[1]));
+                            toast("Температуры исправлены:" + sb + (r.bedTo > 0 ? String.format(Locale.ROOT, " стол %d°→%d°", r.bedFrom, r.bedTo) : ""));
+                            start(out, sendName, lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps);
+                        });
+                    } catch (Throwable e) {
+                        ui.post(() -> { wt.dismiss(); toast("Не получилось исправить температуры (" + e.getMessage() + ") — отправляю как есть"); start(f, sendName, lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps); });
+                    }
+                });
             });
         });
         dlg.show();
+    }
+
+    /** Простой .gcode: пластик N берётся из слота N — есть ли расхождение материала. */
+    private boolean fixedMismatch(List<SliceInfo.Filament> tools, List<Slot> sl) {
+        for (SliceInfo.Filament t : tools) for (Slot x : sl) if (x.id == t.id && x.has && !sameMaterial(t.type, x.material)) return true;
+        return false;
     }
 
     /** Загрузка (без запуска) → проверка, что файл на принтере → запуск с привязкой катушек. */
