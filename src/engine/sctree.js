@@ -59,6 +59,25 @@ export function growTree(ctx) {
   const hRows = maxRow - minRow + 1, hTot = hRows * cell;
   const spread = Math.min(0.17, Math.max(0.05, 0.6 * hTot * s0 / D));   // разброс глубины (доля пути лампа→стена)
   const sLo = s0 - spread, sHi = s0 + spread;
+  // ── ЦИЛИНДР НАД ПОДСТАВКОЙ. Ось — на луче к центру слова на доле пути s0; радиус — чтобы через цилиндр
+  //    прошёл луч каждого пикселя слова. Любая точка дерева = точка своего луча ВНУТРИ цилиндра:
+  //    тень та же (точка на луче), а объект стоит вертикально над круглой подставкой при любом угле света.
+  let iMinC = C, iMaxC = -1, iMinR = R, iMaxR = -1;
+  for (let i = 0; i < R * C; i++) if (mask[i]) { const r = (i / C) | 0, c = i % C; if (c < iMinC) iMinC = c; if (c > iMaxC) iMaxC = c; if (r < iMinR) iMinR = r; if (r > iMaxR) iMaxR = r; }
+  const uMid = (U(iMinC) + U(iMaxC)) / 2;
+  const axis = W3((iMinR + iMaxR) / 2, (iMinC + iMaxC) / 2, s0), xc = axis[0], zc = axis[2];
+  const Rb = (U(iMaxC) - U(iMinC)) / 2 * s0 + 8;                   // радиус подставки, мм
+  const Rin = Rb - 4;                                                // ветки не ближе 4 мм к краю
+  const ivCache = new Map();
+  const interval = (r, c) => {                                       // s-отрезок луча (r, c) внутри цилиндра
+    const key = r * C + c; let iv = ivCache.get(key); if (iv) return iv;
+    const u = U(c), ax = Lx - xc, az = D - zc, bx = u - Lx, bz = -D;
+    const A = bx * bx + bz * bz, B = 2 * (ax * bx + az * bz), Cq = ax * ax + az * az - Rin * Rin, disc = B * B - 4 * A * Cq;
+    if (disc <= 0) iv = [s0, s0]; else { const q = Math.sqrt(disc); iv = [Math.max(0.08, (-B - q) / (2 * A)), Math.min(0.92, (-B + q) / (2 * A))]; }
+    ivCache.set(key, iv); return iv;
+  };
+  const clampS = (r, c, sv) => { const [a, b] = interval(Math.round(r), Math.round(c)); return Math.min(b, Math.max(a, sv)); };
+  const inCyl = (P) => Math.hypot(P[0] - xc, P[2] - zc) <= Rin;
   let comX = 0, nInk = 0;
   for (let i = 0; i < R * C; i++) if (mask[i]) { comX += i % C; nInk++; }
   comX /= Math.max(1, nInk);
@@ -81,7 +100,8 @@ export function growTree(ctx) {
       let s = s1 + (s2 - s1) * ease + wobble * spread * 0.18 * Math.sin(ph + t * 5);
       // стебель над фоном — ближе к лампе: его тонкая тень там бледнее (темнота ≈ d / (лампа·(1−s)))
       let gap = 0; for (let q = -2; q <= 2; q++) { const jj = Math.min(n - 1, Math.max(0, j + q)); if (!mask[cells[jj]]) gap++; }
-      if (gap) s = Math.max(sLo - 0.03, s - spread * 0.35 * gap / 5);
+      if (gap) { const [ia, ib] = interval((cells[j] / C) | 0, cells[j] % C); s = ia + (ib - ia) * 0.12; }   // над фоном — у края цилиндра со стороны лампы
+      s = clampS((cells[j] / C) | 0, cells[j] % C, s);
       last = addNode(W3((cells[j] / C) | 0, cells[j] % C, s), last, b0 + t, k);
     }
     return last;
@@ -115,10 +135,10 @@ export function growTree(ctx) {
       if (lab[i] !== k) continue; const r = (i / C) | 0; if (r > sRow + 2 || r < sRow - 6) continue;
       const sc = djk.dist[i] + Math.abs(i % C - compCx[k]) * 0.6 - e[i] * 3; if (sc < bestS) { bestS = sc; split = i; }
     }
-    const sB = s0 + (rnd() - 0.5) * spread * 0.25;
+    const sB = clampS((bk / C) | 0, bk % C, s0 + (rnd() - 0.5) * spread * 0.25);
     const rb = (bk / C) | 0, cb = bk % C;
     // корень — на подставке (нижняя линия); если буква выше, к ней идёт тонкая «ножка» вверх
-    const hasLeg = rb < maxRow - 1, sLeg = Math.max(0.1, sLo - 0.05);   // ножка — ближе к лампе: её нитка бледнее
+    const hasLeg = rb < maxRow - 1, ivL = interval(maxRow, cb), sLeg = ivL[0] + (ivL[1] - ivL[0]) * 0.1;   // ножка — ближе к лампе: её нитка бледнее
     const rootN = addNode(W3(maxRow, cb, hasLeg ? sLeg : sB), -1, 0, 0);
     let top = rootN;
     if (hasLeg) { const leg = []; for (let r = maxRow; r >= rb; r--) leg.push(r * C + cb); top = walk(leg, rootN, sLeg, sLeg, 0, 0, 0); }
@@ -171,7 +191,8 @@ export function growTree(ctx) {
     if (!mask[i] || rnd() > keep) continue;
     const rr = (i / C) | 0, cc = i % C;
     if (rr > maxRow - 0.16 * hRows && rnd() < 0.65) continue;            // у основания реже — ствол не прячется в клубке
-    const s = sLo + (sHi - sLo) * (0.5 + 0.5 * (rnd() + rnd() - 1));      // глубина: чаще к середине
+    const [ia, ib] = interval(rr, cc);                                   // глубина — внутри цилиндра над подставкой
+    const s = ia + (ib - ia) * (0.5 + 0.5 * (rnd() + rnd() - 1));
     const P = W3(rr, cc, s); ax.push(P[0]); ay.push(P[1]); az.push(P[2]); acomp.push(lab[i]);
   }
   // 5. Space Colonization
@@ -206,10 +227,10 @@ export function growTree(ctx) {
     for (const [i, v] of acc) {
       const l = Math.hypot(v[0], v[1], v[2]); if (l < 1e-6) continue;
       // лёгкая тяга вверх и шум — живее
-      const nx = v[0] / l + (rnd() - 0.5) * 0.12, ny = v[1] / l + 0.18 + (rnd() - 0.5) * 0.12, nz = v[2] / l + (rnd() - 0.5) * 0.12, nl = Math.hypot(nx, ny, nz);
+      const nx = v[0] / l + (rnd() - 0.5) * 0.12, ny = v[1] / l + 0.32 + (rnd() - 0.5) * 0.12, nz = v[2] / l + (rnd() - 0.5) * 0.12, nl = Math.hypot(nx, ny, nz);   // рост вверх
       const P = [X[i] + step * nx / nl, Y[i] + step * ny / nl, Z[i] + step * nz / nl];
       const ci = cellOf(P); if (ci < 0 || !mask[ci] || lab[ci] !== comp[i]) continue;   // рост только внутри своей буквы
-      const s = sOf(P); if (s < sLo - 0.02 || s > sHi + 0.02) continue;
+      if (!inCyl(P)) continue;                                        // крона — строго над подставкой
       added.push(addNode(P, i, 2 + Math.min(1, iter / 90), 2)); any = true;
     }
     for (const n of added) {
@@ -276,7 +297,7 @@ export function growTree(ctx) {
       let clear = true; const Ls = Math.ceil(Math.hypot(rb - r, cb - c));
       for (let t = 1; t < Ls && clear; t++) { const rr = Math.round(rb + (r - rb) * t / Ls), cc = Math.round(cb + (c - cb) * t / Ls); if (!mask[rr * C + cc]) clear = false; }
       if (!clear) continue;                                           // веточка не должна резать фон
-      const P = W3(r, c, sOf(P3(best)) + (rnd() - 0.5) * 0.01);
+      const P = W3(r, c, clampS(r, c, sOf(P3(best)) + (rnd() - 0.5) * 0.01));
       const ni = addNode(P, best, 2.6 + rnd() * 0.4, 3); added++;
       // накрываем отрезок
       const [r0, c0] = proj(P3(best)); const L = Math.ceil(Math.hypot(r - r0, c - c0)) + 1;
@@ -325,8 +346,9 @@ export function growTree(ctx) {
     const t = tips[k % tips.length], T0 = P3(t);
     const rh = norm([T0[0] - L[0], T0[1] - L[1], T0[2] - L[2]]);
     // ножка вдоль луча (тень — точка): глубина 0,2–0,9 от длины ножки
-    const depth = 0.2 + 0.7 * rnd(), sl = (rnd() < 0.5 ? -1 : 1) * depth * 14;
-    const B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl];
+    const depth = 0.2 + 0.7 * rnd(); let sl = (rnd() < 0.5 ? -1 : 1) * depth * 14;
+    let B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl];
+    if (!inCyl(B)) { sl = -sl; B = [T0[0] + rh[0] * sl, T0[1] + rh[1] * sl, T0[2] + rh[2] * sl]; if (!inCyl(B)) { sl = 0; B = T0; } }
     // нормаль лепестка под 70–85° к лучу → пластина почти ребром
     const w = perp(rh, rnd), phi = (70 + 15 * rnd()) * Math.PI / 180;
     const n = norm([Math.cos(phi) * rh[0] + Math.sin(phi) * w[0], Math.cos(phi) * rh[1] + Math.sin(phi) * w[1], Math.cos(phi) * rh[2] + Math.sin(phi) * w[2]]);
@@ -351,7 +373,7 @@ export function growTree(ctx) {
   let rx0 = 1e9, rx1 = -1e9, rz0 = 1e9, rz1 = -1e9, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
   for (const r of roots) { rx0 = Math.min(rx0, X[r]); rx1 = Math.max(rx1, X[r]); rz0 = Math.min(rz0, Z[r]); rz1 = Math.max(rz1, Z[r]); }
   for (let i = 0; i < N; i++) { bx0 = Math.min(bx0, X[i]); bx1 = Math.max(bx1, X[i]); bz0 = Math.min(bz0, Z[i]); bz1 = Math.max(bz1, Z[i]); }
-  const ped = { cx: (rx0 + rx1) / 2, cz: (rz0 + rz1) / 2, rx: (rx1 - rx0) / 2 + Math.max(22, 0.22 * (bx1 - bx0)), rz: (rz1 - rz0) / 2 + Math.max(20, 0.3 * (bz1 - bz0)) };
+  const ped = { cx: xc, cz: zc, rx: Rb + 6, rz: Rb + 6 };                // круглая подставка, ось дерева — её центр
   ped.hMin = topY(ped.cz + ped.rz); ped.hMax = topY(ped.cz - ped.rz);
   const pedTris = []; pedestal(pedTris, ped, topY);
   // корни по верху подставки: наполовину утоплены, выступают на ~0,4 r — тень остаётся у нижней линии

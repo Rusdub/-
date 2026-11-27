@@ -10,8 +10,9 @@ import { schemeSvg } from './scheme.js';
 import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.js';
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
+import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -377,12 +378,17 @@ function exportScreen(el, opts) {
       <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
       <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>
     </div>
-    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить в Загрузки</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>`;
+    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить в Загрузки</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>
+    ${orderEnabled() ? `<div class="bottom" style="padding-top:0"><button class="btn ghost serif" id="order">Заказать готовую скульптуру</button></div>` : ''}`;
     wireBack(el);
     $$('.opt', el).forEach(b => b.onclick = () => { mode = b.dataset.m; draw(); });
     $$('.beds button', el).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); draw(); });
     $('#save', el).onclick = () => doSave(mode);
     $('#share', el).onclick = () => doShare(mode);
+    $('#order', el)?.addEventListener('click', () => openOrder({
+      word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
+      match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => filesFor('one')[0].data,
+    }, { modal, closeModal, toast }));
   };
   draw();
 }
