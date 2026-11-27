@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "7.0 · умный режим: подогрев заранее, спячка, скорость по сменам", T.btn2, v -> toast("«Печать C5» 7.0"));
+        Button bAbout = gtile("ℹ", "Версия", "7.1 · умный режим с настройками", T.btn2, v -> toast("«Печать C5» 7.1"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -634,9 +634,18 @@ public class MainActivity extends Activity {
         sm.setStateListAnimator(null); sm.setBackground(null); sm.setMinHeight(px(44)); sm.setMinimumHeight(px(44));
         sm.setOnClickListener(v -> setMode(4));
         bMode[4] = sm;
+        Button smSet = new Button(this);                                     // ⚙ — управление умным режимом
+        smSet.setText("⚙"); smSet.setTextSize(18); smSet.setTextColor(FG); smSet.setStateListAnimator(null);
+        smSet.setBackground(shape(T.seg, 14)); smSet.setMinHeight(px(44)); smSet.setMinimumHeight(px(44)); smSet.setMinWidth(0); smSet.setMinimumWidth(0);
+        smSet.setOnClickListener(v -> smartDialog());
+        LinearLayout smRow = new LinearLayout(this);
+        smRow.addView(sm, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams ssp = new LinearLayout.LayoutParams(px(52), -2);
+        ssp.setMargins(px(6), 0, 0, 0);
+        smRow.addView(smSet, ssp);
         LinearLayout.LayoutParams smp = new LinearLayout.LayoutParams(-1, -2);
         smp.setMargins(0, px(6), 0, 0);
-        speedCard.addView(sm, smp);
+        speedCard.addView(smRow, smp);
         tvSpeedHint = text("", 13, DIM, false);
         tvSpeedHint.setPadding(0, px(10), 0, 0);
         speedCard.addView(tvSpeedHint);
@@ -1063,6 +1072,114 @@ public class MainActivity extends Activity {
         renderModes(last);
     }
 
+    /** Коротко, как сейчас настроен умный режим. */
+    private String smartSummary() {
+        StringBuilder b = new StringBuilder("🧠 ");
+        if (SmartPrint.on(prefs, "sm_heat")) b.append("подогрев за ").append(SmartPrint.v(prefs, "sm_lead")).append(" с · ");
+        if (SmartPrint.on(prefs, "sm_sleep")) b.append("спячка ").append(SmartPrint.v(prefs, "sm_standby")).append("° / выкл > ").append(SmartPrint.v(prefs, "sm_off")).append(" мин · ");
+        if (SmartPrint.on(prefs, "sm_boost")) b.append(SmartPrint.v(prefs, "sm_fast")).append(" % после ").append(SmartPrint.v(prefs, "sm_on")).append(" мин, если до смены > ").append(SmartPrint.v(prefs, "sm_need"))
+                .append(" мин; ").append(SmartPrint.v(prefs, "sm_mid")).append(" % за ").append(SmartPrint.v(prefs, "sm_down")).append(" мин · ");
+        if (SmartPrint.on(prefs, "sm_start")) b.append("старт ").append(SmartPrint.v(prefs, "sm_startMin")).append(" мин: ").append(SmartPrint.v(prefs, "sm_slow")).append(" %, стол ")
+                .append(SmartPrint.v(prefs, "sm_bed")).append("°, сопло ").append(SmartPrint.v(prefs, "sm_nozzle")).append("°");
+        return b.toString().replaceAll(" · $", "");
+    }
+
+    /** «⚙ Умный режим»: каждая функция — карточка с переключателем и ползунками; итог и «как это работает» — вживую. */
+    private void smartDialog() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(16), px(8), px(16), px(8));
+        TextView how = text("", 13, 0xFF3C4043, false);
+        how.setPadding(px(14), px(12), px(14), px(12));
+        GradientDrawable hb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE8F0FE, 0xFFF3E8FD});
+        hb.setCornerRadius(px(16));
+        how.setBackground(hb);
+        Runnable[] upd = new Runnable[1];
+        upd[0] = () -> {
+            StringBuilder b = new StringBuilder("Как будет:\n");
+            if (SmartPrint.on(prefs, "sm_start")) b.append("▸ Первые ").append(SmartPrint.v(prefs, "sm_startMin")).append(" мин — ").append(SmartPrint.v(prefs, "sm_slow"))
+                    .append(" %, стол ").append(SmartPrint.v(prefs, "sm_bed")).append("°, сопло в очереди ").append(SmartPrint.v(prefs, "sm_nozzle")).append("°.\n");
+            if (SmartPrint.on(prefs, "sm_boost")) b.append("▸ Сопло печатает ").append(SmartPrint.v(prefs, "sm_on")).append(" мин и до смены больше ").append(SmartPrint.v(prefs, "sm_need"))
+                    .append(" мин → ").append(SmartPrint.v(prefs, "sm_fast")).append(" %. За ").append(SmartPrint.v(prefs, "sm_down")).append(" мин до смены → ").append(SmartPrint.v(prefs, "sm_mid")).append(" %.\n");
+            if (SmartPrint.on(prefs, "sm_heat")) b.append("▸ За ").append(SmartPrint.v(prefs, "sm_lead")).append(" с до своей очереди сопло уже горячее — без ожидания нагрева.\n");
+            if (SmartPrint.on(prefs, "sm_sleep")) b.append("▸ Отработало → ").append(SmartPrint.v(prefs, "sm_standby")).append("°; нужно позже чем через ")
+                    .append(SmartPrint.v(prefs, "sm_off")).append(" мин → выключается.");
+            how.setText(b.toString().trim());
+        };
+        l.addView(how);
+        smartCard(l, "🌡 Подогрев заранее", "sm_heat", upd, new Object[][]{{"За сколько до очереди", "sm_lead", 20, 180, 10, " с"}});
+        smartCard(l, "😴 Спячка сопел", "sm_sleep", upd, new Object[][]{{"Дежурная температура", "sm_standby", 0, 200, 10, "°"}, {"Выключать, если нужно позже чем через", "sm_off", 1, 30, 1, " мин"}});
+        smartCard(l, "⚡ Ускорение", "sm_boost", upd, new Object[][]{{"Скорость разгона", "sm_fast", 100, 160, 5, " %"}, {"Разгон, когда сопло печатает уже", "sm_on", 0, 10, 1, " мин"},
+                {"…и до смены больше", "sm_need", 1, 30, 1, " мин"}, {"Средняя за сколько до смены", "sm_down", 1, 10, 1, " мин"}, {"Средняя скорость", "sm_mid", 60, 130, 5, " %"}});
+        smartCard(l, "🐢 Медленный старт", "sm_start", upd, new Object[][]{{"Длится", "sm_startMin", 0, 90, 5, " мин"}, {"Скорость", "sm_slow", 30, 100, 5, " %"},
+                {"Стол", "sm_bed", 50, 110, 1, "°"}, {"Сопло в очереди", "sm_nozzle", 180, 300, 5, "°"}});
+        upd[0].run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🧠 Умный режим").setView(sv)
+                .setPositiveButton(MODES[4].equals(prefs.getString("speedMode", "")) ? "Готово" : "Включить", (d, w) -> { if (!"smart".equals(prefs.getString("speedMode", ""))) setMode(4); else renderModes(last); })
+                .setNeutralButton("Как было", (d, w) -> {
+                    SharedPreferences.Editor e = prefs.edit();
+                    for (String[] x : SmartPrint.DEF) e.remove(x[0]);
+                    e.apply();
+                    renderModes(last);
+                    toast("Умный режим — настройки по умолчанию");
+                })
+                .setNegativeButton("Закрыть", (d, w) -> renderModes(last)).show();
+    }
+
+    /** Карточка функции: заголовок с переключателем и ползунки (подпись, ключ, мин, макс, шаг, единица). */
+    private void smartCard(LinearLayout parent, String title, String flag, Runnable[] upd, Object[][] sliders) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(px(14), px(10), px(14), px(12));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(px(16));
+        bg.setColor(0xFFF8F9FA);
+        bg.setStroke(px(1), 0xFFE0E3E7);
+        c.setBackground(bg);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(text(title, 16, 0xFF202124, true), new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(SmartPrint.on(prefs, flag));
+        head.addView(sw);
+        c.addView(head);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        for (Object[] sd : sliders) {
+            String label = (String) sd[0], key = (String) sd[1], unit = (String) sd[5];
+            int min = (int) sd[2], max = (int) sd[3], step = (int) sd[4];
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, px(8), 0, 0);
+            r.addView(text(label, 13, 0xFF5F6368, false), new LinearLayout.LayoutParams(0, -2, 1));
+            TextView val = text(SmartPrint.v(prefs, key) + unit, 14, 0xFF1A73E8, true);
+            r.addView(val);
+            body.addView(r);
+            android.widget.SeekBar sb = new android.widget.SeekBar(this);
+            sb.setMax((max - min) / step);
+            sb.setProgress(Math.max(0, Math.min(sb.getMax(), (SmartPrint.v(prefs, key) - min) / step)));
+            sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar b, int pr, boolean u) {
+                    int v = min + pr * step;
+                    val.setText(v + unit);
+                    prefs.edit().putInt(key, v).apply();
+                    upd[0].run();
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+                @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+            });
+            body.addView(sb);
+        }
+        body.setAlpha(sw.isChecked() ? 1f : 0.4f);
+        sw.setOnCheckedChangeListener((b, on) -> { prefs.edit().putInt(flag, on ? 1 : 0).apply(); body.setAlpha(on ? 1f : 0.4f); upd[0].run(); });
+        c.addView(body);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, px(10), 0, 0);
+        parent.addView(c, lp);
+    }
+
     private void renderModes(JSONObject d) {
         String mode = prefs.getString("speedMode", "normal");
         int speed = d == null ? 100 : (int) Math.round(d.optDouble("printSpeedAdjust", 100));
@@ -1077,7 +1194,7 @@ public class MainActivity extends Activity {
             case "quiet": h = "Тише и аккуратнее, печать дольше."; break;
             case "fast": h = "Быстрее, но шумнее; на тонких деталях качество может упасть."; break;
             case "auto": h = "Приложение само меняет скорость: мелкие быстрые слои печатает медленнее, чтобы успевали остыть, длинные — быстрее. Нужно включённое слежение."; break;
-            case "smart": h = "По сменам сопел: греет сопло за минуту до очереди, отработавшее — в спячку; долгий кусок одним соплом — 130 %, перед сменой — 100 %; первые 30 мин — 60 %, стол 85°, сопло 245°."
+            case "smart": h = smartSummary() + " ⚙ — настроить."
                     + (SmartPrint.status.isEmpty() ? "" : "\n" + SmartPrint.status); break;
             default: h = "Скорости как заданы в файле при нарезке.";
         }

@@ -18,7 +18,19 @@ import java.util.Locale;
 final class SmartPrint {
     private SmartPrint() { }
 
-    static final int LEAD = 60, STANDBY = 150, FAST = 130, MID = 100, SLOW = 60, FAST_AFTER = 300, START_MIN = 30, START_BED = 85, START_NOZZLE = 245;
+    /** Настройки умного режима: ключ, значение по умолчанию (меняются в окне «⚙ Умный режим»). */
+    static final String[][] DEF = {
+            {"sm_heat", "1"}, {"sm_lead", "60"},                                  // подогрев заранее: включён, за сколько секунд
+            {"sm_sleep", "1"}, {"sm_standby", "150"}, {"sm_off", "5"},            // спячка: дежурная температура, выключать если нужно позже чем через N мин
+            {"sm_boost", "1"}, {"sm_fast", "130"}, {"sm_on", "2"}, {"sm_need", "5"}, {"sm_down", "2"}, {"sm_mid", "100"},   // ускорение
+            {"sm_start", "1"}, {"sm_startMin", "30"}, {"sm_slow", "60"}, {"sm_bed", "85"}, {"sm_nozzle", "245"}};   // медленный старт
+
+    static int v(SharedPreferences p, String k) {
+        for (String[] d : DEF) if (d[0].equals(k)) return p.getInt(k, Integer.parseInt(d[1]));
+        return p.getInt(k, 0);
+    }
+
+    static boolean on(SharedPreferences p, String k) { return v(p, k) != 0; }
 
     private static volatile ToolTimeline tl;
     private static volatile String key = "";
@@ -62,6 +74,8 @@ final class SmartPrint {
         return tool + 1;
     }
 
+    static boolean curSpeedIs(JSONObject d, int s) { return Math.round(d.optDouble("printSpeedAdjust", 100)) == s; }
+
     /** Шаг умного режима (в фоне, раз в 1,5–4 с). */
     static void step(Context c, SharedPreferences prefs, JSONObject d, boolean active, FfClient cl) {
         if (!"smart".equals(prefs.getString("speedMode", "")) || !active) { status = ""; return; }
@@ -71,7 +85,9 @@ final class SmartPrint {
         double dur = d.optDouble("printDuration", 0), p = d.optDouble("printProgress", 0);
         ToolTimeline.Now n = t.now(p, dur);
         long now = System.currentTimeMillis();
-        boolean start = dur < START_MIN * 60;
+        int LEAD = v(prefs, "sm_lead"), STANDBY = v(prefs, "sm_standby"), START_BED = v(prefs, "sm_bed"), START_NOZZLE = v(prefs, "sm_nozzle");
+        boolean heat = on(prefs, "sm_heat"), sleep = on(prefs, "sm_sleep");
+        boolean start = on(prefs, "sm_start") && dur < v(prefs, "sm_startMin") * 60;
         JSONArray ntt = d.optJSONArray("nozzleTargetTemps");
         int[] want = {-200, -200, -200, -200};
         StringBuilder st = new StringBuilder("🧠 ");
@@ -84,16 +100,18 @@ final class SmartPrint {
             int cur = ntt == null ? 0 : (int) Math.round(ntt.optDouble(nz, 0));
             if (cur >= 170 && cur != lastSent[nz] && lastSent[nz] >= 0 && cur != STANDBY) fileHotUntil[nz] = now + 60000;   // файл сам нагрел — значит, оно нужно
             int target;
-            if (n.active == tool) target = work;                                      // печатает — рабочая
-            else if (n.toUse[tool] >= 0 && n.toUse[tool] <= LEAD + (cur < STANDBY ? 20 : 0)) {
+            if (n.active == tool) target = hold > 0 || start ? work : cur;            // печатает — рабочая (файл сам знает свою)
+            else if (heat && n.toUse[tool] >= 0 && n.toUse[tool] <= LEAD + (cur < STANDBY ? 20 : 0)) {
                 target = work;                                                        // скоро в работу — греть заранее
                 st.append("с").append(nz + 1).append(" греется → ").append(work).append("° · ");
             } else if (now < fileHotUntil[nz] || n.sinceChange < 20) {
                 target = cur;                                                         // только что сменили или файл просит — не трогаем
+            } else if (!sleep) {
+                target = cur;
             } else if (n.toUse[tool] >= 0) {
-                target = n.toUse[tool] > 300 ? 0 : STANDBY;                           // спячка: нескоро — выкл, скоро — дежурные
+                target = n.toUse[tool] > v(prefs, "sm_off") * 60 ? 0 : STANDBY;                           // спячка: нескоро — выкл, скоро — дежурные
                 st.append("с").append(nz + 1).append(target == 0 ? " спит" : " 150°").append(" (").append(ToolTimeline.shortText(n.toUse[tool] / 60)).append(") · ");
-            } else target = 0;                                                        // больше не нужно
+            } else target = sleep ? 0 : cur;                                          // больше не нужно
             if (Math.abs(cur - target) >= 2 && now - sentAt[nz] > 5000) { want[nz] = target; sentAt[nz] = now; lastSent[nz] = target; }
             else if (lastSent[nz] < 0) lastSent[nz] = cur;
         }
@@ -106,13 +124,17 @@ final class SmartPrint {
         for (int w : want) send |= w != -200;
         if (send) try { cl.temperature(want, bed, -200); } catch (Throwable ignored) { }
         // скорость
-        int speed;
-        if (start) { speed = SLOW; st.append(String.format(Locale.ROOT, "медленный старт: ещё %d мин до средней", (int) Math.ceil((START_MIN * 60 - dur) / 60))); }
-        else if (n.toChange > FAST_AFTER) { speed = FAST; st.append("130 % — до смены ").append(ToolTimeline.shortText(n.toChange / 60)); }
-        else if (n.toChange <= 60) { speed = MID; st.append("смена сопла скоро — 100 %"); }
-        else { speed = MID; st.append("до смены ").append(ToolTimeline.shortText(n.toChange / 60)); }
+        int speed = -1, FAST = v(prefs, "sm_fast"), MID = v(prefs, "sm_mid");
+        if (start) { speed = v(prefs, "sm_slow"); st.append(String.format(Locale.ROOT, "медленный старт %d %%: ещё %d мин до средней", speed, (int) Math.ceil((v(prefs, "sm_startMin") * 60 - dur) / 60))); }
+        else if (on(prefs, "sm_boost")) {
+            boolean longRun = n.sinceChange >= v(prefs, "sm_on") * 60, enough = n.toChange > v(prefs, "sm_need") * 60, soon = n.toChange <= v(prefs, "sm_down") * 60;
+            if (longRun && enough) { speed = FAST; st.append(FAST).append(" % — до смены ").append(ToolTimeline.shortText(n.toChange / 60)); }
+            else if (soon) { speed = MID; st.append("смена через ").append(ToolTimeline.shortText(n.toChange / 60)).append(" — ").append(MID).append(" %"); }
+            else if (curSpeedIs(d, FAST) && !soon) { speed = FAST; st.append(FAST).append(" % — до смены ").append(ToolTimeline.shortText(n.toChange / 60)); }   // уже разогнались — держим до «скоро смена»
+            else { speed = MID; st.append(longRun ? "до смены " + ToolTimeline.shortText(n.toChange / 60) + " — мало для разгона" : "сопло только начало — разгон через " + ToolTimeline.shortText(Math.max(0, v(prefs, "sm_on") * 60 - n.sinceChange) / 60)); }
+        } else st.append("до смены ").append(ToolTimeline.shortText(n.toChange / 60));
         int curSpeed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
-        if (curSpeed != speed && now - speedAt > 5000 && d.optDouble("printDuration", 0) > 0) { speedAt = now; try { cl.speed(speed); } catch (Throwable ignored) { } }
+        if (speed > 0 && curSpeed != speed && now - speedAt > 5000 && d.optDouble("printDuration", 0) > 0) { speedAt = now; try { cl.speed(speed); } catch (Throwable ignored) { } }
         status = st.toString();
     }
 }
