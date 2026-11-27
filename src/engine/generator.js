@@ -3,7 +3,7 @@
    Точка надписи на стене W = (u, Wb + v, 0); точка объекта P = L + s·(W − L), s ∈ (0, 1).
    Сдвиг точки вдоль луча (изменение s) не меняет тень — это и есть свобода формы. */
 import { mulberry, vnoise, edt, thin, label, dilate } from './grid.js';
-import { rasterShadow, compareWithMask, compareCarve } from './raster.js';
+import { rasterShadow, compareWithMask, compareCarve, layeredDark } from './raster.js';
 import { leaf, rod, fin, pedestal, soupVolume } from './parts.js';
 import { growTree } from './sctree.js';
 
@@ -379,7 +379,8 @@ export function generate(job, progress = () => {}) {
   const toWorld = (cf, rf, s, out, o) => { const u = U(cf), v = Vv(rf); out[o] = Lx + s * (u - Lx); out[o + 1] = Ly + s * (Wb + v - Ly); out[o + 2] = D + s * (0 - D); };
   for (let j = 0; j < sn.V.length; j += 3) toWorld(sn.V[j] - 1, sn.V[j + 1] - 1, S0 + sn.V[j + 2] * dS, P, j);
   taubin(P, sn.T, S.fam === 'tubes' ? 8 : 5);
-  const T = sn.T;
+  const pr = pruneMesh(P, sn.T);   // связность: оторванные микрочастицы не попадут в STL
+  const T = pr.T;
   let vol = 0, area = 0;
   for (let j = 0; j < T.length; j += 3) {
     const a = 3 * T[j], b = 3 * T[j + 1], c = 3 * T[j + 2];
@@ -475,7 +476,7 @@ export function generate(job, progress = () => {}) {
   pedestal(pedTris, ped, topY);
   progress(0.8, 'Проверка тени');
   // 9. проверка: растеризуем тень всей модели на стену и сравниваем с маской
-  const sub = 2, mC = Math.round(C * 0.18) + 4, mR = Math.round(R * 0.12) + 4;
+  const sub = 2, mC = Math.round(C * 0.35) + 4, mR = Math.round(R * 0.25) + 4;
   const view = { u0: U(-0.5 - mC), v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
   const lampG = { Lx, Ly, D, Wb };
   const blurPx = (p.lampDiam * (1 - p.s0) / p.s0) / view.px;   // ширина полутени в пикселях растра
@@ -519,7 +520,7 @@ export function generate(job, progress = () => {}) {
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss,
       vol: vol / 1000, area: area / 100, pedVol: pedVol / 1000, leafVol: leafVol / 1000, twigVol: twigVol / 1000,
-      nLeaves, nEdge, nMarks, stray: Math.max(stray, rodStray), blur: p.lampDiam * (1 - p.s0) / p.s0,
+      nLeaves, nEdge, nMarks, parts: pr.parts, removed: pr.removed, stray: Math.max(stray, rodStray), blur: p.lampDiam * (1 - p.s0) / p.s0,
       ms: Math.round(performance.now() - t0), msField: Math.round(tField - t0), grid: `${C}×${R}×${NK}`, tris: T.length / 3 + (leaves.length + twigs.length + pedTris.length) / 9,
     },
   };
@@ -696,7 +697,8 @@ function generateCarve(job, word, S, progress, t0) {
     P[j] = Lx + s * (u - Lx); P[j + 1] = Ly + s * (hw - Ly); P[j + 2] = D * (1 - s);
   }
   taubin(P, sn.T, 9);
-  const Tr = sn.T; let vol = 0, area = 0;
+  const pr = pruneMesh(P, sn.T);
+  const Tr = pr.T; let vol = 0, area = 0;
   for (let j = 0; j < Tr.length; j += 3) {
     const a = 3 * Tr[j], b = 3 * Tr[j + 1], c = 3 * Tr[j + 2];
     const ux_ = P[b] - P[a], uy_ = P[b + 1] - P[a + 1], uz_ = P[b + 2] - P[a + 2], vx_ = P[c] - P[a], vy_ = P[c + 1] - P[a + 1], vz_ = P[c + 2] - P[a + 2];
@@ -705,7 +707,7 @@ function generateCarve(job, word, S, progress, t0) {
   }
   if (vol < 0) { for (let j = 0; j < Tr.length; j += 3) { const t = Tr[j + 1]; Tr[j + 1] = Tr[j + 2]; Tr[j + 2] = t; } vol = -vol; }
   progress(0.82, 'Проверка тени');
-  const sub = 2, mC = 4, mR = 4;
+  const sub = 2, mC = Math.round(C * 0.12) + 4, mR = Math.round(R * 0.1) + 4;
   const view = { u0: U(-0.5 - mC), v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
   const lampG = { Lx, Ly, D, Wb };
   const blurPx = (p.lampDiam * (1 - s0) / s0) / view.px;
@@ -721,7 +723,7 @@ function generateCarve(job, word, S, progress, t0) {
     mask: ideal, region: sil, rowLimit, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: vol / 1000, area: area / 100, pedVol: 0, leafVol: 0, twigVol: 0,
-      nLeaves: 0, nEdge: 0, nMarks: 0, nBridges, nOrn, stray: 0, blur: p.lampDiam * (1 - s0) / s0,
+      nLeaves: 0, nEdge: 0, nMarks: 0, nBridges, nOrn, parts: pr.parts, removed: pr.removed, stray: 0, blur: p.lampDiam * (1 - s0) / s0,
       ms: Math.round(performance.now() - t0), msField: Math.round(tField - t0), grid: `${C}×${R}×${NK}`, tris: Tr.length / 3,
     },
   };
@@ -734,25 +736,52 @@ function generateSC(job, ctx, progress, t0) {
   progress(0.1, 'Ствол и ветки');
   const tr = growTree(ctx);
   progress(0.75, 'Проверка тени');
-  const cx0 = (C - 1) / 2, sub = 2, mC = Math.round(C * 0.18) + 4, mR = Math.round(R * 0.12) + 4;
+  const cx0 = (C - 1) / 2, sub = 2, mC = Math.round(C * 0.35) + 4, mR = Math.round(R * 0.25) + 4;
   const view = { u0: (-0.5 - mC - cx0) * cell, v1: (baseRow + 0.5 + mR) * cell, px: cell / sub, W: (C + 2 * mC) * sub, H: (R + 2 * mR) * sub };
   const lampG = { Lx: p.lampX, Ly: p.lampY, D: p.D, Wb: p.Wb };
   const blurPx = (p.lampDiam * (1 - p.s0) / p.s0) / view.px;
   const parts = [{ pos: tr.wood, idx: null }, { pos: tr.stalks, idx: null }, { pos: tr.petals, idx: null }, { pos: tr.ped, idx: null }];
   const shadow = rasterShadow(parts, lampG, view, null);
-  const cmp = compareWithMask(shadow, view, mask, R, C, mC, mR, sub, baseRow, blurPx);
+  // двухслойная тень: стебли над фоном стоят ближе к лампе — их полутень шире, нитка бледнее
+  const mainImg = rasterShadow([{ pos: tr.woodMain, idx: null }, parts[1], parts[2], parts[3]], lampG, view, null);
+  const gapImg = rasterShadow([{ pos: tr.gap, idx: null }], lampG, view, null);
+  const blurGap = (p.lampDiam * (1 - tr.sGap) / tr.sGap) / view.px;
+  const dark = layeredDark(mainImg, blurPx, gapImg, blurGap, view.W, view.H);
+  const cmp = compareWithMask(shadow, view, mask, R, C, mC, mR, sub, baseRow, blurPx, dark);
   const maskOut = new Uint8Array(mask);
   const st = tr.stats;
   const msg = {
-    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true,
+    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true, dark,
     birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: st.vol / 1000, area: st.area / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.petals, nEdge: st.petals, nMarks: 0, nodes: st.nodes, attractors: st.attractors, reached: st.reached, iter: st.iter, stray: 0,
+      nLeaves: st.petals, nEdge: st.petals, nMarks: 0, trunks: st.trunks, parts: 1, removed: 0, nodes: st.nodes, attractors: st.attractors, reached: st.reached, iter: st.iter, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };
-  return { msg, transfer: [tr.wood.buffer, tr.petals.buffer, tr.stalks.buffer, tr.ped.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer] };
+  return { msg, transfer: [tr.wood.buffer, tr.petals.buffer, tr.stalks.buffer, tr.ped.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer, dark.buffer] };
+}
+
+/* Проверка связности (Connected Components) по общим вершинам. Части объёмом меньше 30 мм³ и меньше 0,5 %
+   от целого — это «крошки» сетки, которые нельзя напечатать: удаляем. Крупные отдельные части (если есть)
+   остаются и считаются в metrics.parts — у дерева/кустов их соединяют ножки и подставка. */
+function pruneMesh(P, T) {
+  const nV = P.length / 3, par = new Int32Array(nV); for (let i = 0; i < nV; i++) par[i] = i;
+  const find = (x) => { while (par[x] !== x) { par[x] = par[par[x]]; x = par[x]; } return x; };
+  for (let t = 0; t < T.length; t += 3) { const a = find(T[t]), b = find(T[t + 1]), c = find(T[t + 2]); par[b] = a; par[find(c)] = a; }
+  const vol = new Map();
+  for (let t = 0; t < T.length; t += 3) {
+    const a = 3 * T[t], b = 3 * T[t + 1], c = 3 * T[t + 2], r = find(T[t]);
+    const v = (P[a] * (P[b + 1] * P[c + 2] - P[b + 2] * P[c + 1]) - P[a + 1] * (P[b] * P[c + 2] - P[b + 2] * P[c]) + P[a + 2] * (P[b] * P[c + 1] - P[b + 1] * P[c])) / 6;
+    vol.set(r, (vol.get(r) || 0) + v);
+  }
+  let total = 0; for (const v of vol.values()) total += Math.abs(v);
+  const keep = new Set(); let removed = 0;
+  for (const [r, v] of vol) { if (Math.abs(v) >= Math.max(30, 0.005 * total)) keep.add(r); else removed++; }
+  if (!removed) return { T, parts: keep.size, removed: 0 };
+  const out = [];
+  for (let t = 0; t < T.length; t += 3) if (keep.has(find(T[t]))) out.push(T[t], T[t + 1], T[t + 2]);
+  return { T: new Uint32Array(out), parts: keep.size, removed };
 }

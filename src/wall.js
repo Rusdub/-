@@ -9,7 +9,7 @@ const WALL = [238, 230, 216], TABLE = [92, 72, 54], SH = [44, 36, 30];
  */
 export function drawWall(canvas, o) {
   const { W, H } = o;
-  const dark = blurBox(o.img, W, H, (o.blurPx || 0) / 2);
+  const dark = o.dark || blurBox(o.img, W, H, (o.blurPx || 0) / 2);   // o.dark — готовая карта темноты из расчёта
   const off = document.createElement('canvas'); off.width = W; off.height = H;
   const ctx = off.getContext('2d');
   const im = ctx.createImageData(W, H), d = im.data;
@@ -32,18 +32,35 @@ export function drawWall(canvas, o) {
     }
   }
   ctx.putImageData(im, 0, 0);
+  // авто-рамка: границы тени (и ошибок) + 15 % отступа, чтобы длинные слова не обрезались
+  let sx = 0, sy = 0, sw = W, sh = H;
+  if (o.fit !== false) {
+    let x0 = W, x1 = -1, y0 = H, y1 = -1;
+    for (let y = 0; y < H; y++) {
+      if (o.top - (y + 0.5) * o.px < -20) continue;              // далеко под столом не смотрим
+      for (let x = 0; x < W; x++) {
+        const e = o.err && o.showErr ? o.err[((y / o.errSub) | 0) * o.errVC + ((x / o.errSub) | 0)] : 0;
+        if (dark[y * W + x] > 0.12 || e) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    if (x1 > x0 && y1 > y0) {
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, pad = 0.15 * Math.max(bw, bh);
+      sx = x0 - pad; sy = y0 - pad; sw = bw + 2 * pad; sh = bh + 2 * pad;
+    }
+  }
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = canvas.clientWidth || 320, ch = canvas.clientHeight || 200;
   canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
   const c2 = canvas.getContext('2d');
   c2.fillStyle = 'rgb(' + WALL.map(v => Math.round(v * 0.62)).join(',') + ')';
   c2.fillRect(0, 0, canvas.width, canvas.height);
-  const k = Math.min(canvas.width / W, canvas.height / H);
-  const dw = W * k, dh = H * k, dx = (canvas.width - dw) / 2, dy = (canvas.height - dh) / 2;
+  // рамку подгоняем под пропорции окна (растягиваем меньшую сторону), центр — по центру тени
+  const ar = canvas.width / canvas.height;
+  if (sw / sh < ar) { const nw = sh * ar; sx -= (nw - sw) / 2; sw = nw; } else { const nh = sw / ar; sy -= (nh - sh) / 2; sh = nh; }
+  const k = canvas.width / sw;
   c2.imageSmoothingEnabled = true; c2.imageSmoothingQuality = 'high';
-  // стена продолжается за пределы растра
-  c2.fillStyle = `rgb(${WALL.map(v => Math.round(v * 0.62)).join(',')})`;
-  c2.drawImage(off, dx, dy, dw, dh);
+  c2.drawImage(off, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  const dx = 0, dy = 0, dw = canvas.width, dh = canvas.height;
   // масштабная линейка 10 см
   const tenCm = 100 / o.px * k;
   if (tenCm > 20 && tenCm < canvas.width * 0.6) {

@@ -53,7 +53,9 @@ export function growTree(ctx) {
   const proj = (P) => { const t = D / (D - P[2]); const wx = Lx + t * (P[0] - Lx), wy = Ly + t * (P[1] - Ly); return [baseRow - (wy - Wb) / cell, wx / cell + cx0]; };
   const cellOf = (P) => { const [rf, cf] = proj(P); const r = Math.round(rf), c = Math.round(cf); return r < 0 || c < 0 || r >= R || c >= C ? -1 : r * C + c; };
   const e = edt(mask.map(v => v ? 0 : 1), R, C);                 // расстояние до фона (в клетках)
-  const room = (P) => { const i = cellOf(P); return i < 0 || !mask[i] ? 0 : (e[i] - 0.15) * cell * sOf(P); };
+  // косой свет: тень шара на стене вытянута в 1/cos(угла падения) раз → допустимый радиус меньше
+  const cosInc = (P) => { const [rf, cf] = proj(P); return D / Math.hypot(U(cf) - Lx, Wb + V(rf) - Ly, D); };
+  const room = (P) => { const i = cellOf(P); return i < 0 || !mask[i] ? 0 : (e[i] - 0.15) * cell * sOf(P) * cosInc(P); };
   const hRows = maxRow - minRow + 1, hTot = hRows * cell;
   const spread = Math.min(0.17, Math.max(0.05, 0.6 * hTot * s0 / D));   // разброс глубины (доля пути лампа→стена)
   const sLo = s0 - spread, sHi = s0 + spread;
@@ -67,25 +69,7 @@ export function growTree(ctx) {
   const P3 = (i) => [X[i], Y[i], Z[i]];
   const step = Math.max(1.6, 1.5 * cell * s0);                    // шаг роста, мм
 
-  // 1. основание: нижняя линия слова, ближе к центру, где штрих толще
-  let base = -1, bestScore = -1e9;
-  for (let r = Math.max(0, maxRow - 2); r <= maxRow; r++) for (let c = 0; c < C; c++) {
-    const i = r * C + c; if (!mask[i]) continue;
-    const sc = e[i] * 2 - Math.abs(c - comX) * 0.15;
-    if (sc > bestScore) { bestScore = sc; base = i; }
-  }
-  if (base < 0) throw new Error('Пустая маска');
-  // 2. ствол: путь вверх по буквам до точки ветвления (~40 % высоты)
-  const dj = dijkstra(mask, e, R, C, base);
-  const splitRow = Math.round(maxRow - 0.4 * hRows);
-  let split = base, bestS = 1e30;
-  for (let i = 0; i < R * C; i++) {
-    if (!mask[i]) continue; const r = (i / C) | 0; if (r > splitRow + 2 || r < splitRow - 6) continue;
-    const sc = dj.dist[i] + Math.abs(i % C - comX) * 0.6 - e[i] * 3;
-    if (sc < bestS) { bestS = sc; split = i; }
-  }
-  const sBase = s0 + (rnd() - 0.5) * spread * 0.2;
-  // полилиния на стене → узлы в 3D с плавной глубиной
+  // полилиния на стене → узлы в 3D с плавной глубиной (каждая точка — на луче своего пикселя)
   const walk = (cells, fromNode, s1, s2, b0, k, wobble) => {
     let last = fromNode, acc = 0;
     const n = cells.length, ph = rnd() * 6.28;
@@ -102,9 +86,46 @@ export function growTree(ctx) {
     }
     return last;
   };
-  const root = addNode(W3((base / C) | 0, base % C, sBase), -1, 0, 0);
-  const sSplit = sBase + (rnd() - 0.5) * spread * 0.4;
-  const trunkTop = walk(pathTo(dj.prev, split), root, sBase, sSplit, 0, 0, 0.6);
+  // 1–2. КОРНЕВОЙ МОСТ И СТВОЛЫ.
+  //   Каждая буква, стоящая на нижней линии (компонента касается линии), получает свой ствол, растущий
+  //   из ОБЩЕЙ подставки-корня. Подставка и корни лежат ниже плоскости «лампа — низ надписи», поэтому
+  //   их тень падает под слово (на стол) — а скульптура остаётся одним телом даже при пробеле между
+  //   словами («بسم الله»). Висящие знаки (точки, огласовки) потом подвешиваются тонкими стеблями.
+  const cArea = new Int32Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) cArea[lab[i]]++;
+  const compCx = new Float64Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) compCx[lab[i]] += i % C;
+  for (let k = 1; k <= ncomp; k++) compCx[k] /= Math.max(1, cArea[k]);
+  const splitRow = Math.round(maxRow - 0.4 * hRows), bandRows = Math.max(2, Math.round(0.06 * hRows));
+  const roots = [], hasTrunk = new Uint8Array(ncomp + 1);
+  const compLow = new Int32Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) compLow[lab[i]] = Math.max(compLow[lab[i]], (i / C) | 0);
+  for (let k = 1; k <= ncomp; k++) {
+    // свой ствол: буква на нижней линии, или крупная буква чуть выше неё (например, после «م» с хвостом)
+    const onLine = isMain[k] && cArea[k] >= 12;
+    const nearLine = cArea[k] >= 0.03 * nInk && compLow[k] >= maxRow - 0.3 * hRows;
+    if (!onLine && !nearLine) continue;
+    let bk = -1, bs = -1e9;
+    for (let r = Math.max(0, compLow[k] - bandRows); r <= compLow[k]; r++) for (let c = 0; c < C; c++) {
+      const i = r * C + c; if (lab[i] !== k) continue;
+      const sc = e[i] * 2 - Math.abs(c - compCx[k]) * 0.1; if (sc > bs) { bs = sc; bk = i; }
+    }
+    if (bk < 0) continue;
+    const djk = dijkstra(mask, e, R, C, bk);
+    let split = bk, bestS = 1e30;
+    const sRow = Math.round(compLow[k] - 0.4 * (compLow[k] - minRow));
+    for (let i = 0; i < R * C; i++) {
+      if (lab[i] !== k) continue; const r = (i / C) | 0; if (r > sRow + 2 || r < sRow - 6) continue;
+      const sc = djk.dist[i] + Math.abs(i % C - compCx[k]) * 0.6 - e[i] * 3; if (sc < bestS) { bestS = sc; split = i; }
+    }
+    const sB = s0 + (rnd() - 0.5) * spread * 0.25;
+    const rb = (bk / C) | 0, cb = bk % C;
+    // корень — на подставке (нижняя линия); если буква выше, к ней идёт тонкая «ножка» вверх
+    const hasLeg = rb < maxRow - 1, sLeg = Math.max(0.1, sLo - 0.05);   // ножка — ближе к лампе: её нитка бледнее
+    const rootN = addNode(W3(maxRow, cb, hasLeg ? sLeg : sB), -1, 0, 0);
+    let top = rootN;
+    if (hasLeg) { const leg = []; for (let r = maxRow; r >= rb; r--) leg.push(r * C + cb); top = walk(leg, rootN, sLeg, sLeg, 0, 0, 0); }
+    if (split !== bk) walk(pathTo(djk.prev, split), top, sB, sB + (rnd() - 0.5) * spread * 0.4, 0, 0, 0.6);
+    roots.push(rootN); hasTrunk[k] = 1;
+  }
+  if (!roots.length) throw new Error('Пустая маска');
   // 3. ветви к буквам: каждая новая буква присоединяется к ближайшей уже «выросшей» через самый
   //    короткий промежуток фона (как минимальное остовное дерево) — между буквами только тонкие стебли
   const nodeMap = () => {        // ближайший узел дерева для каждой клетки маски (BFS по проекциям)
@@ -114,10 +135,9 @@ export function growTree(ctx) {
     return nm;
   };
   {
-    const done = new Uint8Array(ncomp + 1); done[lab[base]] = 1;
-    const area = new Int32Array(ncomp + 1); for (let i = 0; i < R * C; i++) if (lab[i]) area[lab[i]]++;
+    const done = Uint8Array.from(hasTrunk);                 // буквы со своим стволом уже соединены подставкой
     for (let guard = 0; guard < ncomp; guard++) {
-      if (done.every((v, k) => k === 0 || v || !area[k])) break;
+      if (done.every((v, k) => k === 0 || v || !cArea[k])) break;
       // многоисточниковая Дейкстра от всех выросших букв
       const dist = new Float64Array(R * C).fill(1e30), prev = new Int32Array(R * C).fill(-1), h = new Heap();
       for (let i = 0; i < R * C; i++) if (lab[i] && done[lab[i]]) { dist[i] = 0; h.push(0, i); }
@@ -270,7 +290,8 @@ export function growTree(ctx) {
   const wood = [], woodBirth = [];
   const tmax = 3;
   const pushBirth = (arr, from, b) => { for (let j = from; j < arr.length / 3; j++) woodBirth.push(b / tmax); };
-  let vol = 0, area = 0;
+  let vol = 0, area = 0, sGapSum = 0, nGap = 0;
+  const gapW = [], gapBirth = [];
   for (let i = 0; i < N; i++) {
     const pi = par[i]; if (pi < 0) continue;
     const a = P3(pi), b = P3(i), from = wood.length / 3;
@@ -279,7 +300,11 @@ export function growTree(ctx) {
     for (const t of [0.25, 0.5, 0.75]) { const rm = room([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); cap = Math.min(cap, rm > 0 ? rm : rStem); }
     cap = Math.max(rMin, cap);
     const ra = Math.min(rad[pi], cap), rb = Math.min(rad[i], cap);
-    frustum(wood, a, b, ra, rb, Math.max(ra, rb) > 2 ? 8 : Math.max(ra, rb) > 1.1 ? 6 : 5);
+    const overGap = room(a) <= 0 && room(b) <= 0;                 // стебель над фоном — отдельный слой тени
+    if (overGap) {
+      const g0 = gapW.length / 3; frustum(gapW, a, b, ra, rb, 5); for (let q = g0; q < gapW.length / 3; q++) gapBirth.push(birth[i] / tmax);
+      sGapSum += sOf(a) + sOf(b); nGap += 2;
+    } else frustum(wood, a, b, ra, rb, Math.max(ra, rb) > 2 ? 8 : Math.max(ra, rb) > 1.1 ? 6 : 5);
     pushBirth(wood, from, birth[i]);
     const h = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     vol += Math.PI * h * (rad[pi] ** 2 + rad[pi] * rad[i] + rad[i] ** 2) / 3; area += Math.PI * (rad[pi] + rad[i]) * h;
@@ -321,20 +346,45 @@ export function growTree(ctx) {
     leaf(petals, a.map(v => v * len), b.map(v => v * wid), n.map(v => v * th), Cc);
     for (let j = p1; j < petals.length / 3; j++) petBirth.push(1);
   }
-  // 9. подставка под основанием, верх — плоскость «лампа — низ надписи»
-  const R0 = P3(root);
-  let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
-  for (let i = 0; i < N; i++) { bx0 = Math.min(bx0, X[i]); bx1 = Math.max(bx1, X[i]); bz0 = Math.min(bz0, Z[i]); bz1 = Math.max(bz1, Z[i]); }
-  const ped = { cx: R0[0], cz: R0[2], rx: Math.max(22, 0.3 * (bx1 - bx0)), rz: Math.max(20, 0.35 * (bz1 - bz0)) };
+  // 9. ПОДСТАВКА-КОРЕНЬ: одна под всеми стволами; верх — плоскость «лампа — низ надписи»
   const topY = (z) => Ly + (1 - z / D) * (Wb - Ly) + 0.3;
+  let rx0 = 1e9, rx1 = -1e9, rz0 = 1e9, rz1 = -1e9, bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9;
+  for (const r of roots) { rx0 = Math.min(rx0, X[r]); rx1 = Math.max(rx1, X[r]); rz0 = Math.min(rz0, Z[r]); rz1 = Math.max(rz1, Z[r]); }
+  for (let i = 0; i < N; i++) { bx0 = Math.min(bx0, X[i]); bx1 = Math.max(bx1, X[i]); bz0 = Math.min(bz0, Z[i]); bz1 = Math.max(bz1, Z[i]); }
+  const ped = { cx: (rx0 + rx1) / 2, cz: (rz0 + rz1) / 2, rx: (rx1 - rx0) / 2 + Math.max(22, 0.22 * (bx1 - bx0)), rz: (rz1 - rz0) / 2 + Math.max(20, 0.3 * (bz1 - bz0)) };
   ped.hMin = topY(ped.cz + ped.rz); ped.hMax = topY(ped.cz - ped.rz);
   const pedTris = []; pedestal(pedTris, ped, topY);
+  // корни по верху подставки: наполовину утоплены, выступают на ~0,4 r — тень остаётся у нижней линии
+  const insidePed = (x, z) => ((x - ped.cx) / (ped.rx - 4)) ** 2 + ((z - ped.cz) / (ped.rz - 4)) ** 2 <= 1;
+  const rootTube = (x0, z0, x1, z1, r0, r1, bend) => {
+    const seg = 10; let px = x0, pz = z0, pr = r0;
+    const nx = -(z1 - z0), nz = x1 - x0, nl = Math.hypot(nx, nz) || 1;
+    for (let j = 1; j <= seg; j++) {
+      const t = j / seg, b = Math.sin(Math.PI * t) * bend;
+      const x = x0 + (x1 - x0) * t + nx / nl * b, z = z0 + (z1 - z0) * t + nz / nl * b, r = r0 + (r1 - r0) * t;
+      if (!insidePed(x, z)) break;
+      const f = wood.length / 3;
+      frustum(wood, [px, topY(pz) - 0.55 * pr, pz], [x, topY(z) - 0.55 * r, z], pr, r, 6);
+      for (let q = f; q < wood.length / 3; q++) woodBirth.push(0);
+      px = x; pz = z; pr = r;
+    }
+  };
+  const rs = [...roots].sort((a, b) => X[a] - X[b]);
+  const rRoot = Math.min(3.2, 1.6 + 1.2 * lush);
+  for (let j = 0; j + 1 < rs.length; j++) rootTube(X[rs[j]], Z[rs[j]], X[rs[j + 1]], Z[rs[j + 1]], rRoot, rRoot * 0.9, (rnd() - 0.5) * 18);
+  for (const r of rs) {                       // корни-лапы вокруг каждого ствола
+    const nRoots = 3 + Math.round(2 * lush);
+    for (let q = 0; q < nRoots; q++) {
+      const a = (q / nRoots) * Math.PI * 2 + rnd() * 0.8, L = 14 + 16 * rnd();
+      rootTube(X[r], Z[r], X[r] + Math.cos(a) * L, Z[r] + Math.sin(a) * L, rRoot * 0.9, 0.9, (rnd() - 0.5) * 8);
+    }
+  }
   return {
-    wood: new Float32Array(wood), woodBirth: new Float32Array(woodBirth),
+    woodMain: new Float32Array(wood), wood: new Float32Array(wood.concat(gapW)), woodBirth: new Float32Array(woodBirth.concat(gapBirth)), gap: new Float32Array(gapW), sGap: nGap ? sGapSum / nGap : s0,
     petals: new Float32Array(petals), petBirth: new Float32Array(petBirth),
     stalks: new Float32Array(stalks), stalkBirth: new Float32Array(stalkBirth),
     ped: new Float32Array(pedTris), pedInfo: ped,
-    stats: { nodes: N, attractors: ax.length, reached: ax.length - alive.reduce((a, b) => a + b, 0), iter, petals: placed, vol, area, rTrunk: rad[root] },
+    stats: { trunks: roots.length, nodes: N, attractors: ax.length, reached: ax.length - alive.reduce((a, b) => a + b, 0), iter, petals: placed, vol, area, rTrunk: rad[roots[0]] },
   };
 }
 

@@ -11,11 +11,11 @@ import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 20, beta: 0, Dcm: 90, pos: 0.4, lamp: 'soft', marks: 'rods',
+  alpha: 50, beta: 0, Dcm: 90, pos: 0.4, lamp: 'soft', marks: 'rods',   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -199,7 +199,7 @@ function studio(el) {
   const drawShadow = (img, iou) => {
     if (!last || !alive) return;
     const d = last.d;
-    drawWall($('#cwall', el), { img, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, err: d.err, errVC: d.errVC, errSub: d.sub, showErr: bigWall && curAng === 0 });
+    drawWall($('#cwall', el), { img, dark: curAng === 0 ? d.dark : null, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, err: d.err, errVC: d.errVC, errSub: d.sub, showErr: bigWall && curAng === 0 });
     const v = Math.round(iou * 100), b = $('#pc b', el);
     b.textContent = v + '%'; $('#pc', el).className = 'pcbadge ' + (iou >= 0.9 ? 'ok' : iou >= 0.75 ? 'wn' : 'bd');
   };

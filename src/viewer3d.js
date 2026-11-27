@@ -84,7 +84,9 @@ export class Viewer3D {
     // смотрим со стороны лампы чуть сбоку: видно и объём, и что это «дерево»
     const L = d.lamp, dir = new THREE.Vector3(L.Lx - c.x, 0, L.D - c.z).normalize();
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
-    const v = (d.carve ? dir.multiplyScalar(0.95).add(side.multiplyScalar(0.45)) : dir.multiplyScalar(-0.35).add(side.multiplyScalar(1))).add(new THREE.Vector3(0, 0.35, 0)).normalize();
+    // дерево и пластика — с лицевого ракурса (зритель перед стеной, свет сбоку под 50°): буквы не видны;
+    // ажур — со стороны лампы, чтобы был виден узор
+    const v = (d.carve ? dir.multiplyScalar(0.95).add(side.multiplyScalar(0.45)) : new THREE.Vector3(-0.25 * Math.sign(L.Lx - c.x || 1), 0, 1)).add(new THREE.Vector3(0, 0.3, 0)).normalize();
     this.camera.position.copy(c).addScaledVector(v, r * (this.distK || 2.1));
     this.camera.near = r / 50; this.camera.far = r * 50; this.camera.updateProjectionMatrix();
     this.controls.update();

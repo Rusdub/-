@@ -59,9 +59,10 @@ export function rasterShadow(parts, L, view, rot, out) {
     полутенью): так модель сравнивается с идеальной тенью, а не с бесконечно резкой.
     Растр: sub×sub пикселей на клетку маски, поля mC/mR клеток. Ниже линии низа надписи — тень стола
     и подставки, она в сравнение не входит (как и полоса полутени над этой линией). */
-export function compareWithMask(img, view, mask, R, C, mC, mR, sub, baseRow, blurPx = 0) {
+export function compareWithMask(img, view, mask, R, C, mC, mR, sub, baseRow, blurPx = 0, darkIn = null) {
   const W = view.W, H = view.H;
-  const dark = blurBox(img, W, H, blurPx / 2);
+  // darkIn — готовая карта темноты (слои с разной полутенью уже сложены)
+  const dark = darkIn || blurBox(img, W, H, blurPx / 2);
   const mr = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) { const r = ((y / sub) | 0) - mR; if (r < 0 || r >= R) continue; for (let x = 0; x < W; x++) { const c = ((x / sub) | 0) - mC; if (c >= 0 && c < C && mask[r * C + c]) mr[y * W + x] = 1; } }
   const ideal = blurBox(mr, W, H, blurPx / 2);
@@ -139,4 +140,12 @@ export function compareCarve(img, view, idealDark, region, R, C, mC, mR, sub, ro
     }
   }
   return { iou: I / Math.max(1, U), extra: extra / Math.max(1, M), miss: miss / Math.max(1, M), err, VC, VR };
+}
+
+/** Тень из двух слоёв с разной полутенью (что ближе к лампе — размыто сильнее). Темнота складывается
+    как 1 − (1 − a)(1 − b): доли закрытого диска лампы. */
+export function layeredDark(imgA, blurA, imgB, blurB, W, H) {
+  const a = blurBox(imgA, W, H, blurA / 2), b = blurBox(imgB, W, H, blurB / 2);
+  for (let i = 0; i < a.length; i++) a[i] = 1 - (1 - Math.min(1, a[i])) * (1 - Math.min(1, b[i]));
+  return a;
 }

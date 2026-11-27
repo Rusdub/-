@@ -1,7 +1,7 @@
 {
   "name": "ten-imeni",
   "private": true,
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "description": "Тень Имени — 3D-объект, который отбрасывает тень в виде слова",
   "scripts": {

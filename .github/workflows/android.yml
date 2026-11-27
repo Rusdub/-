@@ -53,3 +53,41 @@ jobs:
           name: TenImeni-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  release:
+    # Подписанный APK и AAB (Google Play / RuStore) — только если в репозитории заданы секреты:
+    # TENIMENI_KEYSTORE_BASE64, TENIMENI_KEYSTORE_PASSWORD, TENIMENI_KEY_ALIAS, TENIMENI_KEY_PASSWORD
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    timeout-minutes: 30
+    env:
+      HAS_KEY: ${{ secrets.TENIMENI_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - uses: android-actions/setup-android@v3
+        if: env.HAS_KEY == 'true'
+      - name: Сборка и подпись
+        if: env.HAS_KEY == 'true'
+        env:
+          TENIMENI_KEYSTORE_PASSWORD: ${{ secrets.TENIMENI_KEYSTORE_PASSWORD }}
+          TENIMENI_KEY_ALIAS: ${{ secrets.TENIMENI_KEY_ALIAS }}
+          TENIMENI_KEY_PASSWORD: ${{ secrets.TENIMENI_KEY_PASSWORD }}
+        run: |
+          echo "${{ secrets.TENIMENI_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/tenimeni.jks"
+          export TENIMENI_KEYSTORE="$RUNNER_TEMP/tenimeni.jks"
+          npm ci && npm run build && npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          name: TenImeni-release
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
