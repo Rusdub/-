@@ -1390,6 +1390,9 @@ public class SliceActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(6), px(20), 0);
+        l.addView(head("Как резать"));
+        int[] dir = {0};
+        l.addView(chips(new String[]{"вдоль (по длине)", "поперёк (верх и низ)"}, 0, i -> dir[0] = i));
         l.addView(head("Сколько частей"));
         int[] n = {3};
         l.addView(chips(new String[]{"2", "3", "4"}, 1, i -> n[0] = i + 2));
@@ -1400,6 +1403,11 @@ public class SliceActivity extends Activity {
         l.addView(head("Куда"));
         int[] where = {0};
         l.addView(chips(new String[]{"каждая на свой стол (надёжнее)", "все на этот стол"}, 0, i -> where[0] = i));
+        android.widget.CheckBox fill = new android.widget.CheckBox(this);
+        fill.setText("Заполнить каждый стол копиями своей части (все низы вместе, все верхи вместе — смены цвета делятся на всех)");
+        fill.setTextColor(0xFF202124);
+        fill.setChecked(true);
+        l.addView(fill);
         TextView h = text("Режу по самым узким местам рядом с равными долями — не через купола и башни. Срез закрыт, шипы печатаются без поддержек. "
                 + "Не понравится — ↶ вернёт целую модель.", 12.5f, 0xFF5F6368, false);
         h.setPadding(0, px(8), 0, 0);
@@ -1412,7 +1420,7 @@ public class SliceActivity extends Activity {
                         List<Item> got;
                         Split.Plan sp;
                         try {
-                            sp = Split.plan(Split.local(it), n[0]);
+                            sp = Split.plan(Split.local(it), n[0], dir[0] == 1);
                             got = Split.split(it, sp, withPins);
                         } catch (Throwable e) { ui.post(() -> info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти для разреза" : "Не получилось разрезать: " + e.getMessage())); return; }
                         final Split.Plan fp = sp;
@@ -1427,8 +1435,19 @@ public class SliceActivity extends Activity {
                                 syncPlate();
                             } else { items.addAll(got); arrange(false); }
                             sel = got.get(0);
+                            int copies = 0;
+                            if (where[0] == 0 && fill.isChecked()) {                     // каждый стол — копиями своей части
+                                syncPlate();
+                                for (int pi = 0; pi < plates.size(); pi++) {
+                                    List<Item> pl = plates.get(pi);
+                                    if (pl.size() != 1 || !got.contains(pl.get(0))) continue;
+                                    copies = Math.max(copies, fillPlate(pl, pl.get(0)));
+                                }
+                                items.clear(); items.addAll(plates.get(plate));
+                            }
                             autoNozzles();
                             renderPlates();
+                            if (copies > 1) toast("На каждом столе — по " + copies + " шт. своей части. «✂ Нарезать» → все столы");
                             info.setText(String.format(Locale.ROOT, "Разрезано на %d части%s%s", got.size(),
                                     withPins ? (fp.pins > 0 ? ", шипов " + fp.pins : ", шипы не поместились (тонкий срез)") : "",
                                     where[0] == 0 ? ". Столы — внизу; «✂ Нарезать» → все столы — очередь" : ""));
@@ -1436,6 +1455,38 @@ public class SliceActivity extends Activity {
                         });
                     });
                 })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    /** Сколько копий детали влезает на стол pl (с запасом 5 мм, угол прочистки свободен); добавить их. Итог — штук на столе. */
+    private int fillPlate(List<Item> pl, Item proto) {
+        List<Item> keep = new ArrayList<>(items);
+        items.clear(); items.addAll(pl);
+        int added = 0;
+        for (int k = 0; k < 60; k++) {
+            Item c = proto.copy();
+            items.add(c);
+            place(c);
+            boolean ok = fits(c);
+            for (Item o : items) if (ok && o != c && overlaps(c.box(), o.box(), 3)) ok = false;
+            if (!ok) { items.remove(c); break; }
+            added++;
+        }
+        pl.clear(); pl.addAll(items);
+        items.clear(); items.addAll(keep);
+        return added + 1;
+    }
+
+    /** «📋 Заполнить стол»: копии выбранной детали, пока влезают. */
+    private void fillDialog(Item it) {
+        List<Item> test = new ArrayList<>(items);
+        int max = fillPlate(test, it) - items.size() + 1;                    // сколько всего будет штук этой детали
+        if (max <= 1) { toast("Больше копий не влезает — уменьшите деталь или освободите стол"); return; }
+        new AlertDialog.Builder(this).setTitle("📋 Заполнить стол копиями")
+                .setMessage("Влезает ещё " + (max - 1) + " шт. «" + it.name + "» (всего " + max + "). На многоцветной печати смены сопла и прочистка идут на слой, "
+                        + "а не на деталь — на штуку выходит намного быстрее и дешевле.")
+                .setPositiveButton("Заполнить", (d, w) -> { pushHistory(); syncPlate(); List<Item> pl = plates.get(plate); fillPlate(pl, it); items.clear(); items.addAll(pl); autoNozzles(); changed();
+                    toast("На столе " + items.size() + " деталей. ✂ Нарезать — покажет время и пластик на весь стол"); })
                 .setNegativeButton("Отмена", null).show();
     }
 
@@ -1639,8 +1690,9 @@ public class SliceActivity extends Activity {
             selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
                     btn("По центру", T.btn, v -> { pushHistory(); it.x = BED / 2; it.y = BED / 2; changed(); })));
             selPanel.addView(row(btn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
-                    btn("→ Стол…", T.btn, v -> moveToPlate(it)),
-                    btn("✂ На части", T.btn, v -> splitDialog(it)),
+                    btn("📋 Заполнить", T.btn, v -> fillDialog(it)),
+                    btn("→ Стол…", T.btn, v -> moveToPlate(it))));
+            selPanel.addView(row(btn("✂ На части", T.btn, v -> splitDialog(it)),
                     btn("Удалить", T.danger, v -> { pushHistory(); items.remove(it); sel = null; changed(); })));
         }
     }

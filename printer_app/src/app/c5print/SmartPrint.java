@@ -23,7 +23,9 @@ final class SmartPrint {
             {"sm_heat", "1"}, {"sm_lead", "60"},                                  // подогрев заранее: включён, за сколько секунд
             {"sm_sleep", "1"}, {"sm_standby", "150"}, {"sm_off", "5"},            // спячка: дежурная температура, выключать если нужно позже чем через N мин
             {"sm_boost", "1"}, {"sm_fast", "130"}, {"sm_on", "2"}, {"sm_need", "5"}, {"sm_down", "2"}, {"sm_mid", "100"},   // ускорение
-            {"sm_start", "1"}, {"sm_startMin", "30"}, {"sm_slow", "60"}, {"sm_bed", "85"}, {"sm_nozzle", "245"}};   // медленный старт
+            {"sm_start", "1"}, {"sm_startMin", "30"}, {"sm_slow", "60"}, {"sm_bed", "85"}, {"sm_nozzle", "245"},   // медленный старт
+            {"sm_workOn", "1"}, {"sm_work", "245"},                               // сопла при печати и после спячки — эта температура
+            {"sm_bedOn", "1"}, {"sm_bedAll", "85"}};                              // стол весь процесс
 
     static int v(SharedPreferences p, String k) {
         for (String[] d : DEF) if (d[0].equals(k)) return p.getInt(k, Integer.parseInt(d[1]));
@@ -96,11 +98,12 @@ final class SmartPrint {
             int slot = slotOf(prefs, tool), nz = slot - 1;
             if (nz < 0 || nz > 3) continue;
             int hold = TempHold.get(prefs, nz);
-            int work = hold > 0 ? hold : start ? Math.max(START_NOZZLE, t.temp[tool]) : t.temp[tool] > 0 ? t.temp[tool] : 235;
+            boolean fixed = on(prefs, "sm_workOn");
+            int work = hold > 0 ? hold : fixed ? v(prefs, "sm_work") : start ? Math.max(START_NOZZLE, t.temp[tool]) : t.temp[tool] > 0 ? t.temp[tool] : 235;
             int cur = ntt == null ? 0 : (int) Math.round(ntt.optDouble(nz, 0));
             if (cur >= 170 && cur != lastSent[nz] && lastSent[nz] >= 0 && cur != STANDBY) fileHotUntil[nz] = now + 60000;   // файл сам нагрел — значит, оно нужно
             int target;
-            if (n.active == tool) target = hold > 0 || start ? work : cur;            // печатает — рабочая (файл сам знает свою)
+            if (n.active == tool) target = hold > 0 || start || fixed ? work : cur;   // печатает — ваша рабочая (иначе — как в файле)
             else if (heat && n.toUse[tool] >= 0 && n.toUse[tool] <= LEAD + (cur < STANDBY ? 20 : 0)) {
                 target = work;                                                        // скоро в работу — греть заранее
                 st.append("с").append(nz + 1).append(" греется → ").append(work).append("° · ");
@@ -116,9 +119,10 @@ final class SmartPrint {
             else if (lastSent[nz] < 0) lastSent[nz] = cur;
         }
         int bed = -200;
-        if (start && TempHold.get(prefs, 4) <= 0) {
+        int bedWant = TempHold.get(prefs, 4) > 0 ? 0 : on(prefs, "sm_bedOn") ? v(prefs, "sm_bedAll") : start ? START_BED : 0;   // стол: весь процесс или только старт
+        if (bedWant > 0) {
             int bt = (int) Math.round(d.optDouble("platTargetTemp", 0));
-            if (bt > 0 && bt != START_BED && now - sentAt[4] > 5000) { bed = START_BED; sentAt[4] = now; }
+            if (bt > 0 && bt != bedWant && now - sentAt[4] > 5000) { bed = bedWant; sentAt[4] = now; }
         }
         boolean send = bed != -200;
         for (int w : want) send |= w != -200;

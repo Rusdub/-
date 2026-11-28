@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "7.1 · умный режим с настройками", T.btn2, v -> toast("«Печать C5» 7.1"));
+        Button bAbout = gtile("ℹ", "Версия", "7.3 · умный: сопла 245°, стол 85° весь процесс", T.btn2, v -> toast("«Печать C5» 7.3"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1075,6 +1075,8 @@ public class MainActivity extends Activity {
     /** Коротко, как сейчас настроен умный режим. */
     private String smartSummary() {
         StringBuilder b = new StringBuilder("🧠 ");
+        if (SmartPrint.on(prefs, "sm_workOn")) b.append("сопла ").append(SmartPrint.v(prefs, "sm_work")).append("° · ");
+        if (SmartPrint.on(prefs, "sm_bedOn")) b.append("стол ").append(SmartPrint.v(prefs, "sm_bedAll")).append("° · ");
         if (SmartPrint.on(prefs, "sm_heat")) b.append("подогрев за ").append(SmartPrint.v(prefs, "sm_lead")).append(" с · ");
         if (SmartPrint.on(prefs, "sm_sleep")) b.append("спячка ").append(SmartPrint.v(prefs, "sm_standby")).append("° / выкл > ").append(SmartPrint.v(prefs, "sm_off")).append(" мин · ");
         if (SmartPrint.on(prefs, "sm_boost")) b.append(SmartPrint.v(prefs, "sm_fast")).append(" % после ").append(SmartPrint.v(prefs, "sm_on")).append(" мин, если до смены > ").append(SmartPrint.v(prefs, "sm_need"))
@@ -1097,6 +1099,8 @@ public class MainActivity extends Activity {
         Runnable[] upd = new Runnable[1];
         upd[0] = () -> {
             StringBuilder b = new StringBuilder("Как будет:\n");
+            if (SmartPrint.on(prefs, "sm_workOn")) b.append("▸ Сопла печатают на ").append(SmartPrint.v(prefs, "sm_work")).append("° (не по файлу); после спячки греются до ").append(SmartPrint.v(prefs, "sm_work")).append("°.\n");
+            if (SmartPrint.on(prefs, "sm_bedOn")) b.append("▸ Стол ").append(SmartPrint.v(prefs, "sm_bedAll")).append("° от начала до конца печати.\n");
             if (SmartPrint.on(prefs, "sm_start")) b.append("▸ Первые ").append(SmartPrint.v(prefs, "sm_startMin")).append(" мин — ").append(SmartPrint.v(prefs, "sm_slow"))
                     .append(" %, стол ").append(SmartPrint.v(prefs, "sm_bed")).append("°, сопло в очереди ").append(SmartPrint.v(prefs, "sm_nozzle")).append("°.\n");
             if (SmartPrint.on(prefs, "sm_boost")) b.append("▸ Сопло печатает ").append(SmartPrint.v(prefs, "sm_on")).append(" мин и до смены больше ").append(SmartPrint.v(prefs, "sm_need"))
@@ -1107,6 +1111,8 @@ public class MainActivity extends Activity {
             how.setText(b.toString().trim());
         };
         l.addView(how);
+        smartCard(l, "🔥 Сопла при печати", "sm_workOn", upd, new Object[][]{{"Температура (и после спячки)", "sm_work", 200, 280, 5, "°"}});
+        smartCard(l, "🛏 Стол весь процесс", "sm_bedOn", upd, new Object[][]{{"Температура стола", "sm_bedAll", 40, 110, 1, "°"}});
         smartCard(l, "🌡 Подогрев заранее", "sm_heat", upd, new Object[][]{{"За сколько до очереди", "sm_lead", 20, 180, 10, " с"}});
         smartCard(l, "😴 Спячка сопел", "sm_sleep", upd, new Object[][]{{"Дежурная температура", "sm_standby", 0, 200, 10, "°"}, {"Выключать, если нужно позже чем через", "sm_off", 1, 30, 1, " мин"}});
         smartCard(l, "⚡ Ускорение", "sm_boost", upd, new Object[][]{{"Скорость разгона", "sm_fast", 100, 160, 5, " %"}, {"Разгон, когда сопло печатает уже", "sm_on", 0, 10, 1, " мин"},

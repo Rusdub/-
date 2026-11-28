@@ -25,13 +25,18 @@ public final class Split {
         return out;
     }
 
-    /** Где резать: по длинной стороне, у каждой доли i/n — место с наименьшим сечением в пределах ±12 % длины. */
-    public static Plan plan(List<MeshIO.Mesh> parts, int n) {
+    public static Plan plan(List<MeshIO.Mesh> parts, int n) { return plan(parts, n, false); }
+
+    /**
+     * Где резать: across=false — по длинной стороне, true — поперёк высоты (верх / низ). У каждой доли i/n — место
+     * с наименьшим сечением в пределах ±12 % длины (шея вазы, промежуток между куполами).
+     */
+    public static Plan plan(List<MeshIO.Mesh> parts, int n, boolean across) {
         Plan p = new Plan();
-        double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
-        for (MeshIO.Mesh m : parts) { float[] b = m.bounds(); x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[3]); y0 = Math.min(y0, b[1]); y1 = Math.max(y1, b[4]); }
-        p.axis = x1 - x0 >= y1 - y0 ? 0 : 1;
-        p.min = p.axis == 0 ? x0 : y0; p.max = p.axis == 0 ? x1 : y1;
+        double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18, z0 = 1e18, z1 = -1e18;
+        for (MeshIO.Mesh m : parts) { float[] b = m.bounds(); x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[3]); y0 = Math.min(y0, b[1]); y1 = Math.max(y1, b[4]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[5]); }
+        p.axis = across ? 2 : x1 - x0 >= y1 - y0 ? 0 : 1;
+        p.min = p.axis == 0 ? x0 : p.axis == 1 ? y0 : z0; p.max = p.axis == 0 ? x1 : p.axis == 1 ? y1 : z1;
         double span = p.max - p.min;
         p.cuts = new double[n - 1];
         for (int i = 1; i < n; i++) {
@@ -46,15 +51,29 @@ public final class Split {
     }
 
     /** Места шипов на срезе: внутри материала, не ближе 6 мм к краю, пониже (основание крепче), по краям среза. */
-    static List<double[]> pinSpots(List<double[]> loops, List<List<double[]>> shells) {
-        double u0 = 1e18, u1 = -1e18, z1 = -1e18;
-        for (double[] q : loops) for (int i = 0; i < q.length; i += 2) { u0 = Math.min(u0, q[i]); u1 = Math.max(u1, q[i]); z1 = Math.max(z1, q[i + 1]); }
+    static List<double[]> pinSpots(List<double[]> loops, List<List<double[]>> shells) { return pinSpots(loops, shells, false); }
+
+    /** spread — поперечный срез: шипы по кругу, как можно дальше друг от друга (до трёх). */
+    static List<double[]> pinSpots(List<double[]> loops, List<List<double[]>> shells, boolean spread) {
+        double u0 = 1e18, u1 = -1e18, z0 = 1e18, z1 = -1e18;
+        for (double[] q : loops) for (int i = 0; i < q.length; i += 2) { u0 = Math.min(u0, q[i]); u1 = Math.max(u1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
         List<double[]> cand = new ArrayList<>();
         double need = PIN + GAP + 2.5;
-        for (double z = 0; z <= z1; z += 1.5) for (double u = u0; u <= u1; u += 1.5)
+        double step = Math.max(1.5, Math.max(u1 - u0, z1 - z0) / 160);                    // большой срез — сетка реже
+        for (double z = z0; z <= z1; z += step) for (double u = u0; u <= u1; u += step)
             if (MeshCut.solidAny(shells, u, z) && edgeOk(shells, u, z, need)) cand.add(new double[]{u, z});
         List<double[]> out = new ArrayList<>();
         if (cand.isEmpty()) return out;
+        if (spread) {                                                                   // дальняя точка от уже выбранных
+            out.add(cand.get(0));
+            for (int k = 1; k < 3; k++) {
+                double[] best = null; double bd = -1;
+                for (double[] c : cand) { double dm = 1e18; for (double[] o : out) dm = Math.min(dm, Math.hypot(c[0] - o[0], c[1] - o[1])); if (dm > bd) { bd = dm; best = c; } }
+                if (best == null || bd < PIN * 6) break;
+                out.add(best);
+            }
+            return out;
+        }
         double zLow = 1e18;
         for (double[] c : cand) zLow = Math.min(zLow, c[1]);
         List<double[]> low = new ArrayList<>();
@@ -122,7 +141,7 @@ public final class Split {
             double ba = -1;
             for (Map.Entry<Integer, Double> e : colArea.entrySet()) if (e.getValue() > ba) { ba = e.getValue(); body = e.getKey(); }
             List<MeshIO.Mesh> hiHoles = new ArrayList<>();
-            if (pins) for (double[] s : pinSpots(loops, shells)) {
+            if (pins) for (double[] s : pinSpots(loops, shells, p.axis == 2)) {
                 MeshIO.Mesh pin = MeshCut.pin(p.axis, c, s[0], s[1], c - 1.0, c + OUT, PIN);
                 MeshIO.Mesh host = null;                                       // шип — в саму деталь (одна сетка: срастается при нарезке)
                 for (MeshIO.Mesh m : lo) if (host == null || m.tris() > host.tris()) host = m;

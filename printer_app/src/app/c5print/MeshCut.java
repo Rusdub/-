@@ -28,7 +28,7 @@ public final class MeshCut {
         double[] p = new double[nw * 3];
         for (int i = 0; i < m.v.length / 3; i++) for (int k = 0; k < 3; k++) p[w[i] * 3 + k] = m.v[i * 3 + k];
         int nt = m.tris();
-        int ua = axis == 0 ? 1 : 0;                                   // вторая горизонтальная ось
+        int ua = uAxis(axis), va = vAxis(axis);                       // оси на плоскости среза
         double[] d = new double[nw];
         for (int i = 0; i < nw; i++) { d[i] = p[i * 3 + axis] - c; if (Math.abs(d[i]) < 1e-7) d[i] = 1e-7; }   // на плоскости — чуть «после»
         MeshIO.FloatList nv = new MeshIO.FloatList();
@@ -91,7 +91,7 @@ public final class MeshCut {
             List<double[]> poly = new ArrayList<>();
             for (int[] lp : loops) {
                 double[] q = new double[lp.length * 2];
-                for (int i = 0; i < lp.length; i++) { q[i * 2] = pts[lp[i] * 3 + ua]; q[i * 2 + 1] = pts[lp[i] * 3 + 2]; }
+                for (int i = 0; i < lp.length; i++) { q[i * 2] = pts[lp[i] * 3 + ua]; q[i * 2 + 1] = pts[lp[i] * 3 + va]; }
                 poly.add(q);
                 r.loops.add(q);
             }
@@ -139,8 +139,13 @@ public final class MeshCut {
     static double normalAlong(float[] p, int[] t, int axis) {
         double ux = p[t[1] * 3] - p[t[0] * 3], uy = p[t[1] * 3 + 1] - p[t[0] * 3 + 1], uz = p[t[1] * 3 + 2] - p[t[0] * 3 + 2];
         double vx = p[t[2] * 3] - p[t[0] * 3], vy = p[t[2] * 3 + 1] - p[t[0] * 3 + 1], vz = p[t[2] * 3 + 2] - p[t[0] * 3 + 2];
-        return axis == 0 ? uy * vz - uz * vy : uz * vx - ux * vz;
+        return axis == 0 ? uy * vz - uz * vy : axis == 1 ? uz * vx - ux * vz : ux * vy - uy * vx;
     }
+
+    /** Оси на плоскости среза: x = c → (y, z); y = c → (x, z); z = c → (x, y). */
+    public static int uAxis(int axis) { return axis == 0 ? 1 : 0; }
+
+    public static int vAxis(int axis) { return axis == 2 ? 1 : 2; }
 
     /** Отрезки среза → замкнутые контуры (по общим вершинам). Незамкнутые обрывки отбрасываются. */
     static List<int[]> chain(List<int[]> segs) {
@@ -363,8 +368,9 @@ public final class MeshCut {
                     double da = v[a + axis] - c, db = v[b + axis] - c;
                     if ((da > 0) == (db > 0) || da == db) continue;
                     double f = da / (da - db);
-                    pt[k++] = v[a + (axis == 0 ? 1 : 0)] + (v[b + (axis == 0 ? 1 : 0)] - v[a + (axis == 0 ? 1 : 0)]) * f;
-                    pt[k++] = v[a + 2] + (v[b + 2] - v[a + 2]) * f;
+                    int ua = uAxis(axis), va = vAxis(axis);
+                    pt[k++] = v[a + ua] + (v[b + ua] - v[a + ua]) * f;
+                    pt[k++] = v[a + va] + (v[b + va] - v[a + va]) * f;
                 }
                 if (k == 4) len += Math.hypot(pt[2] - pt[0], pt[3] - pt[1]);
             }
@@ -382,7 +388,7 @@ public final class MeshCut {
         for (int e = 0; e < 2; e++) for (int i = 0; i < 4; i++) {
             double a = e == 0 ? from : to;
             int o = (e * 4 + i) * 3;
-            v[o + axis] = (float) a; v[o + (axis == 0 ? 1 : 0)] = (float) r[i][0]; v[o + 2] = (float) r[i][1];
+            v[o + axis] = (float) a; v[o + uAxis(axis)] = (float) r[i][0]; v[o + vAxis(axis)] = (float) r[i][1];
         }
         int[] t = {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6};
         MeshIO.IntList tl = new MeshIO.IntList();

@@ -73,6 +73,16 @@ public class CutTest {
         check(r.totalGrams > 1, "часть " + (i + 1) + " режется движком");
       }
     }
+    // поперёк: верх / низ (relief_test — ваза с толстой стенкой)
+    {
+      Split.Plan hp = Split.plan(Split.local(it), 2, true);
+      List<Item> hv = Split.split(it, hp, true);
+      int oe = 0; for (Item x : hv) for (MeshIO.Mesh m : x.parts) oe += open(m);
+      double hv0 = 0; for (Item x : hv) for (MeshIO.Mesh m : x.parts) hv0 += vol(m);
+      System.out.printf(Locale.ROOT, "    поперёк: разрез на высоте %.1f мм, частей %d, шипов %d, открытых рёбер %d, верх %.0f мм высотой%n", hp.cuts[0], hv.size(), hp.pins, oe, hv.get(1).h);
+      check(hp.axis == 2 && hv.size() == 2 && oe == 0 && hv0 > 0, "разрез поперёк: низ и верх замкнуты");
+      check(hv.get(1).zmin >= hp.cuts[0] - 0.5, "верх стоит срезом вниз (печатается без поддержек)");
+    }
     // модель из наложенных кусков (купола в крыше, минареты в основании): каждый кусок закрыт своей крышкой
     String obj = System.getenv("MOSQUE_OBJ");
     if (obj != null && new File(obj).exists()) {
