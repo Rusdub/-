@@ -29,6 +29,15 @@ public class ToolTimelineTest {
     System.out.printf(Locale.ROOT, "    сейчас сопло %d, после смены %.0f с, до смены %.0f с, k=%.2f; рабочие температуры файла %s%n", n.active + 1, n.sinceChange, n.toChange, n.k, Arrays.toString(t.temp));
     check(n.active == act && Math.abs(n.toChange - soonest) < 1e-6 && Math.abs(n.k - 1.3) < 0.05, "умный режим: активное сопло, время до смены (с поправкой на реальную скорость)");
     check(t.temp[0] >= 170, "рабочая температура сопел прочитана из файла");
+    float[] e0 = t.extruded(0), eh = t.extruded(0.5), e1 = t.extruded(1.0);
+    double gAll = 0; for (int i = 0; i < 4; i++) gAll += ToolTimeline.grams(t.eTotal[i], "PETG");
+    SliceInfo si = SliceInfo.read(g, g.getName());
+    System.out.printf(Locale.ROOT, "    пластик по соплам, г: всего %s, на середине %s; сумма %.1f г (в файле %.1f г)%n",
+        Arrays.toString(new double[]{Math.round(ToolTimeline.grams(t.eTotal[0], "PETG")), Math.round(ToolTimeline.grams(t.eTotal[1], "PETG")), Math.round(ToolTimeline.grams(t.eTotal[2], "PETG")), Math.round(ToolTimeline.grams(t.eTotal[3], "PETG"))}),
+        Arrays.toString(new double[]{Math.round(ToolTimeline.grams(eh[0], "PETG")), Math.round(ToolTimeline.grams(eh[1], "PETG")), Math.round(ToolTimeline.grams(eh[2], "PETG")), Math.round(ToolTimeline.grams(eh[3], "PETG"))}), gAll, si.grams);
+    boolean mon = true; for (int i = 0; i < 4; i++) if (e0[i] > eh[i] + 1e-3 || eh[i] > e1[i] + 1e-3 || Math.abs(e1[i] - t.eTotal[i]) > 1e-2) mon = false;
+    check(mon, "напечатано растёт к концу печати и доходит до «всего»");
+    check(si.grams <= 0 || Math.abs(gAll - si.grams) < si.grams * 0.08 + 1, "граммы по соплам сходятся с итогом файла");
     System.out.println(fails == 0 ? "ВСЁ ХОРОШО" : "ОШИБОК: " + fails);
   }
 }

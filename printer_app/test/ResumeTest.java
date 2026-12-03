@@ -37,7 +37,7 @@ public class ResumeTest {
         List<Double> z2 = Resume.layerZ(second.gcode);
         int from = 0; while (z2.get(from) < zDone - 0.01) from++;
         check(rz.size() == z2.size() - from, "остальные слои все на месте: " + rz.size());
-        check(g.contains("M190 S85") && g.contains("M109 S235 T"), "нагрев PETG: стол 85, сопло 235");
+        check(g.contains("M190 S85") && g.contains("M109 S245 T"), "нагрев PETG: стол 85, сопло 245");
         Gcode.Model gm = Gcode.parse(out, 10_000_000);
         check(gm.z.get(0) >= zDone - 0.01, "внизу ничего не печатается заново");
         // первая линия продолжения — точно на высоте слоя (а не на безопасной высоте в воздухе)

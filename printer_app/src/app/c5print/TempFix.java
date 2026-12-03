@@ -29,7 +29,7 @@ public final class TempFix {
     public static int nozzle(String mat) {
         String m = mat == null ? "" : mat.toUpperCase(Locale.ROOT);
         if (m.startsWith("PLA")) return 210;
-        if (m.startsWith("PETG")) return 235;
+        if (m.startsWith("PETG")) return 245;
         if (m.startsWith("ABS") || m.startsWith("ASA")) return 260;
         if (m.startsWith("TPU")) return 230;
         if (m.startsWith("PA")) return 280;
@@ -39,7 +39,7 @@ public final class TempFix {
     public static int bed(String mat) {
         String m = mat == null ? "" : mat.toUpperCase(Locale.ROOT);
         if (m.startsWith("PLA")) return 60;
-        if (m.startsWith("PETG")) return 80;
+        if (m.startsWith("PETG")) return 85;
         if (m.startsWith("ABS") || m.startsWith("ASA")) return 100;
         if (m.startsWith("TPU")) return 45;
         if (m.startsWith("PA")) return 90;

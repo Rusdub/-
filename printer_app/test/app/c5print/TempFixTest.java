@@ -19,10 +19,10 @@ public class TempFixTest {
     TempFix.Result r = TempFix.fix(in, out, want, TempFix.bed("PETG"));
     String o = new String(Files.readAllBytes(out.toPath()), "UTF-8");
     System.out.println("    исправлено строк: " + r.lines);
-    check(o.contains("M109 S235 T1") && o.contains("\nM109 S235\n") && o.contains("M104 S245 T0"), "рабочие 210 → 235, первый слой 220 → 245 (разница сохранена)");
+    check(o.contains("M109 S245 T1") && o.contains("\nM109 S245\n") && o.contains("M104 S255 T0"), "рабочие 210 → 245, первый слой 220 → 255 (разница сохранена)");
     check(o.contains("M104 S150 T0 ; idle") && o.contains("M104 S150 T1") && o.contains("M104 S0 T0") && o.contains("M140 S0"), "дежурные 150 и выключение — не тронуты");
-    check(o.contains("M140 S75") && o.contains("M190 S75") && o.contains("heater_bed TARGET=80"), "стол 55/60 → под PETG");
-    check(o.contains("HEATER=extruder1 TARGET=235"), "SET_HEATER_TEMPERATURE тоже");
+    check(o.contains("M140 S80") && o.contains("M190 S80") && o.contains("heater_bed TARGET=85"), "стол 55/60 → под PETG");
+    check(o.contains("HEATER=extruder1 TARGET=245"), "SET_HEATER_TEMPERATURE тоже");
     // .gcode.3mf: md5 пересчитан
     File z = File.createTempFile("pla", ".gcode.3mf"), zo = File.createTempFile("petg", ".gcode.3mf");
     try (ZipOutputStream zs = new ZipOutputStream(new FileOutputStream(z))) {

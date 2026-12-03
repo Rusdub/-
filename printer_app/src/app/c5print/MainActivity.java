@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
         more.addView(hrow(10, bRef, bCam2));
         bAgent = gtile("🧠", "ИИ-агент", "", T.btn, v -> agentSettings());
         bDesk = gtile("💻", "Ноутбук-мост", "", T.remote, v -> deskSettings());
-        Button bAbout = gtile("ℹ", "Версия", "7.3 · умный: сопла 245°, стол 85° весь процесс", T.btn2, v -> toast("«Печать C5» 7.3"));
+        Button bAbout = gtile("ℹ", "Версия", "7.4 · пластик по цветам: напечатано и сколько ещё", T.btn2, v -> toast("«Печать C5» 7.4"));
         more.addView(hrow(10, bAgent, bDesk));
         more.addView(hrow(10, bAbout));
         LinearLayout pc = card("Запланированная печать");
@@ -1526,6 +1526,17 @@ public class MainActivity extends Activity {
                 TextView cnt = text("вкл. " + ti.done + " · ещё " + ti.left, 11, DIM, false);
                 cnt.setGravity(Gravity.CENTER);
                 c.addView(cnt);
+                double[] gr = filamentGrams(d, sl.id, sl.material);                // пластик этого цвета: напечатано / ещё нужно
+                if (gr != null && gr[1] > 0.05) {
+                    FrameLayoutBar bar = new FrameLayoutBar(this, (float) Math.min(1, gr[0] / gr[1]), sl.has ? color(sl.color, 0xFF888888) : 0xFF888888, T.seg);
+                    LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(px(64), px(6));
+                    bl.setMargins(0, px(6), 0, px(2));
+                    bl.gravity = Gravity.CENTER_HORIZONTAL;
+                    c.addView(bar, bl);
+                    TextView gt = text(String.format(Locale.ROOT, "%.0f г · ещё %.0f г", gr[0], Math.max(0, gr[1] - gr[0])), 11, FG, false);
+                    gt.setGravity(Gravity.CENTER);
+                    c.addView(gt);
+                }
             } else if (busy(d) && sl.has && toolReady(d)) {
                 TextView nu = text("не нужен", 11, DIM, false);
                 nu.setGravity(Gravity.CENTER);
@@ -1548,6 +1559,30 @@ public class MainActivity extends Activity {
         if (tool < 0) return null;
         ToolTimeline.Info[] all = t.at(d.optDouble("printProgress", 0), d.optDouble("printDuration", 0));
         return all[tool].used ? all[tool] : null;
+    }
+
+    /** Граммы пластика слота: {напечатано, всего по файлу}; null — неизвестно. */
+    private double[] filamentGrams(JSONObject d, int slotId, String mat) {
+        if (d == null || !busy(d)) return null;
+        ToolTimeline t = SmartPrint.timeline(this, prefs, d.optString("printFileName", ""));
+        if (t == null) return null;
+        int tool = -1;
+        for (int k = 0; k < 4; k++) if (SmartPrint.slotOf(prefs, k) == slotId) tool = k;
+        if (tool < 0) return null;
+        float done = t.extruded(d.optDouble("printProgress", 0))[tool];
+        return new double[]{ToolTimeline.grams(done, mat), ToolTimeline.grams(t.eTotal[tool], mat)};
+    }
+
+    /** Тонкая полоска «сколько из скольких» цветом катушки. */
+    static final class FrameLayoutBar extends View {
+        final float f; final int col, bg;
+        final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        FrameLayoutBar(android.content.Context c, float f, int col, int bg) { super(c); this.f = f; this.col = col; this.bg = bg; }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float h = getHeight(), w = getWidth(), r = h / 2;
+            pt.setColor(bg); cv.drawRoundRect(0, 0, w, h, r, r, pt);
+            pt.setColor(col); cv.drawRoundRect(0, 0, Math.max(h, w * f), h, r, r, pt);
+        }
     }
 
     private boolean toolReady(JSONObject d) { return d != null && SmartPrint.timeline(this, prefs, d.optString("printFileName", "")) != null; }

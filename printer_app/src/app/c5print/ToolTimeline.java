@@ -23,6 +23,8 @@ public final class ToolTimeline {
     public int[] temp = new int[4];              // рабочая температура каждого сопла по файлу (0 — нет)
     public double total;
     long[] sOff; float[] sTime;                  // опорные точки «байт → секунда»
+    long[] eOff = new long[0]; float[][] eCum = new float[0][];   // выдавлено каждым соплом, мм нити, к байту (точки через ~32 КБ)
+    public float[] eTotal = new float[4];
 
     public static final class Info { public int done, left; public double nextMin = -1; public boolean active, used; }
 
@@ -52,6 +54,12 @@ public final class ToolTimeline {
         MeshIO.FloatList sT = new MeshIO.FloatList();
         double totalCura = 0, m73Total = -1;
         int cur = -1;
+        boolean rel = true;
+        double lastE = 0;
+        float[] cum = new float[4];
+        List<Long> eo = new ArrayList<>();
+        List<float[]> ec = new ArrayList<>();
+        long nextSample = 0;
         long pos = 0, lineStart = 0;
         try (InputStream in = new BufferedInputStream(raw, 1 << 16)) {
             StringBuilder lb = new StringBuilder(96);
@@ -64,6 +72,17 @@ public final class ToolTimeline {
                 lb.setLength(0);
                 long here = lineStart;
                 lineStart = pos;
+                if (here >= nextSample) { eo.add(here); ec.add(cum.clone()); nextSample = here + 32768; }
+                if ((l.startsWith("G1 ") || l.startsWith("G0 ") || l.startsWith("G2 ") || l.startsWith("G3 ")) && l.indexOf('E') > 0) {   // пластик этого сопла
+                    double ev = num(l, 'E');
+                    if (ev != -1 || l.contains("E-1")) {
+                        double de = rel ? ev : ev - lastE;
+                        if (!rel) lastE = ev;
+                        if (cur >= 0 && cur < 4) cum[cur] = Math.max(0, cum[cur] + (float) de);   // откаты и возвраты — в сумме
+                    }
+                } else if (l.startsWith("M83")) rel = true;
+                else if (l.startsWith("M82")) rel = false;
+                else if (l.startsWith("G92") && l.contains("E")) { double ev = num(l, 'E'); lastE = ev < 0 ? 0 : ev; }
                 if (l.length() >= 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1)) && (l.length() == 2 || !Character.isDigit(l.charAt(2)))) {
                     int k = l.charAt(1) - '0';
                     if (k != cur) { tl.add(k); offs.add(here); cur = k; }
@@ -85,6 +104,11 @@ public final class ToolTimeline {
             }
         }
         t.size = pos;
+        eo.add(pos); ec.add(cum.clone());
+        t.eOff = new long[eo.size()];
+        t.eCum = new float[eo.size()][];
+        for (int i = 0; i < t.eOff.length; i++) { t.eOff[i] = eo.get(i); t.eCum[i] = ec.get(i); }
+        t.eTotal = cum.clone();
         t.total = totalCura > 0 ? totalCura : Math.max(m73Total, 0);
         if (sO.isEmpty() && t.total > 0) { sO.add(0L); sT.add(0); sO.add(pos); sT.add((float) t.total); }
         t.sOff = new long[sO.size()];
@@ -160,6 +184,28 @@ public final class ToolTimeline {
         }
         if (n.toChange < 0) n.toChange = Math.max(0, (total - tc) * n.k);              // до конца печати смен нет
         return n;
+    }
+
+    /** Сколько нити (мм) каждое сопло выдавило к доле progress пройденного файла. */
+    public float[] extruded(double progress) {
+        long cur = (long) (Math.max(0, Math.min(1, progress)) * size);
+        if (eOff.length == 0) return new float[4];
+        int i = java.util.Arrays.binarySearch(eOff, cur);
+        if (i >= 0) return eCum[i].clone();
+        i = -i - 1;
+        if (i == 0) return new float[4];
+        if (i >= eOff.length) return eCum[eOff.length - 1].clone();
+        double f = (double) (cur - eOff[i - 1]) / Math.max(1, eOff[i] - eOff[i - 1]);
+        float[] r = new float[4];
+        for (int k = 0; k < 4; k++) r[k] = (float) (eCum[i - 1][k] + (eCum[i][k] - eCum[i - 1][k]) * f);
+        return r;
+    }
+
+    /** Граммы для мм нити 1,75 мм по материалу. */
+    public static double grams(double mm, String mat) {
+        String m = mat == null ? "" : mat.toUpperCase(Locale.ROOT);
+        double rho = m.startsWith("PLA") ? 1.24 : m.startsWith("ABS") ? 1.04 : m.startsWith("ASA") ? 1.07 : m.startsWith("TPU") ? 1.21 : m.startsWith("PA") ? 1.14 : 1.27;
+        return mm * Math.PI * 0.875 * 0.875 / 1000 * rho;
     }
 
     /** Коротко для плашки: «12 мин», «1 ч 05». */
