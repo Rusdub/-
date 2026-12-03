@@ -240,7 +240,7 @@ public class SliceActivity extends Activity {
         selPanel = new LinearLayout(this);
         selPanel.setOrientation(LinearLayout.VERTICAL);
         tl.addView(selPanel);
-        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("📷 По фото", T.accent2, v -> pickPhoto3d()), btn("Разложить", T.btn, v -> arrange(true)));
+        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("📷 По фото", T.accent2, v -> pickPhoto3d()), btn("🌀 Спиннер", T.btn, v -> spinnerDialog()), btn("Разложить", T.btn, v -> arrange(true)));
         tl.addView(addRow);
         settingsLine = text("", 12, T.dim, false);
         settingsLine.setPadding(0, px(8), 0, px(4));
@@ -1658,6 +1658,90 @@ public class SliceActivity extends Activity {
         });
     }
 
+    /**
+     * «🌀 Спиннер»: кинетический топпер «печать в сборе» — подиум, ось на воротнике, ротор с ободом, декор; 4 цвета, без
+     * поддержек и сборки. Все правила (зазор, 45°, стенки ≥ 1,2 мм) соблюдает генератор, здесь — только размеры.
+     */
+    private void spinnerDialog() {
+        if (editor != null) closeEditor();
+        Kinetic.Params kp = new Kinetic.Params();
+        final double[] H = {20, 22, 25}, D = {16, 18, 20}, CL = {0.4, 0.35, 0.25};
+        final int[] BL = {0, 4, 6, 8};
+        final int[] pick = {2, 2, 0, 2};
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), px(4));
+        TextView how = text("Вертушка печатается сразу в сборе: подиум стоит, ось с ротором крутится от щелчка пальцем. "
+                + "Ось держится «ромбом»-воротником в канавке подиума — не выпадет. Все нависания ≤ 45°, поддержки не нужны.", 13, T.dim, false);
+        l.addView(how);
+        l.addView(text("Высота, мм", 14, T.fg, true));
+        l.addView(chips(new String[]{"20", "22", "25"}, pick[0], i -> pick[0] = i));
+        l.addView(text("Диаметр подиума, мм", 14, T.fg, true));
+        l.addView(chips(new String[]{"16", "18", "20"}, pick[1], i -> pick[1] = i));
+        l.addView(text("Зазор (под сопло)", 14, T.fg, true));
+        l.addView(chips(new String[]{"0.40 — сопло 0.4", "0.35 — сопло 0.4, гладкий PETG", "0.25 — сопло 0.25"}, pick[2], i -> pick[2] = i));
+        l.addView(text("Лопасти на роторе", 14, T.fg, true));
+        l.addView(chips(new String[]{"нет (гироскоп)", "4", "6", "8"}, pick[3], i -> pick[3] = i));
+        android.widget.CheckBox fine = new android.widget.CheckBox(this);
+        fine.setText("Слой 0.12 мм, поддержки выкл. (для 2-сантиметровых деталей)");
+        fine.setTextColor(T.fg);
+        fine.setChecked(true);
+        l.addView(fine);
+        TextView tip = text("Цвета: подиум — сопло 1, ось — 2, ротор — 3, лопасти и шапочка — 4 (поменять можно в «🎨 Цвета»). "
+                + "Башня очистки включается сама — она снимает каплю с сопла после смены, лицо фигурки останется чистым.", 12, T.dim, false);
+        tip.setPadding(0, px(6), 0, 0);
+        l.addView(tip);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🌀 Спиннер-топпер (печать в сборе)").setView(sv)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Создать", (d, w) -> {
+                    kp.height = H[pick[0]]; kp.baseD = D[pick[1]]; kp.clearance = CL[pick[2]]; kp.blades = BL[pick[3]];
+                    kp.nozzle = kp.clearance < 0.3 ? 0.25 : 0.4;
+                    if (fine.isChecked()) { opt.layer = "0.12"; opt.support = "none"; saveOptions(); renderSettings(); }
+                    makeSpinner(kp);
+                }).show();
+    }
+
+    private void makeSpinner(Kinetic.Params kp) {
+        info.setText("Строю спиннер…");
+        work.execute(() -> {
+            Kinetic.Result r;
+            Item it = new Item();
+            try {
+                r = Kinetic.spinner(kp);
+                for (int k = 0; k < r.parts.size(); k++) {                 // цвет части — пластик своего сопла
+                    MeshIO.Mesh m = r.parts.get(k);
+                    m.color = slotHas[k] ? color(slotColor[k], MeshIO.FALLBACK[k + 1]) : MeshIO.FALLBACK[k + 1];
+                    m.group = 0;
+                }
+                it.name = String.format(Locale.ROOT, "Спиннер %.0f×%.0f", kp.baseD, kp.height);
+                it.parts = r.parts;
+                it.plan = ColorPlan.build(r.parts);
+                for (int k = 0; k < r.parts.size(); k++) it.plan.groups.get(it.plan.partGroup[k]).ext = k;
+                it.measure();
+            } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); return; }
+            final String note = r.note;
+            ui.post(() -> {
+                pushHistory();
+                items.add(it);
+                place(it);
+                sel = it;
+                multiMode = false;
+                info.setText("🌀 " + note);
+                boolean pla = false;
+                for (String m : opt.mats) pla |= "PLA".equals(m);
+                new AlertDialog.Builder(this).setTitle("Спиннер готов")
+                        .setMessage(note + "\n\nКак печатать:\n• слой 0.12 мм, поддержки выкл., скорость стенок не выше ~100 мм/с;"
+                                + "\n• гладкий глянцевый PLA+ или PETG — меньше трение, крутится дольше;"
+                                + "\n• после печати подержите подиум и щёлкните ротор: первые 2–3 оборота «срывают» волоски, дальше крутится легко."
+                                + (pla ? "\n\n⚠ PLA: откройте переднюю дверцу и снимите верхнюю крышку — в закрытой камере мелкие детали поплывут." : ""))
+                        .setPositiveButton("Понятно", null).show();
+                changed();
+            });
+        });
+    }
+
     /** Панель «☑ Несколько»: нажатие на деталь — отметить, палец по отмеченной — двигать все вместе. */
     private void renderMulti() {
         TextView t = text(multi.isEmpty() ? "☑ Нажимайте на детали, чтобы отметить их" : "☑ Отмечено: " + multi.size() + " из " + items.size()
@@ -2501,6 +2585,9 @@ public class SliceActivity extends Activity {
         s.append(String.format(Locale.ROOT, "Печать: %d ч %02d мин\nПластик: %.1f г", r.seconds / 3600, r.seconds % 3600 / 60, r.totalGrams));
         for (int e = 0; e < 4; e++) if (r.grams[e] > 0.05) s.append(String.format(Locale.ROOT, "\n   головка %d (%s): %.1f г", e + 1, opt.mats[e], r.grams[e]));
         s.append(String.format(Locale.ROOT, "\nНарезано за %d с (время печати — оценка).", ms / 1000));
+        boolean pla = false;
+        for (int e = 0; e < 4; e++) pla |= r.grams[e] > 0.05 && "PLA".equals(opt.mats[e]);
+        if (pla) s.append("\n\n⚠ PLA: перед печатью откройте переднюю дверцу и снимите верхнюю крышку — в закрытой камере станет жарко и мелкие детали поплывут.");
         if (locked()) s.insert(0, String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм).\n", resumeLayer, resumeZ));
         int changes = 0;
         try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
