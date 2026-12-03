@@ -43,7 +43,9 @@ public final class SliceJob {
         public int extruder;           // 0…3
         public boolean cutting;        // режущая оболочка: вырезает свой объём из других деталей и печатается своей головкой
         public boolean hole;           // объём для вычитания: вырезает и ничего не печатает (полость горшка, дренаж)
+        public double[] at;            // куда поставить сетку на столе (null — уже на месте): копии делят одну сетку, памяти — как на одну
         public Part(MeshIO.Mesh m, int e) { mesh = m; extruder = e; }
+        public Part(MeshIO.Mesh m, int e, double[] at) { mesh = m; extruder = e; this.at = at; }
     }
 
     public static class Result {
@@ -158,7 +160,8 @@ public final class SliceJob {
         int i = 0;
         for (Part p : parts) {                                   // движок сам сдвигает модели в центр стола: передаём координаты от центра
             File stl = new File(work, "part" + (i++) + ".stl");
-            MeshIO.writeStl(p.mesh.transformed(new double[]{1, 0, 0, -BED / 2, 0, 1, 0, -BED / 2, 0, 0, 1, 0}), stl);
+            double[] toCenter = {1, 0, 0, -BED / 2, 0, 1, 0, -BED / 2, 0, 0, 1, 0};
+            MeshIO.writeStl(p.mesh, p.at == null ? toCenter : MeshIO.mul(toCenter, p.at), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
             if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=1"); }
             if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }

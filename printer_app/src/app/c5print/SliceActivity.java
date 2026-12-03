@@ -59,7 +59,11 @@ public class SliceActivity extends Activity {
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3;
+    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4;
+    /** «☑ Несколько»: отмеченные детали (удалить, объединить, двигать вместе, сохранить). */
+    final java.util.Set<Item> multi = new java.util.LinkedHashSet<>();
+    boolean multiMode;
+    private List<Item> saveList;
     private double resumeZ = -1;                       // «супер-старт»: продолжить с этой высоты; детали не двигаются
     private int resumeLayer;
     private Item paintItem;
@@ -144,7 +148,7 @@ public class SliceActivity extends Activity {
         T = Theme.current(this);
         prefs = getSharedPreferences("printer", Context.MODE_PRIVATE);
         loadOptions();
-        final int texMax = Runtime.getRuntime().maxMemory() >= 384L << 20 ? 4096 : 2048;
+        texMax = Runtime.getRuntime().maxMemory() >= 384L << 20 ? 4096 : 2048;
         ColorModels.decoder = (data, wh) -> {                    // текстуры цветных моделей: полный размер (до 4096 px), мелкий узор не теряется
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inJustDecodeBounds = true;
@@ -337,6 +341,7 @@ public class SliceActivity extends Activity {
         super.onActivityResult(rq, rc, data);
         if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
         if (rq == PHOTO3D && rc == RESULT_OK && data != null && data.getData() != null) { photo3dDialog(data.getData()); return; }
+        if (rq == SAVE3MF) { if (rc == RESULT_OK && data != null && data.getData() != null && saveList != null) writeSave(data.getData(), saveList); saveList = null; return; }
         if (rq != ADD || rc != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         String name = "модель";
@@ -668,12 +673,54 @@ public class SliceActivity extends Activity {
         });
     }
 
+    /** Самая большая текстура (px); при нехватке памяти — меньше. */
+    static volatile int texMax = 4096;
+    /** Треугольников всего, если модель не влезла в память с первого раза (облегчённое открытие). */
+    static final int LITE_TRIS = 350_000;
+
     private void load(File f, String name) {
         String nm = name == null ? "модель" : name;
         info.setText("Читаю «" + nm + "»…");
+        final int fk = forceK;
         work.execute(() -> {
-            try {
+            try { loadTry(f, nm, false, fk); }
+            catch (OutOfMemoryError e) {                       // не влезла — освободить и открыть облегчённой (без потери формы на глаз)
+                askColors = null;
+                System.gc();
+                ui.post(() -> info.setText("Модель очень большая — открываю облегчённой…"));
+                int tm = texMax;
+                try { texMax = 1024; loadTry(f, nm, true, fk); }
+                catch (OutOfMemoryError e2) {
+                    ui.post(() -> new AlertDialog.Builder(this).setTitle("Модель слишком большая для телефона")
+                            .setMessage("Не хватило памяти даже на облегчённую модель. Закройте другие модели на столе (🗑) и попробуйте ещё раз, "
+                                    + "или выгрузите модель с меньшим числом треугольников (в генераторе — «низкая/средняя детализация»).").setPositiveButton("Понятно", null).show());
+                } catch (Throwable e2) {
+                    ui.post(() -> { info.setText("Не получилось: " + e2.getMessage()); toast("Модель не открылась: " + e2.getMessage()); });
+                } finally { texMax = tm; }
+            } catch (Throwable e) {
+                ui.post(() -> { info.setText("Не получилось: " + e.getMessage()); toast("Модель не открылась: " + e.getMessage()); });
+            }
+        });
+    }
+
+    /** Облегчить сетку до target треугольников (решёткой — мало памяти); цвета треугольников сохраняются. */
+    static void lighten(MeshIO.Mesh m, int target) {
+        if (m.tris() <= target) return;
+        Object[] r = Item.simplify(m.v, m.t, target);
+        int[] keep = (int[]) r[2];
+        if (m.tc != null && keep != null) { int[] tc = new int[keep.length]; for (int i = 0; i < keep.length; i++) tc[i] = m.tc[keep[i]]; m.tc = tc; }
+        m.v = (float[]) r[0]; m.t = (int[]) r[1];
+        m.sampler = null; m.st = null; m.orig = null;
+    }
+
+    private void loadTry(File f, String nm, boolean lite, int fk) throws Exception {
+        {
+            {
                 List<MeshIO.Mesh> ms = MeshIO.read(f, nm);
+                long allTris = 0;
+                for (MeshIO.Mesh m : ms) allTris += m.tris();
+                final long liteFrom = lite ? allTris : 0;
+                if (lite && allTris > LITE_TRIS) for (MeshIO.Mesh m : ms) lighten(m, (int) Math.max(200, LITE_TRIS * m.tris() / allTris));
                 final String warn = MeshIO.warning;
                 final int zipFiles = MeshIO.filesInZip;
                 final int kColors;
@@ -695,7 +742,7 @@ public class SliceActivity extends Activity {
                 int loaded = 0;
                 for (boolean h : slotHas) if (h) loaded++;
                 int k = loaded == 0 ? 4 : loaded;
-                if (forceK > 0) { k = forceK; forceK = 0; }
+                if (fk > 0) { k = fk; forceK = 0; }
                 kColors = k;
                 StringBuilder colorNote = new StringBuilder();
                 for (Item it : got) {
@@ -706,6 +753,9 @@ public class SliceActivity extends Activity {
                     if (colored && fromProject) {
                         Painter.quantize(it.parts, 4);
                         colorNote.append('p');
+                    } else if (colored && lite) {
+                        Painter.quantize(it.parts, k);
+                        colorNote.append('c');
                     } else if (colored) {                             // как Bambu Studio: k цветов, очистка, тонкие границы
                         it.rawParts = new ArrayList<>();
                         for (MeshIO.Mesh m : it.parts) it.rawParts.add(Item.shallow(m));
@@ -767,6 +817,10 @@ public class SliceActivity extends Activity {
                             .setMessage("Модель открылась одним цветом: " + warn + ".\n\nЧто сделать: сохраните модель как 3MF с покраской "
                                     + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «🎨 Варианты», «Покрасить по фото», «Редактор».")
                             .setPositiveButton("Понятно", null).show();
+                    if (liteFrom > LITE_TRIS) new AlertDialog.Builder(this).setTitle("Модель облегчена")
+                            .setMessage(String.format(Locale.ROOT, "В модели %,d треугольников — в память телефона целиком не влезла. Открыл облегчённой: %,d тыс. "
+                                    + "Для печати 3–5 см этого хватает, мелкие детали тоньше ~0,3 мм могут сгладиться.", liteFrom, LITE_TRIS / 1000))
+                            .setPositiveButton("Понятно", null).show();
                     if (flipNote.length() > 0) toast("Модель лежала вверх дном — перевернул (кнопка «⤴ Перевернуть» на вкладке «Размер»)");
                     info.setText("«" + nm + "»: деталей " + got.size() + (rr[0] > got.size() ? ", частей " + rr[0] : "") + ". Двигайте пальцем, двумя — размер и поворот.");
                     if (own) toast("Модели разложены по столам: " + plates.size() + ". Переключение — внизу стола");
@@ -774,14 +828,8 @@ public class SliceActivity extends Activity {
                 };
                 if (zipFiles > 1 && got.size() > 1) ui.post(() -> multiDialog(got, zipFiles, kColors, generated, body));
                 else ui.post(body);
-            } catch (OutOfMemoryError e) {
-                ui.post(() -> new AlertDialog.Builder(this).setTitle("Модель слишком большая для телефона")
-                        .setMessage("Не хватило памяти. Выгрузите модель с меньшим числом треугольников (в генераторе — «низкая/средняя детализация», "
-                                + "до 300–500 тыс.) и текстурой до 2048 px, или GLB со сжатием Meshopt.").setPositiveButton("Понятно", null).show());
-            } catch (Throwable e) {
-                ui.post(() -> { info.setText("Не получилось: " + e.getMessage()); toast("Модель не открылась: " + e.getMessage()); });
             }
-        });
+        }
     }
 
     /** Одинаковые цвета разных деталей — в одно сопло; больше пластика — меньший номер сопла (не больше 4 сопел). */
@@ -1119,12 +1167,16 @@ public class SliceActivity extends Activity {
 
     /** История не больше ~40 МБ цветов: у больших моделей каждый шаг держит свою копию — старые шаги уходят. */
     private void trimHistory() {
-        java.util.Set<int[]> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        for (Item it : items) for (MeshIO.Mesh m : it.parts) if (m.tc != null) seen.add(m.tc);
-        long bytes = 0;
+        java.util.Set<Object> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Item it : items) for (MeshIO.Mesh m : it.parts) { if (m.tc != null) seen.add(m.tc); seen.add(m.v); seen.add(m.t); }
+        long bytes = 0, cap = Math.max(24L << 20, Runtime.getRuntime().maxMemory() / 8);   // сетки и цвета старых шагов
         for (int i = undoStack.size() - 1; i >= 0; i--) {
-            for (Object[] o : undoStack.get(i).st) for (int[] a : (int[][]) o[7]) if (a != null && seen.add(a)) bytes += a.length * 4L;
-            if (bytes > 40L << 20 && i < undoStack.size() - 3) {
+            for (Object[] o : undoStack.get(i).st) {
+                for (int[] a : (int[][]) o[7]) if (a != null && seen.add(a)) bytes += a.length * 4L;
+                @SuppressWarnings("unchecked") List<MeshIO.Mesh> ps = (List<MeshIO.Mesh>) o[8];
+                for (MeshIO.Mesh m : ps) { if (seen.add(m.v)) bytes += m.v.length * 4L; if (seen.add(m.t)) bytes += m.t.length * 4L; }
+            }
+            if (bytes > cap && i < undoStack.size() - 2) {
                 for (int k = 0; k <= i; k++) undoStack.remove(0);
                 break;
             }
@@ -1245,7 +1297,7 @@ public class SliceActivity extends Activity {
         bottomBar.setVisibility(View.VISIBLE);
         bedLp.height = bedNormalH;
         bed.requestLayout();
-        info.setText(it.name + ": покраска сохранена");
+        info.setText(it.name + ": правка сохранена · «💾 Сохранить» — в файл 3MF");
         changed();
     }
 
@@ -1264,7 +1316,7 @@ public class SliceActivity extends Activity {
             lp.setMargins(0, 0, px(4), 0);
             r1.addView(tb, lp);
         }
-        Button done = btn("✓ Готово", T.accent, v -> closeEditor());          // «Довести» — на вкладке «Цвета»
+        Button done = btn("💾 Сохранить", T.accent, v -> { closeEditor(); toast("Правка сохранена. В файл — «💾 Сохранить» у детали"); });
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(0, px(44), 1);
         dl.setMargins(px(6), 0, 0, 0);
         r1.addView(done, dl);
@@ -1606,15 +1658,138 @@ public class SliceActivity extends Activity {
         });
     }
 
+    /** Панель «☑ Несколько»: нажатие на деталь — отметить, палец по отмеченной — двигать все вместе. */
+    private void renderMulti() {
+        TextView t = text(multi.isEmpty() ? "☑ Нажимайте на детали, чтобы отметить их" : "☑ Отмечено: " + multi.size() + " из " + items.size()
+                + " · тяните пальцем — двигаются вместе", 13.5f, T.fg, true);
+        t.setPadding(0, px(6), 0, px(6));
+        selPanel.addView(t);
+        boolean all = multi.size() == items.size();
+        selPanel.addView(row(btn(all ? "Снять все" : "Все", T.btn, v -> { if (all) multi.clear(); else multi.addAll(items); renderSel(); bed.invalidate(); }),
+                btn("🗑 Удалить", multi.isEmpty() ? T.btn : T.danger, v -> { if (multi.isEmpty()) toast("Сначала отметьте детали"); else deleteItems(new ArrayList<>(multi)); })));
+        selPanel.addView(row(btn("🔗 Объединить", T.btn, v -> mergeSelected()),
+                btn("✂ Отделить", T.btn, v -> { if (multi.size() != 1) toast("Отметьте одну деталь — она разделится на куски"); else separateItem(multi.iterator().next()); }),
+                btn("💾 Сохранить", T.btn, v -> { if (multi.isEmpty()) toast("Сначала отметьте детали"); else saveDialog(new ArrayList<>(multi)); })));
+        selPanel.addView(row(btn("✓ Закончить выбор", T.accent, v -> { multiMode = false; if (multi.size() == 1) sel = multi.iterator().next(); multi.clear(); changed(); })));
+    }
+
+    /** Убрать детали со стола (↶ — вернуть). */
+    private void deleteItems(List<Item> del) {
+        if (del.isEmpty()) return;
+        Runnable go = () -> {
+            pushHistory();
+            items.removeAll(del);
+            multi.removeAll(del);
+            if (del.contains(sel)) sel = null;
+            if (items.isEmpty()) multiMode = false;
+            info.setText(del.size() == 1 ? "«" + del.get(0).name + "» удалена. ↶ — вернуть" : "Удалено деталей: " + del.size() + ". ↶ — вернуть");
+            System.gc();
+            changed();
+        };
+        if (del.size() == 1) { go.run(); return; }
+        new AlertDialog.Builder(this).setTitle("Удалить " + del.size() + " дет.?").setMessage("Можно вернуть кнопкой ↶.")
+                .setPositiveButton("Удалить", (d, w) -> go.run()).setNegativeButton("Отмена", null).show();
+    }
+
+    /** «✂ Отделить»: части детали (или отдельные куски одной сетки) → отдельные детали на тех же местах. */
+    private void separateItem(Item it) {
+        if (editor != null) closeEditor();
+        info.setText("Разделяю «" + it.name + "»…");
+        work.execute(() -> {
+            List<Item> got;
+            try { got = Item.separate(it); }
+            catch (Throwable e) { ui.post(() -> info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти, чтобы разделить" : "Не получилось: " + e.getMessage())); return; }
+            ui.post(() -> {
+                if (got.isEmpty()) {
+                    info.setText("«" + it.name + "» — одно целое, отделять нечего. Разрезать — «⋯ Ещё → ✂ Разрезать на части»");
+                    toast("Деталь — одно целое: отделять нечего");
+                    return;
+                }
+                pushHistory();
+                int at = Math.max(0, items.indexOf(it));
+                items.remove(it);
+                items.addAll(Math.min(at, items.size()), got);
+                multi.clear();
+                multiMode = true;                                    // сразу можно отметить ненужные и удалить
+                sel = got.get(0);
+                info.setText("«" + it.name + "» разделена на " + got.size() + " дет. Отметьте ненужные и «🗑 Удалить», или «✓ Закончить выбор». ↶ — вернуть");
+                changed();
+            });
+        });
+    }
+
+    /** «🔗 Объединить»: отмеченные детали → одна (двигается, режется и сохраняется вместе). */
+    private void mergeSelected() {
+        if (multi.size() < 2) { toast("Отметьте хотя бы две детали"); return; }
+        List<Item> g = new ArrayList<>();
+        for (Item it : items) if (multi.contains(it)) g.add(it);
+        boolean pots = false;
+        for (Item it : g) pots |= it.cav != null;
+        info.setText("Объединяю…");
+        final boolean fp = pots;
+        work.execute(() -> {
+            Item n;
+            try { n = Item.merge(g); }
+            catch (Throwable e) { ui.post(() -> info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти, чтобы объединить" : "Не получилось: " + e.getMessage())); return; }
+            ui.post(() -> {
+                pushHistory();
+                int at = items.indexOf(g.get(0));
+                items.removeAll(g);
+                items.add(Math.max(0, Math.min(at, items.size())), n);
+                multi.clear();
+                multiMode = false;
+                sel = n;
+                info.setText("Объединено: " + g.size() + " дет. → одна. ↶ — вернуть" + (fp ? " (полость горшка снята — задайте заново)" : ""));
+                changed();
+            });
+        });
+    }
+
+    /** «💾 Сохранить»: деталь(и) в файл 3MF с цветами — открыть потом здесь или в Flash Studio / Orca / Bambu. */
+    private void saveDialog(List<Item> list) {
+        if (list.isEmpty()) return;
+        if (editor != null) closeEditor();
+        saveList = new ArrayList<>(list);
+        String base = list.size() == 1 ? list.get(0).name : list.get(0).name + "_i_eshche_" + (list.size() - 1);
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/vnd.ms-package.3dmanufacturing-3dmodel+xml");
+        i.putExtra(Intent.EXTRA_TITLE, SliceInfo.safeName(base.replaceAll("(?i)\\.(stl|3mf|glb|obj|zip)$", "")) + ".3mf");
+        try { startActivityForResult(i, SAVE3MF); }
+        catch (Exception e) { saveList = null; toast("Нет приложения для сохранения файлов"); }
+    }
+
+    private void writeSave(Uri u, List<Item> list) {
+        info.setText("Сохраняю…");
+        int[] slots = new int[4];
+        for (int e = 0; e < 4; e++) slots[e] = slotHas[e] ? color(slotColor[e], 0xFFB0B0B0) : 0;
+        work.execute(() -> {
+            try (java.io.OutputStream os = getContentResolver().openOutputStream(u)) {
+                if (os == null) throw new java.io.IOException("файл не открылся");
+                Model3mf.write(new java.io.BufferedOutputStream(os, 1 << 16), list, slots);
+                ui.post(() -> { info.setText("Сохранено в 3MF: " + list.size() + " дет. (с цветами)"); toast("Сохранено"); });
+            } catch (Throwable e) {
+                ui.post(() -> { info.setText("Не сохранилось: " + e.getMessage()); toast("Не сохранилось: " + e.getMessage()); });
+            }
+        });
+    }
+
     private void renderSel() {
         selPanel.removeAllViews();
+        multi.retainAll(items);
+        if (multiMode && editor == null) { renderMulti(); return; }
         if (sel == null || !items.contains(sel)) {
             sel = null;
-            if (!items.isEmpty()) selPanel.addView(text("Нажмите на деталь, чтобы выбрать её", 13, T.dim, false));
+            if (!items.isEmpty()) {
+                selPanel.addView(text("Нажмите на деталь, чтобы выбрать её", 13, T.dim, false));
+                selPanel.addView(row(btn("☑ Выбрать несколько", T.btn, v -> { multiMode = true; multi.clear(); renderSel(); bed.invalidate(); }),
+                        btn("💾 Сохранить всё", T.btn, v -> saveDialog(new ArrayList<>(items)))));
+            }
             return;
         }
         if (editor != null) { renderEditor(); return; }
         Item it = sel;
+        if (multiMode) { renderMulti(); return; }
         String size = String.format(Locale.ROOT, "%.0f × %.0f × %.0f мм · %.0f %%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
         TextView t = text(it.name + "  ·  " + size + (fits(it) ? "" : "  · ⚠ не на столе"), 13.5f, fits(it) ? T.fg : T.danger, true);
         t.setPadding(0, px(6), 0, px(6));
@@ -1622,6 +1797,12 @@ public class SliceActivity extends Activity {
         t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         t.setOnClickListener(v -> sizeDialog(it));
         selPanel.addView(t);
+        if (!locked()) {                                                   // самое нужное — всегда на виду
+            selPanel.addView(row(btn("🗑 Удалить", T.danger, v -> deleteItems(java.util.Collections.singletonList(it))),
+                    btn("☑ Несколько", T.btn, v -> { multiMode = true; multi.clear(); multi.add(it); renderSel(); bed.invalidate(); }),
+                    btn("✂ Отделить", T.btn, v -> separateItem(it)),
+                    btn("💾 Сохранить", T.btn, v -> saveDialog(java.util.Collections.singletonList(it)))));
+        }
         // вкладки: показываем одну группу кнопок — стол не прячется
         String[] tabs = locked() ? new String[]{"🎨 Цвета"} : new String[]{"🎨 Цвета", "📏 Размер", "⋯ Ещё"};
         if (selTab >= tabs.length) selTab = 0;
@@ -1692,8 +1873,7 @@ public class SliceActivity extends Activity {
             selPanel.addView(row(btn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
                     btn("📋 Заполнить", T.btn, v -> fillDialog(it)),
                     btn("→ Стол…", T.btn, v -> moveToPlate(it))));
-            selPanel.addView(row(btn("✂ На части", T.btn, v -> splitDialog(it)),
-                    btn("Удалить", T.danger, v -> { pushHistory(); items.remove(it); sel = null; changed(); })));
+            selPanel.addView(row(btn("✂ Разрезать на части", T.btn, v -> splitDialog(it))));
         }
     }
 
@@ -2307,7 +2487,9 @@ public class SliceActivity extends Activity {
                     dlg.dismiss();
                     queueOut = null;
                     if (cancelled[0]) { toast("Нарезка отменена"); return; }
-                    new AlertDialog.Builder(this).setTitle("Не получилось нарезать").setMessage(String.valueOf(e.getMessage()))
+                    new AlertDialog.Builder(this).setTitle("Не получилось нарезать").setMessage(e instanceof OutOfMemoryError
+                                    ? "Не хватило памяти телефона. Уберите лишние детали со стола или разделите их на два стола (＋ стол) и нарежьте по очереди."
+                                    : String.valueOf(e.getMessage()))
                             .setPositiveButton("Понятно", null).show();
                 });
             }
@@ -2587,12 +2769,29 @@ public class SliceActivity extends Activity {
                         if (i == 0) path.moveTo(q[0], q[1]); else path.lineTo(q[0], q[1]);
                     }
                     path.close();
-                    line.setStrokeWidth((it == sel ? 3 : 1.5f) * dp);
-                    line.setColor(!ok ? T.danger : it == sel ? T.accent : 0x66FFFFFF & T.dim);
+                    boolean mk = multiMode && multi.contains(it);
+                    line.setStrokeWidth((mk ? 4 : it == sel && !multiMode ? 3 : 1.5f) * dp);
+                    line.setColor(!ok ? T.danger : mk ? 0xFFFFB300 : it == sel && !multiMode ? T.accent : 0x66FFFFFF & T.dim);
                     cv.drawPath(path, line);
                 }
             }
             drawModels(cv);
+            if (multiMode) {                                               // отметки «выбрано» над деталями
+                Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                bp.setTextAlign(Paint.Align.CENTER);
+                bp.setTextSize(13 * dp);
+                bp.setFakeBoldText(true);
+                for (Item it : items) {
+                    boolean mk = multi.contains(it);
+                    float cx = (it.sx0 + it.sx1) / 2, cy = it.sy0 - 12 * dp;
+                    bp.setStyle(Paint.Style.FILL);
+                    bp.setColor(mk ? 0xFFFFB300 : 0x88000000);
+                    cv.drawCircle(cx, cy, 10 * dp, bp);
+                    bp.setStyle(Paint.Style.STROKE); bp.setStrokeWidth(1.5f * dp); bp.setColor(0xFFFFFFFF);
+                    cv.drawCircle(cx, cy, 10 * dp, bp);
+                    if (mk) { bp.setStyle(Paint.Style.FILL); bp.setColor(0xFF202124); cv.drawText("✓", cx, cy + 4.5f * dp, bp); }
+                }
+            }
             if (editor != null && !lasso.isEmpty()) {
                 line.setStyle(Paint.Style.STROKE); line.setStrokeWidth(2.5f * dp); line.setColor(0xFFFFFFFF);
                 line.setPathEffect(new DashPathEffect(new float[]{8 * dp, 6 * dp}, 0));
@@ -2855,6 +3054,8 @@ public class SliceActivity extends Activity {
             }
         }
 
+        Item downHit;
+
         Item hit(float fx, float fy) {
             Item best = null;
             double bestA = 1e18;
@@ -2874,8 +3075,9 @@ public class SliceActivity extends Activity {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     drag = hit(e.getX(), e.getY());
+                    downHit = drag;
                     Item was = sel;
-                    if (drag != null) sel = drag;
+                    if (drag != null && !multiMode) sel = drag;
                     boolean selChanged = was != sel;
                     if (locked()) drag = null;                          // продолжение: детали не двигаются
                     movedItem = false;
@@ -2919,8 +3121,9 @@ public class SliceActivity extends Activity {
                     } else if (!two) {                                                           // палец по плоскости стола
                         movedItem = true;
                         double dx1 = ddx / s, dy1 = -ddy / (s * Math.max(0.2, se));
-                        drag.x += ca * dx1 - sa * dy1;
-                        drag.y += sa * dx1 + ca * dy1;
+                        double mx = ca * dx1 - sa * dy1, my = sa * dx1 + ca * dy1;
+                        if (multiMode && multi.contains(drag)) for (Item g : multi) { g.x += mx; g.y += my; }   // отмеченные — вместе
+                        else { drag.x += mx; drag.y += my; }
                     }
                     invalidate();
                     return true;
@@ -2929,6 +3132,14 @@ public class SliceActivity extends Activity {
                 case MotionEvent.ACTION_CANCEL:
                     boolean moved = drag != null;
                     if (moved && !movedItem) dropHistory();             // просто нажали — шаг истории не нужен
+                    if (multiMode && downHit != null && !movedItem && e.getActionMasked() == MotionEvent.ACTION_UP) {   // нажатие — отметить / снять
+                        if (!multi.remove(downHit)) multi.add(downHit);
+                        downHit = null;
+                        drag = null; two = false; orbit = false;
+                        changed();
+                        return true;
+                    }
+                    downHit = null;
                     drag = null;
                     two = false;
                     orbit = false;

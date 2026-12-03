@@ -321,27 +321,202 @@ static Object[] simplify(float[] v, int[] t, int target) {
 }
 
 
-/** Части для движка: детали на столе, цвета → сопла (доп. цвета — оболочками), полости горшков. */
+/**
+ * Части для движка: детали на столе, цвета → сопла (доп. цвета — оболочками), полости горшков. Сетки считаются в осях
+ * детали один раз на одинаковые детали (копии стола): у каждой копии — только своя матрица места. 20 копий — памяти как на одну.
+ */
 static List<SliceJob.Part> partsFor(List<Item> items) {
     List<SliceJob.Part> parts = new ArrayList<>();
+    java.util.Map<String, List<SliceJob.Part>> done = new java.util.HashMap<>();
     for (Item it : items) {
-        double[] m = it.matrix();
-        List<MeshIO.Mesh> placed = new ArrayList<>();
-        for (MeshIO.Mesh pm : it.parts) placed.add(pm.transformed(m));
-        parts.addAll(it.plan.sliceParts(placed));
-        if (it.holes != null && !it.holes.isEmpty()) {            // гнёзда под шипы соседней части — пустота
-            int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
-            for (MeshIO.Mesh hm : it.holes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(m), body); hp.hole = true; parts.add(hp); }
-        }
-        if (it.cav != null) {                                    // полость горшка — по полной сетке, в осях детали
-            List<MeshIO.Mesh> local = new ArrayList<>();
-            for (MeshIO.Mesh pm : it.parts) local.add(pm.transformed(it.localMatrix()));
-            Cavity.Shape sh = it.cav.build(local);
-            int body = it.plan.groups.get(it.plan.partGroup[0]).ext;
-            for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(it.placeMatrix()), body); hp.hole = true; parts.add(hp); }
+        String key = it.sliceKey();
+        List<SliceJob.Part> local = done.get(key);
+        if (local == null) { local = it.localSliceParts(); done.put(key, local); }
+        double[] at = it.placeMatrix();
+        for (SliceJob.Part lp : local) {
+            SliceJob.Part p = new SliceJob.Part(lp.mesh, lp.extruder, at);
+            p.cutting = lp.cutting; p.hole = lp.hole;
+            parts.add(p);
         }
     }
     return parts;
+}
+
+/** Одинаковые сетки, масштаб, повороты, сопла и полость — одинаковые части для движка. */
+String sliceKey() {
+    StringBuilder k = new StringBuilder();
+    k.append(System.identityHashCode(parts)).append('/').append(System.identityHashCode(holes)).append('/').append(Arrays.toString(localMatrix()));
+    for (MeshIO.Mesh m : parts) k.append('/').append(System.identityHashCode(m)).append(':').append(System.identityHashCode(m.tc));
+    for (ColorPlan.Group g : plan.groups) k.append('/').append(g.ext);
+    k.append('/').append(Arrays.toString(plan.partGroup));
+    if (cav != null) k.append("/cav").append(cav.mode).append(',').append(cav.wall).append(',').append(cav.bottom).append(',').append(cav.drain).append(',').append(cav.diam).append(',').append(cav.depth);
+    return k.toString();
+}
+
+/** Части для движка в осях детали (к центру, низ на 0, с масштабом) — без места на столе. */
+List<SliceJob.Part> localSliceParts() {
+    double[] lm = localMatrix();
+    List<MeshIO.Mesh> local = new ArrayList<>();
+    for (MeshIO.Mesh pm : parts) local.add(pm.transformed(lm));
+    List<SliceJob.Part> out = new ArrayList<>(plan.sliceParts(local));
+    int body = plan.groups.get(plan.partGroup[0]).ext;
+    if (holes != null) for (MeshIO.Mesh hm : holes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(lm), body); hp.hole = true; out.add(hp); }
+    if (cav != null) {                                        // полость горшка — по полной сетке
+        Cavity.Shape sh = cav.build(local);
+        for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm, body); hp.hole = true; out.add(hp); }
+    }
+    return out;
+}
+
+/** Сопла новой детали — как были у исходной: цвета из файла — по цвету, части без цвета — по сопле своей части. */
+static void keepNozzles(ColorPlan np, List<MeshIO.Mesh> parts, List<Integer> oldExt, List<ColorPlan> oldPlans) {
+    for (ColorPlan.Group g : np.groups) for (ColorPlan op : oldPlans) for (ColorPlan.Group og : op.groups) if (g.rgb != 0 && og.rgb == g.rgb) g.ext = og.ext;
+    for (int pi = 0; pi < parts.size(); pi++) {
+        ColorPlan.Group g = np.groups.get(np.partGroup[pi]);
+        if (g.rgb == 0 && oldExt.get(pi) >= 0) g.ext = oldExt.get(pi);
+    }
+}
+
+/**
+ * «Отделить»: деталь из нескольких частей (или из нескольких отдельных кусков) → отдельные детали на тех же местах.
+ * Куски внутри других (полости, вставки) остаются со своим «хозяином». Пусто — делить нечего.
+ */
+static List<Item> separate(Item it) {
+    List<List<MeshIO.Mesh>> pieces = new ArrayList<>();
+    List<Integer> pieceExt = new ArrayList<>();
+    if (it.parts.size() > 1) {
+        for (int pi = 0; pi < it.parts.size(); pi++) {
+            List<MeshIO.Mesh> one = new ArrayList<>();
+            one.add(it.parts.get(pi));
+            pieces.add(one);
+            pieceExt.add(it.plan.groups.get(it.plan.partGroup[pi]).ext);
+        }
+    } else {
+        MeshIO.Mesh m = it.parts.get(0);
+        int nt = m.tris();
+        int[] w = Topo.weld(m.v);
+        int[] nb = Topo.neighbors(m.t, w, w[w.length - 1]);
+        int[] comp = new int[nt];
+        Arrays.fill(comp, -1);
+        int[] stack = new int[nt];
+        int nc = 0;
+        List<int[]> sizes = new ArrayList<>();
+        for (int s0 = 0; s0 < nt; s0++) {
+            if (comp[s0] >= 0) continue;
+            int sp = 0, cnt = 0;
+            stack[sp++] = s0; comp[s0] = nc;
+            while (sp > 0) { int t = stack[--sp]; cnt++; for (int k = 0; k < 3; k++) { int u = nb[t * 3 + k]; if (u >= 0 && comp[u] < 0) { comp[u] = nc; stack[sp++] = u; } } }
+            sizes.add(new int[]{nc, cnt});
+            nc++;
+        }
+        if (nc < 2) return new ArrayList<>();
+        // габарит каждого куска; кусок внутри габарита другого (больше его) — к нему
+        float[][] bb = new float[nc][];
+        for (int c = 0; c < nc; c++) bb[c] = new float[]{Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        for (int t = 0; t < nt; t++) for (int q = 0; q < 3; q++) {
+            int v = m.t[t * 3 + q] * 3;
+            float[] b = bb[comp[t]];
+            for (int k = 0; k < 3; k++) { b[k] = Math.min(b[k], m.v[v + k]); b[k + 3] = Math.max(b[k + 3], m.v[v + k]); }
+        }
+        int[] owner = new int[nc];
+        for (int c = 0; c < nc; c++) {
+            owner[c] = c;
+            double best = Double.MAX_VALUE;
+            for (int o = 0; o < nc; o++) {
+                if (o == c) continue;
+                boolean in = true;
+                for (int k = 0; k < 3; k++) in &= bb[c][k] >= bb[o][k] - 1e-3 && bb[c][k + 3] <= bb[o][k + 3] + 1e-3;
+                double vol = (double) (bb[o][3] - bb[o][0]) * (bb[o][4] - bb[o][1]) * (bb[o][5] - bb[o][2]);
+                if (in && vol < best && !(Arrays.equals(bb[c], bb[o]) && o > c)) { best = vol; owner[c] = o; }
+            }
+        }
+        for (int c = 0; c < nc; c++) { int r = c, g = 0; while (owner[r] != r && g++ < nc) r = owner[r]; owner[c] = r; }
+        // корни — отдельные детали; больше 40 — мелочь вместе в последнюю
+        List<Integer> roots = new ArrayList<>();
+        int[] rootSize = new int[nc];
+        for (int[] sz : sizes) rootSize[owner[sz[0]]] += sz[1];
+        for (int c = 0; c < nc; c++) if (owner[c] == c) roots.add(c);
+        if (roots.size() < 2) return new ArrayList<>();
+        roots.sort((x, y) -> rootSize[y] - rootSize[x]);
+        int[] pieceOf = new int[nc];
+        for (int i = 0; i < roots.size(); i++) pieceOf[roots.get(i)] = Math.min(i, 39);
+        int np = Math.min(roots.size(), 40);
+        for (int c = 0; c < nc; c++) pieceOf[c] = pieceOf[owner[c]];
+        int[] cnt = new int[np];
+        for (int t = 0; t < nt; t++) cnt[pieceOf[comp[t]]]++;
+        for (int p = 0; p < np; p++) {
+            int[] map = new int[m.v.length / 3];
+            Arrays.fill(map, -1);
+            MeshIO.FloatList nv = new MeshIO.FloatList();
+            int[] tt = new int[cnt[p] * 3];
+            int[] tc = m.tc == null ? null : new int[cnt[p]];
+            int k = 0;
+            for (int t = 0; t < nt; t++) {
+                if (pieceOf[comp[t]] != p) continue;
+                for (int q = 0; q < 3; q++) {
+                    int v = m.t[t * 3 + q];
+                    if (map[v] < 0) { map[v] = nv.size() / 3; nv.add(m.v[v * 3]); nv.add(m.v[v * 3 + 1]); nv.add(m.v[v * 3 + 2]); }
+                    tt[k * 3 + q] = map[v];
+                }
+                if (tc != null) tc[k] = m.tc[t];
+                k++;
+            }
+            MeshIO.Mesh pm = new MeshIO.Mesh();
+            pm.name = m.name; pm.group = m.group; pm.color = m.color; pm.extOf = m.extOf;
+            pm.v = nv.toArray(); pm.t = tt; pm.tc = tc;
+            List<MeshIO.Mesh> one = new ArrayList<>();
+            one.add(pm);
+            pieces.add(one);
+            pieceExt.add(it.plan.groups.get(it.plan.partGroup[0]).ext);
+        }
+    }
+    List<Item> out = new ArrayList<>();
+    double c = Math.cos(Math.toRadians(it.rot)), s = Math.sin(Math.toRadians(it.rot));
+    List<ColorPlan> old = new ArrayList<>();
+    old.add(it.plan);
+    for (int i = 0; i < pieces.size(); i++) {
+        Item n = new Item();
+        n.name = it.name + " · " + (i + 1);
+        n.parts = pieces.get(i);
+        n.pre = it.pre.clone();
+        n.rot = it.rot; n.scale = it.scale;
+        n.plan = ColorPlan.build(n.parts);
+        List<Integer> ex = new ArrayList<>();
+        for (int q = 0; q < n.parts.size(); q++) ex.add(pieceExt.get(i));
+        keepNozzles(n.plan, n.parts, ex, old);
+        n.measure();
+        double dx = (n.cx - it.cx) * it.scale, dy = (n.cy - it.cy) * it.scale;
+        n.x = it.x + dx * c - dy * s;
+        n.y = it.y + dx * s + dy * c;
+        n.photo = it.photo;
+        out.add(n);
+    }
+    if (it.cav != null && !out.isEmpty()) out.get(0).cav = it.cav.copy();
+    return out;
+}
+
+/** «Объединить»: несколько деталей → одна (двигаются и режутся вместе), всё остаётся на своих местах. */
+static Item merge(List<Item> items) {
+    Item n = new Item();
+    List<Integer> ex = new ArrayList<>();
+    List<ColorPlan> old = new ArrayList<>();
+    for (Item it : items) {
+        double[] m = it.matrix();
+        old.add(it.plan);
+        for (int pi = 0; pi < it.parts.size(); pi++) {
+            MeshIO.Mesh pm = it.parts.get(pi).transformed(m);
+            n.parts.add(pm);
+            ex.add(it.plan.groups.get(it.plan.partGroup[pi]).ext);
+        }
+        if (it.holes != null) for (MeshIO.Mesh hm : it.holes) n.holes.add(hm.transformed(m));
+    }
+    n.name = items.get(0).name + (items.size() > 1 ? " + " + (items.size() - 1) : "");
+    n.plan = ColorPlan.build(n.parts);
+    keepNozzles(n.plan, n.parts, ex, old);
+    n.measure();
+    n.x = n.cx; n.y = n.cy;
+    n.photo = items.get(0).photo;
+    return n;
 }
 
 /** Выпуклая оболочка (монотонная цепь), точки сдвигаются к центру. */

@@ -221,7 +221,10 @@ public final class MeshIO {
         return m;
     }
 
-    public static void writeStl(Mesh m, File out) throws IOException {
+    public static void writeStl(Mesh m, File out) throws IOException { writeStl(m, null, out); }
+
+    /** Записать сетку, сразу переставив её матрицей mt (без копии вершин — для больших моделей и многих копий). */
+    public static void writeStl(Mesh m, double[] mt, File out) throws IOException {
         try (OutputStream os = new BufferedOutputStream(new FileOutputStream(out), 1 << 16)) {
             byte[] h = new byte[84];
             ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).putInt(80, m.tris());
@@ -232,7 +235,10 @@ public final class MeshIO {
                 bb.putFloat(0).putFloat(0).putFloat(0);
                 for (int k = 0; k < 3; k++) {
                     int vi = m.t[i * 3 + k] * 3;
-                    bb.putFloat(m.v[vi]).putFloat(m.v[vi + 1]).putFloat(m.v[vi + 2]);
+                    float x = m.v[vi], y = m.v[vi + 1], z = m.v[vi + 2];
+                    if (mt != null) bb.putFloat((float) (mt[0] * x + mt[1] * y + mt[2] * z + mt[3])).putFloat((float) (mt[4] * x + mt[5] * y + mt[6] * z + mt[7]))
+                            .putFloat((float) (mt[8] * x + mt[9] * y + mt[10] * z + mt[11]));
+                    else bb.putFloat(x).putFloat(y).putFloat(z);
                 }
                 bb.putShort((short) 0);
                 os.write(bb.array(), 0, 50);
