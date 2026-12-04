@@ -93,6 +93,8 @@ public final class ColorModels {
         if (roots != null) for (int i = 0; i < roots.length(); i++) g.node(roots.getInt(i), yup, out, 0);
         else if (gltf.optJSONArray("meshes") != null) for (int i = 0; i < gltf.getJSONArray("meshes").length(); i++) g.mesh(i, yup, out, "деталь " + (i + 1));
         if (out.isEmpty()) throw new IOException("в GLB нет треугольников");
+        List<MeshIO.Mesh> solid = solidParts(out);
+        if (solid != null) return solid;
         MeshIO.Mesh one = merge(out, name.replaceAll("(?i)\\.(glb|gltf)$", ""));
         if (one.sampler != null) one.st = one.t;
         List<MeshIO.Mesh> r = new ArrayList<>();
@@ -503,6 +505,36 @@ public final class ColorModels {
     }
 
     /** Генераторы отдают модель «в метрах» размером около 1: такую делаем высотой 100 мм (размер потом можно менять). */
+    /**
+     * Модель из одноцветных частей (у каждой части свой цвет: спиннер — ротор по цветам + подставка): каждая часть печатается
+     * целиком своей головкой. Иначе всё сливается в одно тело основного цвета с цветной коркой 0,4 мм, и в стыках корки
+     * сквозь бока и ножку проступает основной цвет полосами. null — модель не такая (текстура, разные цвета в части).
+     */
+    static List<MeshIO.Mesh> solidParts(List<MeshIO.Mesh> out) {
+        if (out.size() < 2) return null;
+        java.util.Set<Integer> cols = new java.util.HashSet<>();
+        for (MeshIO.Mesh p : out) {
+            if (p.tc == null || p.tc.length == 0) return null;        // цвет вершин даёт и «пробник» — достаточно, что все треугольники одного цвета
+            int c = p.tc[0];
+            if (c == 0) return null;
+            for (int x : p.tc) if (x != c) return null;
+            cols.add(c);
+        }
+        if (cols.size() < 2 || cols.size() > 4) return null;
+        float[] lo = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE}, hi = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        for (MeshIO.Mesh p : out) for (int i = 0; i < p.v.length; i++) { lo[i % 3] = Math.min(lo[i % 3], p.v[i]); hi[i % 3] = Math.max(hi[i % 3], p.v[i]); }
+        double size = Math.max(hi[0] - lo[0], Math.max(hi[1] - lo[1], hi[2] - lo[2]));
+        double k = 1;
+        if (size > 0 && size < 10) k = 100.0 / Math.max(1e-6, hi[2] - lo[2] > size * 0.3 ? hi[2] - lo[2] : size);   // как normalizeUnits
+        int i = 0;
+        for (MeshIO.Mesh p : out) {
+            p.color = p.tc[0]; p.tc = null; p.sampler = null; p.st = null;
+            if (k != 1) for (int q = 0; q < p.v.length; q++) p.v[q] *= k;
+            if (p.name == null || p.name.isEmpty()) p.name = "часть " + (++i);
+        }
+        return out;
+    }
+
     static MeshIO.Mesh normalizeUnits(MeshIO.Mesh m) {
         float[] b = m.bounds();
         double size = Math.max(b[3] - b[0], Math.max(b[4] - b[1], b[5] - b[2]));

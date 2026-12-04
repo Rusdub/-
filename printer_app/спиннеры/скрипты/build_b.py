@@ -14,11 +14,16 @@ PW, PL, PH = 8.55, 12.8, 2.2
 ALL = {'красный': (200, 32, 40), 'зелёный': (38, 150, 75), 'белый': (242, 240, 234), 'чёрный': (28, 28, 32),
        'фиолетовый': (110, 50, 160), 'жёлтый': (235, 185, 20), 'коричневый': (150, 85, 50), 'голубой': (90, 170, 225)}
 CFG = {'пряник': ['коричневый', 'белый', 'зелёный'], 'кристалл': ['голубой', 'белый'], 'сюрикен': ['зелёный', 'красный'],
-       'рога_вихрь': ['фиолетовый', 'красный'], 'часы': ['фиолетовый', 'жёлтый', 'чёрный'], 'леденцы': ['красный', 'белый']}
-kind = [k for k in CFG if k in NAME][0]; use = CFG[kind]
+       'рога_вихрь': ['фиолетовый', 'красный'], 'часы': ['фиолетовый', 'жёлтый', 'чёрный'], 'леденцы': ['красный', 'белый'],
+       # набор 1
+       'остролист': ['зелёный', 'белый', 'красный'], 'ёлка': ['красный', 'зелёный', 'белый'], 'звезда': ['белый', 'красный', 'чёрный'],
+       'воронка': ['чёрный', 'зелёный'], 'баран': ['белый', 'чёрный', 'красный'], 'снежинка': ['белый', 'чёрный', 'красный'],
+       'бант': ['зелёный', 'белый'], 'леденец': ['красный', 'белый', 'чёрный']}
+X = os.environ.get('SET', 'b')
+kind = [k for k in CFG if k == NAME.split('_', 1)[1]][0]; use = CFG[kind]
 PN = use + ['-'] * (4 - len(use)); PAL = np.array([ALL[k] for k in use] + [(0, 0, 0)] * (4 - len(use)))
 
-d = np.load(f'top_b_{K}.npz'); img = d['img'].astype(float); H = d['H']; N = img.shape[0]
+d = np.load(f'top_{X}_{K}.npz'); img = d['img'].astype(float); H = d['H']; N = img.shape[0]
 raw = np.isfinite(H)
 # --- крап (тёмные точки текстуры) → медиана соседей
 med = np.stack([nd.median_filter(img[..., c], 7) for c in range(3)], -1)
@@ -112,6 +117,20 @@ oh = np.stack([nd.gaussian_filter((L == i).astype(np.float32), 1.6) for i in ran
 # силуэт гладкий
 mask = nd.gaussian_filter(mask.astype(np.float32), 2.0) > 0.5
 lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
+# ось — в центр тяжести фигуры (у часов — в центр шестерни): ротор крутится ровно, не бьёт
+for _ in range(2):
+    if kind == 'часы': cx, cy = ex, ey
+    else:
+        hub = np.hypot(yy - cy, xx - cx) < RHUB / mpp
+        cy, cx = nd.center_of_mass(mask | hub)
+rad = np.hypot(yy - cy, xx - cx)
+if kind == 'леденец':                                   # круглый леденец: ровный круг и сплошной чёрный ободок 0,7 мм
+    Rl = np.sqrt(nd.binary_fill_holes(mask).sum() / np.pi)
+    mask = rad <= Rl
+    bi = use.index('чёрный'); inner = mask & (rad <= Rl - px(0.7))
+    ok = inner & (L != bi)
+    _, (iy, ix) = nd.distance_transform_edt(~ok, return_indices=True); L = np.where(inner, L[iy, ix], L)
+    L[mask & ~inner] = bi
 # мелкие пятна (< 0,4 мм²) — в цвет соседей
 amin = 0.4 / mpp ** 2
 for _ in range(4):
@@ -156,7 +175,17 @@ if kind == 'кристалл': bcol = 0
 # картинка того, что печатается (лицо)
 vis = np.zeros((N, N, 3), np.uint8); vis[mask] = PAL[L[mask]]
 cv_ = np.hypot(yy - cy, xx - cx) < (RA + CL + 0.9) / mpp; vis[cv_ & mask] = PAL[bcol]
-os.makedirs('chk', exist_ok=True); Image.fromarray(vis).save(f'chk/{NAME}.png')
+CK = 'chk' if X == 'b' else 'chka'; OUT = 'out2' if X == 'b' else 'outa'; VW = 'view2' if X == 'b' else 'viewa'
+# одноцветная фигура (чёрная воронка): рисунок — канавками 0,6 мм на лице по рельефу модели
+relief = None
+if area.max() > 0.85:
+    Hs = np.where(mask, H, np.nan); loc = nd.maximum_filter(np.nan_to_num(Hs, nan=-1e9), size=px(1.5))
+    dep = (loc - np.nan_to_num(Hs, nan=-1e9)) * (mpp / d['s'])
+    relief = mask & (dep > 0.35) & (rad > 0.2 * ext)
+    relief = nd.binary_opening(relief, morphology.disk(px(0.25)))
+    relief = nd.gaussian_filter(relief.astype(np.float32), 1.5) > 0.5
+    vis[relief] = (vis[relief] * 0.55).astype(np.uint8) + 40
+os.makedirs(CK, exist_ok=True); Image.fromarray(vis).save(f'{CK}/{NAME}.png')
 
 def to_cs(m):
     ms = np.pad(m, 2).astype(float); polys = []
@@ -196,6 +225,8 @@ for i, c in enumerate(order):
 rest = body - bore - used
 if rest.volume() > 1e-3:
     j = [k for k, p in enumerate(parts) if p[1] == order[0]][0]; parts[j] = (parts[j][0], parts[j][1], parts[j][2] + rest)
+if relief is not None:
+    gro = to_cs(relief).extrude(0.6).translate((0, 0, -0.01)); parts = [(n, c, p - gro) for n, c, p in parts]
 mir = lambda m: m.mirror((1, 0, 0))
 parts = [(n, c, mir(p)) for n, c, p in parts]
 rotor = mf.Manifold.batch_boolean([p for _, _, p in parts], mf.OpType.Add)
@@ -206,8 +237,10 @@ def gap(a, bm):
 g = gap(rotor, stand)
 held = rotor.translate((0, 0, 1.0)).min_gap(stand, 0.5) < 1e-3 and rotor.translate((0, 0, -1.0)).min_gap(stand, 0.5) < 1e-3
 bodies = len([p for p in rotor.decompose() if p.volume() > 0.01])
+_rm = rotor.to_mesh(); _t = trimesh.Trimesh(np.asarray(_rm.vert_properties)[:, :3], np.asarray(_rm.tri_verts), process=False)
+unbal = float(np.hypot(*_t.center_mass[:2]))                # смещение центра тяжести ротора от оси, мм
 print(f'{NAME}: {D:.0f} мм, цвета {[PN[c] for c in order if area[c] > 0]}, кнопка {PN[bcol]}, зазор {g:.2f} {"✓" if g >= CL * 0.85 else "✗"}, '
-      f'держится {"✓" if held else "✗"}, тел ротора {bodies}')
+      f'держится {"✓" if held else "✗"}, тел ротора {bodies}, дисбаланс {unbal:.2f} мм')
 def mesh(m, col):
     me = m.to_mesh(); return np.asarray(me.vert_properties)[:, :3].astype(float), np.asarray(me.tri_verts), col
 pr = [('подставка_' + PN[bcol], *mesh(stand, PAL[bcol]))] + [(f'ротор_{n}', *mesh(p, PAL[c])) for n, c, p in parts]
@@ -218,7 +251,7 @@ def write(items, path, stand_up=False):
         w = np.c_[v[:, 0], v[:, 2], -v[:, 1]]
         sc.add_geometry(trimesh.Trimesh(w, f_, vertex_colors=np.c_[np.tile(col, (len(v), 1)), np.full(len(v), 255)].astype(np.uint8), process=False), n)
     sc.export(path)
-os.makedirs('out2', exist_ok=True); os.makedirs('view2', exist_ok=True)
-write(pr, f'out2/{NAME}.glb'); write(pr, f'view2/{NAME}_стоя.glb', True)
-json.dump(dict(name=NAME, gap=g, held=bool(held), bodies=bodies, colors=[PN[c] for c in order if area[c] > 0], button=PN[bcol], height=z_top + PH),
-          open(f'out2/{NAME}.json', 'w'), ensure_ascii=False)
+os.makedirs(OUT, exist_ok=True); os.makedirs(VW, exist_ok=True)
+write(pr, f'{OUT}/{NAME}.glb'); write(pr, f'{VW}/{NAME}_стоя.glb', True)
+json.dump(dict(name=NAME, gap=g, held=bool(held), bodies=bodies, unbalance=unbal, colors=[PN[c] for c in order if area[c] > 0], button=PN[bcol], height=z_top + PH),
+          open(f'{OUT}/{NAME}.json', 'w'), ensure_ascii=False)
