@@ -2430,7 +2430,9 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
         Switch slow = new Switch(this);
         slow.setText("🐢 Супер-медленно для мелких деталей — стенки 15 мм/с, мягкие ускорения, слой не быстрее 15 с; "
-                + "обдув и сопло под пластик: PLA 100 % и −5°, PETG 50–70 % и −5°, ABS/ASA 20–35 %, TPU 60–80 %");
+                + "обдув и сопло под пластик: PLA 100 % и −5°, PETG 30–60 % и 230° (первый слой 240°, стол 80°), ABS/ASA 20–35 %, TPU 60–80 %; "
+                + "без усов: откат 1,4 мм, подъём 0,4 мм, накат. Скорость зашивается в файл при нарезке — "
+                + "режимы на главной (Тихий/Стандартный/Быстрый) только ускоряют или замедляют уже нарезанный файл");
         slow.setTextSize(14);
         slow.setPadding(0, px(14), 0, 0);
         slow.setChecked(opt.slowSmall);
