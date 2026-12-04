@@ -118,12 +118,35 @@ oh = np.stack([nd.gaussian_filter((L == i).astype(np.float32), 1.6) for i in ran
 mask = nd.gaussian_filter(mask.astype(np.float32), 2.0) > 0.5
 lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
 # ось — в центр тяжести фигуры (у часов — в центр шестерни): ротор крутится ровно, не бьёт
+cx0, cy0 = cx, cy                                       # центр нарисованной кнопки
 for _ in range(2):
     if kind == 'часы': cx, cy = ex, ey
     else:
         hub = np.hypot(yy - cy, xx - cx) < RHUB / mpp
         cy, cx = nd.center_of_mass(mask | hub)
 rad = np.hypot(yy - cy, xx - cx)
+# нарисованная кнопка (у часов — циферблат с кольцом) переезжает целиком на ось: кольцо оси ровно в её центре
+ddx, ddy = cx - cx0, cy - cy0
+if np.hypot(ddx, ddy) > 0.1 / mpp:
+    dold = np.hypot(yy - cy0, xx - cx0)
+    bo = np.bincount(L[mask & (dold < 0.05 * ext)], minlength=4).argmax()
+    hubc = [bo] + ([use.index('фиолетовый')] if kind == 'часы' else [])
+    Rb = 0
+    for r in range(2, int(0.45 * ext)):
+        ring = mask & (dold >= r) & (dold < r + 1)
+        if ring.sum() == 0 or np.isin(L[ring], hubc).mean() < 0.6: break
+        Rb = r
+    if os.environ.get('DBG'): print('bo', PN[bo], [round(float(np.isin(L[mask & (dold >= r) & (dold < r + 1)], hubc).mean()), 2) for r in range(2, 140, 8)])
+    if Rb * mpp > 6.0 and kind != 'часы': Rb = 0          # «кнопка» того же цвета, что и тело (бант, сюрикен, пряник) — не видна, не двигаем
+    Rb = max(Rb, (RA + CL + 0.9) / mpp) + 1
+    old_d = mask & (dold <= Rb); new_d = np.hypot(yy - cy, xx - cx) <= Rb
+    outside = mask & ~old_d & ~new_d
+    _, (iy, ix) = nd.distance_transform_edt(~outside, return_indices=True)
+    Ln = L.copy(); Ln[old_d] = L[iy, ix][old_d]
+    sy = np.clip(np.round(yy - ddy).astype(int), 0, N - 1); sx = np.clip(np.round(xx - ddx).astype(int), 0, N - 1)
+    Ln[new_d] = L[sy, sx][new_d]
+    mask = mask | (new_d & mask[sy, sx]); L = Ln
+    print(f'кнопка сдвинута на ось: {np.hypot(ddx, ddy) * mpp:.2f} мм, радиус {Rb * mpp:.1f} мм')
 if kind == 'леденец':                                   # круглый леденец: ровный круг и сплошной чёрный ободок 0,7 мм
     Rl = np.sqrt(nd.binary_fill_holes(mask).sum() / np.pi)
     mask = rad <= Rl
@@ -152,8 +175,22 @@ if kind == 'часы':
     dial = (L == use.index('жёлтый')) & mask & (rad < 0.45 * rad[mask].max())
     lb, _ = nd.label(dial); s3 = np.bincount(lb.ravel()); s3[0] = 0
     dl_ = lb == s3.argmax(); dy, dx = nd.center_of_mass(dl_)
-    dl_ = nd.binary_fill_holes(dl_); L[dl_] = use.index('жёлтый')   # циферблат ровный, без огрызков стрелки
+    dl_ = nd.binary_fill_holes(dl_)
     rd = np.sqrt(dl_.sum() / np.pi)
+    print('циферблат по картинке %.1f мм' % (rd * mpp))
+    rd = max(rd, 5.9 / mpp)                                 # как на модели (≈ Ø12 мм): цифрам нужно место между кнопкой и кольцом
+    # циферблат и кольцо вокруг — ровные круги с центром на оси (на модели они в перспективе овальные)
+    rw = 1.1 / mpp
+    L[mask & (rad < rd)] = use.index('жёлтый')
+    L[mask & (rad >= rd) & (rad < rd + rw)] = use.index('фиолетовый')
+    L[mask & (rad >= rd + rw) & (rad < rd + rw + 0.5 / mpp)] = use.index('чёрный')
+    # обрывки старого (смещённого) кольца между кольцом и цветочками — в чёрный зазор
+    pv = (L == use.index('фиолетовый')) & mask & (rad >= rd + rw) & (rad < 0.8 * rad[mask].max())
+    lb, n_ = nd.label(pv)
+    outer_ring = (rad >= 0.8 * rad[mask].max())
+    for i in range(1, n_ + 1):
+        comp = lb == i
+        if not (nd.binary_dilation(comp, iterations=2) & outer_ring & (L == use.index('фиолетовый'))).any(): L[comp] = use.index('чёрный')
     rin = (RA + CL + 0.9) / mpp                             # кольцо кнопки
     rm = (rin + rd) / 2; hh = int((rd - rin) * 0.85)
     canv = Image.new('L', (N, N), 0); dr = ImageDraw.Draw(canv)
@@ -175,6 +212,7 @@ if kind == 'кристалл': bcol = 0
 # картинка того, что печатается (лицо)
 vis = np.zeros((N, N, 3), np.uint8); vis[mask] = PAL[L[mask]]
 cv_ = np.hypot(yy - cy, xx - cx) < (RA + CL + 0.9) / mpp; vis[cv_ & mask] = PAL[bcol]
+_rg = np.hypot(yy - cy, xx - cx); vis[(_rg >= RA / mpp) & (_rg < (RA + CL) / mpp)] = (20, 20, 24)   # зазор оси — как будет видно
 CK = 'chk' if X == 'b' else 'chka'; OUT = 'out2' if X == 'b' else 'outa'; VW = 'view2' if X == 'b' else 'viewa'
 # одноцветная фигура (чёрная воронка): рисунок — канавками 0,6 мм на лице по рельефу модели
 relief = None
