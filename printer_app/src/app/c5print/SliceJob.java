@@ -219,6 +219,9 @@ public final class SliceJob {
     static void cleanGlobal(JSONObject g, Options o, int[] used) throws org.json.JSONException {
         boolean petg = false;
         for (int e : used) petg |= "PETG".equals(o.mats[e]);
+        if (o.seam == null || o.seam.isEmpty()) {                      // шов — во внутренний угол, где его не видно (а не засечкой на кромке)
+            g.put("z_seam_type", "sharpest_corner"); g.put("z_seam_corner", "z_seam_corner_inner");
+        }
         if (used.length > 1 && !o.noTower) {
             g.put("prime_tower_enable", true);
             g.put("prime_tower_wipe_enabled", true);
@@ -253,7 +256,7 @@ public final class SliceJob {
             x.put("bridge_fan_speed", 60);
             x.put("cool_min_layer_time", Math.max(10, x.optDouble("cool_min_layer_time", 0)));
             x.put("cool_min_layer_time_fan_speed_max", Math.max(10, x.optDouble("cool_min_layer_time_fan_speed_max", 0)));
-            x.put("coasting_enable", true); x.put("coasting_volume", 0.06); x.put("coasting_min_volume", 0.8);
+            x.put("coasting_enable", true); x.put("coasting_volume", 0.02); x.put("coasting_min_volume", 0.8);   // 0,06 оставляло засечку 0,75 мм на шве каждого слоя
             ret = 1.4; sw = 4.0;
         } else if ("TPU".equals(mat)) { ret = 0.8; sw = 2.0; }
         x.put("retraction_enable", true);

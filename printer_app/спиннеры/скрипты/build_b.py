@@ -206,7 +206,24 @@ if kind == 'часы':
     dig = np.asarray(canv) > 127
     dig = nd.binary_dilation(dig, morphology.disk(2))     # штрих цифр ≥0,5 мм
     L[dig & mask] = use.index('чёрный')
+# одноцветная фигура (чёрная воронка): рисунок модели (блики-рельеф) — вторым цветом заподлицо, а не канавками:
+# канавка на лице печаталась бы «в воздухе» (лицо лежит на столе) и выходила лохматой
+_a0 = np.bincount(L[mask], minlength=4) / mask.sum()
+relief = None
+if _a0.max() > 0.85 and len(use) > 1:
+    rad0 = np.hypot(yy - cy, xx - cx)
+    Hs = np.where(mask, H, np.nan); loc = nd.maximum_filter(np.nan_to_num(Hs, nan=-1e9), size=px(1.5))
+    dep = (loc - np.nan_to_num(Hs, nan=-1e9)) * (mpp / d['s'])
+    rel_ = mask & (dep > 0.35) & (rad0 > (RA + CL + 1.6) / mpp)
+    rel_ = nd.binary_opening(rel_, morphology.disk(px(0.25)))
+    rel_ = nd.gaussian_filter(rel_.astype(np.float32), 1.5) > 0.5
+    rel_ = nd.binary_dilation(rel_, morphology.disk(px(0.15))) & nd.binary_erosion(mask, morphology.disk(px(0.8)))
+    rel_ = morphology.remove_small_objects(nd.binary_opening(rel_, morphology.disk(px(0.4))), int(1.0 / mpp ** 2))   # не уже 0,8 мм
+    L[rel_] = [k for k in range(len(use)) if k != _a0.argmax()][0]
 area = np.bincount(L[mask], minlength=4) / mask.sum()
+# цвет края фигуры: фланец оси за телом виден там, где фигура узкая — красим его в цвет края, чтобы не торчал пятном
+_edge = mask & ~nd.binary_erosion(mask, morphology.disk(px(1.0)))
+ecol = int(np.bincount(L[_edge], minlength=4).argmax())
 bcol = np.bincount(L[(rad < 0.05 * ext) & mask], minlength=4).argmax()
 if kind == 'кристалл': bcol = 0
 # картинка того, что печатается (лицо)
@@ -214,15 +231,6 @@ vis = np.zeros((N, N, 3), np.uint8); vis[mask] = PAL[L[mask]]
 cv_ = np.hypot(yy - cy, xx - cx) < (RA + CL + 0.9) / mpp; vis[cv_ & mask] = PAL[bcol]
 _rg = np.hypot(yy - cy, xx - cx); vis[(_rg >= RA / mpp) & (_rg < (RA + CL) / mpp)] = (20, 20, 24)   # зазор оси — как будет видно
 CK = 'chk' if X == 'b' else 'chka'; OUT = 'out2' if X == 'b' else 'outa'; VW = 'view2' if X == 'b' else 'viewa'
-# одноцветная фигура (чёрная воронка): рисунок — канавками 0,6 мм на лице по рельефу модели
-relief = None
-if area.max() > 0.85:
-    Hs = np.where(mask, H, np.nan); loc = nd.maximum_filter(np.nan_to_num(Hs, nan=-1e9), size=px(1.5))
-    dep = (loc - np.nan_to_num(Hs, nan=-1e9)) * (mpp / d['s'])
-    relief = mask & (dep > 0.35) & (rad > 0.2 * ext)
-    relief = nd.binary_opening(relief, morphology.disk(px(0.25)))
-    relief = nd.gaussian_filter(relief.astype(np.float32), 1.5) > 0.5
-    vis[relief] = (vis[relief] * 0.55).astype(np.uint8) + 40
 os.makedirs(CK, exist_ok=True); Image.fromarray(vis).save(f'{CK}/{NAME}.png')
 
 def to_cs(m):
@@ -277,11 +285,18 @@ held = rotor.translate((0, 0, 1.0)).min_gap(stand, 0.5) < 1e-3 and rotor.transla
 bodies = len([p for p in rotor.decompose() if p.volume() > 0.01])
 _rm = rotor.to_mesh(); _t = trimesh.Trimesh(np.asarray(_rm.vert_properties)[:, :3], np.asarray(_rm.tri_verts), process=False)
 unbal = float(np.hypot(*_t.center_mass[:2]))                # смещение центра тяжести ротора от оси, мм
+print(f'{NAME}: фланец {PN[ecol]}, ', end='')
 print(f'{NAME}: {D:.0f} мм, цвета {[PN[c] for c in order if area[c] > 0]}, кнопка {PN[bcol]}, зазор {g:.2f} {"✓" if g >= CL * 0.85 else "✗"}, '
       f'держится {"✓" if held else "✗"}, тел ротора {bodies}, дисбаланс {unbal:.2f} мм')
 def mesh(m, col):
     me = m.to_mesh(); return np.asarray(me.vert_properties)[:, :3].astype(float), np.asarray(me.tri_verts), col
-pr = [('подставка_' + PN[bcol], *mesh(stand, PAL[bcol]))] + [(f'ротор_{n}', *mesh(p, PAL[c])) for n, c, p in parts]
+_zc = T + 0.25                                              # выше тела ротора: фланец и пробка — цветом края
+_box = lambda z0, z1: mf.Manifold.cube((60, 60, z1 - z0)).translate((-30, -30, z0))
+if ecol != bcol:
+    pr = [('подставка_' + PN[bcol], *mesh(stand ^ _box(-5, _zc), PAL[bcol])), ('фланец_' + PN[ecol], *mesh(stand ^ _box(_zc, 40), PAL[ecol]))]
+else:
+    pr = [('подставка_' + PN[bcol], *mesh(stand, PAL[bcol]))]
+pr += [(f'ротор_{n}', *mesh(p, PAL[c])) for n, c, p in parts]
 def write(items, path, stand_up=False):
     sc = trimesh.Scene()
     for n, v, f_, col in items:

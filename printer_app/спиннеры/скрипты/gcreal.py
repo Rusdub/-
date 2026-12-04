@@ -17,27 +17,21 @@ for ln in open(path, encoding='utf-8', errors='ignore'):
     if ln.startswith('M82'): rel = False
     if ln.startswith('G92'):
         m = re.search(r'E([-\d.]+)', ln); e = float(m.group(1)) if m else e; continue
-    if not ln.startswith('G1'): continue
+    if not (ln.startswith('G1') or ln.startswith('G0')): continue
     d = dict((k, float(v)) for k, v in re.findall(r'([XYZE])([-\d.]+)', ln.split(';')[0]))
     nx, ny, nz = d.get('X', x), d.get('Y', y), d.get('Z', z)
     ext = False; de = 0
     if 'E' in d:
         de = d['E'] if rel else d['E'] - e; ext = de > 0; e = e + d['E'] if rel else d['E']
     ll = ((nx - x) ** 2 + (ny - y) ** 2) ** 0.5
-    if ext and de / max(ll, 1e-6) > 0.012 and typ and typ not in ('SUPPORT', 'SUPPORT-INTERFACE', 'SKIRT', 'PRIME-TOWER') and (nx != x or ny != y):
+    if ext and ln.startswith('G1') and de / max(ll, 1e-6) > 0.008 and typ and typ not in ('SUPPORT', 'SUPPORT-INTERFACE', 'SKIRT', 'PRIME-TOWER') and (nx != x or ny != y):
         segs.append((x, y, nx, ny, nz, t))
     x, y, z = nx, ny, nz
 S = np.array(segs)
 # только фигурки: всё за пределами внешних стенок (линия прочистки и т. п.) — прочь
 mx = np.maximum(S[:, 0], S[:, 2]); mn = np.minimum(S[:, 0], S[:, 2]); my = np.maximum(S[:, 1], S[:, 3]); mny = np.minimum(S[:, 1], S[:, 3])
 lo = np.percentile(np.c_[mn, mny], 0.2, axis=0) - 1; hi = np.percentile(np.c_[mx, my], 99.8, axis=0) + 1
-ln_ = np.hypot(S[:, 2] - S[:, 0], S[:, 3] - S[:, 1])
-sh_ = S[ln_ < 2.5]; occ = set(zip((sh_[:, 0] // 1).astype(int), (sh_[:, 1] // 1).astype(int)))
-def inside(xx, yy): return ((int(xx // 1), int(yy // 1)) in occ)
-keep = np.array([l < 2.5 or all(inside(a + (c - a) * f, b + (d - b) * f) for f in (0.25, 0.5, 0.75))
-                 for (a, b, c, d, _, _), l in zip(S, ln_)])
-S = S[keep]
-S = S[(mn[keep] >= lo[0]) & (mx[keep] <= hi[0]) & (mny[keep] >= lo[1]) & (my[keep] <= hi[1])]
+S = S[(mn >= lo[0]) & (mx <= hi[0]) & (mny >= lo[1]) & (my <= hi[1])]
 L = np.hypot(S[:, 2] - S[:, 0], S[:, 3] - S[:, 1]); n = np.maximum(1, np.ceil(L / (PX * 0.7)).astype(int))
 idx = np.repeat(np.arange(len(S)), n); k = np.concatenate([(np.arange(m) + 0.5) / m for m in n])
 X = S[idx, 0] + (S[idx, 2] - S[idx, 0]) * k; Y = S[idx, 1] + (S[idx, 3] - S[idx, 1]) * k; Zl = S[idx, 4]; T = S[idx, 5].astype(int)
