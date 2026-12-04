@@ -266,6 +266,11 @@ public class SliceActivity extends Activity {
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, px(52), 1);
         gp.setMargins(px(8), 0, 0, 0);
         bottom.addView(go, gp);
+        Button rb = btn("🌈", T.btn, v -> bandEditor(null));          // цвета по высоте
+        rb.setTextSize(18);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(60), px(52));
+        rp.setMargins(px(8), 0, 0, 0);
+        bottom.addView(rb, 1, rp);
         Button eye = btn("👁", T.btn, v -> previewLast());
         eye.setTextSize(18);
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(px(60), px(52));
@@ -2412,6 +2417,96 @@ public class SliceActivity extends Activity {
         return b.toString();
     }
 
+    /** Голова, которой печатается тело первой модели (одноцветная модель). */
+    private int bodyHead() {
+        try { Item it = items.get(0); return it.plan.groups.get(it.plan.partGroup[0]).ext; } catch (Throwable e) { return 0; }
+    }
+
+    /** «Цвета по высоте»: силуэт самой высокой модели в полосах головок; одни и те же высоты — для всех моделей стола. */
+    private void bandEditor(Runnable after) {
+        if (items.isEmpty()) { toast("Сначала добавьте модель"); return; }
+        Item tall = items.get(0);
+        for (Item it : items) if (it.h * it.scale > tall.h * tall.scale) tall = it;
+        final double maxZ = tall.h * tall.scale;
+        BandView bv = new BandView(this);
+        bv.maxZ = maxZ;
+        bv.layer = Double.parseDouble(opt.layer);
+        for (int e = 0; e < 4; e++) bv.headCol[e] = color(slotColor[e], 0xFF808080);
+        int body = bodyHead();
+        if (opt.bands.isEmpty()) bv.stripes.add(new double[]{0, body});
+        else {
+            List<double[]> b = new ArrayList<>(opt.bands);
+            b.sort((x, y) -> Double.compare(x[0], y[0]));
+            if (b.get(0)[0] > 0) bv.stripes.add(new double[]{0, body});
+            for (double[] x : b) bv.stripes.add(new double[]{x[0], x[1] < 0 ? body : x[1]});
+        }
+        bv.setBackground(shape(0xFF1E1F24, 14));
+        final Item src = tall;
+        work.execute(() -> {                                   // силуэт сбоку — в фоне, сетки бывают большие
+            try {
+                double[] m = src.matrix();
+                List<float[]> vs = new ArrayList<>(); List<int[]> ts = new ArrayList<>();
+                for (MeshIO.Mesh me : src.parts) {
+                    float[] v = new float[me.v.length];
+                    for (int i = 0; i < v.length; i += 3) {
+                        double x = me.v[i], y = me.v[i + 1], z = me.v[i + 2];
+                        v[i] = (float) (m[0] * x + m[1] * y + m[2] * z + m[3]);
+                        v[i + 1] = (float) (m[4] * x + m[5] * y + m[6] * z + m[7]);
+                        v[i + 2] = (float) (m[8] * x + m[9] * y + m[10] * z + m[11]);
+                    }
+                    vs.add(v); ts.add(me.t);
+                }
+                android.graphics.Bitmap bm = BandView.silhouette(vs, ts, maxZ);
+                ui.post(() -> { bv.mask = bm; bv.invalidate(); });
+            } catch (Throwable ignored) { }
+        });
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(16), px(4), px(16), 0);
+        l.addView(text("Нажми на полосу и выбери головку. Границу тяни пальцем. Одни и те же высоты — для всех моделей на столе.", 12.5f, 0xFF5F6368, false));
+        List<Integer> loaded = new ArrayList<>();
+        for (int e = 0; e < 4; e++) if (slotHas[e]) loaded.add(e);
+        if (loaded.isEmpty()) for (int e = 0; e < 4; e++) loaded.add(e);
+        int[] heads = new int[loaded.size()];
+        for (int i = 0; i < heads.length; i++) heads[i] = loaded.get(i);
+        l.addView(chips(new String[]{"1 цвет", "2 полосы", "3 полосы", "4 полосы"}, Math.min(3, bv.stripes.size() - 1), i -> bv.even(i + 1, heads)));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(330));
+        bp.setMargins(0, px(8), 0, px(8));
+        l.addView(bv, bp);
+        LinearLayout hr = new LinearLayout(this);
+        for (int e = 0; e < 4; e++) {
+            final int k = e;
+            int c = color(slotColor[e], 0xFF808080);
+            Button b = btn((e + 1) + "\n" + opt.mats[e], c, v -> { bv.stripes.get(bv.sel)[1] = k; bv.invalidate(); });
+            b.setTextSize(12.5f);
+            LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, px(54), 1);
+            q.setMargins(e == 0 ? 0 : px(6), 0, 0, 0);
+            hr.addView(b, q);
+        }
+        l.addView(hr);
+        LinearLayout ar = new LinearLayout(this);
+        Button sp = btn("÷ Разделить полосу", T.btn, v -> bv.split());
+        Button rm = btn("✕ Убрать полосу", T.btn, v -> bv.remove());
+        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, px(46), 1), a2 = new LinearLayout.LayoutParams(0, px(46), 1);
+        a2.setMargins(px(6), 0, 0, 0);
+        a1.setMargins(0, px(6), 0, 0); a2.topMargin = px(6);
+        ar.addView(sp, a1); ar.addView(rm, a2);
+        l.addView(ar);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🌈 Цвета по высоте").setView(sv)
+                .setPositiveButton("Готово", (d, w) -> {
+                    opt.bands = new ArrayList<>();
+                    boolean plain = bv.stripes.size() == 1 && (int) bv.stripes.get(0)[1] == body;
+                    if (!plain) for (double[] x : bv.stripes) opt.bands.add(new double[]{x[0], x[1]});
+                    if (after != null) after.run();
+                    renderSettings(); changed();
+                    if (!plain) toast((bv.stripes.size() - 1) + " смен(ы) цвета на модель — нарежь, и в «👁» будет видно полосы");
+                })
+                .setNeutralButton("Сбросить", (d, w) -> { opt.bands = new ArrayList<>(); if (after != null) after.run(); renderSettings(); changed(); })
+                .setNegativeButton("Отмена", null).show();
+    }
+
     /** Новая метка: высота (по высоте моделей на столе, к границе слоя) и головка. */
     private void addBandDialog(Runnable after) {
         double top = 0;
@@ -2548,8 +2643,8 @@ public class SliceActivity extends Activity {
         showBands[0].run();
         Button addBand = new Button(this);
         addBand.setAllCaps(false);
-        addBand.setText("＋ метка смены головки");
-        addBand.setOnClickListener(v -> addBandDialog(showBands[0]));
+        addBand.setText("🌈 Цвета по высоте — открыть");
+        addBand.setOnClickListener(v -> bandEditor(showBands[0]));
         l.addView(addBand);
         l.addView(head("Поверхность снаружи (на ощупь)"));
         TextView texHint = text(TEX_HINT[indexOf(TEXES, opt.tex)], 12.5f, 0xFF5F6368, false);
