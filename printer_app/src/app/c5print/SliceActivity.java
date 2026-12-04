@@ -2721,6 +2721,19 @@ public class SliceActivity extends Activity {
             fillLegend[0].run();
             if (redraw[0] != null) redraw[0].run();
         }));
+        final int[] mode = {1};                                          // 0 — линии, 1 — как в жизни, 2 — как в жизни лицом вверх
+        final boolean[] modeTouched = {false};
+        LinearLayout modeBox = new LinearLayout(this);
+        Runnable[] fillMode = new Runnable[1];
+        fillMode[0] = () -> {
+            modeBox.removeAllViews();
+            modeBox.addView(chips2(new String[]{"линии", "как в жизни", "лицом вверх"}, mode[0], i -> {
+                mode[0] = i; modeTouched[0] = true;
+                if (redraw[0] != null) redraw[0].run();
+            }), new LinearLayout.LayoutParams(-1, -2));
+        };
+        fillMode[0].run();
+        l.addView(modeBox);
         l.addView(row(btn("Изменить", T.btn, v -> dlg.dismiss()), btn("▶ Печатать…", T.accent, v -> {
             dlg.dismiss();
             setResult(RESULT_OK, new Intent().putExtra(RES_FILE, f.getPath()).putExtra(RES_NAME, name).putExtra(RES_RESUME, locked()));
@@ -2741,14 +2754,16 @@ public class SliceActivity extends Activity {
             final double az = view[0], el = view[1];
             final boolean fast = dragging[0];                      // пальцем крутят — быстро и грубо, отпустили — во всех деталях
             int W = Math.max(200, iv.getWidth() / 2 * 2), H = Math.max(200, iv.getHeight() / 2 * 2);
-            int cap = fast ? 640 : 1600;
+            final int md = mode[0];
+            int cap = md > 0 ? (fast ? 420 : 1200) : fast ? 640 : 1600;
             final int w = Math.min(cap, W), h = Math.min(cap * H / Math.max(1, W), H);
             final int stride = fast ? Math.max(1, pv[0].n / 120000) : 1;
             prevPool.execute(() -> {
                 android.graphics.Bitmap b = null;
                 try {
                     int[] px = new int[w * h];
-                    pv[0].render(px, w, h, az, el, cols, bgc[0], stride);
+                    if (md > 0) pv[0].renderReal(px, w, h, az, el, cols, 0xFFCFCDC8, md == 2);   // светлый стол — видно тени, как на фото
+                    else pv[0].render(px, w, h, az, el, cols, bgc[0], stride);
                     b = android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888);
                 } catch (Throwable ignored) { }
                 final android.graphics.Bitmap fb = b;
@@ -2764,7 +2779,13 @@ public class SliceActivity extends Activity {
         prevPool.execute(() -> {                                   // своя очередь: не ждёт другие фоновые задачи
             try {
                 PrintPreview p = PrintPreview.load(f, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1_500_000 : 500_000);   // все видимые линии
-                ui.post(() -> { pv[0] = p; sub.setText("Поверните пальцем."); iv.post(draw[0]); });
+                final boolean flip = p.faceOnBed();
+                ui.post(() -> {
+                    pv[0] = p;
+                    if (flip && !modeTouched[0]) { mode[0] = 2; fillMode[0].run(); }
+                    sub.setText(flip ? "Рисунок печатается на столе — показан лицом вверх, как снимете. Поверните пальцем." : "Поверните пальцем.");
+                    iv.post(draw[0]);
+                });
             } catch (OutOfMemoryError e) {
                 ui.post(() -> sub.setText("Файл слишком большой для показа на телефоне — но печатать его можно"));
             } catch (Throwable e) { ui.post(() -> sub.setText("Не получилось прочитать: " + e.getMessage())); }
