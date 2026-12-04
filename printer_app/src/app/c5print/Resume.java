@@ -173,7 +173,7 @@ public final class Resume {
         // время: Cura пишет «;TIME:» всего и «;TIME_ELAPSED:» после каждого слоя
         for (String l : head) if (l.startsWith(";TIME:")) try { totalTime = Double.parseDouble(l.substring(6).trim()); } catch (NumberFormatException ignored) { }
         // пластик по головкам в оставшейся части (выдавливание относительное)
-        int t = 0;
+        int t = curTool;                                           // головка, что стоит к месту продолжения
         for (String l : body) {
             if (l.matches("^T\\d.*")) t = l.charAt(1) - '0';
             if ((l.startsWith("G1 ") || l.startsWith("G2 ") || l.startsWith("G3 ")) && l.contains(" E") && (l.contains(" X") || l.contains(" Y"))) {

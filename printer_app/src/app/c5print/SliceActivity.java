@@ -57,7 +57,7 @@ public class SliceActivity extends Activity {
     static final String EXTRA_FILE = "sliceFile", EXTRA_NAME = "sliceName", EXTRA_MATS = "sliceMats", EXTRA_COLORS = "sliceColors";
     static final String RES_FILE = "slicedFile", RES_NAME = "slicedName", RES_RESUME = "slicedResume";
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
-    static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer";
+    static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer", EXTRA_RESUME_TOOL = "resumeTool";
     static final double BED = 256, MAX_H = 250;
     private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4;
     /** «☑ Несколько»: отмеченные детали (удалить, объединить, двигать вместе, сохранить). */
@@ -299,11 +299,13 @@ public class SliceActivity extends Activity {
             work.execute(() -> {
                 try {
                     List<Item> got = Scene.load(new File(getFilesDir(), "scene"), opt);
+                    int rt = getIntent().getIntExtra(EXTRA_RESUME_TOOL, -1);
+                    if (rt >= 0) { opt.bands = new ArrayList<>(); opt.bands.add(new double[]{0, rt}); }   // дальше всё — этой головкой
                     ui.post(() -> {
                         items.addAll(got);
                         sel = items.isEmpty() ? null : items.get(0);
-                        info.setText(String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм). Детали стоят там же, где печатались — их не сдвинуть. "
-                                + "Можно перекрасить и поменять настройки.", resumeLayer, resumeZ));
+                        info.setText(String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм)%s. Детали стоят там же, где печатались — их не сдвинуть. "
+                                + "Можно перекрасить и поменять настройки.", resumeLayer, resumeZ, rt >= 0 ? " головкой " + (rt + 1) : ""));
                         renderSettings();
                         changed();
                     });
@@ -2367,6 +2369,7 @@ public class SliceActivity extends Activity {
                 + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
                 + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
                 + (opt.slowSmall ? " · 🐢 супер-медленно" : "")
+                + bandsLine()
                 + (!"none".equals(opt.tex) ? " · снаружи " + TEX_NAMES[indexOf(TEXES, opt.tex)].toLowerCase() + " (" + TEX_SIZES[opt.texSize] + ")" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
         for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
         settingsLine.setText(s);
@@ -2400,6 +2403,45 @@ public class SliceActivity extends Activity {
     private void paintChip(TextView t, boolean on) {
         t.setBackground(shape(on ? T.accent : 0xFFE8EAED, 16));
         t.setTextColor(on ? T.on(T.accent) : 0xFF202124);
+    }
+
+    private String bandsLine() {
+        if (opt.bands == null || opt.bands.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(" · смена головки:");
+        for (double[] x : opt.bands) b.append(String.format(Locale.ROOT, " с %.1f мм → %s", x[0], x[1] < 0 ? "как было" : String.valueOf((int) x[1] + 1)));
+        return b.toString();
+    }
+
+    /** Новая метка: высота (по высоте моделей на столе, к границе слоя) и головка. */
+    private void addBandDialog(Runnable after) {
+        double top = 0;
+        for (Item it : items) top = Math.max(top, it.h * it.scale);
+        final double maxZ = top > 0 ? top : 300;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        TextView hint = text(String.format(Locale.ROOT, "Высота, мм (модели на столе — до %.1f мм). Посмотреть слои с высотами можно в «Как будет» после нарезки.", maxZ),
+                13, 0xFF5F6368, false);
+        l.addView(hint);
+        EditText z = new EditText(this);
+        z.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        z.setHint("например 10");
+        l.addView(z);
+        final int[] tool = {1};
+        String[] names = new String[5];
+        for (int e = 0; e < 4; e++) names[e] = "головка " + (e + 1) + " · " + opt.mats[e];
+        names[4] = "как было";
+        l.addView(chips(names, 1, i -> tool[0] = i == 4 ? -1 : i));
+        new AlertDialog.Builder(this).setTitle("Метка смены головки").setView(l)
+                .setPositiveButton("Добавить", (d, w) -> {
+                    double v;
+                    try { v = Double.parseDouble(z.getText().toString().replace(',', '.')); } catch (Exception e) { toast("Введите высоту в мм"); return; }
+                    if (v <= 0 || v >= maxZ) { toast(String.format(Locale.ROOT, "Высота должна быть от 0 до %.1f мм", maxZ)); return; }
+                    double lh = Double.parseDouble(opt.layer);
+                    opt.bands.add(new double[]{SliceJob.snap(v, lh), tool[0]});
+                    after.run(); renderSettings(); changed();
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     static final String[] TEXES = {"none", "random", "ribs", "triangles", "wave", "rings", "dots", "knurl"};
@@ -2480,6 +2522,35 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"по профилю", "3", "4", "6", "8"}, Math.max(0, Arrays.asList(0, 3, 4, 6, 8).indexOf(opt.topBottom)), i -> opt.topBottom = new int[]{0, 3, 4, 6, 8}[i]));
         l.addView(head("Шов (где начинается каждый слой)"));
         l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
+        l.addView(head("Смена головки по высоте (другой цвет с нужного места)"));
+        l.addView(text("Метка: с какой высоты печатать другой головкой — до следующей метки или до верха. "
+                + "Например, одноцветная модель: с 10 мм — головка 2. Принтер сам сменит сопло, нагреет и прочистит его на башне.", 12.5f, 0xFF5F6368, false));
+        LinearLayout bandList = new LinearLayout(this);
+        bandList.setOrientation(LinearLayout.VERTICAL);
+        l.addView(bandList);
+        Runnable[] showBands = new Runnable[1];
+        showBands[0] = () -> {
+            bandList.removeAllViews();
+            opt.bands.sort((a, b) -> Double.compare(a[0], b[0]));
+            for (double[] bd : new ArrayList<>(opt.bands)) {
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                TextView t = text(String.format(Locale.ROOT, "с %.2f мм — %s", bd[0], bd[1] < 0 ? "как было" : "головка " + ((int) bd[1] + 1) + " (" + opt.mats[(int) bd[1]] + ")"),
+                        14, 0xFF202124, false);
+                Button del = new Button(this);
+                del.setText("✕");
+                del.setOnClickListener(v -> { opt.bands.remove(bd); showBands[0].run(); });
+                row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                row.addView(del, new LinearLayout.LayoutParams(-2, -2));
+                bandList.addView(row);
+            }
+        };
+        showBands[0].run();
+        Button addBand = new Button(this);
+        addBand.setAllCaps(false);
+        addBand.setText("＋ метка смены головки");
+        addBand.setOnClickListener(v -> addBandDialog(showBands[0]));
+        l.addView(addBand);
         l.addView(head("Поверхность снаружи (на ощупь)"));
         TextView texHint = text(TEX_HINT[indexOf(TEXES, opt.tex)], 12.5f, 0xFF5F6368, false);
         l.addView(texTiles(texHint));

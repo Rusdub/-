@@ -609,7 +609,7 @@ public class MainActivity extends Activity {
         bPause = obtn("Пауза", "pause", T.accent);
         bStop = obtn("Стоп", "stop", T.accent2);
         bPause.setOnClickListener(v -> pauseResume());
-        bSuperPause = button("⏸⏸  Супер-пауза", T.btn);
+        bSuperPause = button("⏸⏸  Супер-пауза · сменить цвет", T.btn);
         bSuperPause.setOnClickListener(v -> superPause());
         bStop.setOnClickListener(v -> confirmStop());
         bLight = button("💡", T.btn);
@@ -1963,7 +1963,7 @@ public class MainActivity extends Activity {
                 boolean tower = Resume.towerBelow(lp, z);
                 ui.post(() -> new AlertDialog.Builder(this).setTitle("⏸⏸ Супер-пауза")
                         .setMessage(String.format(Locale.ROOT, "Печать остановится на слое %s%d из %d (высота %.2f мм). Модель останется на столе.\n\n"
-                                + "Не снимайте и не сдвигайте её. Потом: «Супер-старт» → перекрасить/настроить → нарезать → печатать.%s", est ? "≈" : "", layer, zs.size(), z,
+                                + "Не снимайте и не сдвигайте её. Потом: «Супер-старт» → выбрать головку (другой цвет) или перекрасить → нарезать → печатать.%s", est ? "≈" : "", layer, zs.size(), z,
                                 est ? "\n\nПринтер не сообщает номер слоя для этого файла — слой посчитан по пройденной части файла. "
                                         + "Перед супер-стартом можно поправить на ±слой: измерьте высоту модели линейкой." : ""))
                         .setPositiveButton("Остановить и запомнить", (dd, w) -> {
@@ -2033,9 +2033,26 @@ public class MainActivity extends Activity {
             }
             box.addView(adj);
         }
+        box.addView(text("Дальше печатать:", 14, 0xFF5F6368, true));
+        final int[] tool = {-1};
+        android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        String[] tn = {"как было (те же головки)", "головкой 1", "головкой 2", "головкой 3", "головкой 4"};
+        List<Slot> sl0 = slots(last);
+        for (int k = 0; k < tn.length; k++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            String extra = "";
+            if (k > 0) for (Slot s0 : sl0) if (s0.id == k && s0.has) extra = " · " + s0.material;
+            rb.setText(tn[k] + extra);
+            rb.setId(1000 + k);
+            final int kk = k;
+            rb.setOnClickListener(v -> tool[0] = kk - 1);
+            rg.addView(rb);
+        }
+        rg.check(1000);
+        box.addView(rg);
         b.setView(box)
                 .setPositiveButton("Открыть нарезку", (d, w) -> {
-                    Intent i = new Intent(this, SliceActivity.class).putExtra(SliceActivity.EXTRA_RESUME_Z, Z[0])
+                    Intent i = new Intent(this, SliceActivity.class).putExtra(SliceActivity.EXTRA_RESUME_Z, Z[0]).putExtra(SliceActivity.EXTRA_RESUME_TOOL, tool[0])
                             .putExtra(SliceActivity.EXTRA_RESUME_LAYER, L[0]).putExtra(SliceActivity.EXTRA_NO_TOWER, !prefs.getBoolean("superTower", false));
                     List<Slot> sl = slots(last);
                     String[] mats = new String[4], cols = new String[4];

@@ -38,6 +38,8 @@ public final class SliceJob {
         public String seam = "back";    // шов: back | sharpest_corner | random | shortest
         public String tex = "none";     // поверхность снаружи на ощупь: none | random | ribs | triangles | wave | rings | dots | knurl
         public int texSize = 1;         // 0 мелко, 1 средне, 2 крупно
+        /** Смена головки по высоте: {с высоты z, мм; головка 0…3 или −1 — как было}; до следующей метки. */
+        public List<double[]> bands = new ArrayList<>();
         public boolean slowSmall;
         public List<Insert.Pause> pauses = new ArrayList<>();   // остановки для закладных (магниты, грузы)       // супер-медленно для мелких деталей: скорости, ускорения, обдув и температура под пластик
         public boolean fine = true;     // мелкие детали: точнее контур (как в Orca/Bambu), не выкидывать маленькие элементы        // продолжение печати без башни очистки (её не было внизу — нельзя начинать в воздухе)
@@ -49,6 +51,7 @@ public final class SliceJob {
         public MeshIO.Mesh mesh;       // уже в координатах стола (мм), низ на z = 0
         public int extruder;           // 0…3
         public boolean cutting;        // режущая оболочка: вырезает свой объём из других деталей и печатается своей головкой
+        public boolean band;           // слой по высоте другой головкой (метка смены цвета): режущий брусок на весь стол
         public boolean hole;           // объём для вычитания: вырезает и ничего не печатает (полость горшка, дренаж)
         public double[] at;            // куда поставить сетку на столе (null — уже на месте): копии делят одну сетку, памяти — как на одну
         public Part(MeshIO.Mesh m, int e) { mesh = m; extruder = e; }
@@ -71,11 +74,63 @@ public final class SliceJob {
             {"support", "Поддержки"}, {"export", "Пишу файл для принтера"}};
 
     /** Пустая режущая деталь: без стенок, заполнения и крышек — вырезает объём. */
-    static final String[] HOLE = {"cutting_mesh=true", "infill_mesh_order=2", "wall_line_count=0", "infill_sparse_density=0", "infill_line_distance=0",
+    static final String[] HOLE = {"cutting_mesh=true", "infill_mesh_order=3", "wall_line_count=0", "infill_sparse_density=0", "infill_line_distance=0",
             "top_layers=0", "bottom_layers=0", "initial_bottom_layers=0", "top_thickness=0", "bottom_thickness=0", "roofing_layer_count=0",
             "flooring_layer_count=0", "skin_outline_count=0", "infill_wall_line_count=0", "support_enable=false"};
 
     private SliceJob() { }
+
+    /** Метки смены головки → режущие бруски на весь стол от метки до следующей: всё, что внутри, печатает выбранная головка
+     *  (смена — обычная, с подогревом и прочисткой на башне). Высота метки — граница слоёв. */
+    static List<Part> withBands(List<Part> parts, Options o) {
+        if (o.bands == null || o.bands.isEmpty()) return parts;
+        List<double[]> b = new ArrayList<>(o.bands);
+        b.sort((x, y) -> Double.compare(x[0], y[0]));
+        double lh = Double.parseDouble(o.layer);
+        if (b.size() == 1 && b.get(0)[0] <= 0 && b.get(0)[1] >= 0) {     // всё одной головкой (продолжение другим цветом): просто перекрасить детали
+            List<Part> out = new ArrayList<>();
+            for (Part p : parts) {
+                Part q = new Part(p.mesh, p.hole ? p.extruder : (int) b.get(0)[1], p.at);
+                q.cutting = p.cutting; q.hole = p.hole; q.band = p.band;
+                out.add(q);
+            }
+            return out;
+        }
+        List<Part> out = new ArrayList<>(parts);
+        double[][] sq = {{-20, -20}, {BED + 20, -20}, {BED + 20, BED + 20}, {-20, BED + 20}};
+        for (int i = 0; i < b.size(); i++) {
+            int tool = (int) b.get(i)[1];
+            if (tool < 0 || tool > 3) continue;
+            double z0 = snap(b.get(i)[0], lh), z1 = i + 1 < b.size() ? snap(b.get(i + 1)[0], lh) : 1000;
+            if (z1 <= z0) continue;
+            Part p = new Part(Insert.prism(sq, z0, z1), tool);
+            p.cutting = true; p.band = true;
+            out.add(p);
+        }
+        return out;
+    }
+
+    public static String bandsText(List<double[]> b) {
+        StringBuilder s = new StringBuilder();
+        if (b != null) for (double[] x : b) s.append(s.length() > 0 ? ";" : "").append(String.format(Locale.ROOT, "%.2f:%d", x[0], (int) x[1]));
+        return s.toString();
+    }
+
+    public static List<double[]> parseBands(String t) {
+        List<double[]> out = new ArrayList<>();
+        if (t == null) return out;
+        for (String q : t.split(";")) {
+            String[] w = q.split(":");
+            if (w.length == 2) try { out.add(new double[]{Double.parseDouble(w[0]), Integer.parseInt(w[1])}); } catch (NumberFormatException ignored) { }
+        }
+        return out;
+    }
+
+    /** На границу слоёв (первый слой 0,25 мм, дальше по высоте слоя): метка не режет слой пополам. */
+    static double snap(double z, double lh) {
+        if (z <= 0.25) return 0.0;
+        return 0.25 + Math.round((z - 0.25) / lh) * lh;
+    }
 
     static int[] used(List<Part> parts) {
         TreeSet<Integer> s = new TreeSet<>();
@@ -341,6 +396,7 @@ public final class SliceJob {
                              java.util.concurrent.atomic.AtomicReference<Process> holder) throws Exception {
         work = work.getAbsoluteFile();                       // движок запускается из папки work — пути только полные
         work.mkdirs();
+        parts = withBands(parts, o);
         int[] used = used(parts);
         if (used.length == 0) throw new IOException("на столе нет моделей");
         writeSettings(compose(pack, o, used), new File(work, "global.json"));
@@ -360,7 +416,7 @@ public final class SliceJob {
             double[] toCenter = {1, 0, 0, -BED / 2, 0, 1, 0, -BED / 2, 0, 0, 1, 0};
             MeshIO.writeStl(p.mesh, p.at == null ? toCenter : MeshIO.mul(toCenter, p.at), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
-            if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=1"); }
+            if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=" + (p.band ? 2 : 1)); }
             if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }
         }
         File raw = new File(work, "raw.gcode");

@@ -28,7 +28,7 @@ public final class Scene {
         tmp.mkdirs();
         JSONObject root = new JSONObject().put("output", output).put("saved", System.currentTimeMillis());
         root.put("opt", new JSONObject().put("layer", o.layer).put("pattern", o.pattern).put("support", o.support).put("adhesion", o.adhesion)
-                .put("infill", o.infill).put("walls", o.walls).put("spiral", o.spiral).put("mats", new JSONArray(o.mats)).put("colors", new JSONArray(o.colors)));
+                .put("infill", o.infill).put("walls", o.walls).put("spiral", o.spiral).put("mats", new JSONArray(o.mats)).put("colors", new JSONArray(o.colors)).put("bands", SliceJob.bandsText(o.bands)));
         JSONArray ja = new JSONArray();
         Map<MeshIO.Mesh, String> written = new IdentityHashMap<>();
         int n = 0;
@@ -81,6 +81,7 @@ public final class Scene {
         o.layer = jo.getString("layer"); o.pattern = jo.getString("pattern"); o.support = jo.getString("support"); o.adhesion = jo.getString("adhesion");
         o.infill = jo.getInt("infill"); o.walls = jo.getInt("walls"); o.spiral = jo.getBoolean("spiral");
         for (int i = 0; i < 4; i++) { o.mats[i] = jo.getJSONArray("mats").getString(i); o.colors[i] = jo.getJSONArray("colors").getString(i); }
+        o.bands = SliceJob.parseBands(jo.optString("bands", ""));
         Map<String, MeshIO.Mesh> read = new java.util.HashMap<>();
         List<Item> out = new ArrayList<>();
         JSONArray ja = root.getJSONArray("items");
