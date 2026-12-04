@@ -2363,7 +2363,7 @@ public class SliceActivity extends Activity {
         String s = "⚙ слой " + opt.layer + " мм · заполнение " + opt.infill + " % " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)] + " · стенок " + opt.walls
                 + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
                 + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
-                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + "\nголовки: ";
+                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
         for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
         settingsLine.setText(s);
     }

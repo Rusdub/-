@@ -105,7 +105,9 @@ public final class SliceJob {
         if (o.spiral) keys.add("spiral");
         for (String k : keys) if (d.has(k)) put(g, d.getJSONObject(k));
         String pa = String.valueOf(pack.getJSONObject("pa").get(first));
-        JSONObject ex = pack.getJSONObject("ext").getJSONObject(L).getJSONObject(first);
+        boolean clean = clean(o, used);
+        if (clean) cleanGlobal(g, o, used);
+        JSONObject ex = extruder(pack, o, used[0], clean);     // температура первого слоя — уже с поправками чистой печати
         String start = pack.getString("start")
                 .replace("{pa}", pa)
                 .replace("{material_bed_temperature_layer_0}", num(g.get("material_bed_temperature_layer_0")))
@@ -203,18 +205,80 @@ public final class SliceJob {
         }
     }
 
+    /** Чистая печать (без «усов» и капель): всегда при нескольких цветах и в супер-медленном режиме. */
+    static boolean clean(Options o, int[] used) { return used.length > 1 || o.slowSmall; }
+
+    /**
+     * Многоцвет без «усов»: башня очистки берёт больше пластика (после стоянки сопло подтекает — всё уходит в башню),
+     * у башни кайма (маленькая башня не отрывается и не падает), проезды над пустотой длиннее 10 мм — с откатом,
+     * в конце наружной стенки сопло протирается о деталь. Стол для PETG 80° (85° — мелкие детали остаются мягкими и сопло их мнёт).
+     */
+    static void cleanGlobal(JSONObject g, Options o, int[] used) throws org.json.JSONException {
+        boolean petg = false;
+        for (int e : used) petg |= "PETG".equals(o.mats[e]);
+        if (used.length > 1 && !o.noTower) {
+            g.put("prime_tower_enable", true);
+            g.put("prime_tower_wipe_enabled", true);
+            g.put("prime_tower_min_volume", petg ? 30 : 20);
+            g.put("prime_tower_brim_enable", true);
+        }
+        g.put("retraction_combing_max_distance", 10);
+        g.put("travel_avoid_other_parts", true);
+        g.put("wall_0_wipe_dist", 0.4);
+        if ("PETG".equals(o.mats[used[0]])) { g.put("material_bed_temperature", 80); g.put("material_bed_temperature_layer_0", 80); }
+    }
+
+    /**
+     * Головка для чистой печати. PETG при 245° течёт как вода и на стоянке/при смене цвета вытекает «усами»:
+     * сопло 230° (супер-медленно) / 235°, первый слой 240°; перед стоянкой остывает до −10° (меньше течёт), берётся снова — с полной;
+     * откат 1,4 мм 35 мм/с (больше — PETG забивает термобарьер), подъём 0,4 мм при каждом откате и после смены головки,
+     * откат при смене головки 4 мм; «накат» в конце линии (последние 0,06 мм³ — без подачи, давление в сопле спадает);
+     * обдув 30 %, мосты и нависания 60 %, слой не быстрее 10 с. Остальные пластики — только откат, подъём и накат.
+     */
+    static void cleanExtruder(JSONObject x, String mat, boolean slow) throws org.json.JSONException {
+        double ret = 1.0, sw = 3.0;
+        if ("PETG".equals(mat)) {
+            double t = slow ? 230 : 235;
+            x.put("material_print_temperature", t);
+            x.put("material_print_temperature_layer_0", 240);
+            x.put("material_initial_print_temperature", t);
+            x.put("material_final_print_temperature", t - 10);
+            x.put("cool_min_temperature", t);
+            x.put("material_standby_temperature", 150);
+            x.put("cool_fan_enabled", true);
+            x.put("cool_fan_speed", 30); x.put("cool_fan_speed_min", 30); x.put("cool_fan_speed_max", 60);
+            x.put("bridge_fan_speed", 60);
+            x.put("cool_min_layer_time", Math.max(10, x.optDouble("cool_min_layer_time", 0)));
+            x.put("cool_min_layer_time_fan_speed_max", Math.max(10, x.optDouble("cool_min_layer_time_fan_speed_max", 0)));
+            x.put("coasting_enable", true); x.put("coasting_volume", 0.06); x.put("coasting_min_volume", 0.8);
+            ret = 1.4; sw = 4.0;
+        } else if ("TPU".equals(mat)) { ret = 0.8; sw = 2.0; }
+        x.put("retraction_enable", true);
+        x.put("retraction_amount", ret);
+        x.put("retraction_speed", 35); x.put("retraction_retract_speed", 35); x.put("retraction_prime_speed", 30);
+        x.put("retraction_extrusion_window", ret);
+        x.put("retraction_min_travel", 1.0);
+        x.put("retraction_hop_enabled", true); x.put("retraction_hop", 0.4);
+        x.put("retraction_hop_after_extruder_switch", true); x.put("retraction_hop_after_extruder_switch_height", 0.4);
+        x.put("switch_extruder_retraction_amount", sw);
+        x.put("switch_extruder_retraction_speeds", 25); x.put("switch_extruder_retraction_speed", 25); x.put("switch_extruder_prime_speed", 20);
+    }
+
     static String num(Object v) {
         double d = ((Number) v).doubleValue();
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
 
-    public static JSONObject extruder(JSONObject pack, Options o, int e) throws org.json.JSONException {
+    public static JSONObject extruder(JSONObject pack, Options o, int e) throws org.json.JSONException { return extruder(pack, o, e, false); }
+
+    public static JSONObject extruder(JSONObject pack, Options o, int e, boolean clean) throws org.json.JSONException {
         JSONObject x = new JSONObject();
         put(x, pack.getJSONObject("ext").getJSONObject(o.layer).getJSONObject(o.mats[e]));
         x.put("machine_extruder_start_code", "SET_PRESSURE_ADVANCE ADVANCE=" + pack.getJSONObject("pa").get(o.mats[e]));
         x.put("machine_extruder_end_code", "");
         x.put("extruder_nr", e);
         if (o.slowSmall) slowExtruder(x, o.mats[e]);
+        if (clean) cleanExtruder(x, o.mats[e], o.slowSmall);
         return x;
     }
 
@@ -243,7 +307,7 @@ public final class SliceJob {
         cmd.add("-j"); cmd.add(new File(work, "global.json").getPath());
         for (int e = 0; e < 4; e++) {
             File ef = new File(work, "e" + e + ".json");
-            writeSettings(extruder(pack, o, e), ef);
+            writeSettings(extruder(pack, o, e, clean(o, used)), ef);
             cmd.add("-e" + e); cmd.add("-j"); cmd.add(ef.getPath());
         }
         int i = 0;
