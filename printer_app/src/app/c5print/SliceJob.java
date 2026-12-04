@@ -116,6 +116,9 @@ public final class SliceJob {
         if (o.noTower) g.put("prime_tower_enable", false);
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
+        // мелкие сечения (ось спиннера, шейка пробки, ножки, тонкие колонны) — сплошные: при 2 стенках и 15 % заполнения
+        // ось Ø4,6 мм выходила трубкой с пустотой внутри и отламывалась вместе с верхушкой
+        g.put("min_infill_area", 50);
         if (o.fine) {                                    // по умолчанию в Cura контур «огрубляется» до 0,25 мм и выкидываются детали < 1 мм
             g.put("meshfix_maximum_resolution", 0.05);
             g.put("meshfix_maximum_deviation", 0.01);
