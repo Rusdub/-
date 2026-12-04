@@ -8,7 +8,8 @@ from PIL import Image, ImageDraw, ImageFont
 import trimesh
 K, NAME = int(sys.argv[1]), sys.argv[2]
 D = float(os.environ.get('D', 28.0)); SEG = 128
-CL, T, RA, RR, Z1, R_BASE = 0.4, 3.4, 2.8, 3.6, 0.8, 7.4   # ось Ø5,6 (была 4,6 — ломалась шейка)
+CL, T, RA, RR, Z1, R_BASE = 0.4, float(os.environ.get('T', 3.4)), 2.8, 3.6, 0.8, 7.4
+LIFT = float(os.environ.get('LIFT', 0))   # шейка оси выше: крутилка дальше от крышки, пальцы пролезают   # ось Ø5,6 (была 4,6 — ломалась шейка)
 RHUB = 5.2
 PW, PL, PH = 8.55, 12.8, 2.2
 ALL = {'красный': (200, 32, 40), 'зелёный': (38, 150, 75), 'белый': (242, 240, 234), 'чёрный': (28, 28, 32),
@@ -252,7 +253,7 @@ def circ(rad_, n=96):
     u = np.linspace(0, 2 * np.pi, n, endpoint=False); return mf.CrossSection([np.c_[rad_ * np.cos(u), rad_ * np.sin(u)]])
 
 outline = to_cs(mask) + circ(RHUB)
-z_fl = T + 0.5; z_rim = z_fl + (R_BASE - RA); z_top = z_rim + 1.2
+z_fl = T + 0.5 + LIFT; z_rim = z_fl + (R_BASE - RA); z_top = z_rim + 1.2
 axle = [(0.0, 0.0), (RA - 0.4, 0.0), (RA, 0.4), (RA, Z1), (RR, Z1 + (RR - RA)), (RA, Z1 + 2 * (RR - RA)), (RA, z_fl), (R_BASE, z_rim), (R_BASE, z_top), (0.0, z_top)]
 stand = mf.Manifold.revolve(mf.CrossSection([np.array(axle)]), SEG)
 def oval(w, l, n=96):
