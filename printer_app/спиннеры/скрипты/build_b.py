@@ -8,6 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 import trimesh
 K, NAME = int(sys.argv[1]), sys.argv[2]
 D = float(os.environ.get('D', 28.0)); SEG = 128
+PICD = float(os.environ.get('PICD', D))   # рисунок разбирается на этом размере, потом просто уменьшается до D — вид как у образца
 CL, T, RA, RR, Z1, R_BASE = 0.4, float(os.environ.get('T', 3.4)), 2.8, 3.6, 0.8, 7.4
 LIFT = float(os.environ.get('LIFT', 0))   # шейка оси выше: крутилка дальше от крышки, пальцы пролезают   # ось Ø5,6 (была 4,6 — ломалась шейка)
 RHUB = 5.2
@@ -61,7 +62,7 @@ core = nd.binary_erosion(mask, iterations=6); lc, nc = nd.label(core)
 if nc > 1:
     sc_ = np.bincount(lc.ravel()); sc_[0] = 0; mask &= nd.binary_dilation(np.isin(lc, np.where(sc_ > 0.06 * sc_.max())[0]), iterations=9)
 lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
-ys, xs = np.nonzero(mask); ext = max(np.ptp(xs), np.ptp(ys)) + 1; mpp = D / ext
+ys, xs = np.nonzero(mask); ext = max(np.ptp(xs), np.ptp(ys)) + 1; mpp = PICD / ext
 px = lambda mm: max(1, int(round(mm / mpp)))
 # центр вращения — центр кнопки (верх около центра)
 cy, cx = N / 2, N / 2
@@ -240,6 +241,7 @@ _rg = np.hypot(yy - cy, xx - cx); vis[(_rg >= RA / mpp) & (_rg < (RA + CL) / mpp
 CK = 'chk' if X == 'b' else 'chka'; OUT = 'out2' if X == 'b' else 'outa'; VW = 'view2' if X == 'b' else 'viewa'
 os.makedirs(CK, exist_ok=True); Image.fromarray(vis).save(f'{CK}/{NAME}.png')
 
+mpp = mpp * D / PICD                                         # рисунок как на образце, только меньше; ось и кнопка — в мм как были
 def to_cs(m):
     ms = np.pad(m, 2).astype(float); polys = []
     for c in measure.find_contours(ms, 0.5):
