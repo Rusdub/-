@@ -15,6 +15,7 @@ import java.util.Map;
  */
 public final class ColorPlan {
     public static final double DEPTH = 1.2;            // толщина цветного слоя, мм (≈ 3 линии)
+    public static final double DEPTH_SMALL = 0.4, SMALL = 40;   // мелкая фигурка (< 40 мм): слой в 1 линию — иначе на тонких местах (шарф, лицо) слой проходит насквозь и цвет крошится
     static final int NONE = 0x80000001;                // треугольник без цвета (цвет объекта не задан)
 
     public static final class Group {
@@ -204,7 +205,7 @@ public final class ColorPlan {
                 int n = 0;
                 for (int i = 0; i < tg.length; i++) if (groups.get(tg[i]).ext == e) { sel[i] = true; n++; }
                 if (n == 0) continue;
-                MeshIO.Mesh sh = shell(m, sel, DEPTH);
+                MeshIO.Mesh sh = shell(m, sel, depthFor(m));
                 if (sh.t.length == 0) continue;
                 SliceJob.Part sp = new SliceJob.Part(sh, e);
                 sp.cutting = true;
@@ -212,6 +213,14 @@ public final class ColorPlan {
             }
         }
         return out;
+    }
+
+    /** Толщина цветного слоя по размеру детали. */
+    static double depthFor(MeshIO.Mesh m) {
+        float[] v = m.v; double[] lo = {1e9, 1e9, 1e9}, hi = {-1e9, -1e9, -1e9};
+        for (int i = 0; i < v.length; i++) { lo[i % 3] = Math.min(lo[i % 3], v[i]); hi[i % 3] = Math.max(hi[i % 3], v[i]); }
+        double size = Math.max(hi[0] - lo[0], Math.max(hi[1] - lo[1], hi[2] - lo[2]));
+        return size < SMALL ? DEPTH_SMALL : DEPTH;
     }
 
     /** Замкнутая оболочка под выбранными треугольниками: наружу на 0,05 мм, внутрь на depth, по краю — стенки. */

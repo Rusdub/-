@@ -23,6 +23,17 @@ x0, y0 = max(x0, 0), max(y0, 0); x1, y1 = min(x1, tw), min(y1, th)
 crop = tex.crop((x0, y0, x1, y1)); cw, ch = crop.size
 UVc = np.c_[(UV[:, 0] * tw - x0) / cw, 1 - ((1 - UV[:, 1]) * th - y0) / ch]
 texa = np.asarray(crop)
+# --- текстура → ровно 4 катушки (красный, зелёный, белый, чёрный); освещение из текстуры убрать
+PAL4 = np.array([[200, 32, 40], [38, 150, 75], [242, 240, 234], [28, 28, 32]], np.uint8)
+from scipy import ndimage as nd
+a = texa.astype(np.int32); r, g, b = a[..., 0], a[..., 1], a[..., 2]
+mx = a.max(-1); chroma = mx - a.min(-1)
+lab4 = np.where(mx > 75, 2, 3)                                       # серое: белый / чёрный
+lab4 = np.where((r > g * 1.6) & (r > b * 1.4) & (chroma > 40), 0, lab4)   # красный
+lab4 = np.where((g > r * 1.3) & (g > b * 1.1) & (chroma > 18), 1, lab4)   # зелёный
+oh = np.stack([nd.uniform_filter((lab4 == i).astype(np.float32), 7) for i in range(4)], -1)
+lab4 = oh.argmax(-1)                                                 # без крапинок
+texa = PAL4[lab4]; crop = Image.fromarray(texa)
 
 # --- закрыть открытые края (низ основания): веер от центра петли
 m = trimesh.Trimesh(P, F, process=False)
@@ -91,7 +102,7 @@ plug = trimesh.Trimesh(rp, np.array(pf), process=False); trimesh.repair.fix_norm
 # цвет пробки — цвет подошвы
 fu = UV2[P2[:, 2] < PH + 0.5]
 pix = texa[np.clip(((1 - fu[:, 1]) * ch).astype(int), 0, ch - 1), np.clip((fu[:, 0] * cw).astype(int), 0, cw - 1)]
-pc = np.median(pix, 0).astype(np.uint8)
+pc = PAL4[np.bincount(np.argmin(((pix[:, None, :].astype(int) - PAL4[None].astype(int)) ** 2).sum(-1), 1), minlength=4).argmax()]
 print('цвет пробки', pc)
 
 # --- нависания исходной формы (для честного отчёта): площадь граней круче 45° вниз, не у стола
@@ -103,7 +114,7 @@ print(info)
 
 # --- экспорт glTF (Y вверх)
 yup = lambda X: np.c_[X[:, 0], X[:, 2], -X[:, 1]]
-small = crop.resize((max(cw // 2, 1), max(ch // 2, 1)), Image.LANCZOS)
+small = crop.resize((max(cw // 2, 1), max(ch // 2, 1)), Image.NEAREST)
 mat = trimesh.visual.material.PBRMaterial(baseColorTexture=small, metallicFactor=0.0, roughnessFactor=0.8)
 fig_m = trimesh.Trimesh(yup(P2), F2, visual=trimesh.visual.TextureVisuals(uv=UV2, material=mat), process=False)
 pm = trimesh.visual.material.PBRMaterial(baseColorFactor=np.r_[pc, 255], metallicFactor=0.0, roughnessFactor=0.8)
