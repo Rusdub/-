@@ -266,7 +266,7 @@ public class SliceActivity extends Activity {
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, px(52), 1);
         gp.setMargins(px(8), 0, 0, 0);
         bottom.addView(go, gp);
-        Button rb = btn("🌈", T.btn, v -> bandEditor(null));          // цвета по высоте
+        Button rb = btn("🌈", T.btn, v -> bandEditor(null));          // «Радуга»: цвета по высоте
         rb.setTextSize(18);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(60), px(52));
         rp.setMargins(px(8), 0, 0, 0);
@@ -2441,6 +2441,7 @@ public class SliceActivity extends Activity {
             for (double[] x : b) bv.stripes.add(new double[]{x[0], x[1] < 0 ? body : x[1]});
         }
         bv.setBackground(shape(0xFF1E1F24, 14));
+        final List<BandView>[] thumbsRef = new List[]{new ArrayList<BandView>()};
         final Item src = tall;
         work.execute(() -> {                                   // силуэт сбоку — в фоне, сетки бывают большие
             try {
@@ -2457,20 +2458,59 @@ public class SliceActivity extends Activity {
                     vs.add(v); ts.add(me.t);
                 }
                 android.graphics.Bitmap bm = BandView.silhouette(vs, ts, maxZ);
-                ui.post(() -> { bv.mask = bm; bv.invalidate(); });
+                ui.post(() -> { bv.mask = bm; bv.invalidate(); for (BandView t : thumbsRef[0]) { t.mask = bm; t.invalidate(); } });
             } catch (Throwable ignored) { }
         });
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(16), px(4), px(16), 0);
-        l.addView(text("Нажми на полосу и выбери головку. Границу тяни пальцем. Одни и те же высоты — для всех моделей на столе.", 12.5f, 0xFF5F6368, false));
+        l.addView(text("Выбери вариант — так и напечатается. Одни и те же высоты для всех моделей на столе: одна смена сопла на границу.", 12.5f, 0xFF5F6368, false));
         List<Integer> loaded = new ArrayList<>();
         for (int e = 0; e < 4; e++) if (slotHas[e]) loaded.add(e);
         if (loaded.isEmpty()) for (int e = 0; e < 4; e++) loaded.add(e);
         int[] heads = new int[loaded.size()];
         for (int i = 0; i < heads.length; i++) heads[i] = loaded.get(i);
-        l.addView(chips(new String[]{"1 цвет", "2 полосы", "3 полосы", "4 полосы"}, Math.min(3, bv.stripes.size() - 1), i -> bv.even(i + 1, heads)));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(330));
+        // 10 готовых вариантов на этой модели
+        List<Object[]> vars = rainbowVariants(heads, body, maxZ, bv.layer);
+        HorizontalScrollView vs = new HorizontalScrollView(this);
+        vs.setHorizontalScrollBarEnabled(false);
+        LinearLayout vr = new LinearLayout(this);
+        List<BandView> thumbs = new ArrayList<>();
+        LinearLayout[] cards = new LinearLayout[vars.size()];
+        for (int i = 0; i < vars.size(); i++) {
+            final int k = i;
+            @SuppressWarnings("unchecked") List<double[]> st = (List<double[]>) vars.get(i)[1];
+            BandView tv = new BandView(this);
+            tv.thumb = true; tv.maxZ = maxZ; tv.layer = bv.layer; tv.headCol = bv.headCol;
+            for (double[] x : st) tv.stripes.add(x.clone());
+            thumbs.add(tv);
+            tv.setBackground(shape(0xFF1E1F24, 10));
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(px(4), px(4), px(4), px(4));
+            card.addView(tv, new LinearLayout.LayoutParams(px(78), px(96)));
+            TextView cap = text((i + 1) + ". " + vars.get(i)[0], 11.5f, 0xFF202124, false);
+            cap.setGravity(android.view.Gravity.CENTER);
+            cap.setMaxWidth(px(84));
+            card.addView(cap, new LinearLayout.LayoutParams(px(84), -2));
+            card.setBackground(shape(0xFFE8EAED, 12));
+            card.setOnClickListener(v -> {
+                bv.stripes.clear();
+                for (double[] x : st) bv.stripes.add(x.clone());
+                bv.sel = 0; bv.invalidate();
+                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? T.accent : 0xFFE8EAED, 12));
+            });
+            cards[i] = card;
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.setMargins(0, px(6), px(6), 0);
+            vr.addView(card, cp);
+        }
+        thumbsRef[0].addAll(thumbs);
+        if (bv.mask != null) for (BandView t : thumbs) t.mask = bv.mask;
+        vs.addView(vr);
+        l.addView(vs);
+        l.addView(text("Поправить вручную: нажми полосу → кнопка головки; границу тяни пальцем.", 12.5f, 0xFF5F6368, false));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(300));
         bp.setMargins(0, px(8), 0, px(8));
         l.addView(bv, bp);
         LinearLayout hr = new LinearLayout(this);
@@ -2494,7 +2534,7 @@ public class SliceActivity extends Activity {
         l.addView(ar);
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
-        new AlertDialog.Builder(this).setTitle("🌈 Цвета по высоте").setView(sv)
+        new AlertDialog.Builder(this).setTitle("🌈 Радуга").setView(sv)
                 .setPositiveButton("Готово", (d, w) -> {
                     opt.bands = new ArrayList<>();
                     boolean plain = bv.stripes.size() == 1 && (int) bv.stripes.get(0)[1] == body;
@@ -2505,6 +2545,39 @@ public class SliceActivity extends Activity {
                 })
                 .setNeutralButton("Сбросить", (d, w) -> { opt.bands = new ArrayList<>(); if (after != null) after.run(); renderSettings(); changed(); })
                 .setNegativeButton("Отмена", null).show();
+    }
+
+    /** 10 готовых раскрасок по высоте: A — цвет тела, B, C, D — другие заправленные головки (по кругу, если их меньше). */
+    static List<Object[]> rainbowVariants(int[] heads, int body, double H, double lh) {
+        List<Integer> o = new ArrayList<>();
+        o.add(body);
+        for (int h : heads) if (h != body) o.add(h);
+        for (int e = 0; e < 4; e++) if (!o.contains(e)) o.add(e);              // незаправленные — в конец
+        int A = o.get(0), B = o.get(1), C = o.get(2), D = o.get(3);
+        List<Object[]> v = new ArrayList<>();
+        v.add(new Object[]{"два цвета", st(H, lh, 0, A, .5, B)});
+        v.add(new Object[]{"три поровну", st(H, lh, 0, A, 1 / 3.0, B, 2 / 3.0, C)});
+        v.add(new Object[]{"четыре поровну", st(H, lh, 0, A, .25, B, .5, C, .75, D)});
+        v.add(new Object[]{"цветная верхушка", st(H, lh, 0, A, .78, B)});
+        v.add(new Object[]{"цветное основание", st(H, lh, 0, B, .18, A)});
+        v.add(new Object[]{"пояс", st(H, lh, 0, A, .42, B, .58, A)});
+        v.add(new Object[]{"два пояса", st(H, lh, 0, A, .28, B, .38, A, .62, C, .72, A)});
+        v.add(new Object[]{"зебра", st(H, lh, 0, A, 1 / 6.0, B, 2 / 6.0, A, 3 / 6.0, B, 4 / 6.0, A, 5 / 6.0, B)});
+        v.add(new Object[]{"лесенка", st(H, lh, 0, A, .4, B, .7, C, .9, D)});
+        v.add(new Object[]{"низ и верх", st(H, lh, 0, B, .15, A, .85, C)});
+        return v;
+    }
+
+    /** Полосы из пар (доля высоты, головка); границы — по слоям, полосы тоньше 2 слоёв выбрасываются. */
+    private static List<double[]> st(double H, double lh, double... fz) {
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i + 1 < fz.length; i += 2) {
+            double z = i == 0 ? 0 : SliceJob.snap(fz[i] * H, lh);
+            if (!out.isEmpty() && z - out.get(out.size() - 1)[0] < 2 * lh) continue;
+            if (!out.isEmpty() && out.get(out.size() - 1)[1] == fz[i + 1]) continue;
+            out.add(new double[]{z, fz[i + 1]});
+        }
+        return out;
     }
 
     /** Новая метка: высота (по высоте моделей на столе, к границе слоя) и головка. */
@@ -2617,7 +2690,7 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"по профилю", "3", "4", "6", "8"}, Math.max(0, Arrays.asList(0, 3, 4, 6, 8).indexOf(opt.topBottom)), i -> opt.topBottom = new int[]{0, 3, 4, 6, 8}[i]));
         l.addView(head("Шов (где начинается каждый слой)"));
         l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
-        l.addView(head("Смена головки по высоте (другой цвет с нужного места)"));
+        l.addView(head("🌈 Радуга — цвета по высоте"));
         l.addView(text("Метка: с какой высоты печатать другой головкой — до следующей метки или до верха. "
                 + "Например, одноцветная модель: с 10 мм — головка 2. Принтер сам сменит сопло, нагреет и прочистит его на башне.", 12.5f, 0xFF5F6368, false));
         LinearLayout bandList = new LinearLayout(this);
@@ -2643,7 +2716,7 @@ public class SliceActivity extends Activity {
         showBands[0].run();
         Button addBand = new Button(this);
         addBand.setAllCaps(false);
-        addBand.setText("🌈 Цвета по высоте — открыть");
+        addBand.setText("🌈 Радуга — выбрать вариант");
         addBand.setOnClickListener(v -> bandEditor(showBands[0]));
         l.addView(addBand);
         l.addView(head("Поверхность снаружи (на ощупь)"));

@@ -28,6 +28,7 @@ public class BandView extends View {
     int[] headCol = {0xFF3E7CB1, 0xFFE0E0E0, 0xFFC0392B, 0xFF2E2E2E};
     Bitmap mask;                       // силуэт (ALPHA_8), сверху — верх модели
     OnChange onChange;
+    boolean thumb;                     // маленькая картинка варианта: только силуэт в полосах
     private int drag = -1;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final float dp;
@@ -74,7 +75,8 @@ public class BandView extends View {
 
     @Override protected void onDraw(Canvas c) {
         float top = 14 * dp, bot = getHeight() - 14 * dp;
-        float silW = getWidth() * 0.46f;
+        if (thumb) { top = 4 * dp; bot = getHeight() - 4 * dp; }
+        float silW = thumb ? getWidth() - 20 * dp : getWidth() * 0.46f;
         float scale = mask == null ? 1 : Math.min(silW / mask.getWidth(), (bot - top) / mask.getHeight());
         float mw = mask == null ? silW : mask.getWidth() * scale;
         float left = 10 * dp + (silW - mw) / 2;
@@ -87,6 +89,7 @@ public class BandView extends View {
             p.setColor(col);
             if (mask != null) c.drawBitmap(mask, null, dst, p); else c.drawRect(dst, p);
             c.restore();
+            if (thumb) continue;
             if (i == sel) {                                                    // выбранная полоса — рамка на всю ширину
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3 * dp); p.setColor(0xFF00B8D4);
                 c.drawRoundRect(new RectF(4 * dp, y0 + 2 * dp, getWidth() - 4 * dp, y1 - 2 * dp), 8 * dp, 8 * dp, p);
@@ -102,6 +105,7 @@ public class BandView extends View {
             p.setColor(0xFF9AA0A6); p.setTextSize(12 * dp);
             c.drawText(String.format(Locale.ROOT, "%.1f – %.1f мм", stripes.get(i)[0], end(i)), silW + 44 * dp, ym + 14 * dp, p);
         }
+        if (thumb) return;
         for (int i = 1; i < stripes.size(); i++) {                             // границы с ручками
             float y = yOf(stripes.get(i)[0], top, bot);
             p.setColor(0xFFFFFFFF); p.setStrokeWidth(2 * dp);
@@ -112,6 +116,7 @@ public class BandView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (thumb) return super.onTouchEvent(e);
         float top = 14 * dp, bot = getHeight() - 14 * dp;
         float y = e.getY();
         switch (e.getActionMasked()) {
