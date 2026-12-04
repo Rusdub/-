@@ -22,6 +22,11 @@ mask = nd.binary_closing(mask, iterations=2)
 _h = nd.binary_fill_holes(mask) & ~mask; _l, _n = nd.label(_h); _s = nd.sum(_h, _l, range(1, _n + 1))
 mask |= np.isin(_l, np.where(_s < 0.004 * N * N)[0] + 1)          # заливаем только мелкие дырки, сквозные окна остаются
 lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
+if X == 'b':                                     # куски соседних фигур, прилипшие тонким мостиком, — отрезать
+    core = nd.binary_erosion(mask, iterations=8); lc, nc = nd.label(core)
+    if nc > 1:
+        sc_ = np.bincount(lc.ravel()); sc_[0] = 0; mask &= nd.binary_dilation(lc == sc_.argmax(), iterations=10)
+        lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
 ys, xs = np.nonzero(mask); ext = max(np.ptp(xs), np.ptp(ys)) + 1
 mpp = D / ext                                   # мм на пиксель
 cx, cy = N / 2, N / 2                            # центр вращения — центр кнопки (центр картинки = центр модели)
@@ -35,6 +40,29 @@ r, g, b = img[..., 0], img[..., 1], img[..., 2]; mx = img.max(-1); ch = mx - img
 L = np.where(mx > 110, 2, 3)
 L = np.where((r > g * 1.6) & (r > b * 1.4) & (ch > 40), 0, L)
 L = np.where((g > r * 1.3) & (g > b * 1.1) & (ch > 18), 1, L)
+if X == 'b':                                    # цвета катушек по оттенку (свои у каждой фигуры, до 4)
+    ALL = {'красный': (200, 32, 40), 'зелёный': (38, 150, 75), 'белый': (242, 240, 234), 'чёрный': (28, 28, 32),
+           'фиолетовый': (110, 50, 160), 'жёлтый': (235, 185, 20), 'коричневый': (140, 80, 50), 'голубой': (90, 170, 225)}
+    f = img.astype(float) / 255; mxv = f.max(-1); mnv = f.min(-1); sat = np.where(mxv > 0, (mxv - mnv) / np.maximum(mxv, 1e-6), 0)
+    rr_, gg_, bb_ = f[..., 0], f[..., 1], f[..., 2]; dl = np.maximum(mxv - mnv, 1e-6)
+    hue = np.where(mxv == rr_, ((gg_ - bb_) / dl) % 6, np.where(mxv == gg_, (bb_ - rr_) / dl + 2, (rr_ - gg_) / dl + 4)) * 60
+    name = np.full(mask.shape, 'чёрный', dtype=object)
+    name[(sat < 0.22) & (mxv > 0.5)] = 'белый'
+    col_ = (sat >= 0.22) & (mxv > 0.12)
+    name[col_ & ((hue < 14) | (hue >= 335))] = 'красный'
+    name[col_ & (hue >= 14) & (hue < 38) & (mxv < 0.75)] = 'коричневый'
+    name[col_ & (hue >= 14) & (hue < 38) & (mxv >= 0.75)] = 'жёлтый'
+    name[col_ & (hue >= 38) & (hue < 75)] = 'жёлтый'
+    name[col_ & (hue >= 75) & (hue < 170)] = 'зелёный'
+    name[col_ & (hue >= 170) & (hue < 250)] = 'голубой'
+    name[col_ & (hue >= 250) & (hue < 335)] = 'фиолетовый'
+    cnt = {k: int((name[mask] == k).sum()) for k in ALL}
+    use = [k for k in sorted(cnt, key=lambda k: -cnt[k]) if cnt[k] > 0.004 * mask.sum()][:4]
+    PAL = np.array([ALL[k] for k in use] + [(0, 0, 0)] * (4 - len(use))); PN = use + ['-'] * (4 - len(use))
+    L = np.zeros(mask.shape, int)
+    for i, k in enumerate(use): L[name == k] = i
+    oth = mask & ~np.isin(name, use)                 # редкие оттенки — к ближайшему по цвету из выбранных
+    if oth.any(): L[oth] = ((img[oth].astype(float)[:, None] - PAL[None, :len(use)]) ** 2).sum(-1).argmin(1)
 oh = np.stack([nd.uniform_filter((L == i).astype(np.float32), 5) for i in range(4)], -1); L = oh.argmax(-1)
 # мелкие пятна (< 0,5 мм²) — в цвет соседей
 amin = 0.5 / mpp ** 2
@@ -55,6 +83,17 @@ thin = mask & ~keep
 if thin.any() and keep.any():
     _, (iy, ix) = nd.distance_transform_edt(~keep, return_indices=True); L[thin] = L[iy[thin], ix[thin]]
 area = np.bincount(L[mask], minlength=4) / mask.sum()
+if X == 'b':
+    yy_, xx_ = np.mgrid[:N, :N]; rad = np.hypot(yy_ - cy, xx_ - cx); Rm = rad[mask].max()
+    for c in range(4):                           # чужой цвет с краю (кусок соседа) — убрать из фигуры
+        if 0 < area[c] < 0.03 and np.median(rad[mask & (L == c)]) > 0.55 * Rm: mask &= L != c
+    if 'часы' in NAME:                           # часы круглые: всё за зубцами шестерни — от соседей
+        cov = np.array([mask[(rad >= q) & (rad < q + 2)].mean() for q in range(0, int(Rm), 2)])
+        rcut = (np.where(cov > 0.5)[0].max() + 2) * 2; mask &= rad <= rcut
+        body_ = nd.binary_dilation(nd.binary_erosion(nd.binary_fill_holes(mask), iterations=13), iterations=13)
+        mask &= nd.binary_dilation(body_, iterations=12)
+    lab_, n_ = nd.label(mask); sz = np.bincount(lab_.ravel()); sz[0] = 0; mask = lab_ == sz.argmax()
+    area = np.bincount(L[mask], minlength=4) / mask.sum()
 # кнопка: цвет в центре
 bcol = np.bincount(L[(rr < 0.06 * ext) & mask].ravel() if False else L[np.hypot(*np.meshgrid(np.arange(N) - cy, np.arange(N) - cx, indexing='ij')) < 0.05 * ext], minlength=4).argmax()
 # одноцветный (чёрная воронка): рисунок — рельефом: канавки 0,6 мм на лицевой стороне
