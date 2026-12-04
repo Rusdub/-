@@ -32,6 +32,7 @@ public final class Item {
     List<MeshIO.Mesh> rawParts;
     List<MeshIO.Mesh> holes = new ArrayList<>();  // гнёзда под шипы (пустота) — в тех же осях, что и части
     double speckle;                              // доля «крошек» после подготовки цветов
+    List<Insert> inserts = new ArrayList<>();    // закладные (магниты, утяжелители): гнёзда + остановка на слое
 
     /** Площадь опоры на столе, мм² (треугольники дна у самого низа): маленькая — модель может оторваться. */
     double baseArea() {
@@ -59,6 +60,7 @@ public final class Item {
         c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
         c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc; c.rawParts = rawParts; c.holes = holes;
+        for (Insert in : inserts) c.inserts.add(in.copy());
         return c;
     }
 
@@ -342,6 +344,22 @@ static List<SliceJob.Part> partsFor(List<Item> items) {
     return parts;
 }
 
+/** Остановки для закладных всех деталей стола: одна на высоту (гнёзда одной высоты — за одну остановку). */
+static List<Insert.Pause> pausesFor(List<Item> items, int seconds) {
+    java.util.TreeMap<Long, java.util.LinkedHashMap<String, Integer>> byZ = new java.util.TreeMap<>();
+    for (Item it : items) for (Insert in : it.inserts) {
+        long k = Math.round(in.pocketTop() * 20);
+        byZ.computeIfAbsent(k, q -> new java.util.LinkedHashMap<>()).merge(in.label(), 1, Integer::sum);
+    }
+    List<Insert.Pause> out = new ArrayList<>();
+    for (java.util.Map.Entry<Long, java.util.LinkedHashMap<String, Integer>> e : byZ.entrySet()) {
+        StringBuilder w = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> q : e.getValue().entrySet()) { if (w.length() > 0) w.append(", "); w.append(q.getKey()).append(q.getValue() > 1 ? " ×" + q.getValue() : ""); }
+        out.add(new Insert.Pause(e.getKey() / 20.0, w.toString(), seconds));
+    }
+    return out;
+}
+
 /** Одинаковые сетки, масштаб, повороты, сопла и полость — одинаковые части для движка. */
 String sliceKey() {
     StringBuilder k = new StringBuilder();
@@ -349,6 +367,7 @@ String sliceKey() {
     for (MeshIO.Mesh m : parts) k.append('/').append(System.identityHashCode(m)).append(':').append(System.identityHashCode(m.tc));
     for (ColorPlan.Group g : plan.groups) k.append('/').append(g.ext);
     k.append('/').append(Arrays.toString(plan.partGroup));
+    for (Insert in : inserts) k.append("/ins").append(in.label()).append(',').append(in.x).append(',').append(in.y).append(',').append(in.z).append(',').append(in.clear);
     if (cav != null) k.append("/cav").append(cav.mode).append(',').append(cav.wall).append(',').append(cav.bottom).append(',').append(cav.drain).append(',').append(cav.diam).append(',').append(cav.depth);
     return k.toString();
 }
@@ -361,6 +380,7 @@ List<SliceJob.Part> localSliceParts() {
     List<SliceJob.Part> out = new ArrayList<>(plan.sliceParts(local));
     int body = plan.groups.get(plan.partGroup[0]).ext;
     if (holes != null) for (MeshIO.Mesh hm : holes) { SliceJob.Part hp = new SliceJob.Part(hm.transformed(lm), body); hp.hole = true; out.add(hp); }
+    for (Insert in : inserts) { SliceJob.Part hp = new SliceJob.Part(in.pocket(), body); hp.hole = true; out.add(hp); }
     if (cav != null) {                                        // полость горшка — по полной сетке
         Cavity.Shape sh = cav.build(local);
         for (MeshIO.Mesh hm : sh.meshes) { SliceJob.Part hp = new SliceJob.Part(hm, body); hp.hole = true; out.add(hp); }

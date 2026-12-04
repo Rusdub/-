@@ -74,6 +74,14 @@ public class SliceActivity extends Activity {
     static final String[] LAYER_NAMES = {"0.12 детально", "0.16 тонко", "0.2 обычно", "0.28 быстро"};
     static final int[] INFILL = {0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100};
     static final String[] PATTERNS = {"grid", "gyroid", "lines", "triangles", "cubic", "zigzag"};
+    static final String[] SHELLS = {"std", "outer", "strong", "thin", "solid"};
+    static final String[] SHELL_NAMES = {"обычная", "точная снаружи", "прочная", "тонкие детали", "монолит"};
+    static final String[] SHELL_HINT = {"Стенки изнутри наружу, как в профиле.",
+            "Наружная стенка печатается первой: размер точнее, поверхность ровнее (для вкладышей, пазов, крышек).",
+            "+2 стенки, крышка 6 и дно 5 слоёв, стенка вокруг заполнения — для нагрузки и винтов.",
+            "Стенки до 0,2 мм и заполнение щелей: зубцы, надписи, тонкие лепестки не пропадают.",
+            "Всё сплошное (100 % линиями) — маленькие прочные детали, шестерёнки."};
+    static final String[] SEAMS = {"back", "sharpest_corner", "random", "shortest"};
     static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг"};
     static final String[] SUPPORTS = {"none", "tree", "normal"}, SUPPORT_NAMES = {"нет", "деревом", "обычные"};
     static final String[] ADHESIONS = {"skirt", "brim", "none"}, ADHESION_NAMES = {"юбка", "кайма", "ничего"};
@@ -1953,6 +1961,7 @@ public class SliceActivity extends Activity {
                     btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
         } else {
             selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
+                    btn(it.inserts.isEmpty() ? "🧲 Магниты, грузы" : "🧲 Закладные: " + it.inserts.size(), it.inserts.isEmpty() ? T.btn : T.accent2, v -> insertDialog(it)),
                     btn("По центру", T.btn, v -> { pushHistory(); it.x = BED / 2; it.y = BED / 2; changed(); })));
             selPanel.addView(row(btn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
                     btn("📋 Заполнить", T.btn, v -> fillDialog(it)),
@@ -2099,6 +2108,14 @@ public class SliceActivity extends Activity {
                     });
                 })
                 .setNegativeButton("Отмена", null).show();
+    }
+
+    /** Закладные (магниты, утяжелители): гнёзда в детали и остановка печати, чтобы положить. */
+    private void insertDialog(Item it) {
+        if (it.pv == null) { toast("Модель ещё готовится, секунду…"); return; }
+        double L = Double.parseDouble(opt.layer), L0 = 0.25;
+        try { L0 = pack.getJSONObject("base").getJSONObject(opt.layer).optDouble("layer_height_0", 0.25); } catch (Exception ignored) { }
+        new InsertEditor(this, it, L, L0, () -> { pushHistory(); changed(); if (!it.inserts.isEmpty()) toast("Закладных: " + it.inserts.size() + ". При нарезке в файл встанет остановка — положите их, печать продолжится сама."); }).show();
     }
 
     /** Объём для вычитания: полость горшка по форме детали (ровная стенка) или цилиндр; дренаж в дне. */
@@ -2320,6 +2337,10 @@ public class SliceActivity extends Activity {
         opt.infill = prefs.getInt("sl_infill", 15);
         opt.pattern = prefs.getString("sl_pattern", "grid");
         opt.walls = prefs.getInt("sl_walls", 2);
+        opt.shell = prefs.getString("sl_shell", "std");
+        opt.topBottom = prefs.getInt("sl_tb", 0);
+        opt.seam = prefs.getString("sl_seam", "back");
+        opt.slowSmall = prefs.getBoolean("sl_slow", false);
         opt.support = prefs.getString("sl_support", "none");
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.spiral = prefs.getBoolean("sl_spiral", false);
@@ -2332,7 +2353,8 @@ public class SliceActivity extends Activity {
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).apply();
+                .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
+                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).apply();
     }
 
     private static int indexOf(String[] a, String v) { for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i; return 0; }
@@ -2340,7 +2362,8 @@ public class SliceActivity extends Activity {
     private void renderSettings() {
         String s = "⚙ слой " + opt.layer + " мм · заполнение " + opt.infill + " % " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)] + " · стенок " + opt.walls
                 + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
-                + (opt.spiral ? " · ваза спиралью" : "") + "\nголовки: ";
+                + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
+                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + "\nголовки: ";
         for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
         settingsLine.setText(s);
     }
@@ -2397,6 +2420,22 @@ public class SliceActivity extends Activity {
         l.addView(chips(PATTERN_NAMES, indexOf(PATTERNS, opt.pattern), i -> opt.pattern = PATTERNS[i]));
         l.addView(head("Стенки (сколько линий по краю)"));
         l.addView(chips(new String[]{"1", "2", "3", "4", "5"}, opt.walls - 1, i -> opt.walls = i + 1));
+        l.addView(head("Оболочка — структура стенок"));
+        TextView shHint = text(SHELL_HINT[Math.max(0, indexOf(SHELLS, opt.shell))], 12.5f, 0xFF5F6368, false);
+        l.addView(chips(SHELL_NAMES, Math.max(0, indexOf(SHELLS, opt.shell)), i -> { opt.shell = SHELLS[i]; shHint.setText(SHELL_HINT[i]); }));
+        l.addView(shHint);
+        l.addView(head("Крышка и дно (сплошных слоёв)"));
+        l.addView(chips(new String[]{"по профилю", "3", "4", "6", "8"}, Math.max(0, Arrays.asList(0, 3, 4, 6, 8).indexOf(opt.topBottom)), i -> opt.topBottom = new int[]{0, 3, 4, 6, 8}[i]));
+        l.addView(head("Шов (где начинается каждый слой)"));
+        l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
+        Switch slow = new Switch(this);
+        slow.setText("🐢 Супер-медленно для мелких деталей — стенки 15 мм/с, мягкие ускорения, слой не быстрее 15 с; "
+                + "обдув и сопло под пластик: PLA 100 % и −5°, PETG 50–70 % и −5°, ABS/ASA 20–35 %, TPU 60–80 %");
+        slow.setTextSize(14);
+        slow.setPadding(0, px(14), 0, 0);
+        slow.setChecked(opt.slowSmall);
+        slow.setOnCheckedChangeListener((v, on) -> { opt.slowSmall = on; if (on && Double.parseDouble(opt.layer) > 0.16) toast("Для мелких деталей лучше слой 0.12 мм"); });
+        l.addView(slow);
         l.addView(head("Поддержки под нависаниями"));
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("Прилипание к столу"));
@@ -2531,6 +2570,7 @@ public class SliceActivity extends Activity {
         new Thread(() -> {
             try {
                 parts.addAll(Item.partsFor(snapshot));
+                opt.pauses = Item.pausesFor(snapshot, prefs.getInt("insPauseSec", 180));
                 File sceneDir = new File(getFilesDir(), "scene");
                 Scene.save(sceneDir, snapshot, opt, outName);        // для «супер-старта» и ИИ-агента
                 Scene.putFile(sceneDir, "expected.jpg", expectedJpg);
@@ -2553,6 +2593,12 @@ public class SliceActivity extends Activity {
                     for (int i = 0; i < prev.length - keepN; i++) prev[i].delete();
                 }
                 File dst = new File(outDir, outName);
+                {                                                   // остановки для закладных — для уведомления «положите магниты»
+                    StringBuilder ps = new StringBuilder();
+                    for (int k = 0; k < r.pauseLayers.size(); k++) ps.append(k > 0 ? ";" : "").append(r.pauseLayers.get(k)[0]).append('|').append(r.pauseLayers.get(k)[1]).append('|').append(r.pauseWhat.get(k).replace(";", ","));
+                    String key = "insPause_" + SliceInfo.safeName(outName);
+                    if (ps.length() > 0) prefs.edit().putString(key, ps.toString()).apply(); else prefs.edit().remove(key).apply();
+                }
                 if (locked()) {                                    // оставить только слои выше места остановки
                     ui.post(() -> stage.setText("Отрезаю уже напечатанное…"));
                     Resume.Info ri = Resume.cut(r.gcode, dst, resumeZ, 1.27);

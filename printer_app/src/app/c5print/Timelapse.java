@@ -103,6 +103,88 @@ final class Timelapse {
         return publish(ctx, out, title);
     }
 
+    /**
+     * Видео из кадров с метками времени (мкс): выход — ровные outFps, промежуточные кадры — плавный переход между соседними
+     * (для слоумо, где метки растянуты). Возвращает адрес в галерее или null, если кадров мало.
+     */
+    static Uri encode(Context ctx, File[] frames, long[] ptsUs, int outFps, String title) throws Exception {
+        if (frames == null || frames.length < 2) return null;
+        Bitmap first = BitmapFactory.decodeFile(frames[0].getPath());
+        if (first == null) return null;
+        int w = first.getWidth() / 16 * 16, h = first.getHeight() / 16 * 16;
+        first.recycle();
+        if (w < 160 || h < 120) return null;
+        long total = ptsUs[frames.length - 1] + 1_000_000L / outFps;
+        int nOut = (int) Math.max(2, total * outFps / 1_000_000L);
+        MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
+        fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+        fmt.setInteger(MediaFormat.KEY_BIT_RATE, Math.max(3_000_000, w * h * 6));
+        fmt.setInteger(MediaFormat.KEY_FRAME_RATE, outFps);
+        fmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        MediaCodec enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        File out = new File(ctx.getCacheDir(), "camclip.mp4");
+        MediaMuxer mux = null;
+        try {
+            enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            enc.start();
+            mux = new MediaMuxer(out.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            int[] a = new int[w * h], b = new int[w * h], px = new int[w * h];
+            int ia = -1, ib = -1;
+            int[] state = {-1, 0};
+            for (int i = 0; i <= nOut; i++) {
+                boolean eos = i == nOut;
+                long pts = i * 1_000_000L / outFps;
+                if (!eos) {
+                    int k = 0;
+                    while (k + 1 < frames.length && ptsUs[k + 1] <= pts) k++;
+                    int k2 = Math.min(frames.length - 1, k + 1);
+                    if (ia != k) { if (ib == k) { int[] t = a; a = b; b = t; ib = -1; } else load(frames[k], a, w, h); ia = k; }
+                    if (k2 != k && ib != k2) { load(frames[k2], b, w, h); ib = k2; }
+                    float f = k2 == k ? 0 : (float) (pts - ptsUs[k]) / Math.max(1, ptsUs[k2] - ptsUs[k]);
+                    f = Math.max(0, Math.min(1, f));
+                    if (f < 0.02f) System.arraycopy(a, 0, px, 0, px.length);
+                    else {
+                        int fi = Math.round(f * 256), fa = 256 - fi;
+                        for (int q = 0; q < px.length; q++) {
+                            int ca = a[q], cb = b[q];
+                            px[q] = ((((ca >> 16) & 255) * fa + ((cb >> 16) & 255) * fi) >> 8) << 16 | ((((ca >> 8) & 255) * fa + ((cb >> 8) & 255) * fi) >> 8) << 8 | (((ca & 255) * fa + (cb & 255) * fi) >> 8);
+                        }
+                    }
+                }
+                int in;
+                long guard = System.currentTimeMillis();
+                while ((in = enc.dequeueInputBuffer(10000)) < 0) {
+                    drain(enc, mux, info, state, false);
+                    if (System.currentTimeMillis() - guard > 20000) throw new java.io.IOException("кодер видео не отвечает");
+                }
+                if (eos) enc.queueInputBuffer(in, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                else {
+                    Image img = enc.getInputImage(in);
+                    if (img == null) throw new java.io.IOException("кодер видео не даёт кадр");
+                    fill(img, px, w, h);
+                    enc.queueInputBuffer(in, 0, w * h * 3 / 2, pts, 0);
+                }
+                drain(enc, mux, info, state, false);
+            }
+            drain(enc, mux, info, state, true);
+            if (state[1] == 0) throw new java.io.IOException("видео не записалось");
+        } finally {
+            try { enc.stop(); } catch (Throwable ignored) { }
+            enc.release();
+            if (mux != null) { try { mux.stop(); } catch (Throwable ignored) { } mux.release(); }
+        }
+        return publish(ctx, out, title);
+    }
+
+    private static void load(File f, int[] dst, int w, int h) {
+        Bitmap bm = BitmapFactory.decodeFile(f.getPath());
+        if (bm == null) return;
+        if (bm.getWidth() < w || bm.getHeight() < h) { Bitmap s = Bitmap.createScaledBitmap(bm, Math.max(w, bm.getWidth()), Math.max(h, bm.getHeight()), true); bm.recycle(); bm = s; }
+        bm.getPixels(dst, 0, w, (bm.getWidth() - w) / 2, (bm.getHeight() - h) / 2, w, h);
+        bm.recycle();
+    }
+
     private static void drain(MediaCodec enc, MediaMuxer mux, MediaCodec.BufferInfo info, int[] state, boolean toEnd) throws java.io.IOException {
         long guard = System.currentTimeMillis();
         while (true) {

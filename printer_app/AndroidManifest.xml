@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print"
-    android:versionCode="46" android:versionName="7.6">
+    android:versionCode="47" android:versionName="7.7">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -43,6 +43,8 @@
         <activity android:name="app.c5print.PlateActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <activity android:name="app.c5print.SliceActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity android:name="app.c5print.CamActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
         <activity android:name="app.c5print.CatalogActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name="app.c5print.WatchService" android:exported="false" />
         <receiver android:name="app.c5print.BootReceiver" android:exported="true">

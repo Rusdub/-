@@ -29,7 +29,7 @@ public class WatchService extends Service {
             ACT_AGENT_FIX = "app.c5print.AGENT_FIX", ACT_AGENT_KEEP = "app.c5print.AGENT_KEEP", ACT_AUDIO = "app.c5print.AUDIO";
     static volatile boolean fixing;                  // агент собирает продолжение — не выключаться, когда печать «закончилась»
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
-    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6;
+    private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6, ID_INSERT = 7;
     static volatile boolean running;
 
     private volatile Thread loop;
@@ -193,6 +193,7 @@ public class WatchService extends Service {
                 // режим «Авто»: мелкие быстрые слои — медленнее (успевают остыть), длинные — быстрее
                 if (extruding && sane) {
                     int layer = d.optInt("printLayer", 0);
+                    insertNote(d.optString("printFileName", ""), layer);
                     if (lastLayer >= 0 && layer > lastLayer && layer - lastLayer <= 20) {
                         double per = (now - lastLayerAt) / 1000.0 / (layer - lastLayer) * Math.max(speed, 10) / 100.0;
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
@@ -524,6 +525,29 @@ public class WatchService extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, 30, v, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
         nm.notify(ID_LAPSE, builder(CH_ALERT).setSmallIcon(android.R.drawable.ic_menu_slideshow).setContentTitle("Таймлапс готов")
                 .setContentText(frames + " кадров · лежит в галерее, папка PechatC5. Нажмите, чтобы посмотреть.").setAutoCancel(true).setContentIntent(pi).build());
+    }
+
+    /** Закладные: за слой до остановки — «приготовьте магниты», на остановке — «кладите, есть N мин». */
+    private void insertNote(String file, int layer) {
+        String spec = prefs.getString("insPause_" + file, "");
+        if (spec.isEmpty() || layer <= 0) return;
+        for (String e : spec.split(";")) {
+            String[] kv = e.split("\\|", 3);
+            if (kv.length < 3) continue;
+            int pl, sec;
+            try { pl = Integer.parseInt(kv[0]); sec = Integer.parseInt(kv[1]); } catch (NumberFormatException x) { continue; }
+            String key = "insTold_" + file + "#" + pl;
+            int told = prefs.getInt(key, 0);
+            String mins = sec % 60 == 0 ? sec / 60 + " мин" : sec + " с";
+            if (told < 1 && layer >= pl - 3 && layer < pl - 1) {
+                prefs.edit().putInt(key, 1).apply();
+                note(ID_INSERT, "Скоро закладная: " + kv[2], "Через пару слоёв (перед слоем " + pl + ") принтер остановится на " + mins + ". Приготовьте: " + kv[2] + ".", false);
+            } else if (told < 2 && layer >= pl - 1 && layer <= pl) {
+                prefs.edit().putInt(key, 2).apply();
+                note(ID_INSERT, "Положите: " + kv[2], "Принтер остановился перед слоем " + pl + " и ждёт " + mins + ". Голова сзади, стол опущен — положите закладные в гнёзда, дальше печать пойдёт сама.", false);
+                Bridge.say(this, "🧲 Положите: " + Telegram.esc(kv[2]) + " — принтер ждёт " + mins + " перед слоем " + pl, null);
+            }
+        }
     }
 
     /** Громкое уведомление; при идущей печати — с кнопками «Пауза» и «Остановить печать». */

@@ -33,6 +33,11 @@ public final class SliceJob {
         public int infill = 15, walls = 2;
         public boolean spiral;
         public boolean noTower;
+        public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
+        public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
+        public String seam = "back";    // шов: back | sharpest_corner | random | shortest
+        public boolean slowSmall;
+        public List<Insert.Pause> pauses = new ArrayList<>();   // остановки для закладных (магниты, грузы)       // супер-медленно для мелких деталей: скорости, ускорения, обдув и температура под пластик
         public boolean fine = true;     // мелкие детали: точнее контур (как в Orca/Bambu), не выкидывать маленькие элементы        // продолжение печати без башни очистки (её не было внизу — нельзя начинать в воздухе)
         public String[] mats = {"PETG", "PETG", "PETG", "PETG"};
         public String[] colors = {"#3E7CB1", "#3E7CB1", "#3E7CB1", "#3E7CB1"};
@@ -54,6 +59,8 @@ public final class SliceJob {
         public double[] grams = new double[4], meters = new double[4];
         public double totalGrams;
         public String log = "";
+        public List<int[]> pauseLayers = new ArrayList<>();   // {номер слоя перед которым остановка (с 1), секунд}
+        public List<String> pauseWhat = new ArrayList<>();
     }
 
     public interface Progress { void on(int stage, int of, String name); }
@@ -90,7 +97,7 @@ public final class SliceJob {
         put(g, pack.getJSONObject("matg").getJSONObject(L).getJSONObject(first));
         JSONObject d = pack.getJSONObject("delta").getJSONObject(L);
         List<String> keys = new ArrayList<>();
-        keys.add("infill:" + o.pattern + ":" + o.infill);
+        keys.add("solid".equals(o.shell) ? "infill:lines:100" : "infill:" + o.pattern + ":" + o.infill);
         keys.add("walls:" + o.walls);
         keys.add("support:" + o.support);
         keys.add("adhesion:" + o.adhesion);
@@ -105,6 +112,8 @@ public final class SliceJob {
                 .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
                 .replace("{initial_extruder_nr}", String.valueOf(used[0]));
         if (o.noTower) g.put("prime_tower_enable", false);
+        shell(g, o, Double.parseDouble(L));
+        if (o.slowSmall) slowGlobal(g);
         if (o.fine) {                                    // по умолчанию в Cura контур «огрубляется» до 0,25 мм и выкидываются детали < 1 мм
             g.put("meshfix_maximum_resolution", 0.05);
             g.put("meshfix_maximum_deviation", 0.01);
@@ -113,6 +122,85 @@ public final class SliceJob {
         g.put("machine_start_gcode", start);
         g.put("machine_end_gcode", pack.getString("end"));
         return g;
+    }
+
+    /** Структура оболочки: порядок и число стенок, тонкие места, крышка и дно, шов. */
+    static void shell(JSONObject g, Options o, double layer) throws org.json.JSONException {
+        switch (o.shell) {
+            case "outer":                                   // наружная стенка первой: точный размер и ровная поверхность
+                g.put("outer_inset_first", true);
+                g.put("travel_retract_before_outer_wall", true);
+                g.put("wall_0_wipe_dist", 0.2);
+                break;
+            case "strong":                                  // прочная: +2 стенки, толще крышка и дно, стенка вокруг заполнения
+                g.put("wall_line_count", o.walls + 2);
+                g.put("wall_thickness", 0.42 + 0.45 * (o.walls + 1));
+                g.put("top_layers", Math.max(6, g.optInt("top_layers", 5)));
+                g.put("bottom_layers", Math.max(5, g.optInt("bottom_layers", 4)));
+                g.put("infill_wall_line_count", 1);
+                break;
+            case "thin":                                    // тонкие детали: стенки до 0,2 мм, мелкие зубцы и надписи не теряются
+                g.put("min_wall_line_width", 0.2);
+                g.put("min_even_wall_line_width", 0.2);
+                g.put("min_odd_wall_line_width", 0.2);
+                g.put("min_bead_width", 0.2);
+                g.put("min_feature_size", 0.1);
+                g.put("fill_outline_gaps", true);
+                g.put("wall_line_width_0", 0.38);
+                g.put("wall_transition_length", 0.2);
+                break;
+            case "solid":                                   // монолит: всё сплошное (заполнение 100 % линиями)
+                g.put("infill_sparse_density", 100);
+                break;
+            default:
+        }
+        if (o.topBottom > 0) {
+            g.put("top_layers", o.topBottom); g.put("bottom_layers", o.topBottom);
+            g.put("top_thickness", o.topBottom * layer); g.put("bottom_thickness", o.topBottom * layer); g.put("top_bottom_thickness", o.topBottom * layer);
+        }
+        if (o.seam != null && !o.seam.isEmpty()) g.put("z_seam_type", o.seam);
+    }
+
+    /** Супер-медленно: скорости 15–40 мм/с, мягкие ускорения — тонкие стенки не качаются, слой успевает остыть. */
+    static void slowGlobal(JSONObject g) throws org.json.JSONException {
+        Object[][] v = {{"speed_print", 30}, {"speed_infill", 40}, {"speed_wall", 20}, {"speed_wall_0", 15}, {"speed_wall_x", 25},
+                {"speed_wall_0_roofing", 15}, {"speed_wall_x_roofing", 25}, {"speed_roofing", 20}, {"speed_topbottom", 20},
+                {"speed_layer_0", 15}, {"speed_print_layer_0", 15}, {"speed_support", 30}, {"speed_support_infill", 30},
+                {"speed_support_interface", 20}, {"speed_support_roof", 20}, {"speed_support_bottom", 20}, {"speed_prime_tower", 40},
+                {"skirt_brim_speed", 20}, {"bridge_wall_speed", 15}, {"bridge_skin_speed", 15}, {"speed_travel", 200}, {"speed_slowdown_layers", 3},
+                {"acceleration_print", 1500}, {"acceleration_infill", 2000}, {"acceleration_wall", 1000}, {"acceleration_wall_0", 800},
+                {"acceleration_wall_x", 1200}, {"acceleration_wall_0_roofing", 800}, {"acceleration_wall_x_roofing", 1200},
+                {"acceleration_roofing", 1000}, {"acceleration_topbottom", 1000}, {"acceleration_travel", 3000}, {"acceleration_prime_tower", 2000},
+                {"acceleration_support", 2000}, {"acceleration_support_infill", 2000}, {"jerk_wall_0", 8}, {"jerk_wall", 10}, {"jerk_topbottom", 10},
+                {"small_feature_speed_factor", 60}, {"small_feature_speed_factor_0", 60}};
+        for (Object[] kv : v) g.put((String) kv[0], kv[1]);
+    }
+
+    /**
+     * Обдув и температура мелких деталей по пластику: слой должен застыть до следующего (минимум 15 с на слой; не успевает —
+     * печать замедляется до 5 мм/с, а если и так мало — голова отъезжает вверх и ждёт). PLA — обдув 100 %, сопло −5°;
+     * PETG — 50–70 % (сильнее — слои хуже спекаются), −5°; ABS/ASA — 20–35 % (иначе трескается), температура та же; TPU — 60–80 %, −5°.
+     */
+    static void slowExtruder(JSONObject x, String mat) throws org.json.JSONException {
+        int fan, fanMax, dt; double minTime;
+        switch (mat) {
+            case "PLA": fan = 100; fanMax = 100; dt = -5; minTime = 15; break;
+            case "PETG": fan = 50; fanMax = 70; dt = -5; minTime = 15; break;
+            case "ABS": case "ASA": fan = 20; fanMax = 35; dt = 0; minTime = 12; break;
+            case "TPU": fan = 60; fanMax = 80; dt = -5; minTime = 15; break;
+            default: fan = 60; fanMax = 80; dt = 0; minTime = 15;
+        }
+        x.put("cool_fan_enabled", true);
+        x.put("cool_fan_speed", fan); x.put("cool_fan_speed_min", fan); x.put("cool_fan_speed_max", fanMax);
+        x.put("cool_fan_speed_0", 0); x.put("cool_fan_full_layer", 3);
+        x.put("cool_min_layer_time", minTime); x.put("cool_min_layer_time_fan_speed_max", minTime);
+        x.put("cool_min_speed", 5); x.put("cool_lift_head", true);
+        if (dt != 0 && x.has("material_print_temperature")) {
+            double t = x.getDouble("material_print_temperature") + dt;
+            x.put("material_print_temperature", t);
+            x.put("material_final_print_temperature", t - 5);
+            x.put("material_initial_print_temperature", t - 5);
+        }
     }
 
     static String num(Object v) {
@@ -126,6 +214,7 @@ public final class SliceJob {
         x.put("machine_extruder_start_code", "SET_PRESSURE_ADVANCE ADVANCE=" + pack.getJSONObject("pa").get(o.mats[e]));
         x.put("machine_extruder_end_code", "");
         x.put("extruder_nr", e);
+        if (o.slowSmall) slowExtruder(x, o.mats[e]);
         return x;
     }
 
@@ -212,6 +301,19 @@ public final class SliceJob {
 
     /** Шапка и хвост файла в стиле OrcaSlicer: их читают приложение (время, граммы, пластики) и экран принтера. */
     static void finish(File raw, File out, Result r, Options o, int[] used) throws IOException {
+        List<Double> zs = Resume.layerZ(raw);                 // метки слоёв как у Orca — по ним принтер считает «слой N из M»
+        // остановки для закладных: перед первым слоем, середина которого выше верха гнезда (этот слой закрывает закладную)
+        int[] pauseAt = new int[o.pauses.size()];
+        for (int k = 0; k < pauseAt.length; k++) {
+            pauseAt[k] = -1;
+            double zt = o.pauses.get(k).zTop;
+            for (int i = 1; i < zs.size(); i++) if ((zs.get(i) + zs.get(i - 1)) / 2 >= zt - 1e-6) { pauseAt[k] = i; break; }
+            if (pauseAt[k] > 0) {
+                r.seconds += o.pauses.get(k).seconds + 15;
+                r.pauseLayers.add(new int[]{pauseAt[k] + 1, o.pauses.get(k).seconds});
+                r.pauseWhat.add(o.pauses.get(k).what);
+            }
+        }
         int h = r.seconds / 3600, m = r.seconds % 3600 / 60, s = r.seconds % 60;
         StringBuilder ids = new StringBuilder(), types = new StringBuilder(), cols = new StringBuilder(), gr = new StringBuilder();
         for (int e = 0; e < 4; e++) {
@@ -219,7 +321,6 @@ public final class SliceJob {
             types.append(o.mats[e]); cols.append(o.colors[e]); gr.append(String.format(Locale.ROOT, "%.2f", r.grams[e]));
         }
         for (int k = 0; k < used.length; k++) { if (k > 0) ids.append(','); ids.append(used[k] + 1); }
-        List<Double> zs = Resume.layerZ(raw);                 // метки слоёв как у Orca — по ним принтер считает «слой N из M»
         try (BufferedReader rd = new BufferedReader(new InputStreamReader(new FileInputStream(raw), StandardCharsets.UTF_8), 1 << 16);
              BufferedWriter w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8), 1 << 16)) {
             w.write("; HEADER_BLOCK_START\n; generated by CuraEngine 5.9 in Pechat C5\n");
@@ -227,7 +328,23 @@ public final class SliceJob {
             w.write("; filament: " + ids + "\n; total layer number: " + zs.size() + "\n; HEADER_BLOCK_END\n");
             int li = 0;
             String l;
+            double px = 128, py = 128, pz = 0;
+            boolean body = false;
             while ((l = rd.readLine()) != null) {
+                if (l.startsWith(";LAYER:0")) body = true;
+                if (body && (l.startsWith("G1 ") || l.startsWith("G0 "))) {                // где голова — чтобы вернуться после остановки
+                    int c = l.indexOf(';');
+                    for (String tk : (c >= 0 ? l.substring(0, c) : l).split(" ")) {
+                        if (tk.length() < 2) continue;
+                        try {
+                            char a = tk.charAt(0);
+                            if (a == 'X') px = Double.parseDouble(tk.substring(1)); else if (a == 'Y') py = Double.parseDouble(tk.substring(1)); else if (a == 'Z') pz = Double.parseDouble(tk.substring(1));
+                        } catch (NumberFormatException ignored) { }
+                    }
+                }
+                if (l.startsWith(";LAYER:") && !l.startsWith(";LAYER:-"))
+                    for (int k = 0; k < pauseAt.length; k++) if (pauseAt[k] == li && li > 0)
+                        w.write(Insert.pauseGcode(o.pauses.get(k).what, o.pauses.get(k).seconds, px, py, pz));
                 if (l.startsWith(";TIME:")) l = ";TIME:" + r.seconds;
                 else if (l.startsWith(";Filament used:")) {
                     StringBuilder f = new StringBuilder(";Filament used: ");

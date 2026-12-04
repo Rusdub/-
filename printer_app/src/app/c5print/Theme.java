@@ -27,7 +27,10 @@ public final class Theme {
         return t;
     }
 
-    public static final String[] IDS = {"grafit", "neon", "light", "oyu", "bento", "camera"};
+    /** Пока оставлен один стиль — «Неон» (как на макете); палитра меняет только акцент. */
+    public static final String[] IDS = {"neon"};
+    public static final String[] ACCENTS = {"Циан", "Маджента", "Лайм", "Янтарь", "Фиалка"};
+    public static final int[][] ACCENT_RGB = {{0xFF00E5FF, 0xFFFF3DCB}, {0xFFFF3DCB, 0xFF00E5FF}, {0xFF7CFF4F, 0xFF00E5FF}, {0xFFFFB238, 0xFFFF3D6E}, {0xFFB26BFF, 0xFF00E5FF}};
 
     public static Theme get(String id) {
         Theme t;
@@ -37,6 +40,7 @@ public final class Theme {
                 t.bg = 0xFF1C1440; t.bg2 = 0xFF05060E; t.card = 0x14FFFFFF; t.stroke = 0x22FFFFFF; t.fg = 0xFFEAF2FF; t.dim = 0xFF8FB8FF;
                 t.accent = 0xFF00E5FF; t.accent2 = 0xFFFF3DCB; t.accentSoft = 0xFF00E5FF; t.btn = 0x1A00E5FF; t.btn2 = 0x14FFFFFF;
                 t.seg = 0x22000000; t.nav = 0xE6080A19; t.navOn = 0x2200E5FF; t.navOnFg = 0xFF00E5FF; t.track = 0x14FFFFFF;
+                t.camBg = 0xFF04050C; t.okBg = 0x3329E39B; t.warnBg = 0x40FFB238; t.badBg = 0x55FF3D6E; t.infoBg = 0x3300E5FF; t.warm = 0x30FF8A3D; t.cool = 0x3000A2FF; t.stroke2 = 0x40FFFFFF;
                 t.danger = 0x40FF5C8A; t.plan = 0x40B04CFF; t.catalog = 0x403DFFB2; t.remote = 0x4000A2FF; t.mono = true; t.radius = 24;
                 return t;
             case "light":
@@ -74,7 +78,12 @@ public final class Theme {
         }
     }
 
-    public static Theme current(Context c) { return get(c.getSharedPreferences("printer", Context.MODE_PRIVATE).getString("theme", "grafit")); }
+    public static Theme current(Context c) {
+        Theme t = get("neon");
+        int a = c.getSharedPreferences("printer", Context.MODE_PRIVATE).getInt("neonAccent", 0);
+        if (a > 0 && a < ACCENT_RGB.length) { t.accent = t.accentSoft = t.navOnFg = ACCENT_RGB[a][0]; t.accent2 = ACCENT_RGB[a][1]; t.btn = (t.accent & 0x00FFFFFF) | 0x1A000000; t.navOn = (t.accent & 0x00FFFFFF) | 0x22000000; }
+        return t;
+    }
 
     /** Белый или тёмный текст поверх цвета (с учётом прозрачности — на фоне стиля). */
     public int on(int color) {
