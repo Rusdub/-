@@ -227,6 +227,8 @@ public final class SliceJob {
             g.put("prime_tower_wipe_enabled", true);
             g.put("prime_tower_min_volume", petg ? 30 : 20);
             g.put("prime_tower_brim_enable", true);
+            g.put("prime_tower_position_x", TOWER_X + TOWER_SIZE / 2);     // башня — в известном месте: туда сопло едет сразу после смены
+            g.put("prime_tower_position_y", TOWER_Y - TOWER_SIZE / 2);
         }
         g.put("retraction_combing_max_distance", 10);
         g.put("travel_avoid_other_parts", true);
@@ -241,6 +243,20 @@ public final class SliceJob {
      * откат при смене головки 4 мм; «накат» в конце линии (последние 0,06 мм³ — без подачи, давление в сопле спадает);
      * обдув 30 %, мосты и нависания 60 %, слой не быстрее 10 с. Остальные пластики — только откат, подъём и накат.
      */
+    static final double TOWER_SIZE = 20, TOWER_X = 236, TOWER_Y = 236;   // центр башни очистки, мм стола
+
+    /**
+     * Смена сопла без капель на детали: взятое сопло сразу поднимается на 2 мм и едет к башне — греется и подтекает
+     * над башней, а не над деталью (раньше оно вставало над деталью в 0,4 мм и ждало нагрева там, потом тянулось
+     * низко через весь стол). От башни к детали — тоже на 2 мм выше слоя.
+     */
+    static void parkAtTower(JSONObject x) throws org.json.JSONException {
+        x.put("machine_extruder_start_code", "G91\nG1 Z2 F1200\nG90\nG0 X" + num(TOWER_X) + " Y" + num(TOWER_Y) + " F30000\n" + x.optString("machine_extruder_start_code", ""));
+        x.put("machine_extruder_start_pos_abs", true);
+        x.put("machine_extruder_start_pos_x", TOWER_X); x.put("machine_extruder_start_pos_y", TOWER_Y);
+        x.put("retraction_hop_after_extruder_switch", true); x.put("retraction_hop_after_extruder_switch_height", 2.0);
+    }
+
     static void cleanExtruder(JSONObject x, String mat, boolean slow) throws org.json.JSONException {
         double ret = 1.0, sw = 3.0;
         if ("PETG".equals(mat)) {
@@ -313,7 +329,9 @@ public final class SliceJob {
         cmd.add("-j"); cmd.add(new File(work, "global.json").getPath());
         for (int e = 0; e < 4; e++) {
             File ef = new File(work, "e" + e + ".json");
-            writeSettings(extruder(pack, o, e, clean(o, used)), ef);
+            JSONObject xe = extruder(pack, o, e, clean(o, used));
+            if (used.length > 1 && !o.noTower) parkAtTower(xe);
+            writeSettings(xe, ef);
             cmd.add("-e" + e); cmd.add("-j"); cmd.add(ef.getPath());
         }
         int i = 0;
