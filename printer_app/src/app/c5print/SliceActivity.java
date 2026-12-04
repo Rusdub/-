@@ -2341,6 +2341,8 @@ public class SliceActivity extends Activity {
         opt.topBottom = prefs.getInt("sl_tb", 0);
         opt.seam = prefs.getString("sl_seam", "back");
         opt.slowSmall = prefs.getBoolean("sl_slow", false);
+        opt.tex = prefs.getString("sl_tex", "none");
+        opt.texSize = prefs.getInt("sl_texs", 1);
         opt.support = prefs.getString("sl_support", "none");
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.spiral = prefs.getBoolean("sl_spiral", false);
@@ -2354,7 +2356,8 @@ public class SliceActivity extends Activity {
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
                 .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
-                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).apply();
+                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall)
+                .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize).apply();
     }
 
     private static int indexOf(String[] a, String v) { for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i; return 0; }
@@ -2363,7 +2366,8 @@ public class SliceActivity extends Activity {
         String s = "⚙ слой " + opt.layer + " мм · заполнение " + opt.infill + " % " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)] + " · стенок " + opt.walls
                 + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
                 + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
-                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
+                + (opt.slowSmall ? " · 🐢 супер-медленно" : "")
+                + (!"none".equals(opt.tex) ? " · снаружи " + TEX_NAMES[indexOf(TEXES, opt.tex)].toLowerCase() + " (" + TEX_SIZES[opt.texSize] + ")" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
         for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
         settingsLine.setText(s);
     }
@@ -2398,6 +2402,54 @@ public class SliceActivity extends Activity {
         t.setTextColor(on ? T.on(T.accent) : 0xFF202124);
     }
 
+    static final String[] TEXES = {"none", "random", "ribs", "triangles", "wave", "rings", "dots", "knurl"};
+    static final String[] TEX_NAMES = {"Гладко", "Шершаво", "Рёбра", "Зубчики", "Волна", "Кольца", "Массажёр", "Накатка"};
+    static final String[] TEX_SIZES = {"мелко", "средне", "крупно"};
+    static final String[] TEX_HINT = {
+            "Обычная гладкая стенка.",
+            "Случайная шершавость, как бархатистая наждачка: не скользит, прячет слои и мелкие огрехи.",
+            "Вертикальные рёбра с плоской гранью — как у крышки бутылки, удобно крутить пальцами.",
+            "Острые вертикальные зубчики (треугольники) — сильный хват, звонко под ногтем.",
+            "Мягкие круглые рёбра — гладкая волна по кругу, приятно держать.",
+            "Горизонтальные кольца-бороздки поперёк высоты.",
+            "Пупырышки в шахматку, как у массажёра — мягкие бугорки по всей стенке.",
+            "Ромбы-накатка, как на ручке инструмента — хват во все стороны.",
+    };
+
+    /** Плитки-примеры узора: настоящая нарезка цилиндра этим движком, отрисованная «как после печати». */
+    private View texTiles(TextView hint) {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout r = new LinearLayout(this);
+        LinearLayout[] cards = new LinearLayout[TEXES.length];
+        for (int i = 0; i < TEXES.length; i++) {
+            final int k = i;
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setPadding(px(4), px(4), px(4), px(6));
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            try (InputStream in = getAssets().open("tex/" + TEXES[i] + ".jpg")) {
+                iv.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in));
+            } catch (Exception ignored) { }
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            c.addView(iv, new LinearLayout.LayoutParams(px(96), px(80)));
+            TextView t = text(TEX_NAMES[i], 12.5f, 0xFF202124, true);
+            t.setGravity(android.view.Gravity.CENTER);
+            c.addView(t, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, 0, px(6), px(6));
+            r.addView(c, lp);
+            cards[i] = c;
+            c.setOnClickListener(v -> {
+                opt.tex = TEXES[k]; hint.setText(TEX_HINT[k]);
+                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? T.accent : 0xFFE8EAED, 12));
+            });
+            c.setBackground(shape(TEXES[i].equals(opt.tex) ? T.accent : 0xFFE8EAED, 12));
+        }
+        hs.addView(r);
+        return hs;
+    }
+
     private TextView head(String s) {
         TextView t = text(s, 13, 0xFF5F6368, true);
         t.setPadding(0, px(14), 0, px(6));
@@ -2428,6 +2480,11 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"по профилю", "3", "4", "6", "8"}, Math.max(0, Arrays.asList(0, 3, 4, 6, 8).indexOf(opt.topBottom)), i -> opt.topBottom = new int[]{0, 3, 4, 6, 8}[i]));
         l.addView(head("Шов (где начинается каждый слой)"));
         l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
+        l.addView(head("Поверхность снаружи (на ощупь)"));
+        TextView texHint = text(TEX_HINT[indexOf(TEXES, opt.tex)], 12.5f, 0xFF5F6368, false);
+        l.addView(texTiles(texHint));
+        l.addView(chips(new String[]{"мелко", "средне", "крупно"}, opt.texSize, i -> opt.texSize = i));
+        l.addView(texHint);
         Switch slow = new Switch(this);
         slow.setText("🐢 Супер-медленно для мелких деталей — стенки 15 мм/с, мягкие ускорения, слой не быстрее 15 с; "
                 + "обдув и сопло под пластик: PLA 100 % и −5°, PETG 30–60 % и 230° (первый слой 240°, стол 80°), ABS/ASA 20–35 %, TPU 60–80 %; "

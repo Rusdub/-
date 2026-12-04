@@ -36,6 +36,8 @@ public final class SliceJob {
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
         public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
         public String seam = "back";    // шов: back | sharpest_corner | random | shortest
+        public String tex = "none";     // поверхность снаружи на ощупь: none | random | ribs | triangles | wave | rings | dots | knurl
+        public int texSize = 1;         // 0 мелко, 1 средне, 2 крупно
         public boolean slowSmall;
         public List<Insert.Pause> pauses = new ArrayList<>();   // остановки для закладных (магниты, грузы)       // супер-медленно для мелких деталей: скорости, ускорения, обдув и температура под пластик
         public boolean fine = true;     // мелкие детали: точнее контур (как в Orca/Bambu), не выкидывать маленькие элементы        // продолжение печати без башни очистки (её не было внизу — нельзя начинать в воздухе)
@@ -116,6 +118,7 @@ public final class SliceJob {
         if (o.noTower) g.put("prime_tower_enable", false);
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
+        texture(g, o);
         // мелкие сечения (ось спиннера, шейка пробки, ножки, тонкие колонны) — сплошные: при 2 стенках и 15 % заполнения
         // ось Ø4,6 мм выходила трубкой с пустотой внутри и отламывалась вместе с верхушкой
         g.put("min_infill_area", 50);
@@ -164,6 +167,23 @@ public final class SliceJob {
             g.put("top_thickness", o.topBottom * layer); g.put("bottom_thickness", o.topBottom * layer); g.put("top_bottom_thickness", o.topBottom * layer);
         }
         if (o.seam != null && !o.seam.isEmpty()) g.put("z_seam_type", o.seam);
+    }
+
+    /** Глубина (± от контура) и шаг узора, мм, для мелко/средне/крупно. */
+    static final double[] TEX_DEPTH = {0.2, 0.3, 0.4}, TEX_STEP = {1.2, 2.0, 3.0}, RND_DIST = {0.4, 0.6, 0.8};
+
+    /** Узор только на внешней стенке снаружи модели (в отверстиях и внутри — гладко). */
+    static void texture(JSONObject g, Options o) throws org.json.JSONException {
+        g.put("magic_fuzzy_skin_pattern", o.tex == null || "none".equals(o.tex) ? "random" : o.tex);   // ключ нужен движку всегда
+        if (o.tex == null || "none".equals(o.tex) || o.spiral) { g.put("magic_fuzzy_skin_enabled", false); return; }
+        int k = Math.max(0, Math.min(2, o.texSize));
+        boolean rnd = "random".equals(o.tex);
+        g.put("magic_fuzzy_skin_enabled", true);
+        g.put("magic_fuzzy_skin_outside_only", true);
+        g.put("magic_fuzzy_skin_thickness", rnd ? TEX_DEPTH[k] * 0.8 : TEX_DEPTH[k]);
+        g.put("magic_fuzzy_skin_point_dist", rnd ? RND_DIST[k] : TEX_STEP[k]);
+        g.put("magic_fuzzy_skin_point_density", 1.0 / (rnd ? RND_DIST[k] : TEX_STEP[k]));
+        g.put("speed_wall_0", Math.min(g.optDouble("speed_wall_0", 40), 30));   // много мелких поворотов — медленнее, ровнее рисунок
     }
 
     /** Супер-медленно: скорости 15–40 мм/с, мягкие ускорения — тонкие стенки не качаются, слой успевает остыть. */
