@@ -220,10 +220,16 @@ if _a0.max() > 0.85 and len(use) > 1:
     rel_ = nd.binary_dilation(rel_, morphology.disk(px(0.15))) & nd.binary_erosion(mask, morphology.disk(px(0.8)))
     rel_ = morphology.remove_small_objects(nd.binary_opening(rel_, morphology.disk(px(0.4))), int(1.0 / mpp ** 2))   # не уже 0,8 мм
     L[rel_] = [k for k in range(len(use)) if k != _a0.argmax()][0]
+# сплошная обводка там, где она — часть рисунка (на картинке местами тоньше нити или рвётся)
+OUTLINE = {'баран': 'чёрный'}
+if kind in OUTLINE:
+    _band = mask & ~nd.binary_erosion(mask, morphology.disk(px(0.8))) & (np.hypot(yy - cy, xx - cx) > (RA + CL + 1.0) / mpp)
+    L[_band] = use.index(OUTLINE[kind])
 area = np.bincount(L[mask], minlength=4) / mask.sum()
 # цвет края фигуры: фланец оси за телом виден там, где фигура узкая — красим его в цвет края, чтобы не торчал пятном
 _edge = mask & ~nd.binary_erosion(mask, morphology.disk(px(1.0)))
 ecol = int(np.bincount(L[_edge], minlength=4).argmax())
+if os.environ.get('EDGE'): print('край', [(PN[k], round(float((L[_edge] == k).mean()), 2)) for k in range(len(use))])
 bcol = np.bincount(L[(rad < 0.05 * ext) & mask], minlength=4).argmax()
 if kind == 'кристалл': bcol = 0
 # картинка того, что печатается (лицо)
