@@ -44,6 +44,11 @@ public class CamActivity extends Activity {
     private static final float[] SPEED = {1f, 0.5f, 0.25f, 0.125f};
     private static final String[] SPEED_T = {"1×", "½×", "¼×", "⅛×"};
     private static final int[] SLOW = {1, 2, 4, 8};
+    /** Гиперлапс: во сколько раз быстрее жизни. Кадры пишутся редко (раз в ускорение/30 с) — часы печати влезают в память. */
+    private static final int[] HYPER = {1, 10, 30, 60, 120, 300, 600};
+    private int hyperK;
+    private long lastRecT;
+    private TextView bHyper;
 
     private static final class Frame { final byte[] jpg; final long t; Frame(byte[] j, long t) { jpg = j; this.t = t; } }
 
@@ -82,6 +87,8 @@ public class CamActivity extends Activity {
         lightOn = getIntent().getBooleanExtra("light", false);
         fpsK = Math.max(0, Math.min(FPS.length - 1, prefs.getInt("camFpsK", 0)));
         slowK = Math.max(0, Math.min(SLOW.length - 1, prefs.getInt("camSlowK", 0)));
+        hyperK = Math.max(0, Math.min(HYPER.length - 1, prefs.getInt("camHyperK", 0)));
+        if (hyperK > 0) slowK = 0;
         Theme T = Theme.current(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.BLACK);
@@ -167,7 +174,14 @@ public class CamActivity extends Activity {
         bFps = btn("");
         bFps.setOnClickListener(v -> { fpsK = (fpsK + 1) % FPS.length; prefs.edit().putInt("camFpsK", fpsK).apply(); updateUi(); });
         bSlow = btn("");
-        bSlow.setOnClickListener(v -> { if (rec) return; slowK = (slowK + 1) % SLOW.length; prefs.edit().putInt("camSlowK", slowK).apply(); updateUi(); });
+        bSlow.setOnClickListener(v -> {
+            if (rec) return;
+            slowK = (slowK + 1) % SLOW.length;
+            if (slowK > 0) hyperK = 0;                                 // слоумо и гиперлапс — что-то одно
+            prefs.edit().putInt("camSlowK", slowK).putInt("camHyperK", hyperK).apply(); updateUi();
+        });
+        bHyper = btn("");
+        bHyper.setOnClickListener(v -> pickHyper());
         bRec = btn("");
         bRec.setOnClickListener(v -> { if (rec) stopRec(); else startRec(); });
         TextView bSave = btn("💾 буфер");
@@ -176,7 +190,7 @@ public class CamActivity extends Activity {
         bot.addView(r2);
         LinearLayout r3 = new LinearLayout(this);
         r3.setGravity(Gravity.CENTER);
-        for (TextView t : new TextView[]{bRec, bSlow, bSave}) r3.addView(t, lp());
+        for (TextView t : new TextView[]{bRec, bSlow, bHyper, bSave}) r3.addView(t, lp());
         bot.addView(r3);
         root.addView(bot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         setContentView(root);
@@ -262,7 +276,12 @@ public class CamActivity extends Activity {
             while (buf.size() - drop > 2 && (bufBytes > MAX_BYTES || now - buf.get(drop).t > MAX_MS)) { bufBytes -= buf.get(drop).jpg.length; drop++; }
             if (drop > 0) { buf.subList(0, drop).clear(); if (!live) pos = Math.max(0, pos - drop); }
         }
+        if (rec && HYPER[hyperK] > 1 && now - lastRecT < HYPER[hyperK] * 1000L / 30 - 15) { if (live) show(jpg); return; }
         if (rec) {
+            lastRecT = now;
+            if (HYPER[hyperK] > 1 && recIdx % 50 == 0 && getCacheDir().getUsableSpace() < (300L << 20)) {   // память кончается — сохраняем, что есть
+                ui.post(() -> { if (rec) { Toast.makeText(this, "Мало места в телефоне — гиперлапс остановлен и сохраняется", Toast.LENGTH_LONG).show(); stopRec(); } });
+            }
             final int idx = recIdx++;
             recT.add(now);
             final File dir = recDir;
@@ -382,9 +401,15 @@ public class CamActivity extends Activity {
         bFps.setText("К/с: " + (FPS[fpsK] == 0 ? "макс" : FPS[fpsK]));
         bSlow.setText("Слоумо-запись: " + (SLOW[slowK] == 1 ? "выкл" : SLOW[slowK] + "×"));
         setBg(bSlow, slowK > 0 ? 0x44FF3DCB : 0x33FFFFFF, slowK > 0 ? 0xFFFF3DCB : 0x33FFFFFF);
+        bHyper.setText(HYPER[hyperK] == 1 ? "⏩ Гиперлапс" : "⏩ Гипер " + HYPER[hyperK] + "×");
+        setBg(bHyper, hyperK > 0 ? 0x44FFC83D : 0x33FFFFFF, hyperK > 0 ? 0xFFFFC83D : 0x33FFFFFF);
         bRec.setText(rec ? "■ Стоп записи" : "● Запись");
         setBg(bRec, rec ? 0x66FF3D6E : 0x33FFFFFF, rec ? 0xFFFF3D6E : 0x33FFFFFF);
-        tvRec.setText(rec ? String.format(Locale.ROOT, "● REC %02d:%02d", (SystemClock.uptimeMillis() - recStart) / 60000, (SystemClock.uptimeMillis() - recStart) / 1000 % 60) : "");
+        long el = SystemClock.uptimeMillis() - recStart;
+        if (rec && HYPER[hyperK] > 1) {
+            long vs = el / HYPER[hyperK] / 1000;                                       // сколько уже выйдет видео
+            tvRec.setText(String.format(Locale.ROOT, "● HYPER %d× %d:%02d:%02d → %d:%02d", HYPER[hyperK], el / 3600000, el / 60000 % 60, el / 1000 % 60, vs / 60, vs % 60));
+        } else tvRec.setText(rec ? String.format(Locale.ROOT, "● REC %02d:%02d", el / 60000, el / 1000 % 60) : "");
         bLight.setText(lightOn ? "💡 Свет ●" : "💡 Свет ○");
     }
 
@@ -400,7 +425,7 @@ public class CamActivity extends Activity {
     // ------------------------------------------------------------------ запись
     private void startRec() {
         try { recDir = new File(getCacheDir(), "camrec"); deleteDir(recDir); recDir.mkdirs(); } catch (Exception e) { return; }
-        recIdx = 0; recT.clear();
+        recIdx = 0; recT.clear(); lastRecT = 0;
         recStart = SystemClock.uptimeMillis();
         rec = true;
         if (!live) goLive();
@@ -412,10 +437,11 @@ public class CamActivity extends Activity {
         final File dir = recDir;
         final long[] t = new long[recT.size()];
         for (int i = 0; i < t.length; i++) t[i] = recT.get(i);
-        final int slow = SLOW[slowK];
+        final int slow = SLOW[slowK], hyper = HYPER[hyperK];
         updateUi();
-        if (t.length < 2) { Toast.makeText(this, "Слишком коротко — нет кадров", Toast.LENGTH_SHORT).show(); return; }
-        encode(dir, t, slow, slow > 1 ? "слоумо " + slow + "x" : "камера");
+        if (t.length < 2) { Toast.makeText(this, hyper > 1 ? "Слишком коротко для гиперлапса " + hyper + "× — нужно хотя бы " + Math.max(1, hyper * 2 / 30) + " с" : "Слишком коротко — нет кадров", Toast.LENGTH_LONG).show(); return; }
+        if (hyper > 1) encode(dir, t, 1.0 / hyper, "гиперлапс " + hyper + "x");
+        else encode(dir, t, slow, slow > 1 ? "слоумо " + slow + "x" : "камера");
     }
 
     /** Сохранить буфер (от начала до текущего кадра) — с выбранной скоростью просмотра как слоумо. */
@@ -439,8 +465,9 @@ public class CamActivity extends Activity {
         });
     }
 
-    private void encode(File dir, long[] tMs, int slow, String title) {
-        Toast.makeText(this, "Собираю видео" + (slow > 1 ? " (слоумо " + slow + "×, плавные кадры)" : "") + "…", Toast.LENGTH_SHORT).show();
+    /** k — растяжение времени: 2…8 — слоумо, 1/10…1/600 — гиперлапс. */
+    private void encode(File dir, long[] tMs, double k, String title) {
+        Toast.makeText(this, "Собираю видео" + (k > 1 ? " (слоумо " + Math.round(k) + "×, плавные кадры)" : k < 1 ? " (гиперлапс " + Math.round(1 / k) + "×)" : "") + "…", Toast.LENGTH_SHORT).show();
         final android.content.Context app = getApplicationContext();
         io.execute(() -> {
             String msg;
@@ -449,7 +476,7 @@ public class CamActivity extends Activity {
                 java.util.Arrays.sort(fr);
                 int n = Math.min(fr.length, tMs.length);
                 long[] pts = new long[n];
-                for (int i = 0; i < n; i++) pts[i] = (tMs[i] - tMs[0]) * 1000L * slow;
+                for (int i = 0; i < n; i++) pts[i] = Math.round((tMs[i] - tMs[0]) * 1000.0 * k);
                 android.net.Uri u = Timelapse.encode(app, java.util.Arrays.copyOf(fr, n), pts, 30, title);
                 msg = u == null ? "Видео не собралось: мало кадров" : "Видео сохранено: Галерея → Movies/PechatC5";
             } catch (Throwable e) { msg = "Видео не собралось: " + e.getMessage(); }
@@ -457,6 +484,29 @@ public class CamActivity extends Activity {
             final String m = msg;
             ui.post(() -> Toast.makeText(app, m, Toast.LENGTH_LONG).show());
         });
+    }
+
+    /** Выбор ускорения гиперлапса: сразу видно, сколько выйдет видео с часа печати и как часто пишется кадр. */
+    private void pickHyper() {
+        if (rec) { Toast.makeText(this, "Ускорение меняется до начала записи", Toast.LENGTH_SHORT).show(); return; }
+        String[] items = new String[HYPER.length];
+        for (int i = 0; i < HYPER.length; i++) {
+            if (HYPER[i] == 1) { items[i] = "Выкл — обычная запись"; continue; }
+            double perHourS = 3600.0 / HYPER[i], every = HYPER[i] / 30.0;
+            items[i] = HYPER[i] + "×  ·  1 ч печати → " + (perHourS >= 60 ? String.format(Locale.ROOT, "%.0f мин", perHourS / 60) : String.format(Locale.ROOT, "%.0f с", perHourS))
+                    + "  ·  кадр раз в " + (every < 1 ? String.format(Locale.ROOT, "%.1f с", every) : String.format(Locale.ROOT, "%.0f с", every));
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Гиперлапс — ускорение")
+                .setSingleChoiceItems(items, hyperK, (d, w) -> {
+                    hyperK = w;
+                    if (hyperK > 0) slowK = 0;
+                    prefs.edit().putInt("camHyperK", hyperK).putInt("camSlowK", slowK).apply();
+                    updateUi();
+                    d.dismiss();
+                    if (hyperK > 0) Toast.makeText(this, "Нажмите «● Запись». Экран камеры держите открытым до конца печати", Toast.LENGTH_LONG).show();
+                })
+                .show();
     }
 
     private static void deleteDir(File d) {
