@@ -8,7 +8,7 @@ HF = 25.0 - mech.ZSEAT                 # фигурка 22 мм + вставка
 SINK = 0.7
 SINKN = {'олень': 1.8, 'пряник': 1.8, 'барашек': 1.3}   # тонкая шея над подиумом — опустить глубже, чтобы не было видно гнезда
 HUB_R = mech.RP + mech.CLR + mech.CH + mech.WALLH
-HUB_Z = mech.LP + 0.25 + mech.WALLH
+HUB_Z = mech.LP + mech.ROOF + mech.WALLH
 def thicken(V, F, MIN=0.85):
     from scipy.sparse import coo_matrix
     m = trimesh.Trimesh(V, F, process=False); N = m.vertex_normals; org = V - N * 1e-3
@@ -55,7 +55,7 @@ def build(n):
     k, dext = 1.0, 0.0
     for _ in range(4):
         if n == 'котёнок': break                 # камин сплошной, гнездо лишь задевает заднюю стенку топки
-        f2 = fig.scale((k, k, k)); Hc = cover(f2); dext = max(0.0, HUB_Z + 0.25 - Hc); k = (HF - dext) / HF
+        f2 = fig.scale((k, k, k)); Hc = cover(f2); dext = max(0.0, HUB_Z + 0.15 - Hc); k = (HF - dext) / HF
     fig = fig.scale((k, k, k))
     if dext > 0:
         ztop = (joints[0] * k - 0.4) if joints else 1.0              # контур подиума целиком (тарелка пряника — по краю, а не по ножке)
