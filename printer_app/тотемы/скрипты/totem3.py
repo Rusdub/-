@@ -7,7 +7,7 @@ from totem2 import WIN, FAC, PAL, man, mesh, bands
 HF = 25.0 - mech.ZSEAT                 # фигурка 22 мм + вставка = 25
 SINK = 0.7
 SINKN = {'олень': 1.8, 'пряник': 1.8, 'барашек': 1.3}   # тонкая шея над подиумом — опустить глубже, чтобы не было видно гнезда
-HUB_R = mech.RP + mech.CLR + mech.WALLH
+HUB_R = mech.RP + mech.CLR + mech.CH + mech.WALLH
 HUB_Z = mech.LP + 0.25 + mech.WALLH
 def thicken(V, F, MIN=0.85):
     from scipy.sparse import coo_matrix
@@ -44,9 +44,13 @@ def build(n):
     info = {}
     # гнездо должно целиком сидеть в подиуме: если подиум тоньше — подиум продлеваю вниз по его же контуру
     def cover(f):
-        circ = mf.CrossSection.circle(HUB_R, 64)
+        hb = mech.hub()
         for z in np.arange(0.15, 8, 0.1):
-            if (circ - f.slice(z)).area() > 0.3: return z          # гнездо высовывается больше чем на волосок
+            circ = hb.slice(float(z))                                  # сечение стенки гнезда на этой высоте
+            sl = f.slice(z); outer = [p for p in sl.to_polygons() if mf.CrossSection([p]).area() > 0]   # внутренние полости (канал от палки) не в счёт — гнездо их заполнит
+            dfc = (circ - mf.CrossSection(outer, mf.FillRule.Positive)).area()
+            if os.environ.get("DBG"): print("cover", round(z, 2), round(dfc, 2), round(sl.area(), 1))
+            if dfc > 0.6: return z          # гнездо высовывается наружу
         return 8.0
     k, dext = 1.0, 0.0
     for _ in range(4):
@@ -109,6 +113,7 @@ def build(n):
         _, nr = tree.query(np.c_[(HUB_R + 0.8) * np.cos(ang), (HUB_R + 0.8) * np.sin(ang), np.full(24, max(zb, 0.2))])
         Cf[m_] = np.bincount(col2[nr], minlength=4).argmax()
     _, nr = tree.query(np.c_[(HUB_R + 0.8) * np.cos(ang), (HUB_R + 0.8) * np.sin(ang), np.full(24, 0.3)])
+    if n == 'котёнок': Cf[far & (zf > 0.3)] = 1                     # стенка гнезда видна только в топке камина — там тёмное
     if dext > 0:                                                   # продлённый подиум — цвет боковины подиума
         N_ = np.cross(Vf[Ff[:, 1]] - Vf[Ff[:, 0]], Vf[Ff[:, 2]] - Vf[Ff[:, 0]]); A_ = np.linalg.norm(N_, axis=1); nz = np.abs(N_[:, 2]) / np.maximum(A_, 1e-12)
         side = (zf > dext + 0.1) & (zf < dext + 1.2) & (nz < 0.5) & (rf > HUB_R + 1)
