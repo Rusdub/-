@@ -18,6 +18,6 @@ for k, n in enumerate(NAMES):
     sc.add_geometry(tri_colored(V, F, C, 0), n); sc.add_geometry(tri_colored(Vi, Fi, np.full(len(Fi), bc), np.array([20.0, 0, 0])), f'{n}_вставка')
     sc.export(f'{D}/печать/тотем_{n}_и_вставка.glb')
     t = (k - 3.5) * STEP; figs.add_geometry(tri_colored(V, F, C, np.array([u[0] * t, u[1] * t, 0])), n)
-    ins.add_geometry(tri_colored(Vi, Fi, np.full(len(Fi), bc), np.array([(k % 4) * 15.0, (k // 4) * 11.0, 0])), f'{n}_вставка')
+    ins.add_geometry(tri_colored(Vi, Fi, np.full(len(Fi), bc), np.array([(k % 4) * 18.0, (k // 4) * 14.0, 0])), f'{n}_вставка')
 figs.export(f'{D}/печать/стол1_тотемы_8_фигурок.glb'); ins.export(f'{D}/печать/стол2_вставки_8шт.glb')
 for f in sorted(os.listdir(f'{D}/печать')): print(f, os.path.getsize(f'{D}/печать/{f}') // 1024, 'КБ')
