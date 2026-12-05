@@ -4,7 +4,7 @@
 python3 totem2.py имя"""
 import sys, os, json, numpy as np, manifold3d as mf, trimesh
 from scipy.spatial import cKDTree
-HF = 25.0 - 2.2 - 0.6                     # высота фигурки: всего 25 мм вместе с пробкой и бобышкой
+HF = 25.0 - 2.2 - 1.0                     # высота фигурки: всего 25 мм вместе с пробкой и бобышкой
 CL, RA, RR, Z1, ZA = 0.35, 2.0, 2.7, 0.8, 5.0  # зазор, ось Ø4, держатель Ø5,4, верх оси (фигурки 10–15 мм шириной)
 WALL = 1.0
 PEG_D, PEG_H = 2.4, 2.6
@@ -14,9 +14,22 @@ WIN = {'котёнок': [], 'олень': [(-41.5, -31)], 'пингвин': [(-
 FAC = {'ёлка': 2.0, 'барашек': 2.7}
 SEG = 96
 def rev(pts, n=SEG): return mf.Manifold.revolve(mf.CrossSection([np.array(pts, float)]), n)
-def man(V, F): return mf.Manifold(mf.Mesh(vert_properties=np.asarray(V, np.float32), tri_verts=np.asarray(F, np.uint32)))
+def man(V, F): return mf.Manifold(mf.Mesh(vert_properties=np.array(V, np.float32, order="C"), tri_verts=np.array(F, np.uint32, order="C")))
 def mesh(m):
     me = m.to_mesh(); return np.asarray(me.vert_properties)[:, :3].astype(float), np.asarray(me.tri_verts)
+
+def thicken(V, F, MIN=0.85):
+    """Тонкие места (рога, трава, корона) — до MIN мм: вершины наружу по нормали, плавно."""
+    from scipy.sparse import coo_matrix
+    m = trimesh.Trimesh(V, F, process=False); N = m.vertex_normals; org = V - N * 1e-3
+    loc, ri, _ = m.ray.intersects_location(org, -N, multiple_hits=False)
+    t = np.full(len(V), np.inf); t[ri] = np.linalg.norm(loc - org[ri], axis=1)
+    push = np.clip((MIN - t) / 2, 0, 0.3)
+    e = m.edges_unique; A = coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(V), len(V))).tocsr()
+    deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1); p = push.copy()
+    for _ in range(6): p = np.maximum(push, (A @ p) / deg * 0.9)
+    r = np.hypot(V[:, 0], V[:, 1]); p[(r < RR + CL + 0.2) & (V[:, 2] < ZA + RA + CL + 0.2)] = 0      # гнездо оси не трогать
+    return V + N * p[:, None]
 
 def bands(n):
     d = np.load(f'raw/{n}_vox.npz'); C, lo, H = d['C'], d['lo'], float(d['H'])
@@ -50,6 +63,8 @@ def build(n):
     bb = fig.bounding_box(); z0 = bb[2]; s = HF / (bb[5] - bb[2])
     T = lambda m: m.translate((-ax[0], -ax[1], -z0)).scale((s, s, s))
     fig = T(fig); joints = [(j - z0) * s for j in joints]
+    _m = fig.to_mesh(); com = trimesh.Trimesh(np.asarray(_m.vert_properties)[:, :3], np.asarray(_m.tri_verts), process=False).center_mass
+    fig = fig.translate((-com[0], -com[1], 0)); ax = ax + com[:2] / s        # ось — через центр тяжести (не виляет)
     # исходные треугольники в новом положении — для цвета
     cen = V[F].mean(1); keep = np.ones(len(cen), bool); dz = np.zeros(len(cen)); acc = 0
     for a, b in bs:
@@ -77,6 +92,30 @@ def build(n):
     info['added_mm3'] = round(fig.volume() - before, 1)
     ps = sorted(fig.decompose(), key=lambda p: -p.volume())       # крошки, не связанные с фигуркой, — убрать
     info['dropped_mm3'] = round(sum(p.volume() for p in ps[1:]), 2); fig = ps[0]
+    struts, prev = [], None
+    tmf0 = None
+    for z in np.arange(0.3, fig.bounding_box()[5], 0.2):
+        cs = fig.slice(z)
+        if prev is not None:
+            for c in cs.decompose():
+                if c.area() > 0.005 and (c ^ prev.offset(0.2, mf.JoinType.Round)).area() < 0.01:
+                    if tmf0 is None:
+                        _m = fig.to_mesh(); tmf0 = trimesh.Trimesh(np.asarray(_m.vert_properties)[:, :3], np.asarray(_m.tri_verts), process=False)
+                    b = c.bounds(); x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+                    top = np.array([x, y, z + 0.35]); r0 = np.hypot(x, y) + 1e-9
+                    best = None
+                    for dv in ([0, 0, -1], [-x / r0 / 1.4142, -y / r0 / 1.4142, -1 / 1.4142]):   # вниз или под 45° к фигурке — что короче
+                        loc, _, _ = tmf0.ray.intersects_location([top - [0, 0, 0.5]], [dv], multiple_hits=False)
+                        L = np.linalg.norm(loc[0] - (top - [0, 0, 0.5])) if len(loc) else (z if dv[2] == -1 else 1e9)
+                        if best is None or L < best[0]: best = (L, np.array(dv, float))
+                    L, dv = best; bot = top - [0, 0, 0.5] + dv * (L + 0.5); bot[2] = max(bot[2], 0.0)
+                    if L + 0.5 > 1.6:                                   # длинная подпорка видна как палка — не ставим
+                        info.setdefault('tips', []).append((round(float(x), 1), round(float(y), 1), round(float(z), 1), round(c.area(), 2))); continue
+                    sp = lambda p, r: mf.Manifold.sphere(r, 16).translate(tuple(p))
+                    struts.append(mf.Manifold.batch_hull([sp(top, 0.5), sp(bot, 0.75)]))
+                    info.setdefault('struts', []).append((round(float(x), 1), round(float(y), 1), round(float(bot[2]), 1), round(float(z), 1), round(float(L + 0.5), 1)))
+        prev = cs
+    if struts: fig = mf.Manifold.batch_boolean([fig] + struts, mf.OpType.Add) ^ mf.Manifold.cube((60, 60, 60), True).translate((0, 0, 30))   # ниже стола — ничего
     bore = mf.Manifold.revolve(bore_cs.offset(CL, mf.JoinType.Round, 2.0, 48), SEG)
     bore = bore + rev([(0, -0.5), (RA + 1.0, -0.5), (RA + 1.0, 0.0), (RA + 0.4, 0.6), (0, 0.6)])
     fig = fig - bore
@@ -91,23 +130,26 @@ def build(n):
                 bodies=len(fig.decompose()), bands=[(round(a_, 1), round(b_, 1)) for a_, b_ in bs])
     # цвет треугольников — от ближайшего исходного
     Vf, Ff = mesh(fig); tree = cKDTree(cen2); dd, nn = tree.query(Vf[Ff].mean(1), workers=-1); Cf = col2[nn]
-    zb = joints[0] if joints else 1.0                       # добавленное (стенка оси, шейки) — цветом подиума под ним
+    zb = joints[0] if joints else 1.0
     rr = RA + CL + WALL + 1.5; ang = np.linspace(0, 2 * np.pi, 24, endpoint=False)
     _, nr = tree.query(np.c_[rr * np.cos(ang), rr * np.sin(ang), np.full(24, max(zb - 0.3, 0.2))])
-    nb = [np.where(np.isin(np.arange(len(col2)), nr))[0][np.argmax([np.sum(col2[nr] == col2[i]) for i in np.where(np.isin(np.arange(len(col2)), nr))[0]])]]
-    far = dd > 0.12
-    zf = Vf[Ff].mean(1)[:, 2]
+    basec = np.bincount(col2[nr], minlength=4).argmax()
+    far = dd > 0.12; cc = Vf[Ff].mean(1); zf = cc[:, 2]; rf = np.hypot(cc[:, 0], cc[:, 1])
+    Cf[far & (rf < RR + CL + WALL + 0.4) & (zf < ZA + RA + CL + WALL + 0.5)] = basec          # стенка вокруг оси — цвет подиума
     for k, zj in enumerate(joints):
         if k == 0: continue
         _, nk = tree.query(np.c_[3.0 * np.cos(ang), 3.0 * np.sin(ang), np.full(24, zj + 0.8)])
-        Cf[far & (zf > zj - 3.5)] = np.bincount(col2[nk], minlength=4).argmax()     # шейка — цветом низа головы
-    Cf[far & (zf <= (joints[1] - 3.5 if len(joints) > 1 else 99))] = col2[nb[0]]
+        Cf[far & (rf < 2.6) & (np.abs(zf - zj) < 3.5)] = np.bincount(col2[nk], minlength=4).argmax()   # шейка — цвет низа головы
+    for (x, y, zb_, zt, _L) in info.get('struts', []):                                              # подпорка — цвет детали над ней
+        _, nt = tree.query([[x, y, zt + 0.3]]); m_ = far & (np.hypot(cc[:, 0] - x, cc[:, 1] - y) < 1.0 + (zt - zf).clip(0)) & (zf > zb_ - 0.8) & (zf < zt + 0.5) & (rf > RR + CL + WALL + 0.4)
+        Cf[m_] = col2[nt[0]]
+    Vf = thicken(Vf, Ff)
     Va, Fa = mesh(axle); _, nn = tree.query(np.array([[0, 0, 0.3]])); ca = int(col2[nn[0]])
     print(json.dumps(info, ensure_ascii=False))
     return (Vf, Ff, Cf), (Va, Fa, ca), info
 
 def plug():
-    PW, PL, PH, BOSS = 8.55, 12.8, 2.2, 0.6
+    PW, PL, PH, BOSS = 8.55, 12.8, 2.2, 1.0      # бобышка 1 мм: севшая на ось фигурка не трётся о пробку
     u = np.linspace(0, 2 * np.pi, 96, endpoint=False)
     oval = lambda w, l: mf.CrossSection([np.c_[l / 2 * np.cos(u), w / 2 * np.sin(u)]])
     p = mf.Manifold.batch_hull([oval(PW - 0.8, PL - 0.8).extrude(0.01), oval(PW, PL).extrude(0.01).translate((0, 0, 0.4)), oval(PW, PL).extrude(0.01).translate((0, 0, PH - 0.01))])
