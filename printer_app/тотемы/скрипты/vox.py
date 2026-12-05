@@ -3,16 +3,20 @@ from scipy import ndimage as nd
 from load import rgb
 H = 0.4
 PAL = np.array([[242, 240, 234], [30, 30, 30], [200, 32, 40], [38, 150, 75]])   # W B R G
-def quant(c):
+def quant(c, name=''):
     c = c.astype(float); mx = c.max(1); mn = c.min(1); s = (mx - mn) / np.maximum(mx, 1)
     hue = np.zeros(len(c)); r, g, b = c.T
     d = np.maximum(mx - mn, 1e-6)
     hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
     lab = np.zeros(len(c), int)                         # белый
-    lab[mx < 70] = 1                                    # чёрный
+    lab[(mx < 70) | ((s < 0.25) & (mx < 125))] = 1      # чёрный (и блики на чёрном — тоже чёрный)
     col = (s > 0.35) & (mx >= 70) & ~((s < 0.6) & (mx > 170) & (hue > 15) & (hue < 60))   # бежевый/кожа/глазурь — белым
     lab[col & ((hue < 40) | (hue > 300))] = 2           # красный (и бордовый, оранжевый)
     lab[col & (hue >= 70) & (hue < 180)] = 3            # зелёный
+    if name == 'пряник':                                # печенье: коричневое — белой глазурью, тёмно-коричневое — чёрным; бант остаётся красным
+        brown = (hue >= 12) & (hue < 50) & (s > 0.2)
+        lab[brown & (mx > 80)] = 0; lab[brown & (mx <= 80)] = 1
+        lab[(lab == 2) & (mx < 115)] = 1                # тёмно-бордовая обводка глаз — чёрным, красный только бант и тарелка
     return lab
 def run(name):
     d = np.load(f'raw/{name}.npz'); v, t, tc = d['v'], d['t'], d['tc']

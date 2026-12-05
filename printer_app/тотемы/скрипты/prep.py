@@ -6,7 +6,7 @@ from vox import quant
 N = 120000
 for n in sys.argv[1:]:
     d = np.load(f'raw/{n}.npz'); v, t, tc = d['v'].astype(float), d['t'], d['tc']
-    lab = quant(rgb(tc))
+    lab = quant(rgb(tc), n)
     key = np.round(v / 1e-4).astype(np.int64); _, wid, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); inv = inv.ravel()
     ms = pymeshlab.MeshSet(); ms.add_mesh(pymeshlab.Mesh(v[wid], inv[t]))
     ms.meshing_remove_duplicate_faces(); ms.meshing_remove_null_faces()
