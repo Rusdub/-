@@ -71,6 +71,10 @@ def build(n):
     cen2 = (np.c_[cen[:, 0] - ax[0], cen[:, 1] - ax[1], cen[:, 2] - dz - z0] * s)[keep] * k + [0, 0, dext]; col2 = Cc[keep]
     info.update(name=n, scale=round(s * k, 4), joints=[round(j, 2) for j in joints])
     # гнездо: где фигурка тоньше стенки — стенка цилиндром (только там)
+    sl0 = fig.slice(0.1); outer0 = [p for p in sl0.to_polygons() if mf.CrossSection([p]).area() > 0]
+    fl0 = mf.CrossSection(outer0, mf.FillRule.Positive)
+    if n in ('ёлка', 'котёнок'): fl0 = sl0.hull()                    # коробка и камин стоят на ножках/рамке — дно сплошное по габариту
+    fig = fig + fl0.offset(-0.05, mf.JoinType.Round).extrude(0.8)   # сплошное дно: полость снизу (коробка ёлки, камин) — не опора
     before = fig.volume(); fig = fig + mech.hub(); info['hub_added_mm3'] = round(fig.volume() - before, 1)
     ps = sorted(fig.decompose(), key=lambda p: -p.volume())
     info['parts'] = [round(p.volume(), 1) for p in ps[:4]]
@@ -125,7 +129,7 @@ def build(n):
         Cf[(zf > 15.5) & (Cf == 2)] = 1                     # красные ободки у глаз — нет, глаза чёрные
         Cf[(zf < joints[0]) & (Cf == 1)] = 2                # тарелка: тени в текстуре — красная, не чёрная
     info['base_color'] = int(np.bincount(col2[nr], minlength=4).argmax())
-    Vf = thicken(Vf, Ff)
+    Vf = thicken(Vf, Ff); Vf[:, 2] = np.maximum(Vf[:, 2], 0.0)       # утолщение не должно вылезать ниже стола: иначе все остальные фигурки повиснут над столом
     print(json.dumps(info, ensure_ascii=False))
     return (Vf, Ff, Cf), info
 
