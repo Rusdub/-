@@ -6,9 +6,9 @@ import mech
 from totem2 import WIN, FAC, PAL, man, mesh, bands
 HF = 25.0 - mech.ZSEAT                 # фигурка 22 мм + вставка = 25
 SINK = 0.7
-SINKN = {'олень': 1.8, 'пряник': 1.8}   # тонкая шея над подиумом — опустить глубже, чтобы не было видно гнезда
-HUB_R = mech.RT + mech.CLR + mech.WALLH
-HUB_Z = mech.LP + 0.25 + mech.RP + mech.CLR + mech.WALLH
+SINKN = {'олень': 1.8, 'пряник': 1.8, 'барашек': 1.3}   # тонкая шея над подиумом — опустить глубже, чтобы не было видно гнезда
+HUB_R = mech.RP + mech.CLR + mech.WALLH
+HUB_Z = mech.LP + 0.25 + mech.WALLH
 def thicken(V, F, MIN=0.85):
     from scipy.sparse import coo_matrix
     m = trimesh.Trimesh(V, F, process=False); N = m.vertex_normals; org = V - N * 1e-3
@@ -41,11 +41,31 @@ def build(n):
     fig = fig.translate((-ax[0], -ax[1], -z0)).scale((s, s, s)); joints = [(j - z0) * s for j in joints]
     _m = fig.to_mesh(); com = trimesh.Trimesh(np.asarray(_m.vert_properties)[:, :3], np.asarray(_m.tri_verts), process=False).center_mass
     fig = fig.translate((-com[0], -com[1], 0)); ax = ax + com[:2] / s
+    info = {}
+    # гнездо должно целиком сидеть в подиуме: если подиум тоньше — подиум продлеваю вниз по его же контуру
+    def cover(f):
+        circ = mf.CrossSection.circle(HUB_R, 64)
+        for z in np.arange(0.15, 8, 0.1):
+            if (circ - f.slice(z)).area() > 0.3: return z          # гнездо высовывается больше чем на волосок
+        return 8.0
+    k, dext = 1.0, 0.0
+    for _ in range(4):
+        if n == 'котёнок': break                 # камин сплошной, гнездо лишь задевает заднюю стенку топки
+        f2 = fig.scale((k, k, k)); Hc = cover(f2); dext = max(0.0, HUB_Z + 0.25 - Hc); k = (HF - dext) / HF
+    fig = fig.scale((k, k, k))
+    if dext > 0:
+        ztop = (joints[0] * k - 0.4) if joints else 1.0              # контур подиума целиком (тарелка пряника — по краю, а не по ножке)
+        prj = mf.CrossSection.batch_boolean([fig.slice(float(z)) for z in np.arange(0.15, max(ztop, 0.3), 0.15)], mf.OpType.Add)
+        zfull = next((float(z) for z in np.arange(0.15, max(ztop, 0.3), 0.1) if fig.slice(float(z)).hull().area() >= 0.97 * prj.hull().area()), 0.15)
+        ext = prj.offset(-0.05, mf.JoinType.Round).simplify(0.01).extrude(dext + zfull + 0.1)   # под краем подиума без щели и навесов
+        info['ext_fill_mm'] = round(zfull, 2)
+        fig = fig.translate((0, 0, dext)) + ext
+    info['podium_ext_mm'] = round(dext, 2); joints = [j * k + dext for j in joints]
     cen = V[F].mean(1); keep = np.ones(len(cen), bool); dz = np.zeros(len(cen)); acc = 0
     for a, b in bs:
         keep &= ~((cen[:, 2] > a) & (cen[:, 2] < b)); acc += b - a + SINKN.get(n, SINK); dz[cen[:, 2] >= b] = acc
-    cen2 = (np.c_[cen[:, 0] - ax[0], cen[:, 1] - ax[1], cen[:, 2] - dz - z0] * s)[keep]; col2 = Cc[keep]
-    info = {'name': n, 'scale': round(s, 4), 'joints': [round(j, 2) for j in joints]}
+    cen2 = (np.c_[cen[:, 0] - ax[0], cen[:, 1] - ax[1], cen[:, 2] - dz - z0] * s)[keep] * k + [0, 0, dext]; col2 = Cc[keep]
+    info.update(name=n, scale=round(s * k, 4), joints=[round(j, 2) for j in joints])
     # гнездо: где фигурка тоньше стенки — стенка цилиндром (только там)
     before = fig.volume(); fig = fig + mech.hub(); info['hub_added_mm3'] = round(fig.volume() - before, 1)
     ps = sorted(fig.decompose(), key=lambda p: -p.volume())
@@ -64,7 +84,7 @@ def build(n):
     fig = fig - mech.bore()
     pin = mech.pin()
     gap = min(fig.rotate((0, 0, float(g))).min_gap(pin, 2.0) for g in range(0, 360, 30))
-    held = (fig.translate((0, 0, 0.3)) ^ pin).volume() > 0.01
+    held = (fig.translate((0, 0, 0.3)).translate((0.6, 0, 0)) ^ pin).volume() > 0.01   # не соскальзывает вбок
     bb = fig.bounding_box()
     # острова (нижние точки свисающих деталей) — только отчёт
     isl, prev = [], None
@@ -89,6 +109,12 @@ def build(n):
         _, nr = tree.query(np.c_[(HUB_R + 0.8) * np.cos(ang), (HUB_R + 0.8) * np.sin(ang), np.full(24, max(zb, 0.2))])
         Cf[m_] = np.bincount(col2[nr], minlength=4).argmax()
     _, nr = tree.query(np.c_[(HUB_R + 0.8) * np.cos(ang), (HUB_R + 0.8) * np.sin(ang), np.full(24, 0.3)])
+    if dext > 0:                                                   # продлённый подиум — цвет боковины подиума
+        N_ = np.cross(Vf[Ff[:, 1]] - Vf[Ff[:, 0]], Vf[Ff[:, 2]] - Vf[Ff[:, 0]]); A_ = np.linalg.norm(N_, axis=1); nz = np.abs(N_[:, 2]) / np.maximum(A_, 1e-12)
+        side = (zf > dext + 0.1) & (zf < dext + 1.2) & (nz < 0.5) & (rf > HUB_R + 1)
+        sc_ = np.bincount(Cf[side], weights=A_[side], minlength=4).argmax() if side.any() else Cf[zf > dext].astype(int)[0]
+        if n == 'снеговик': sc_ = 0                                 # сугроб белый (серые тени в текстуре — не чёрный)
+        Cf[zf < dext + 0.05] = sc_; info['ext_color'] = int(sc_)
     if n == 'снеговик': Cf[(zf > 17.5) & (Cf == 0)] = 1      # цилиндр шляпы — чёрный (серые блики в текстуре)
     if n == 'пряник':
         Cf[(zf > 15.5) & (Cf == 2)] = 1                     # красные ободки у глаз — нет, глаза чёрные
