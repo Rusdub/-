@@ -30,6 +30,7 @@ public class FfClient {
         String h = host.trim();
         if (!h.contains(":")) h = h + ":8898";
         this.base = "http://" + h + "/";
+        base0 = this.base;
         this.serial = serial.trim();
         this.checkCode = checkCode.trim();
     }
@@ -73,6 +74,22 @@ public class FfClient {
     }
 
     private JSONObject post(String endpoint, JSONObject body, int readTimeoutMs) throws IOException {
+        String url = base + endpoint;
+        if (Relay.via(url)) return relayed(url, body, readTimeoutMs);
+        try { return direct(endpoint, body, readTimeoutMs); }
+        catch (IOException e) {
+            if (Relay.connectFail(e) && Relay.fallback(url)) return relayed(url, body, readTimeoutMs);
+            throw e;
+        }
+    }
+
+    /** Не дома: тот же запрос делает телефон-мост в домашней сети. */
+    private static JSONObject relayed(String url, JSONObject body, int readTimeoutMs) throws IOException {
+        Object[] r = Relay.link.http(url, "POST", "application/json", body.toString().getBytes(StandardCharsets.UTF_8), readTimeoutMs);
+        return parse((Integer) r[0], new String((byte[]) r[2], StandardCharsets.UTF_8));
+    }
+
+    private JSONObject direct(String endpoint, JSONObject body, int readTimeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(base + endpoint).openConnection();
         try {
             c.setConnectTimeout(6000);
@@ -161,6 +178,8 @@ public class FfClient {
      * они передаются только в printGcode.
      */
     public void upload(InputStream file, long size, String fileName, Progress progress) throws IOException {
+        if (Relay.via(base + "uploadGcode"))
+            throw new IOException("Вы не дома: файл на принтер можно отправить только из домашней Wi-Fi. Управление, камера и слежение через мост работают.");
         String boundary = "----c5print" + Long.toHexString(System.nanoTime());
         byte[] head = ("--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"gcodeFile\"; filename=\"" + fileName + "\"\r\n"
@@ -203,6 +222,7 @@ public class FfClient {
     }
 
     /** Понятное описание ошибки для экрана. */
+    static volatile String base0 = "http://192.168.0.1/";
     public static String explain(Throwable e) {
         if (e instanceof ApiException) {
             ApiException a = (ApiException) e;
@@ -217,7 +237,10 @@ public class FfClient {
         }
         if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
                 || e instanceof java.net.NoRouteToHostException || e instanceof java.net.UnknownHostException)
-            return "Нет связи с принтером. Телефон должен быть в той же сети Wi-Fi, на принтере включён режим LAN, IP-адрес верный.";
+            return Relay.link != null && (Relay.away || Relay.via(base0))
+                    ? "Нет связи с принтером через телефон-мост. Мост дома включён и в Wi-Fi? Принтер включён?"
+                    : "Нет связи с принтером. Телефон должен быть в той же сети Wi-Fi, на принтере включён режим LAN, IP-адрес верный."
+                    + (Relay.link == null ? "" : " Вне дома приложение работает через телефон-мост — он подключается сам.");
         return "Ошибка: " + e.getMessage();
     }
 }

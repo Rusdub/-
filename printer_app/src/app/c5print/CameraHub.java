@@ -81,6 +81,15 @@ public final class CameraHub {
     public interface Sink { boolean frame(byte[] jpeg); }   // false — хватит
 
     static void read(String url, int readTimeoutMs, Sink sink) throws IOException {
+        if (Relay.via(url)) { Relay.link.stream(url, sink); return; }
+        try { direct(url, readTimeoutMs, sink); }
+        catch (IOException e) {
+            if (Relay.connectFail(e) && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
+            throw e;
+        }
+    }
+
+    private static void direct(String url, int readTimeoutMs, Sink sink) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(6000);

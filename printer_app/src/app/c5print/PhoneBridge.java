@@ -34,6 +34,35 @@ public final class PhoneBridge {
     }
 
     /** Разбор адреса с экрана моста / из QR: «http://192.168.0.50:8080/?k=727596» или «192.168.0.50 727596». */
+    public static String secret(Context c) { return p(c).getString("phoneBridgeSecret", ""); }
+    /** Секрет связи через интернет (из QR «&s=…»). */
+    public static String parseSecret(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[?&]s=([0-9a-f]{32})").matcher(s == null ? "" : s);
+        return m.find() ? m.group(1) : "";
+    }
+    public static void saveSecret(Context c, String sec) {
+        if (sec == null || sec.equals(secret(c))) return;
+        p(c).edit().putString("phoneBridgeSecret", sec).apply();
+        Relay r = Relay.link; Relay.link = null; if (r != null) r.close();
+        link(c);
+    }
+
+    /** Основной телефон: держать связь с мостом через интернет (если мост сопряжён). Вызывать почаще — дёшево. */
+    public static void link(Context c) {
+        boolean wifi = onWifi(c);
+        Relay.away = !wifi;
+        String sec = secret(c);
+        if (sec.isEmpty() || !on(c) || host(c).startsWith("127.")) { Relay r = Relay.link; Relay.link = null; if (r != null) r.close(); return; }
+        if (Relay.link == null) Relay.link = new Relay(sec, false);
+    }
+
+    /** Строка о связи через интернет. */
+    public static String linkLine() {
+        Relay r = Relay.link;
+        if (r == null) return "";
+        return r.ready() ? (Relay.away ? "🌍 вне дома — всё через мост" : "🌍 связь через интернет готова") : "🌍 " + r.state;
+    }
+
     public static String[] parse(String s) {
         if (s == null) return null;
         s = s.trim();
@@ -55,7 +84,22 @@ public final class PhoneBridge {
     }
 
     static String get(Context c, String path, int timeoutMs) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(url(c, path)).openConnection();
+        String u = url(c, path);
+        if (Relay.via(u)) return relayed(u, timeoutMs);
+        try { return direct(u, timeoutMs); }
+        catch (Exception e) { if (Relay.connectFail(e) && Relay.fallback(u)) return relayed(u, timeoutMs); throw e; }
+    }
+
+    private static String relayed(String u, int timeoutMs) throws Exception {
+        Object[] r = Relay.link.http(u, "GET", null, null, timeoutMs);
+        int code = (Integer) r[0];
+        if (code == 403) throw new Exception("мост не принял ключ — проверьте ключ на экране моста");
+        if (code >= 400) throw new Exception("мост ответил " + code);
+        return new String((byte[]) r[2], StandardCharsets.UTF_8);
+    }
+
+    private static String direct(String u, int timeoutMs) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(u).openConnection();
         try {
             h.setConnectTimeout(Math.min(4000, timeoutMs)); h.setReadTimeout(timeoutMs);
             int code = h.getResponseCode();
@@ -100,19 +144,19 @@ public final class PhoneBridge {
     /** Кадр для ИИ: если темно — фонарик на время снимка. */
     public static byte[] snapshotLit(Context c) {
         if (!on(c)) return null;
+        byte[] j = snapshot(c);                                   // будит камеру моста (она спит, пока не смотрят)
         try {
             JSONObject st = status(c);
-            boolean was = st.optBoolean("torch", false);
             double luma = st.optDouble("luma", -1);
-            if (!was && luma >= 0 && luma < 45) {
+            if (!st.optBoolean("torch", false) && luma >= 0 && luma < 45) {
                 torch(c, true);
                 try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
-                byte[] j = snapshot(c);
+                byte[] lit = snapshot(c);
                 torch(c, false);
-                return j;
+                if (lit != null) return lit;
             }
         } catch (Exception ignored) { }
-        return snapshot(c);
+        return j;
     }
 
     public static String kindRu(String k) {

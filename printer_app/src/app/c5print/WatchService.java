@@ -160,6 +160,7 @@ public class WatchService extends Service {
         while (loop == Thread.currentThread()) {
             long sleep = 5000;
             try {
+                PhoneBridge.link(this);
                 JSONObject d = client().detail();
                 long now = System.currentTimeMillis();
                 lastOk = now;

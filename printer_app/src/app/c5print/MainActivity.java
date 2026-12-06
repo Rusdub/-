@@ -119,7 +119,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() {
-        super.onResume(); resumed = true; poll();
+        super.onResume(); resumed = true; PhoneBridge.link(this); poll();
         if (bridgeView != null && PhoneBridge.on(this)) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
         if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
             prefs.edit().putBoolean("aiMig1", true).putBoolean("aiOn", true).putBoolean("aiPause", true).apply();
@@ -1511,7 +1511,8 @@ public class MainActivity extends Activity {
         if (oChipTg != null) {
             boolean paired = prefs.getLong("tgChat", 0) != 0;
             oChipTg.setText("✈ Telegram: " + (!Defaults.BRIDGE ? "«Мост» дома" : prefs.getBoolean("bridge", false) ? (paired ? "работает" : "ждёт привязки") : tgOn ? "уведомления" : "выкл"));
-            if (oChipPhone != null) oChipPhone.setText(!PhoneBridge.on(this) ? "○ Телефон-мост: нет" : brSt == null ? "○ Телефон-мост: нет связи" : "● Телефон-мост: звук " + brSt.optString("sound", "норма") + " · 🔋" + brSt.optInt("battery") + "%");
+            if (oChipPhone != null) oChipPhone.setText(!PhoneBridge.on(this) ? "○ Телефон-мост: нет" : (brSt == null ? "○ Телефон-мост: нет связи" : "● Телефон-мост: звук " + brSt.optString("sound", "норма") + " · 🔋" + brSt.optInt("battery") + "%")
+                    + (Relay.link != null && Relay.away ? (Relay.link.ready() ? " · 🌍 вне дома, через мост" : " · 🌍 подключаюсь через интернет…") : ""));
             oChipDesk.setText((prefs.getString("deskIp", "").isEmpty() ? "○ " : "● ") + "Ноутбук-мост: " + (prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён")));
             oChipTheme.setText("● Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))]);
             oChipTheme.setTextColor(T.accent);
@@ -1571,6 +1572,7 @@ public class MainActivity extends Activity {
                     org.json.JSONObject s = null;
                     try {
                         s = PhoneBridge.status(this);
+                        if (PhoneBridge.secret(this).isEmpty()) pairSecret();
                         if (!s.optBoolean("watch", true) && !PhoneBridge.host(this).startsWith("127.") && configured())   // мост не следит — передать принтер
                             PhoneBridge.config(this, prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", ""));
                     } catch (Exception ignored) { }
@@ -2312,6 +2314,7 @@ public class MainActivity extends Activity {
     private void poll() {
         if (!resumed || polling || !configured()) return;
         polling = true;
+        PhoneBridge.link(this);
         final FfClient c = client();
         net.execute(() -> {
             JSONObject d = null;
@@ -3243,6 +3246,13 @@ public class MainActivity extends Activity {
         d.show();
     }
 
+    /** Дома: взять у моста секрет связи через интернет (для старых подключений без «&s=» в QR). */
+    private void pairSecret() {
+        if (!PhoneBridge.secret(this).isEmpty() || PhoneBridge.host(this).startsWith("127.")) return;
+        try { String sec = new org.json.JSONObject(PhoneBridge.get(this, "/pair", 5000)).optString("s", ""); if (sec.matches("[0-9a-f]{32}")) PhoneBridge.saveSecret(this, sec); }
+        catch (Exception ignored) { }
+    }
+
     private void bridgeTorch() {
         if (!PhoneBridge.on(this)) { phoneBridgeSettings(); return; }
         boolean to = brSt == null || !brSt.optBoolean("torch", false);
@@ -3279,28 +3289,30 @@ public class MainActivity extends Activity {
         l.setPadding(px(20), px(8), px(20), 0);
         l.addView(text(cur + "\n\nСтарый телефон у принтера отдаёт камеру, фонарик и микрофон: ИИ смотрит в его камеру (в темноте включает фонарик), "
                 + "микрофон ловит стук, скрежет и тишину — придёт уведомление. Работает и с приложением «КВ Мост».\n\n"
-                + "На старом телефоне: установите это приложение → ⚙ → «📱 Телефон-мост» → «Этот телефон — мост». На основном: «Подключиться» — QR с экрана моста или адрес.", 13, 0xFF3C4043, false));
+                + "На старый телефон у принтера ставится отдельное лёгкое приложение «C5 Мост» (файл C5_Most.apk). Дома в одной Wi-Fi: «Снять QR» с его экрана — "
+                + "и дальше этот телефон из любого места управляет принтером и смотрит камеры через мост.", 13, 0xFF3C4043, false));
         final EditText a = field(l, "Адрес моста (с экрана моста)", PhoneBridge.on(this) && !PhoneBridge.host(this).startsWith("127.") ? "http://" + PhoneBridge.host(this) + "/?k=" + PhoneBridge.key(this) : "", "http://192.168.0.50:8080/?k=123456");
         AlertDialog d = new AlertDialog.Builder(this).setTitle("📱 Телефон-мост").setView(l)
                 .setPositiveButton("Подключиться", (x, w) -> {
                     String[] br = PhoneBridge.parse(a.getText().toString());
                     if (br == null) { toast("Не вижу адрес — нужен вид http://192.168.0.50:8080/?k=123456"); return; }
-                    connectBridge(br[0], br[1]);
+                    connectBridge(br[0], br[1], PhoneBridge.parseSecret(a.getText().toString()));
                 })
-                .setNeutralButton("Этот телефон — мост", (x, w) -> startActivity(new Intent(this, PhoneBridgeActivity.class)))
-                .setNegativeButton(PhoneBridge.on(this) ? "Отключить" : "Снять QR", (x, w) -> {
-                    if (PhoneBridge.on(this)) { PhoneBridge.save(this, "", ""); brSt = null; toast("Телефон-мост отключён"); renderOne(null); return; }
-                    startActivityForResult(new Intent(this, QrScanActivity.class), QR_SHOT);
+                .setNeutralButton("Снять QR", (x, w) -> startActivityForResult(new Intent(this, QrScanActivity.class), QR_SHOT))
+                .setNegativeButton(PhoneBridge.on(this) ? "Отключить" : "Отмена", (x, w) -> {
+                    if (PhoneBridge.on(this)) { PhoneBridge.save(this, "", ""); prefs.edit().remove("phoneBridgeSecret").apply(); PhoneBridge.link(this); brSt = null; toast("Телефон-мост отключён"); recreate(); }
                 }).show();
     }
 
-    private void connectBridge(String host, String key) {
+    private void connectBridge(String host, String key, String secret) {
+        if (!secret.isEmpty()) PhoneBridge.saveSecret(this, secret);
         toast("Проверяю мост " + host + "…");
         String oh = PhoneBridge.host(this), ok = PhoneBridge.key(this);
         PhoneBridge.save(this, host, key);
         net.execute(() -> {
             try {
                 org.json.JSONObject st = PhoneBridge.status(this);
+                pairSecret();
                 boolean pushed = false;
                 if (!host.startsWith("127.") && configured())
                     try { PhoneBridge.config(this, prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", "")); pushed = true; } catch (Exception ignored) { }
@@ -3344,7 +3356,7 @@ public class MainActivity extends Activity {
         {
             {
                 String[] br = t.contains("k=") ? PhoneBridge.parse(t) : null;
-                if (br != null) { connectBridge(br[0], br[1]); return; }
+                if (br != null) { connectBridge(br[0], br[1], PhoneBridge.parseSecret(t)); return; }
                 Rtsp.Qr q = Rtsp.parseQr(t);
                 if (!q.url.isEmpty()) { cam2Check(q.url); return; }
                 if (q.brand.equals("Ezviz") && !q.pass.isEmpty()) {
