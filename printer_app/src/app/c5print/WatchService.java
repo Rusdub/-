@@ -170,6 +170,7 @@ public class WatchService extends Service {
                 String f = d.optString("printFileName", "");
                 if (!f.isEmpty()) file = f;
                 double p = d.optDouble("printProgress", 0);
+                bridgeSound(act && !paused, now, file);
                 boolean sane = p >= 0 && p <= 1 && !(p != 0 && Math.abs(p) < 1e-12);
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
 
@@ -272,11 +273,12 @@ public class WatchService extends Service {
                         boolean recheck = agRecheckAt > 0 && now >= agRecheckAt;
                         if (recheck || (agRecheckAt == 0 && now - agAt >= every)) {
                             agAt = now;
-                            byte[] c1 = CameraHub.grab(camUrl, 6000), c2 = Cam2.grab(this, Cam2.url(this), 8000);
+                            byte[] c1 = CameraHub.grab(camUrl, 6000), c2 = PhoneBridge.on(this) && Cam2.url(this).contains("k=" + PhoneBridge.key(this)) ? PhoneBridge.snapshotLit(this) : Cam2.grab(this, Cam2.url(this), 8000);
                             if (c1 != null || c2 != null) try {
                                 String colors = ours ? new String(Scene.file(sceneDir, "colors.txt") == null ? new byte[0] : Scene.file(sceneDir, "colors.txt"), java.nio.charset.StandardCharsets.UTF_8) : "";
                                 String info = String.format(Locale.ROOT, "файл %s, %.0f%%, слой %d из %d. %s", file, p * 100, layer, totalLayers,
-                                        ours ? "Задумано: " + colors : "Нарезано не в приложении — цвета сверять не с чем, ищи только брак.");
+                                        ours ? "Задумано: " + colors : "Нарезано не в приложении — цвета сверять не с чем, ищи только брак.")
+                                        + (bridgeLine.isEmpty() ? "" : " Микрофон у принтера: " + bridgeLine + ".");
                                 Agent.Verdict v = Agent.check(key, AiWatch.model(prefs.getString("aiModel", ""), key), c1, c2,
                                         ours ? Scene.file(sceneDir, "expected.jpg") : null, ours ? Scene.file(sceneDir, "photo.jpg") : null, info);
                                 busyRun[1] = 0;
@@ -423,6 +425,32 @@ public class WatchService extends Service {
 
     // ------------------------------------------------------------------ ИИ-агент
     private boolean agErr, deskUp;
+    private long brAt, brSeen = -1;
+    static volatile String bridgeLine = "";
+
+    /** Телефон-мост: новые звуковые события (стук, скрежет, тишина) — уведомление во время печати; строка звука — агенту. */
+    private void bridgeSound(boolean printing, long now, String file) {
+        if (!PhoneBridge.on(this) || now - brAt < 15000) return;
+        brAt = now;
+        try {
+            org.json.JSONObject st = PhoneBridge.status(this);
+            bridgeLine = PhoneBridge.line(st);
+            org.json.JSONArray ev = PhoneBridge.events(this);
+            long newest = brSeen;
+            for (int i = 0; i < ev.length(); i++) {
+                org.json.JSONObject e = ev.getJSONObject(i);
+                long t = e.optLong("time");
+                if (t <= brSeen) continue;
+                newest = Math.max(newest, t);
+                if (brSeen < 0) continue;                                    // при первом опросе — только запомнить, старое не показываем
+                String k = e.optString("kind");
+                boolean always = k.equals("overheat") || k.equals("перегрев");
+                if (printing || always)
+                    note(ID_AUDIO, "Звук у принтера: " + PhoneBridge.kindRu(k), (file.isEmpty() ? "" : file + " · ") + "посмотрите камеру. Запись звука — на телефоне-мосте (события).", false);
+            }
+            brSeen = Math.max(newest, brSeen < 0 ? 0 : brSeen);
+        } catch (Throwable ignored) { bridgeLine = ""; }
+    }
     private final int[] busyRun = new int[3];
 
     /** true — показать ошибку. Перегрузка сервиса ИИ (Busy) — только если не проходит час подряд (12 попыток); удачный ответ сбрасывает счёт. */

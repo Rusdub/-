@@ -1,0 +1,113 @@
+package app.c5print;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+/**
+ * «Телефон-мост»: старый телефон у принтера (наше приложение в режиме моста или «КВ Мост») —
+ * камера, фонарик, микрофон, голос. Здесь — подключение к нему с основного телефона.
+ * Адрес: http://IP:8080/?k=КЛЮЧ (на экране моста).
+ */
+public final class PhoneBridge {
+    private PhoneBridge() { }
+
+    static SharedPreferences p(Context c) { return c.getSharedPreferences("printer", Context.MODE_PRIVATE); }
+
+    /** «IP:порт» моста или пусто. */
+    public static String host(Context c) { return p(c).getString("phoneBridge", ""); }
+    public static String key(Context c) { return p(c).getString("phoneBridgeKey", ""); }
+    public static boolean on(Context c) { return !host(c).isEmpty(); }
+
+    public static String url(Context c, String path) {
+        String h = host(c);
+        if (h.isEmpty()) return "";
+        return "http://" + h + path + (path.contains("?") ? "&" : "?") + "k=" + key(c);
+    }
+
+    /** Разбор адреса с экрана моста / из QR: «http://192.168.0.50:8080/?k=727596» или «192.168.0.50 727596». */
+    public static String[] parse(String s) {
+        if (s == null) return null;
+        s = s.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{1,3}(?:\\.\\d{1,3}){3})(?::(\\d+))?").matcher(s);
+        if (!m.find()) return null;
+        String host = m.group(1) + ":" + (m.group(2) != null ? m.group(2) : "8080");
+        java.util.regex.Matcher k = java.util.regex.Pattern.compile("[?&]k=([A-Za-z0-9]+)").matcher(s);
+        String key = k.find() ? k.group(1) : "";
+        if (key.isEmpty()) { java.util.regex.Matcher k2 = java.util.regex.Pattern.compile("\\s([A-Za-z0-9]{4,})\\s*$").matcher(s); if (k2.find()) key = k2.group(1); }
+        return new String[]{host, key};
+    }
+
+    public static void save(Context c, String host, String key) {
+        SharedPreferences.Editor e = p(c).edit().putString("phoneBridge", host).putString("phoneBridgeKey", key);
+        String cam = p(c).getString("cam2Url", "");
+        if (cam.isEmpty() || cam.contains("/stream.mjpg?k=") || cam.contains("/snapshot.jpg?k="))   // доп. камера — камера моста (если своей нет)
+            e.putString("cam2Url", host.isEmpty() ? "" : "http://" + host + "/stream.mjpg?k=" + key);
+        e.apply();
+    }
+
+    static String get(Context c, String path, int timeoutMs) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url(c, path)).openConnection();
+        try {
+            h.setConnectTimeout(Math.min(4000, timeoutMs)); h.setReadTimeout(timeoutMs);
+            int code = h.getResponseCode();
+            InputStream in = code >= 400 ? h.getErrorStream() : h.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[8192]; int n;
+            if (in != null) while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            String s = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+            if (code == 403) throw new Exception("мост не принял ключ — проверьте ключ на экране моста");
+            if (code >= 400) throw new Exception("мост ответил " + code);
+            return s;
+        } finally { h.disconnect(); }
+    }
+
+    public static JSONObject status(Context c) throws Exception { return new JSONObject(get(c, "/status", 5000)); }
+    public static JSONArray events(Context c) throws Exception { return new JSONArray(get(c, "/events", 5000)); }
+    public static boolean torch(Context c, boolean on) throws Exception { return new JSONObject(get(c, "/torch?on=" + (on ? 1 : 0), 5000)).optBoolean("torch", on); }
+    public static void speak(Context c, String text) throws Exception { get(c, "/speak?text=" + URLEncoder.encode(text, "UTF-8"), 5000); }
+    public static byte[] snapshot(Context c) { return on(c) ? CameraHub.grab(url(c, "/snapshot.jpg"), 6000) : null; }
+
+    /** Кадр для ИИ: если темно — фонарик на время снимка. */
+    public static byte[] snapshotLit(Context c) {
+        if (!on(c)) return null;
+        try {
+            JSONObject st = status(c);
+            boolean was = st.optBoolean("torch", false);
+            double luma = st.optDouble("luma", -1);
+            if (!was && luma >= 0 && luma < 45) {
+                torch(c, true);
+                try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
+                byte[] j = snapshot(c);
+                torch(c, false);
+                return j;
+            }
+        } catch (Exception ignored) { }
+        return snapshot(c);
+    }
+
+    public static String kindRu(String k) {
+        switch (k == null ? "" : k) {
+            case "knock": case "стук": return "стук";
+            case "grind": case "скрежет": return "скрежет / пропуск шагов";
+            case "squeal": case "писк": return "писк";
+            case "silence": case "тишина": return "тишина 2 мин — печать встала?";
+            case "overheat": case "перегрев": return "перегрев телефона-моста";
+            default: return k;
+        }
+    }
+
+    public static String line(JSONObject st) {
+        if (st == null) return "";
+        return String.format(Locale.ROOT, "звук %s · движение %.0f%% · батарея %d%%%s",
+                st.optString("sound", "норма"), st.optDouble("motion", 0) * 100, st.optInt("battery", 0), st.optBoolean("charging", true) ? "" : " (не заряжается!)");
+    }
+}

@@ -240,7 +240,7 @@ final class LiveViews {
         @Override protected void onDraw(Canvas c) {
             boolean mv = step();
             float w = getWidth(), h = getHeight(), t = t();
-            float rad = Math.min(w / 2f, h / 1.62f) - h * 0.06f, cx = w / 2f, cy = h * 0.06f + rad + h * 0.04f;
+            float rad = Math.min(w * 0.44f, h * 0.54f), cx = w / 2f, cy = h * 0.05f + rad;   // число и «мм/с» — в проёме дуги снизу, не вылезают
             float sw = rad * 0.16f;
             r.set(cx - rad, cy - rad, cx + rad, cy + rad);
             p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setShader(null);
@@ -267,12 +267,11 @@ final class LiveViews {
             c.drawLine(cx, cy, cx + (float) Math.cos(a) * (rad - sw * 1.4f), cy + (float) Math.sin(a) * (rad - sw * 1.4f), p);
             p.clearShadowLayer();
             p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, rad * 0.08f, p);
-            tp.setColor(fg); tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); tp.setTextSize(rad * 0.42f);
+            tp.setColor(fg); tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); tp.setTextSize(rad * 0.38f);
             tp.setShadowLayer(rad * 0.15f, 0, 0, alpha(from, 0.8f));
-            c.drawText(value, cx, cy + rad * 0.55f, tp);
-            tp.clearShadowLayer(); tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.19f); tp.setColor(dim);
-            c.drawText(unit, cx, cy + rad * 0.78f, tp);
-            if (!sub.isEmpty()) { tp.setTextSize(rad * 0.2f); tp.setColor(from); c.drawText(sub, cx, Math.min(h - 2, cy + rad * 1.02f), tp); }
+            c.drawText(value, cx, cy + rad * 0.5f, tp);
+            tp.clearShadowLayer(); tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.2f); tp.setColor(dim);
+            c.drawText(unit, cx, Math.min(h - 2, cy + rad * 0.76f), tp);
             if (mv || live) tick();
         }
     }

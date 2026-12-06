@@ -821,7 +821,8 @@ public class MainActivity extends Activity {
     private android.widget.FrameLayout camFrame;
     private int oneVar;
     private Button oPause, oStop, oSuper;
-    private TextView oSub, oDot, oFile, oPct, oInfoL, oInfoR, oErr, oQueue, oBed, oCh, oMat, oSpeedHint, oAiLast, oPlans, oChipTg, oChipDesk, oChipTheme;
+    private TextView oSub, oDot, oFile, oPct, oInfoL, oInfoR, oErr, oQueue, oBed, oCh, oMat, oSpeedHint, oAiLast, oPlans, oChipTg, oChipDesk, oChipTheme, oChipPhone, oTorchChip;
+    private long brPollAt; private org.json.JSONObject brSt;
     private LiveViews.Progress oBar;
     private LiveViews.Gauge oGauge;
     private LinearLayout oSpdRow;
@@ -981,7 +982,9 @@ public class MainActivity extends Activity {
             tip(oChipDesk, "Ноутбук-мост: агент и нарезка на компьютере дома, если телефон вне сети.");
             oChipTheme = pill("", T.accent, v -> pickTheme());
             tip(oChipTheme, "Цвет подсветки приложения.");
-            for (TextView c : new TextView[]{oChipTg, oChipDesk, oChipTheme}) {
+            oChipPhone = pill("", T.accent, v -> phoneBridgeSettings());
+            tip(oChipPhone, "Телефон-мост у принтера: его камера, фонарик и микрофон — для слежения и ИИ.");
+            for (TextView c : new TextView[]{oChipTg, oChipPhone, oChipDesk, oChipTheme}) {
                 LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
                 cp.setMargins(0, 0, px(6), 0);
                 chips.addView(c, cp);
@@ -1337,6 +1340,17 @@ public class MainActivity extends Activity {
         oCamChip[2] = pill("⛶ Во весь экран: зум, запись, перемотка, слоумо", T.accent, v -> openCam());
         oCamChip[3] = pill("", T.accent, v -> { prefs.edit().putBoolean("camAuto", !prefs.getBoolean("camAuto", true)).apply(); renderCamAuto(); renderOne(null); });
         tip(oCamChip[3], "Включать камеру сразу при открытии приложения или только по нажатию.");
+        oTorchChip = pill("🔦 Фонарик моста", T.accent, v -> {
+            if (!PhoneBridge.on(this)) { phoneBridgeSettings(); return; }
+            boolean to = brSt == null || !brSt.optBoolean("torch", false);
+            net.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } renderOne(null); }); }
+                catch (Exception e) { ui.post(() -> toast("Мост не ответил: " + e.getMessage())); } });
+        });
+        tip(oTorchChip, "Фонарик телефона-моста: подсветить стол камере и ИИ. В темноте ИИ включает его сам на время снимка.");
+        oTorchChip.setTextSize(11.5f);
+        LinearLayout.LayoutParams tcp = new LinearLayout.LayoutParams(-2, -2);
+        tcp.setMargins(0, px(4), 0, 0);
+        col.addView(oTorchChip, tcp);
         for (TextView c : oCamChip) {
             c.setTextSize(11.5f);
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
@@ -1403,6 +1417,7 @@ public class MainActivity extends Activity {
                 "🎨 Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))], (Runnable) this::pickTheme,
                 "🌍 Telegram", (Runnable) this::bridgeSettings,
                 "💻 Ноутбук-мост", (Runnable) this::deskSettings,
+                "📱 Телефон-мост" + (PhoneBridge.on(this) ? ": подключён" : ""), (Runnable) this::phoneBridgeSettings,
                 "🤖 ИИ-слежение и ключ", (Runnable) this::aiSettings,
                 "🧠 ИИ-агент", (Runnable) this::agentSettings,
                 "📹 Доп. камера", (Runnable) this::cam2Settings,
@@ -1463,6 +1478,7 @@ public class MainActivity extends Activity {
         if (oChipTg != null) {
             boolean paired = prefs.getLong("tgChat", 0) != 0;
             oChipTg.setText("✈ Telegram: " + (!Defaults.BRIDGE ? "«Мост» дома" : prefs.getBoolean("bridge", false) ? (paired ? "работает" : "ждёт привязки") : tgOn ? "уведомления" : "выкл"));
+            if (oChipPhone != null) oChipPhone.setText(!PhoneBridge.on(this) ? "○ Телефон-мост: нет" : brSt == null ? "○ Телефон-мост: нет связи" : "● Телефон-мост: звук " + brSt.optString("sound", "норма") + " · 🔋" + brSt.optInt("battery") + "%");
             oChipDesk.setText((prefs.getString("deskIp", "").isEmpty() ? "○ " : "● ") + "Ноутбук-мост: " + (prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён")));
             oChipTheme.setText("● Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))]);
             oChipTheme.setTextColor(T.accent);
@@ -1511,6 +1527,15 @@ public class MainActivity extends Activity {
         if (oCamChip[0] != null) {
             oCamChip[0].setText("📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "есть"));
             oCamChip[1].setText("📸 Пустой стол: " + (prefs.getString("bedRef", "").isEmpty() ? "нет снимка" : "снимок сохранён"));
+            if (oTorchChip != null) {
+                oTorchChip.setVisibility(PhoneBridge.on(this) ? View.VISIBLE : View.GONE);
+                oTorchChip.setText(brSt != null && brSt.optBoolean("torch") ? "🔦 Фонарик моста: вкл" : "🔦 Фонарик моста: выкл");
+            }
+            long nowB = System.currentTimeMillis();
+            if (PhoneBridge.on(this) && nowB - brPollAt > 8000) {
+                brPollAt = nowB;
+                net.execute(() -> { org.json.JSONObject s = null; try { s = PhoneBridge.status(this); } catch (Exception ignored) { } final org.json.JSONObject fs = s; ui.post(() -> brSt = fs); });
+            }
             oCamChip[3].setText("📷 Камера при запуске: " + (prefs.getBoolean("camAuto", true) ? "сама" : "по нажатию"));
             if (oCamSw.isChecked() != camOn) oCamSw.setChecked(camOn);
         }
@@ -3178,11 +3203,65 @@ public class MainActivity extends Activity {
         d.show();
     }
 
+    /** «📱 Телефон-мост»: этот телефон — мост, или подключиться к мосту (QR / адрес). */
+    private void phoneBridgeSettings() {
+        String cur = PhoneBridge.on(this) ? (PhoneBridge.host(this).startsWith("127.0.0.1") ? "Этот телефон сам работает мостом." : "Подключён: " + PhoneBridge.host(this)) : "Не подключён.";
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text(cur + "\n\nСтарый телефон у принтера отдаёт камеру, фонарик и микрофон: ИИ смотрит в его камеру (в темноте включает фонарик), "
+                + "микрофон ловит стук, скрежет и тишину — придёт уведомление. Работает и с приложением «КВ Мост».\n\n"
+                + "На старом телефоне: установите это приложение → ⚙ → «📱 Телефон-мост» → «Этот телефон — мост». На основном: «Подключиться» — QR с экрана моста или адрес.", 13, 0xFF3C4043, false));
+        final EditText a = field(l, "Адрес моста (с экрана моста)", PhoneBridge.on(this) && !PhoneBridge.host(this).startsWith("127.") ? "http://" + PhoneBridge.host(this) + "/?k=" + PhoneBridge.key(this) : "", "http://192.168.0.50:8080/?k=123456");
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("📱 Телефон-мост").setView(l)
+                .setPositiveButton("Подключиться", (x, w) -> {
+                    String[] br = PhoneBridge.parse(a.getText().toString());
+                    if (br == null) { toast("Не вижу адрес — нужен вид http://192.168.0.50:8080/?k=123456"); return; }
+                    connectBridge(br[0], br[1]);
+                })
+                .setNeutralButton("Этот телефон — мост", (x, w) -> startActivity(new Intent(this, PhoneBridgeActivity.class)))
+                .setNegativeButton(PhoneBridge.on(this) ? "Отключить" : "Снять QR", (x, w) -> {
+                    if (PhoneBridge.on(this)) { PhoneBridge.save(this, "", ""); brSt = null; toast("Телефон-мост отключён"); renderOne(null); return; }
+                    try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), QR_SHOT); }
+                    catch (Exception e) { toast("Нет приложения камеры — введите адрес"); }
+                }).show();
+    }
+
+    private void connectBridge(String host, String key) {
+        toast("Проверяю мост " + host + "…");
+        String oh = PhoneBridge.host(this), ok = PhoneBridge.key(this);
+        PhoneBridge.save(this, host, key);
+        net.execute(() -> {
+            try {
+                org.json.JSONObject st = PhoneBridge.status(this);
+                ui.post(() -> {
+                    brSt = st;
+                    new AlertDialog.Builder(this).setTitle("✓ Телефон-мост подключён")
+                            .setMessage("Камера моста — доп. камера: её видит ИИ-слежение и агент.\n" + PhoneBridge.line(st)
+                                    + (st.optBoolean("charging", true) ? "" : "\n\n⚠ Мост не на зарядке — поставьте, иначе сядет."))
+                            .setPositiveButton("OK", null)
+                            .setNeutralButton("🗣 Проверить голос", (x, w) -> net.execute(() -> { try { PhoneBridge.speak(this, "Связь с принтером есть"); } catch (Exception ignored) { } }))
+                            .show();
+                    renderOne(null);
+                });
+            } catch (Exception e) {
+                ui.post(() -> {
+                    PhoneBridge.save(this, oh, ok);
+                    new AlertDialog.Builder(this).setTitle("Мост не отвечает")
+                            .setMessage(host + ": " + e.getMessage() + "\n\nОба телефона должны быть в одной Wi-Fi сети. На экране моста не должно быть «нет сети».")
+                            .setPositiveButton("OK", null).show();
+                });
+            }
+        });
+    }
+
     private void cam2Qr(android.graphics.Bitmap bm) {
         work.execute(() -> {
             String t = Cam2.qr(bm);
             ui.post(() -> {
                 if (t == null) { toast("QR-код не прочитался — снимите ближе и ровнее, или выберите фото из галереи"); return; }
+                String[] br = t.contains("k=") ? PhoneBridge.parse(t) : null;
+                if (br != null) { connectBridge(br[0], br[1]); return; }
                 Rtsp.Qr q = Rtsp.parseQr(t);
                 if (!q.url.isEmpty()) { cam2Check(q.url); return; }
                 if (q.brand.equals("Ezviz") && !q.pass.isEmpty()) {
