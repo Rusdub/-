@@ -2,7 +2,7 @@
 import sys, json, numpy as np, manifold3d as mf
 sys.path.insert(0, '../tot')
 from mech import PW, PL, STOP
-S = 0.248; HOLE = np.array([0.0, 26.0]); PLUG = np.array([0.0, 9.2]); RIM = 33.3; SH = 3.0
+S = 0.248; ZS = 0.88; HOLE = np.array([0.0, 26.0]); PLUG = np.array([0.0, 9.2]); RIM = 33.3; SH = 3.0
 CH0 = np.array([17.2, -22.6]); CAB = np.array([-20.0, 35.0])
 info = {}
 d = np.load('vox.npz'); M = mf.Manifold(mf.Mesh(vert_properties=d['V'].astype(np.float32), tri_verts=d['F'].astype(np.uint32)))
@@ -22,8 +22,8 @@ M = (M - cyl) + new + (M ^ mf.Manifold.cylinder(6.5, 11.0, 11.0, 96).translate((
 u = (CAB - CH0) / np.linalg.norm(CAB - CH0); ang = np.degrees(np.arctan2(-1, 0) - np.arctan2(u[1], u[0]))
 flue_c = HOLE - np.array([0, SH])
 M = M.translate((-CH0[0], -CH0[1], 50.0)).scale((S, S, S)).rotate((0, 0, float(ang))).translate((flue_c[0], flue_c[1], 0))
-bb = M.bounding_box(); M = M.translate((0, 0, -bb[2]))
-DT = 1.35                                                # толщина бывшей подставки
+bb = M.bounding_box(); M = M.translate((0, 0, -bb[2])).scale((1, 1, ZS))
+DT = 1.35 * ZS                                                # толщина бывшей подставки
 FP = mf.CrossSection.batch_boolean([M.slice(float(z)) for z in np.arange(DT + 0.15, 6.0, 0.25)], mf.OpType.Add)
 FP = mf.CrossSection.batch_boolean([mf.CrossSection([np.asarray(p)]) for p in FP.to_polygons() if 0.5 * np.sum(np.asarray(p)[:, 0] * np.roll(np.asarray(p)[:, 1], -1) - np.roll(np.asarray(p)[:, 0], -1) * np.asarray(p)[:, 1]) > 0], mf.OpType.Add)
 FP = FP.offset(0.6, mf.JoinType.Round).offset(-0.6, mf.JoinType.Round); FP0 = FP
@@ -74,7 +74,7 @@ info['bbox'] = [round(x, 1) for x in M.bounding_box()]
 shq = shell.to_mesh(); np.savez('shell.npz', V=np.asarray(shq.vert_properties)[:, :3], F=np.asarray(shq.tri_verts))
 vq = (funnel + shaft + sock).to_mesh(); np.savez('voids.npz', V=np.asarray(vq.vert_properties)[:, :3], F=np.asarray(vq.tri_verts))
 q = M.to_mesh(); np.savez('body0b.npz', V=np.asarray(q.vert_properties)[:, :3], F=np.asarray(q.tri_verts))
-json.dump(dict(ang=float(ang), flue_c=flue_c.tolist(), K=K, S=S), open('xf.json', 'w'))
+json.dump(dict(ang=float(ang), flue_c=flue_c.tolist(), K=K, S=S, ZS=ZS, z0=float(bb[2])), open('xf.json', 'w'))
 print(json.dumps(info, ensure_ascii=False))
 sk = []
 for z in np.arange(0.2, 4.2, 0.2):

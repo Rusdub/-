@@ -2348,6 +2348,7 @@ public class SliceActivity extends Activity {
         opt.topBottom = prefs.getInt("sl_tb", 0);
         opt.seam = prefs.getString("sl_seam", "back");
         opt.slowSmall = prefs.getBoolean("sl_slow", false);
+        opt.fast = prefs.getBoolean("sl_fast", false);
         opt.tex = prefs.getString("sl_tex", "none");
         opt.texSize = prefs.getInt("sl_texs", 1);
         opt.support = prefs.getString("sl_support", "none");
@@ -2363,7 +2364,7 @@ public class SliceActivity extends Activity {
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
                 .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
-                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall)
+                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize).apply();
     }
 
@@ -2373,7 +2374,7 @@ public class SliceActivity extends Activity {
         String s = "⚙ слой " + opt.layer + " мм · заполнение " + opt.infill + " % " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)] + " · стенок " + opt.walls
                 + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
                 + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
-                + (opt.slowSmall ? " · 🐢 супер-медленно" : "")
+                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
                 + bandsLine()
                 + (!"none".equals(opt.tex) ? " · снаружи " + TEX_NAMES[indexOf(TEXES, opt.tex)].toLowerCase() + " (" + TEX_SIZES[opt.texSize] + ")" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
         for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
@@ -2734,6 +2735,16 @@ public class SliceActivity extends Activity {
         slow.setChecked(opt.slowSmall);
         slow.setOnCheckedChangeListener((v, on) -> { opt.slowSmall = on; if (on && Double.parseDouble(opt.layer) > 0.16) toast("Для мелких деталей лучше слой 0.12 мм"); });
         l.addView(slow);
+        Switch fst = new Switch(this);
+        fst.setText("⚡ Быстро (топперы, тираж) — слой не ждёт остывания дольше 5 с (при смене цвета он и так стоит), "
+                + "заполнение 10 % и внутренние стенки на полной скорости, башня очистки меньше, ждущее сопло на 35° ниже рабочей "
+                + "(после смены не греется заново). Наружная стенка — как обычно. Со слоем 0.28 мм — ещё примерно на четверть быстрее");
+        fst.setTextSize(14);
+        fst.setPadding(0, px(10), 0, 0);
+        fst.setChecked(opt.fast);
+        fst.setOnCheckedChangeListener((v, on) -> { opt.fast = on; if (on && opt.slowSmall) { opt.slowSmall = false; slow.setChecked(false); } });
+        slow.setOnCheckedChangeListener((v, on) -> { opt.slowSmall = on; if (on) { if (opt.fast) { opt.fast = false; fst.setChecked(false); } if (Double.parseDouble(opt.layer) > 0.16) toast("Для мелких деталей лучше слой 0.12 мм"); } });
+        l.addView(fst);
         l.addView(head("Поддержки под нависаниями"));
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("Прилипание к столу"));
