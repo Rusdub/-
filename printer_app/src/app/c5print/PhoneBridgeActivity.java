@@ -55,8 +55,9 @@ public class PhoneBridgeActivity extends Activity {
         ql.gravity = Gravity.CENTER_HORIZONTAL; ql.setMargins(0, px(10), 0, px(10));
         l.addView(qr, ql);
         preview = new ImageView(this);
-        preview.setAdjustViewBounds(true);
-        l.addView(preview, new LinearLayout.LayoutParams(-1, px(200)));
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        preview.setBackgroundColor(0xFF000000);
+        l.addView(preview, new LinearLayout.LayoutParams(-1, px(260)));
         st = new TextView(this);
         st.setTextColor(0xFFDDE2EA); st.setTextSize(14); st.setPadding(0, px(10), 0, px(10));
         l.addView(st);
@@ -68,6 +69,14 @@ public class PhoneBridgeActivity extends Activity {
         r.addView(torchB, new LinearLayout.LayoutParams(0, -2, 1));
         r.addView(stop, new LinearLayout.LayoutParams(0, -2, 1));
         l.addView(r);
+        LinearLayout r2 = new LinearLayout(this);
+        Button set = new Button(this); set.setAllCaps(false); set.setText("⚙ Настройки моста");
+        set.setOnClickListener(v -> settings());
+        Button app = new Button(this); app.setAllCaps(false); app.setText("🖨 Приложение");
+        app.setOnClickListener(v -> startActivity(new Intent(this, MainActivity.class)));
+        r2.addView(set, new LinearLayout.LayoutParams(0, -2, 1));
+        r2.addView(app, new LinearLayout.LayoutParams(0, -2, 1));
+        l.addView(r2);
         Button dim = new Button(this); dim.setAllCaps(false); dim.setText("🌙 Затемнить экран (мост работает)");
         dim.setOnClickListener(v -> { WindowManager.LayoutParams lp = getWindow().getAttributes(); lp.screenBrightness = lp.screenBrightness == 0.01f ? -1f : 0.01f; getWindow().setAttributes(lp); });
         l.addView(dim);
@@ -93,6 +102,60 @@ public class PhoneBridgeActivity extends Activity {
         startForegroundService(new Intent(this, PhoneBridgeService.class));
         PhoneBridge.save(this, "127.0.0.1:" + PhoneBridgeService.PORT, PhoneBridgeService.key(this));   // этот телефон сам тоже следит своей камерой
         tick();
+        frameLoop();
+    }
+
+    private int shownFrame = -1; private boolean decoding; private Bitmap pv;
+    /** Превью ~10 к/с: декодирование в фоне, только свежий кадр. */
+    private void frameLoop() {
+        if (isFinishing()) return;
+        byte[] j = PhoneBridgeService.jpeg; int n = PhoneBridgeService.frameNo;
+        if (j != null && n != shownFrame && !decoding) {
+            shownFrame = n; decoding = true;
+            new Thread(() -> {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = j.length > 200_000 ? 2 : 1;
+                Bitmap b = android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length, o);
+                h.post(() -> { decoding = false; if (b != null) { preview.setImageBitmap(b); if (pv != null && pv != b) pv.recycle(); pv = b; } });
+            }).start();
+        }
+        h.postDelayed(this::frameLoop, 90);
+    }
+
+    /** Настройки моста: качество/частота кадров, поворот, принтер. */
+    private void settings() {
+        android.content.SharedPreferences p = getSharedPreferences("printer", MODE_PRIVATE);
+        String[] items = {
+                "Разрешение: " + p.getInt("bridgeRes", 640) + " (640 — плавно, 1280 — чётче)",
+                "Кадров в секунду: " + p.getInt("bridgeFps", 12),
+                "Качество JPEG: " + p.getInt("bridgeQ", 70),
+                "Поворот картинки: " + p.getInt("bridgeRot", 0) + "°",
+                "Принтер: " + (p.getString("ip", "").isEmpty() ? "не задан — задайте в приложении или подключите мост с основного телефона" : p.getString("ip", "") + (WatchService.running ? " · слежу" : " · слежение выкл")),
+                "Новый ключ (старые подключения отвалятся)"};
+        new android.app.AlertDialog.Builder(this).setTitle("⚙ Настройки моста").setItems(items, (d, w) -> {
+            switch (w) {
+                case 0: pick("bridgeRes", new int[]{480, 640, 800, 1280}, "Разрешение"); break;
+                case 1: pick("bridgeFps", new int[]{5, 8, 12, 15}, "Кадров в секунду"); break;
+                case 2: pick("bridgeQ", new int[]{50, 60, 70, 80, 90}, "Качество JPEG"); break;
+                case 3: pick("bridgeRot", new int[]{0, 90, 180, 270}, "Поворот"); break;
+                case 4: startActivity(new Intent(this, MainActivity.class)); break;
+                case 5: p.edit().remove("bridgeServeKey").apply(); restartService(); shownAddr = ""; break;
+            }
+        }).show();
+    }
+
+    private void pick(String key, int[] vals, String title) {
+        String[] s = new String[vals.length];
+        for (int i = 0; i < vals.length; i++) s[i] = String.valueOf(vals[i]);
+        new android.app.AlertDialog.Builder(this).setTitle(title).setItems(s, (d, w) -> {
+            getSharedPreferences("printer", MODE_PRIVATE).edit().putInt(key, vals[w]).apply();
+            restartService();
+        }).show();
+    }
+
+    private void restartService() {
+        startService(new Intent(this, PhoneBridgeService.class).setAction("stop"));
+        h.postDelayed(() -> { startForegroundService(new Intent(this, PhoneBridgeService.class)); PhoneBridge.save(this, "127.0.0.1:" + PhoneBridgeService.PORT, PhoneBridgeService.key(this)); }, 1500);
     }
 
     private void tick() {
@@ -102,11 +165,12 @@ public class PhoneBridgeActivity extends Activity {
             addr.setText(a.isEmpty() ? "Нет Wi-Fi — подключите этот телефон к той же сети, что и принтер" : a);
             qr.setImageBitmap(a.isEmpty() ? null : qr(a));
         }
-        byte[] j = PhoneBridgeService.jpeg;
-        if (j != null) preview.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length));
-        st.setText(String.format(Locale.ROOT, "%s\nКамера: %s · движение %.0f%% · свет %.0f\nЗвук: %s (%.0f дБ, норма %.0f)\nБатарея: %d%%%s, %.0f°C\nСобытий: %d%s",
+        android.content.SharedPreferences pp = getSharedPreferences("printer", MODE_PRIVATE);
+        st.setText(String.format(Locale.ROOT, "%s\nПринтер: %s\nКамера: %s · движение %.0f%% · свет %.0f\nСвой анализ (без интернета): %s\nЗвук: %s (%.0f дБ, норма %.0f)\nБатарея: %d%%%s, %.0f°C\nСобытий: %d%s",
                 PhoneBridgeService.running ? "✓ Мост работает" : "Запускаю…",
+                pp.getString("ip", "").isEmpty() ? "не задан — подключите мост с основного телефона, он передаст принтер сам" : pp.getString("ip", "") + (WatchService.running ? " · подключён, слежу" : " · слежение не запущено"),
                 PhoneBridgeService.jpeg == null ? "нет кадра" : "идёт", PhoneBridgeService.motion * 100, PhoneBridgeService.luma,
+                PhoneBridgeService.eyeState + (PhoneBridgeService.eyeScore > 0 ? String.format(Locale.ROOT, " (%.0f%%)", PhoneBridgeService.eyeScore * 100) : ""),
                 PhoneBridgeService.sound, PhoneBridgeService.soundDb, PhoneBridgeService.baseDb,
                 PhoneBridgeService.battery, PhoneBridgeService.charging ? "" : " — НЕ ЗАРЯЖАЕТСЯ, поставьте на зарядку", PhoneBridgeService.batTemp,
                 PhoneBridgeService.events.size(), PhoneBridgeService.lastError.isEmpty() ? "" : "\n⚠ " + PhoneBridgeService.lastError));

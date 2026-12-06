@@ -71,6 +71,13 @@ public final class PhoneBridge {
     }
 
     public static JSONObject status(Context c) throws Exception { return new JSONObject(get(c, "/status", 5000)); }
+    /** printing — сообщить мосту, что идёт печать (его свой анализ кадров учится и следит). */
+    public static JSONObject status(Context c, boolean printing) throws Exception { return new JSONObject(get(c, "/status" + (printing ? "?p=1" : ""), 5000)); }
+    /** Передать мосту принтер: мост сам подключится и будет следить. */
+    public static void config(Context c, String ip, String sn, String code) throws Exception {
+        get(c, "/config?ip=" + URLEncoder.encode(ip, "UTF-8") + "&sn=" + URLEncoder.encode(sn, "UTF-8") + "&code=" + URLEncoder.encode(code, "UTF-8"), 5000);
+    }
+    public static boolean isEye(String k) { return "chaos".equals(k) || "stall".equals(k) || "gone".equals(k); }
     public static JSONArray events(Context c) throws Exception { return new JSONArray(get(c, "/events", 5000)); }
     public static boolean torch(Context c, boolean on) throws Exception { return new JSONObject(get(c, "/torch?on=" + (on ? 1 : 0), 5000)).optBoolean("torch", on); }
     public static void speak(Context c, String text) throws Exception { get(c, "/speak?text=" + URLEncoder.encode(text, "UTF-8"), 5000); }
@@ -101,13 +108,16 @@ public final class PhoneBridge {
             case "squeal": case "писк": return "писк";
             case "silence": case "тишина": return "тишина 2 мин — печать встала?";
             case "overheat": case "перегрев": return "перегрев телефона-моста";
+            case "chaos": return "хаос на столе — путаница нитей или сбитая деталь?";
+            case "stall": return "картинка 10 мин не меняется — печать встала?";
+            case "gone": return "детали не видно — сорвало со стола?";
             default: return k;
         }
     }
 
     public static String line(JSONObject st) {
         if (st == null) return "";
-        return String.format(Locale.ROOT, "звук %s · движение %.0f%% · батарея %d%%%s",
-                st.optString("sound", "норма"), st.optDouble("motion", 0) * 100, st.optInt("battery", 0), st.optBoolean("charging", true) ? "" : " (не заряжается!)");
+        return String.format(Locale.ROOT, "звук %s · свой анализ камеры: %s · движение %.0f%% · батарея %d%%%s",
+                st.optString("sound", "норма"), st.optString("eye", "—"), st.optDouble("motion", 0) * 100, st.optInt("battery", 0), st.optBoolean("charging", true) ? "" : " (не заряжается!)");
     }
 }

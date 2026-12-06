@@ -59,6 +59,13 @@ public class PhoneBridgeService extends Service {
     static volatile int battery = -1; static volatile boolean charging = true; static volatile double batTemp;
     static final List<String[]> events = Collections.synchronizedList(new ArrayList<>());   // {time, kind, level, clip}
     static String lastError = "";
+    static final Object FRAME = new Object();
+    static volatile long printingUntil;                 // печать идёт (сообщает основной телефон или слежение на этом)
+    static volatile String eyeState = "жду печать";
+    static volatile double eyeScore;
+    static volatile int[] eyeGray;
+    private final LocalEye eye = new LocalEye();
+    private HandlerThread encThread; private Handler encH; private volatile boolean encBusy;
 
     private Camera cam; private SurfaceTexture tex; private HandlerThread camThread; private Handler camH;
     private ServerSocket ss; private AudioRecord rec; private TextToSpeech tts;
@@ -110,6 +117,8 @@ public class PhoneBridgeService extends Service {
         startCamera();
         new Thread(this::audioLoop, "bridge-audio").start();
         new Thread(this::serve, "bridge-http").start();
+        new Thread(this::misc, "bridge-eye").start();
+        startWatch();
         return START_STICKY;
     }
 
@@ -117,7 +126,9 @@ public class PhoneBridgeService extends Service {
         running = false;
         PhoneBridgeActivity.attach(null);
         try { if (ss != null) ss.close(); } catch (Exception ignored) { }
-        if (camH != null) camH.post(() -> { try { cam.setPreviewCallback(null); cam.stopPreview(); cam.release(); } catch (Exception ignored) { } cam = null; camThread.quitSafely(); });
+        if (camH != null) camH.post(() -> { try { cam.setPreviewCallbackWithBuffer(null); cam.stopPreview(); cam.release(); } catch (Exception ignored) { } cam = null; camThread.quitSafely(); });
+        if (encThread != null) encThread.quitSafely();
+        synchronized (FRAME) { FRAME.notifyAll(); }
         try { if (tts != null) tts.shutdown(); } catch (Exception ignored) { }
         if (wl != null && wl.isHeld()) wl.release();
         if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
@@ -126,39 +137,92 @@ public class PhoneBridgeService extends Service {
     }
 
     // ---------------------------------------------------------------- камера и фонарик
+    /** Камера: ~640×480, до 12 кадров/с; сжатие в JPEG — в своём потоке, лишние кадры пропускаются (без очереди и подвисаний). */
     private void startCamera() {
         camThread = new HandlerThread("bridge-cam"); camThread.start(); camH = new Handler(camThread.getLooper());
+        encThread = new HandlerThread("bridge-enc"); encThread.start(); encH = new Handler(encThread.getLooper());
+        final SharedPreferences pr = getSharedPreferences("printer", MODE_PRIVATE);
         camH.post(() -> {
             try {
                 cam = Camera.open();
                 Camera.Parameters p = cam.getParameters();
+                int want = pr.getInt("bridgeRes", 640), wantH = want * 3 / 4;
                 Camera.Size best = null;
                 for (Camera.Size s : p.getSupportedPreviewSizes())
-                    if (s.width <= 1280 && (best == null || s.width * s.height > best.width * best.height)) best = s;
+                    if (best == null || Math.abs(s.width - want) + Math.abs(s.height - wantH) < Math.abs(best.width - want) + Math.abs(best.height - wantH)) best = s;
                 if (best != null) p.setPreviewSize(best.width, best.height);
                 p.setPreviewFormat(ImageFormat.NV21);
+                int[] fr = null;
+                for (int[] r : p.getSupportedPreviewFpsRange()) if (r[1] >= 15000 && (fr == null || r[0] > fr[0])) fr = r;
+                if (fr != null) p.setPreviewFpsRange(fr[0], fr[1]);
                 if (p.getSupportedFocusModes() != null && p.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO))
                     p.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO);
                 cam.setParameters(p);
                 tex = new SurfaceTexture(10);
                 cam.setPreviewTexture(tex);
                 final Camera.Size sz = cam.getParameters().getPreviewSize();
+                final int bytes = sz.width * sz.height * 3 / 2;
+                for (int i = 0; i < 3; i++) cam.addCallbackBuffer(new byte[bytes]);
                 final long[] last = {0};
-                cam.setPreviewCallback((data, c) -> {
+                final int gap = 1000 / Math.max(2, Math.min(15, pr.getInt("bridgeFps", 12)));
+                final int q = pr.getInt("bridgeQ", 70);
+                final int rot = pr.getInt("bridgeRot", 0);
+                cam.setPreviewCallbackWithBuffer((data, c) -> {
                     long now = System.currentTimeMillis();
-                    if (now - last[0] < 180) return;                         // ~5 кадров/с
-                    last[0] = now;
-                    try {
-                        YuvImage y = new YuvImage(data, ImageFormat.NV21, sz.width, sz.height, null);
-                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                        y.compressToJpeg(new Rect(0, 0, sz.width, sz.height), 75, bo);
-                        jpeg = bo.toByteArray(); jpegAt = now; frameNo++;
-                        lumaAndMotion(data, sz.width, sz.height);
-                    } catch (Exception ignored) { }
+                    if (encBusy || now - last[0] < gap) { c.addCallbackBuffer(data); return; }
+                    last[0] = now; encBusy = true;
+                    encH.post(() -> {
+                        try {
+                            YuvImage y = new YuvImage(data, ImageFormat.NV21, sz.width, sz.height, null);
+                            ByteArrayOutputStream bo = new ByteArrayOutputStream(64 * 1024);
+                            y.compressToJpeg(new Rect(0, 0, sz.width, sz.height), q, bo);
+                            byte[] j = bo.toByteArray();
+                            if (rot != 0) j = rotate(j, rot, q);
+                            lumaAndMotion(data, sz.width, sz.height);
+                            if (frameNo % 4 == 0) eyeGray = LocalEye.gray(data, sz.width, sz.height);
+                            jpeg = j; jpegAt = now; frameNo++;
+                            synchronized (FRAME) { FRAME.notifyAll(); }
+                        } catch (Exception ignored) { }
+                        finally { encBusy = false; try { c.addCallbackBuffer(data); } catch (Exception ignored) { } }
+                    });
                 });
                 cam.startPreview();
             } catch (Exception e) { lastError = "камера: " + e.getMessage(); }
         });
+    }
+
+    private static byte[] rotate(byte[] j, int deg, int q) {
+        android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length);
+        android.graphics.Matrix m = new android.graphics.Matrix(); m.postRotate(deg);
+        android.graphics.Bitmap r = android.graphics.Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        r.compress(android.graphics.Bitmap.CompressFormat.JPEG, q, bo);
+        b.recycle(); r.recycle();
+        return bo.toByteArray();
+    }
+
+    /** Раз в 3 с: свой анализ кадра (без интернета), раз в 10 с — батарея. */
+    private void misc() {
+        long batAt = 0;
+        while (running) {
+            long now = System.currentTimeMillis();
+            if (now - batAt > 10000) { batAt = now; try { battery(); } catch (Exception ignored) { } }
+            int[] g = eyeGray;
+            if (g != null) {
+                boolean printing = now < printingUntil || WatchService.printingNow;
+                String ev = eye.feed(g, printing, now);
+                eyeState = eye.state; eyeScore = eye.score;
+                if (ev != null) event(ev, eye.score * 100);
+            }
+            try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    /** Принтер задан — этот телефон сам следит за печатью (уведомления, Telegram, ИИ если есть ключ). */
+    private void startWatch() {
+        SharedPreferences p = getSharedPreferences("printer", MODE_PRIVATE);
+        if (!p.getString("ip", "").isEmpty() && !p.getString("sn", "").isEmpty() && !WatchService.running)
+            try { WatchService.start(this); } catch (Throwable ignored) { }
     }
 
     private void lumaAndMotion(byte[] d, int w, int h) {
@@ -276,10 +340,18 @@ public class PhoneBridgeService extends Service {
             switch (path) {
                 case "/": send(out, 200, "text/html; charset=utf-8", page().getBytes(StandardCharsets.UTF_8)); break;
                 case "/snapshot.jpg": { byte[] j = jpeg; if (j == null) send(out, 503, "text/plain", "no frame".getBytes()); else send(out, 200, "image/jpeg", j); break; }
-                case "/stream.mjpg": stream(out); break;
+                case "/stream.mjpg": stream(s, new java.io.BufferedOutputStream(out, 64 * 1024)); break;
                 case "/torch": { boolean on = "1".equals(q.get("on")); setTorch(on); try { Thread.sleep(400); } catch (InterruptedException ignored) { } json(out, "{\"torch\":" + torch + "}"); break; }
                 case "/speak": { String t = q.containsKey("text") ? q.get("text") : "Проверка связи"; if (tts != null) tts.speak(t, TextToSpeech.QUEUE_ADD, null, "b" + System.nanoTime()); json(out, "{\"ok\":true}"); break; }
-                case "/status": json(out, status()); break;
+                case "/status": if ("1".equals(q.get("p"))) printingUntil = System.currentTimeMillis() + 60000; json(out, status()); break;
+                case "/config": {                                   // основной телефон передаёт принтер — мост подключается к нему сам
+                    SharedPreferences.Editor e = getSharedPreferences("printer", MODE_PRIVATE).edit();
+                    boolean ch = false;
+                    for (String f : new String[]{"ip", "sn", "code"}) if (q.containsKey(f) && !q.get(f).isEmpty()) { e.putString(f, q.get(f)); ch = true; }
+                    e.apply();
+                    if (ch) new Handler(getMainLooper()).post(this::startWatch);
+                    json(out, "{\"ok\":true,\"watch\":" + WatchService.running + "}"); break;
+                }
                 case "/events": json(out, eventsJson()); break;
                 case "/clip.wav": { int sec = 10; try { sec = Math.max(1, Math.min(15, Integer.parseInt(q.get("sec")))); } catch (Exception ignored) { } send(out, 200, "audio/wav", wav(sec)); break; }
                 case "/file": {
@@ -297,9 +369,9 @@ public class PhoneBridgeService extends Service {
     private String status() {
         battery();
         return String.format(Locale.US, "{\"time\":%d,\"uptime_s\":%d,\"frame\":%d,\"frame_age_ms\":%d,\"motion\":%.3f,\"luma\":%.1f,\"torch\":%b,"
-                        + "\"sound_db\":%.1f,\"normal_db\":%.1f,\"anomaly_db\":%.1f,\"sound\":\"%s\",\"battery\":%d,\"charging\":%b,\"battery_temp\":%.1f,\"events\":%d,\"error\":\"%s\",\"app\":\"c5\"}",
+                        + "\"sound_db\":%.1f,\"normal_db\":%.1f,\"anomaly_db\":%.1f,\"sound\":\"%s\",\"battery\":%d,\"charging\":%b,\"battery_temp\":%.1f,\"events\":%d,\"error\":\"%s\",\"eye\":\"%s\",\"eye_score\":%.2f,\"watch\":%b,\"app\":\"c5\"}",
                 System.currentTimeMillis(), (System.currentTimeMillis() - startAt) / 1000, frameNo, System.currentTimeMillis() - jpegAt, motion, luma, torch,
-                soundDb, baseDb, soundDb - baseDb, sound, battery, charging, batTemp, events.size(), lastError.replace("\"", "'"));
+                soundDb, baseDb, soundDb - baseDb, sound, battery, charging, batTemp, events.size(), lastError.replace("\"", "'"), eyeState, eyeScore, WatchService.running);
     }
 
     private void battery() {
@@ -329,17 +401,18 @@ public class PhoneBridgeService extends Service {
                 + "<pre id=s></pre><script>setInterval(()=>fetch('/status?k=" + k + "').then(r=>r.json()).then(j=>s.textContent=JSON.stringify(j,null,1)),2000)</script>";
     }
 
-    private static void stream(OutputStream out) throws Exception {
+    private static void stream(Socket sock, OutputStream out) throws Exception {
+        sock.setTcpNoDelay(true); sock.setSoTimeout(0);
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=kbframe\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n").getBytes());
         int last = -1;
         while (running) {
-            byte[] j = jpeg;
-            if (j != null && frameNo != last) {
-                last = frameNo;
+            byte[] j = jpeg; int n = frameNo;
+            if (j != null && n != last) {
+                last = n;
                 out.write(("--kbframe\r\nContent-Type: image/jpeg\r\nContent-Length: " + j.length + "\r\n\r\n").getBytes());
                 out.write(j); out.write("\r\n".getBytes()); out.flush();
             }
-            Thread.sleep(150);
+            synchronized (FRAME) { if (frameNo == last && running) FRAME.wait(1000); }   // ждём следующий кадр, без пауз сверх нужного
         }
     }
 

@@ -31,6 +31,7 @@ public class WatchService extends Service {
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
     private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6, ID_INSERT = 7;
     static volatile boolean running;
+    static volatile boolean printingNow;
 
     private volatile Thread loop;
     private PowerManager.WakeLock wake;
@@ -170,6 +171,7 @@ public class WatchService extends Service {
                 String f = d.optString("printFileName", "");
                 if (!f.isEmpty()) file = f;
                 double p = d.optDouble("printProgress", 0);
+                printingNow = act && !paused;
                 bridgeSound(act && !paused, now, file);
                 boolean sane = p >= 0 && p <= 1 && !(p != 0 && Math.abs(p) < 1e-12);
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
@@ -433,7 +435,7 @@ public class WatchService extends Service {
         if (!PhoneBridge.on(this) || now - brAt < 15000) return;
         brAt = now;
         try {
-            org.json.JSONObject st = PhoneBridge.status(this);
+            org.json.JSONObject st = PhoneBridge.status(this, printing);
             bridgeLine = PhoneBridge.line(st);
             org.json.JSONArray ev = PhoneBridge.events(this);
             long newest = brSeen;
@@ -446,7 +448,7 @@ public class WatchService extends Service {
                 String k = e.optString("kind");
                 boolean always = k.equals("overheat") || k.equals("перегрев");
                 if (printing || always)
-                    note(ID_AUDIO, "Звук у принтера: " + PhoneBridge.kindRu(k), (file.isEmpty() ? "" : file + " · ") + "посмотрите камеру. Запись звука — на телефоне-мосте (события).", false);
+                    note(ID_AUDIO, (PhoneBridge.isEye(k) ? "Камера моста: " : "Звук у принтера: ") + PhoneBridge.kindRu(k), (file.isEmpty() ? "" : file + " · ") + (PhoneBridge.isEye(k) ? "свой анализ кадра на мосте (без интернета) — посмотрите камеру." : "посмотрите камеру. Запись звука — на телефоне-мосте (события)."), false);
             }
             brSeen = Math.max(newest, brSeen < 0 ? 0 : brSeen);
         } catch (Throwable ignored) { bridgeLine = ""; }

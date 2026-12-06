@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); resumed = true; poll();
+        if (bridgeView != null && PhoneBridge.on(this)) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
         if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
             prefs.edit().putBoolean("aiMig1", true).putBoolean("aiOn", true).putBoolean("aiPause", true).apply();
         if (prefs.getBoolean("aiOn", true) && prefs.getString("aiKey", "").isEmpty() && !prefs.getBoolean("aiAsked", false) && configured()) {
@@ -127,7 +128,7 @@ public class MainActivity extends Activity {
         }
         if (prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; ui.removeCallbacks(camRetry); ui.postDelayed(camRetry, 350); }   // камера — сразу при открытии
     }
-    @Override protected void onPause() { super.onPause(); resumed = false; ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
 
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
@@ -193,6 +194,7 @@ public class MainActivity extends Activity {
     private LinearLayout speedCard, camHolder;
     private Button bWatch, bSharp, bLapse, bAi, bCatalog, bCam2, bAgent, bDesk;
     private Cam2.View cam2View;
+    private BridgeCamView bridgeView;
     private static final int QR_PICK = 9, QR_SHOT = 10;
 
     // ------------------------------------------------------------------ новый экран: 4 вкладки
@@ -578,7 +580,38 @@ public class MainActivity extends Activity {
         camHolder = new LinearLayout(this);
         camHolder.setOrientation(LinearLayout.VERTICAL);
         camHolder.addView(f, new LinearLayout.LayoutParams(-1, px(heightDp)));
+        bridgeView = null;
+        if (PhoneBridge.on(this)) {                               // камера телефона-моста — живьём, рядом с основной
+            android.widget.FrameLayout fb2 = new android.widget.FrameLayout(this);
+            GradientDrawable bb = shape(T.camBg, 18);
+            bb.setStroke(px(1), NeonViews.alpha(T.accent, 0.35f));
+            fb2.setBackground(bb);
+            fb2.setClipToOutline(true);
+            bridgeView = new BridgeCamView(this);
+            fb2.addView(bridgeView, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            TextView bt = text("🔦", 18, Color.WHITE, false);
+            bt.setPadding(px(12), px(6), px(12), px(6));
+            bt.setBackground(shape(0x88000000, 14));
+            bt.setOnClickListener(v -> bridgeTorch());
+            android.widget.FrameLayout.LayoutParams btp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
+            btp.setMargins(0, px(8), px(8), 0);
+            fb2.addView(bt, btp);
+            TextView fs = text("⛶", 18, Color.WHITE, false);
+            fs.setPadding(px(12), px(6), px(12), px(6));
+            fs.setBackground(shape(0x88000000, 14));
+            fs.setOnClickListener(v -> bridgeFull());
+            android.widget.FrameLayout.LayoutParams fsp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+            fsp.setMargins(0, 0, px(8), px(8));
+            fb2.addView(fs, fsp);
+            bridgeView.setOnClickListener(v -> { if (bridgeView.playing()) { bridgeView.stop(); bridgeView.info.setText("⏸ Камера моста — нажмите"); } else bridgeView.play(PhoneBridge.url(this, "/stream.mjpg")); });
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(Math.max(170, heightDp * 3 / 4)));
+            bp.setMargins(0, px(8), 0, 0);
+            camHolder.addView(fb2, bp);
+            if (resumed) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
+        }
         String c2 = Cam2.url(this);
+        if (PhoneBridge.on(this) && c2.contains("k=" + PhoneBridge.key(this))) c2 = "";   // мост уже показан выше
+        final String c2f = c2;
         if (!c2.isEmpty()) {                                      // доп. камера: по нажатию — видео, 🔊 — звук
             android.widget.FrameLayout f2 = new android.widget.FrameLayout(this);
             f2.setBackground(shape(T.camBg, 18));
@@ -595,12 +628,12 @@ public class MainActivity extends Activity {
             sp.setMargins(0, 0, px(8), px(8));
             f2.addView(snd, sp);
             cam2View.onState = () -> lbl.setText(cam2View.playing() && cam2View.state.equals("идёт") ? "" : cam2View.state.isEmpty() ? "📹 Доп. камера — нажмите, чтобы смотреть" : "📹 " + cam2View.state);
-            f2.setOnClickListener(v -> { if (cam2View.playing()) cam2View.stop(); else cam2View.play(c2); });
+            f2.setOnClickListener(v -> { if (cam2View.playing()) cam2View.stop(); else cam2View.play(c2f); });
             snd.setOnClickListener(v -> {
                 boolean on = !cam2View.sound();
                 cam2View.setSound(on);
                 snd.setText(on ? "🔊" : "🔇");
-                if (on && !cam2View.playing()) cam2View.play(c2);
+                if (on && !cam2View.playing()) cam2View.play(c2f);
             });
             LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(-1, px(Math.max(150, heightDp * 3 / 4)));
             p2.setMargins(0, px(8), 0, 0);
@@ -1534,7 +1567,15 @@ public class MainActivity extends Activity {
             long nowB = System.currentTimeMillis();
             if (PhoneBridge.on(this) && nowB - brPollAt > 8000) {
                 brPollAt = nowB;
-                net.execute(() -> { org.json.JSONObject s = null; try { s = PhoneBridge.status(this); } catch (Exception ignored) { } final org.json.JSONObject fs = s; ui.post(() -> brSt = fs); });
+                net.execute(() -> {
+                    org.json.JSONObject s = null;
+                    try {
+                        s = PhoneBridge.status(this);
+                        if (!s.optBoolean("watch", true) && !PhoneBridge.host(this).startsWith("127.") && configured())   // мост не следит — передать принтер
+                            PhoneBridge.config(this, prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", ""));
+                    } catch (Exception ignored) { }
+                    final org.json.JSONObject fs = s; ui.post(() -> brSt = fs);
+                });
             }
             oCamChip[3].setText("📷 Камера при запуске: " + (prefs.getBoolean("camAuto", true) ? "сама" : "по нажатию"));
             if (oCamSw.isChecked() != camOn) oCamSw.setChecked(camOn);
@@ -3197,10 +3238,37 @@ public class MainActivity extends Activity {
                     startActivityForResult(i, QR_PICK);
                 })
                 .setNegativeButton("Снять QR", (dd, w) -> {
-                    try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), QR_SHOT); }
-                    catch (Exception e) { toast("Нет приложения камеры — выберите фото QR из галереи"); }
+                    startActivityForResult(new Intent(this, QrScanActivity.class), QR_SHOT);
                 }).create();
         d.show();
+    }
+
+    private void bridgeTorch() {
+        if (!PhoneBridge.on(this)) { phoneBridgeSettings(); return; }
+        boolean to = brSt == null || !brSt.optBoolean("torch", false);
+        net.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } toast(r ? "🔦 Фонарик моста включён" : "Фонарик моста выключен"); renderOne(null); }); }
+                catch (Exception e) { ui.post(() -> toast("Мост не ответил: " + e.getMessage())); } });
+    }
+
+    /** Камера моста во весь экран. */
+    private void bridgeFull() {
+        android.app.Dialog dl = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
+        BridgeCamView v = new BridgeCamView(this);
+        fl.addView(v, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        TextView t = text("🔦 Фонарик", 15, Color.WHITE, true);
+        t.setPadding(px(14), px(8), px(14), px(8));
+        t.setBackground(shape(0x88000000, 14));
+        t.setOnClickListener(x -> bridgeTorch());
+        android.widget.FrameLayout.LayoutParams tp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
+        tp.setMargins(0, px(16), px(16), 0);
+        fl.addView(t, tp);
+        v.setOnClickListener(x -> dl.dismiss());
+        dl.setContentView(fl);
+        if (bridgeView != null) bridgeView.stop();
+        dl.setOnDismissListener(x -> { v.stop(); if (bridgeView != null && resumed) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg")); });
+        dl.show();
+        v.play(PhoneBridge.url(this, "/stream.mjpg"));
     }
 
     /** «📱 Телефон-мост»: этот телефон — мост, или подключиться к мосту (QR / адрес). */
@@ -3222,8 +3290,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton("Этот телефон — мост", (x, w) -> startActivity(new Intent(this, PhoneBridgeActivity.class)))
                 .setNegativeButton(PhoneBridge.on(this) ? "Отключить" : "Снять QR", (x, w) -> {
                     if (PhoneBridge.on(this)) { PhoneBridge.save(this, "", ""); brSt = null; toast("Телефон-мост отключён"); renderOne(null); return; }
-                    try { startActivityForResult(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), QR_SHOT); }
-                    catch (Exception e) { toast("Нет приложения камеры — введите адрес"); }
+                    startActivityForResult(new Intent(this, QrScanActivity.class), QR_SHOT);
                 }).show();
     }
 
@@ -3234,15 +3301,21 @@ public class MainActivity extends Activity {
         net.execute(() -> {
             try {
                 org.json.JSONObject st = PhoneBridge.status(this);
+                boolean pushed = false;
+                if (!host.startsWith("127.") && configured())
+                    try { PhoneBridge.config(this, prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", "")); pushed = true; } catch (Exception ignored) { }
+                final boolean pu = pushed;
                 ui.post(() -> {
                     brSt = st;
                     new AlertDialog.Builder(this).setTitle("✓ Телефон-мост подключён")
-                            .setMessage("Камера моста — доп. камера: её видит ИИ-слежение и агент.\n" + PhoneBridge.line(st)
+                            .setMessage("Камера моста — на главном экране под основной, её видит ИИ-слежение и агент.\n"
+                                    + (pu ? "Мосту передан принтер " + prefs.getString("ip", Defaults.IP) + " — он сам подключился и следит: свой анализ кадров без интернета, звук, уведомления.\n" : "")
+                                    + PhoneBridge.line(st)
                                     + (st.optBoolean("charging", true) ? "" : "\n\n⚠ Мост не на зарядке — поставьте, иначе сядет."))
                             .setPositiveButton("OK", null)
                             .setNeutralButton("🗣 Проверить голос", (x, w) -> net.execute(() -> { try { PhoneBridge.speak(this, "Связь с принтером есть"); } catch (Exception ignored) { } }))
                             .show();
-                    renderOne(null);
+                    recreate();
                 });
             } catch (Exception e) {
                 ui.post(() -> {
@@ -3260,6 +3333,15 @@ public class MainActivity extends Activity {
             String t = Cam2.qr(bm);
             ui.post(() -> {
                 if (t == null) { toast("QR-код не прочитался — снимите ближе и ровнее, или выберите фото из галереи"); return; }
+                qrText(t);
+            });
+        });
+    }
+
+    /** Текст QR: мост → подключить; камера → найти поток. */
+    private void qrText(String t) {
+        {
+            {
                 String[] br = t.contains("k=") ? PhoneBridge.parse(t) : null;
                 if (br != null) { connectBridge(br[0], br[1]); return; }
                 Rtsp.Qr q = Rtsp.parseQr(t);
@@ -3273,8 +3355,8 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(this).setTitle("QR прочитан").setMessage((q.brand.isEmpty() ? "" : q.brand + ". ")
                         + "В этом QR нет адреса камеры, он для фирменного облака:\n" + t + "\n\nВведите логин и пароль камеры — найду её в сети сам.")
                         .setPositiveButton("Ввести", (d, w) -> cam2Settings()).show();
-            });
-        });
+            }
+        }
     }
 
     /** Найти камеру в домашней сети (порт 554) и подобрать адрес потока. */
@@ -3405,10 +3487,8 @@ public class MainActivity extends Activity {
         }
         if (rq == CATALOG_PLAN && rc == RESULT_OK && data != null)
             planWhen(data.getStringExtra(CatalogActivity.EXTRA_NAME), new File(data.getStringExtra(CatalogActivity.EXTRA_FILE)), null);
-        if (rq == QR_SHOT && rc == RESULT_OK && data != null && data.getExtras() != null) {
-            Object o = data.getExtras().get("data");
-            if (o instanceof android.graphics.Bitmap) cam2Qr((android.graphics.Bitmap) o);
-        }
+        if (rq == QR_SHOT && rc == RESULT_OK && data != null && data.getStringExtra(QrScanActivity.EXTRA_TEXT) != null)
+            qrText(data.getStringExtra(QrScanActivity.EXTRA_TEXT));
         if (rq == QR_PICK && rc == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             work.execute(() -> {
