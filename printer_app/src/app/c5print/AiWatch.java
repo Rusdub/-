@@ -17,6 +17,16 @@ import java.nio.charset.StandardCharsets;
  * Сырой HTTP вместо SDK — приложение собирается без менеджера зависимостей.
  */
 public class AiWatch {
+    /** Временный сбой у сервиса ИИ (перегружен, 5xx, нет ответа) — не поломка: проверка пропускается и повторяется позже. */
+    public static class Busy extends IOException { public Busy(String m) { super(m); } }
+
+    /** Код HTTP → понятное объяснение по-русски (сообщения сервисов приходят на английском — их не показываем). */
+    static String ruHttp(String who, int http) {
+        String why = http == 400 ? "сервис не понял запрос" : http == 404 ? "модель не найдена — выберите другую в настройках ИИ"
+                : http == 413 ? "кадр слишком большой" : http >= 500 ? "сбой на стороне сервиса" : "запрос отклонён";
+        return who + ": " + why + " (код " + http + ")";
+    }
+
     public static String BASE = "https://api.anthropic.com";          // подменяется в тестах
     public static final String OPUS = "claude-opus-5-5", HAIKU = "claude-haiku-5-5";
     public static String GBASE = "https://generativelanguage.googleapis.com";   // Google Gemini (ключ из aistudio.google.com)
@@ -108,11 +118,8 @@ public class AiWatch {
             String text = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
             if (http == 401 || http == 403) throw new IOException("ключ Claude API не принят (ошибка " + http + "). Ключ Claude начинается с sk-ant-, ключ Google — с AIza");
             if (http == 429) throw new IOException("превышен лимит запросов Claude API");
-            if (http >= 400) {
-                String m = "";
-                try { m = new JSONObject(text).getJSONObject("error").optString("message", ""); } catch (Exception ignored) { }
-                throw new IOException("Claude API: ошибка " + http + (m.isEmpty() ? "" : " — " + m));
-            }
+            if (http == 529 || http >= 500) throw new Busy("Claude API сейчас перегружен (код " + http + ") — это временно и не у вас. Проверка пропущена, повторю через несколько минут");
+            if (http >= 400) throw new IOException(ruHttp("Claude API", http));
             return new JSONObject(text);
         } finally { c.disconnect(); }
     }
@@ -134,7 +141,8 @@ public class AiWatch {
         JSONObject schema = body.optJSONObject("output_config") == null ? null
                 : body.getJSONObject("output_config").optJSONObject("format") == null ? null : body.getJSONObject("output_config").getJSONObject("format").optJSONObject("schema");
         boolean withSchema = schema != null;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        int busy = 0;
+        for (int attempt = 0; attempt < 7; attempt++) {
             JSONObject gc = new JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2);
             JSONArray ps = new JSONArray(parts.toString());
             if (schema != null) {
@@ -159,6 +167,8 @@ public class AiWatch {
                 try (OutputStream os = c.getOutputStream()) { os.write(data); }
                 http = c.getResponseCode();
                 text = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
+            } catch (java.net.SocketTimeoutException | java.net.UnknownHostException | java.net.ConnectException e) {
+                throw new Busy("нет ответа от Google AI (интернет или сервис) — проверка пропущена, повторю позже");
             } finally { c.disconnect(); }
             String m = "";
             if (http >= 400) try { m = new JSONObject(text).getJSONObject("error").optString("message", ""); } catch (Exception ignored) { }
@@ -167,7 +177,13 @@ public class AiWatch {
             if (http == 429) throw new IOException("исчерпан лимит запросов Google AI (бесплатный — в сутки/минуту); проверки отложены");
             if (http == 404 && model.endsWith("-latest")) { model = model.equals(GEMINI) ? "gemini-2.5-flash" : "gemini-2.5-flash-lite"; continue; }
             if (http == 400 && withSchema && (m.toLowerCase().contains("schema") || m.contains("responseJsonSchema"))) { withSchema = false; continue; }
-            if (http >= 400) throw new IOException("Google AI: ошибка " + http + (m.isEmpty() ? "" : " — " + m));
+            if (http >= 500) {                                         // 503 «high demand» и т.п.: подождать и попробовать другую модель
+                if (++busy >= 4) throw new Busy("Google AI сейчас перегружен (код " + http + ") — у Google временно не хватает мощности, это не у вас. Проверка пропущена, повторю через несколько минут");
+                try { Thread.sleep(busy * 3000L); } catch (InterruptedException ie) { throw new Busy("проверка прервана"); }
+                model = model.contains("lite") ? (busy % 2 == 1 ? "gemini-2.5-flash-lite" : GEMINI_LITE) : (busy % 2 == 1 ? "gemini-2.5-flash" : GEMINI);
+                continue;
+            }
+            if (http >= 400) throw new IOException(ruHttp("Google AI", http));
             JSONObject r = new JSONObject(text);
             JSONArray cands = r.optJSONArray("candidates");
             JSONObject out = new JSONObject();

@@ -232,7 +232,7 @@ public class WatchService extends Service {
                             if (jpg != null) try {
                                 AiWatch.Quality r = AiWatch.quality(key, AiWatch.model(prefs.getString("aiModel", ""), key), jpg,
                                         String.format(Locale.ROOT, "%.0f%%, слой %d из %d, скорость %d%%, файл %s", p * 100, layer, totalLayers, speed, file));
-                                aiErrShown = false;
+                                aiErrShown = false; busyRun[0] = 0;
                                 // «Авто» по камере: совет нейросети шагом 10 %, в пределах 60–130 %
                                 if ("auto".equals(prefs.getString("speedMode", "normal")) && !r.problem) {
                                     int want = speed + ("slower".equals(r.speed) ? -10 : "faster".equals(r.speed) ? 10 : 0);
@@ -253,7 +253,8 @@ public class WatchService extends Service {
                             } catch (Throwable e) {
                                 aiRecheckAt = 0;
                                 if (String.valueOf(e.getMessage()).contains("лимит")) aiMutedUntil = now + 30 * 60000L;   // лимит запросов — не долбим, ждём 30 мин
-                                if (!aiErrShown) { aiErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
+                                if (e instanceof AiWatch.Busy) aiMutedUntil = now + 5 * 60000L;              // перегрузка — молча повторим через 5 мин
+                                if (quiet(e, 0) && !aiErrShown) { aiErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
                             }
                         }
                     }
@@ -278,6 +279,7 @@ public class WatchService extends Service {
                                         ours ? "Задумано: " + colors : "Нарезано не в приложении — цвета сверять не с чем, ищи только брак.");
                                 Agent.Verdict v = Agent.check(key, AiWatch.model(prefs.getString("aiModel", ""), key), c1, c2,
                                         ours ? Scene.file(sceneDir, "expected.jpg") : null, ours ? Scene.file(sceneDir, "photo.jpg") : null, info);
+                                busyRun[1] = 0;
                                 prefs.edit().putString("agentLast", (v.failure ? "брак: " : v.mismatch ? "цвет: " : "норма: ") + v.reason).apply();
                                 boolean bad = (v.failure || (v.mismatch && ours)) && v.confidence >= 0.65;
                                 if (bad && !recheck) agRecheckAt = now + 25000;          // перепроверим свежим кадром
@@ -285,7 +287,8 @@ public class WatchService extends Service {
                                 else agRecheckAt = 0;
                             } catch (Throwable e) {
                                 agRecheckAt = 0;
-                                if (!agErr) { agErr = true; note(ID_AGENT, "ИИ-агент не может проверить", String.valueOf(e.getMessage()), false); }
+                                if (e instanceof AiWatch.Busy) agAt = now - every + 5 * 60000L;              // перегрузка — повтор через 5 мин
+                                if (quiet(e, 1) && !agErr) { agErr = true; note(ID_AGENT, "ИИ-агент не может проверить", String.valueOf(e.getMessage()), false); }
                             }
                         }
                     }
@@ -401,7 +404,7 @@ public class WatchService extends Service {
         try {
             AiWatch.Quality r = AiWatch.quality(key, AiWatch.model(prefs.getString("aiModel", ""), key), jpg,
                     "Режим LAN выключен — слой, процент и файл неизвестны. Если на столе ничего не печатается, это не брак.");
-            coErrShown = false;
+            coErrShown = false; busyRun[2] = 0;
             boolean bad = r.problem && r.confidence >= 0.6;
             if (bad && !recheck) { coRecheckAt = now + 20000; return 20000; }
             coRecheckAt = 0;
@@ -412,13 +415,21 @@ public class WatchService extends Service {
         } catch (Throwable e) {
             coRecheckAt = 0;
             if (String.valueOf(e.getMessage()).contains("лимит")) coMutedUntil = now + 30 * 60000L;
-            if (!coErrShown) { coErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
+            if (e instanceof AiWatch.Busy) coMutedUntil = now + 5 * 60000L;
+            if (quiet(e, 2) && !coErrShown) { coErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
         }
         return 20000;
     }
 
     // ------------------------------------------------------------------ ИИ-агент
     private boolean agErr, deskUp;
+    private final int[] busyRun = new int[3];
+
+    /** true — показать ошибку. Перегрузка сервиса ИИ (Busy) — только если не проходит час подряд (12 попыток); удачный ответ сбрасывает счёт. */
+    private boolean quiet(Throwable e, int k) {
+        if (!(e instanceof AiWatch.Busy)) { busyRun[k] = 0; return true; }
+        return ++busyRun[k] >= 12;
+    }
     private long deskCheckAt;
     private String guardFile = "";
     private int[] guardExp;
