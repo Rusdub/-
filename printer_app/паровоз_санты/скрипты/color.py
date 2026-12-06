@@ -15,11 +15,16 @@ sh = np.load('shell.npz'); import manifold3d as mf
 SHM = mf.Manifold(mf.Mesh(vert_properties=np.array(sh['V'], np.float32), tri_verts=np.array(sh['F'], np.uint32))).refine_to_length(0.4).to_mesh()
 ds, _ = cKDTree(np.asarray(SHM.vert_properties)[:, :3]).query(c)
 C[(dd > 0.4) & (ds < 0.3) & (c[:, 2] > 2.0)] = 0       # горка над воронкой снаружи — снег
+G = (C == 1) & (c[:, 2] > 1.45)                          # всё чёрное выше подставки -> зелёное
+fl = np.hypot(c[:, 0] - x['flue_c'][0], c[:, 1] - x['flue_c'][1]) < 7
+G |= (dd > 0.4) & (c[:, 2] > 9.5) & ~fl                  # заполненная кабина изнутри -> зелёная
+C[G] = 3
 tm = trimesh.Trimesh(V, F, process=False); A = tm.area_faces; adj = tm.face_adjacency
-for it in range(6):                                     # мелочи < 1,5 мм² -> цвет фона
+AMIN = 4.0
+for it in range(8):                                     # мелочи < 1,5 мм² -> цвет фона
     same = C[adj[:, 0]] == C[adj[:, 1]]; e = adj[same]
     n, L = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(F), len(F))), directed=False)
-    area = np.bincount(L, A, n); small = area[L] < 1.5
+    area = np.bincount(L, A, n); small = area[L] < AMIN
     if not small.any(): break
     bb = adj[~same]; votes = np.zeros((n, 4)); np.add.at(votes, (L[bb[:, 0]], C[bb[:, 1]]), 1); np.add.at(votes, (L[bb[:, 1]], C[bb[:, 0]]), 1)
     C = np.where(small, votes.argmax(1)[L], C)
