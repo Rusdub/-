@@ -71,7 +71,7 @@ public final class Agent {
             v.failure = o.optBoolean("failure"); v.mismatch = o.optBoolean("mismatch");
             v.confidence = o.optDouble("confidence", 0); v.fix = o.optString("fix", "none"); v.reason = o.optString("reason", "");
             return v;
-        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ Claude API", e); }
+        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ ИИ", e); }
     }
 
     private static void addImg(JSONArray content, byte[] jpg, String label) throws org.json.JSONException {

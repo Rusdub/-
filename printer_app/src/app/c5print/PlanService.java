@@ -129,7 +129,7 @@ public class PlanService extends Service {
         if (jpg == null) { tell(p, "Печать не начата", "Камера не дала кадр — не могу проверить стол."); return; }
 
         String key = prefs.getString("aiKey", "");
-        BedCheck.Result bed = !key.isEmpty() ? BedCheck.ai(key, prefs.getString("aiModel", AiWatch.OPUS), jpg)
+        BedCheck.Result bed = !key.isEmpty() ? BedCheck.ai(key, AiWatch.model(prefs.getString("aiModel", ""), key), jpg)
                 : BedCheck.reference(refFromPrefs(), gray(jpg));
         File file = p.optString("file").isEmpty() ? null : new File(p.optString("file"));
         String name = p.optString("stored").isEmpty() ? SliceInfo.safeName(p.optString("name")) : p.optString("stored");

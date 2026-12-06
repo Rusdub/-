@@ -199,7 +199,7 @@ public class WatchService extends Service {
                         layerSec = layerSec == 0 ? per : layerSec * 0.6 + per * 0.4;
                     }
                     if (layer != lastLayer) { lastLayer = layer; lastLayerAt = now; }
-                    boolean aiSpeed = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
+                    boolean aiSpeed = prefs.getBoolean("aiOn", true) && !prefs.getString("aiKey", "").isEmpty();
                     if ("auto".equals(prefs.getString("speedMode", "normal")) && !aiSpeed && layerSec > 0 && layer > 3) {
                         int want = layerSec < 15 ? 80 : layerSec > 45 ? 120 : 100;
                         if (speed == 80 && layerSec < 18) want = 80;          // без дёрганья на границе
@@ -222,14 +222,14 @@ public class WatchService extends Service {
 
                     // слежение камерой: кадр на проверку нейросети; тревога только после двух подряд «брак»
                     String key = prefs.getString("aiKey", "");
-                    if (prefs.getBoolean("aiOn", false) && !key.isEmpty() && layer > 5 && now > aiMutedUntil) {
-                        long every = Math.max(20, prefs.getInt("aiSec", 60)) * 1000L;
+                    if (prefs.getBoolean("aiOn", true) && !key.isEmpty() && layer > 5 && now > aiMutedUntil) {
+                        long every = Math.max(20, prefs.getInt("aiSec", key.trim().startsWith("AIza") ? 120 : 60)) * 1000L;
                         boolean recheck = aiRecheckAt > 0 && now >= aiRecheckAt;
                         if (recheck || (aiRecheckAt == 0 && now - aiAt >= every)) {
                             aiAt = now;
                             byte[] jpg = CameraHub.grab(camUrl, 6000);
                             if (jpg != null) try {
-                                AiWatch.Quality r = AiWatch.quality(key, prefs.getString("aiModel", AiWatch.OPUS), jpg,
+                                AiWatch.Quality r = AiWatch.quality(key, AiWatch.model(prefs.getString("aiModel", ""), key), jpg,
                                         String.format(Locale.ROOT, "%.0f%%, слой %d из %d, скорость %d%%, файл %s", p * 100, layer, totalLayers, speed, file));
                                 aiErrShown = false;
                                 // «Авто» по камере: совет нейросети шагом 10 %, в пределах 60–130 %
@@ -243,14 +243,15 @@ public class WatchService extends Service {
                                 if (bad && !recheck) aiRecheckAt = now + 20000;             // перепроверим свежим кадром
                                 else if (bad) {
                                     aiRecheckAt = 0; aiMutedUntil = now + 15 * 60000L;
-                                    if (prefs.getBoolean("aiPause", false)) {
+                                    if (prefs.getBoolean("aiPause", true)) {
                                         prefs.edit().putLong("pauseAsked", now).apply();
                                         try { client().job("pause"); } catch (Throwable ignored) { }
                                     }
-                                    note(ID_AI, "Похоже на брак печати", r.reason + (prefs.getBoolean("aiPause", false) ? " Печать поставлена на паузу." : " Посмотрите камеру."), true);
+                                    note(ID_AI, "Похоже на брак печати", r.reason + (prefs.getBoolean("aiPause", true) ? " Печать поставлена на паузу." : " Посмотрите камеру."), true);
                                 } else aiRecheckAt = 0;
                             } catch (Throwable e) {
                                 aiRecheckAt = 0;
+                                if (String.valueOf(e.getMessage()).contains("лимит")) aiMutedUntil = now + 30 * 60000L;   // лимит запросов — не долбим, ждём 30 мин
                                 if (!aiErrShown) { aiErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
                             }
                         }
@@ -274,7 +275,7 @@ public class WatchService extends Service {
                                 String colors = ours ? new String(Scene.file(sceneDir, "colors.txt") == null ? new byte[0] : Scene.file(sceneDir, "colors.txt"), java.nio.charset.StandardCharsets.UTF_8) : "";
                                 String info = String.format(Locale.ROOT, "файл %s, %.0f%%, слой %d из %d. %s", file, p * 100, layer, totalLayers,
                                         ours ? "Задумано: " + colors : "Нарезано не в приложении — цвета сверять не с чем, ищи только брак.");
-                                Agent.Verdict v = Agent.check(key, prefs.getString("aiModel", AiWatch.OPUS), c1, c2,
+                                Agent.Verdict v = Agent.check(key, AiWatch.model(prefs.getString("aiModel", ""), key), c1, c2,
                                         ours ? Scene.file(sceneDir, "expected.jpg") : null, ours ? Scene.file(sceneDir, "photo.jpg") : null, info);
                                 prefs.edit().putString("agentLast", (v.failure ? "брак: " : v.mismatch ? "цвет: " : "норма: ") + v.reason).apply();
                                 boolean bad = (v.failure || (v.mismatch && ours)) && v.confidence >= 0.65;

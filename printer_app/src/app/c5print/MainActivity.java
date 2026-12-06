@@ -120,6 +120,11 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); resumed = true; poll();
+        if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
+            prefs.edit().putBoolean("aiMig1", true).putBoolean("aiOn", true).putBoolean("aiPause", true).apply();
+        if (prefs.getBoolean("aiOn", true) && prefs.getString("aiKey", "").isEmpty() && !prefs.getBoolean("aiAsked", false) && configured()) {
+            prefs.edit().putBoolean("aiAsked", true).apply(); ui.postDelayed(this::aiSettings, 600);      // ИИ-слежение включено сразу — нужен только ключ
+        }
         if (prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; ui.removeCallbacks(camRetry); ui.postDelayed(camRetry, 350); }   // камера — сразу при открытии
     }
     @Override protected void onPause() { super.onPause(); resumed = false; ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); }
@@ -2169,8 +2174,9 @@ public class MainActivity extends Activity {
         bLapse.setBackground(shape(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn, 14));
         bLapse.setTextColor(T.on(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn));
         setTile(bRef, "📸", "Пустой стол", prefs.getString("bedRef", "").isEmpty() ? "снимок не сделан" : "снимок сохранён");
-        boolean ai = prefs.getBoolean("aiOn", false) && !prefs.getString("aiKey", "").isEmpty();
-        setTile(bAi, "🤖", "ИИ-слежение", ai ? "каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "выключено");
+        boolean ai = prefs.getBoolean("aiOn", true) && !prefs.getString("aiKey", "").isEmpty();
+        boolean noKey = prefs.getBoolean("aiOn", true) && prefs.getString("aiKey", "").isEmpty();
+        setTile(bAi, "🤖", "ИИ-слежение", noKey ? "нужен ключ — нажмите" : ai ? "каждые " + (prefs.getInt("aiSec", 60) < 60 ? prefs.getInt("aiSec", 60) + " с" : prefs.getInt("aiSec", 60) / 60 + " мин") : "выключено");
         bAi.setBackground(shape(ai ? T.okBg : T.btn, 14));
         bAi.setTextColor(T.on(ai ? T.okBg : T.btn));
         setTile(bDesk, "💻", "Ноутбук-мост", prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён"));
@@ -2232,7 +2238,7 @@ public class MainActivity extends Activity {
         sv.addView(l);
         new AlertDialog.Builder(this).setTitle("🧠 ИИ-агент").setView(sv)
                 .setPositiveButton("Сохранить", (d, w) -> {
-                    if (on.isChecked() && prefs.getString("aiKey", "").isEmpty()) { toast("Сначала введите ключ Claude API в «ИИ-слежение»"); aiSettings(); return; }
+                    if (on.isChecked() && prefs.getString("aiKey", "").isEmpty()) { toast("Сначала введите ключ ИИ (Google или Claude) в «ИИ-слежение»"); aiSettings(); return; }
                     prefs.edit().putBoolean("agentOn", on.isChecked()).putBoolean("agentGuard", guard.isChecked())
                             .putInt("agentSec", secs[every.getSelectedItemPosition()]).putBoolean("agentAuto", auto.isChecked() && auto.isEnabled())
                             .putInt("agentWait", mins[wait.getSelectedItemPosition()]).apply();
@@ -2250,7 +2256,7 @@ public class MainActivity extends Activity {
         JSONObject o = new JSONObject();
         try {
             o.put("ip", prefs.getString("ip", Defaults.IP).trim()).put("sn", prefs.getString("sn", Defaults.SERIAL)).put("code", prefs.getString("code", ""))
-                    .put("aiKey", prefs.getString("aiKey", "")).put("aiModel", prefs.getString("aiModel", AiWatch.OPUS))
+                    .put("aiKey", prefs.getString("aiKey", "")).put("aiModel", AiWatch.model(prefs.getString("aiModel", ""), prefs.getString("aiKey", "")))
                     .put("agentOn", prefs.getBoolean("agentOn", false)).put("agentGuard", prefs.getBoolean("agentGuard", true))
                     .put("agentSec", prefs.getInt("agentSec", 120)).put("agentAuto", prefs.getBoolean("agentAuto", false))
                     .put("agentWait", prefs.getInt("agentWait", 10)).put("superVerified", prefs.getBoolean("superVerified", false))
@@ -2296,7 +2302,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
-        l.addView(text("На экране ноутбука 4 цифры — введите их. Все настройки (принтер, ключ Claude, ИИ-агент, доп. камера) уйдут на ноутбук.\n\n"
+        l.addView(text("На экране ноутбука 4 цифры — введите их. Все настройки (принтер, ключ ИИ, ИИ-агент, доп. камера) уйдут на ноутбук.\n\n"
                 + "Telegram: создайте бота у @BotFather (команда /newbot) и вставьте его токен — ноутбук будет присылать туда тревоги и фото, "
                 + "а кнопками можно управлять печатью. Можно пропустить.", 13, 0xFF3C4043, false));
         final EditText code = field(l, "Код с экрана ноутбука", "", "1234");
@@ -2425,18 +2431,22 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
-        l.addView(text("Приложение отправляет кадр с камеры нейросети Claude. Она ищет брак (тревога — если брак виден два раза подряд) и в режиме «Авто» подсказывает скорость: медленнее, если видны дефекты, быстрее — если печать чистая. Она же проверяет, пуст ли стол, перед печатью по плану.\n\nНужен ключ Claude API (console.anthropic.com) — отдельная платная услуга. Кадры уходят в интернет. Проверка каждые 20 секунд — это 180 запросов в час: для неё берите Haiku (примерно 3–5 центов в час), Opus выйдет около доллара в час.", 13, 0xFF3C4043, false));
+        l.addView(text("Приложение отправляет кадр с камеры нейросети. Она ищет брак — «лапшу», отрыв детали, ком на сопле (тревога, только если брак виден два раза подряд) — и сразу ставит печать на паузу. В режиме «Авто» подсказывает скорость, перед печатью по плану проверяет, пуст ли стол.\n\n"
+                + "Ключ — любой из двух:\n• Google Gemini: aistudio.google.com → «Get API key» (ключ AIza…). Есть бесплатный лимит запросов в сутки, но небольшой и Google его меняет — ставьте проверку раз в 2–5 минут. Кончится лимит — проверки отложатся, печать не остановится.\n"
+                + "• Claude: console.anthropic.com (ключ sk-ant-…), платно: Haiku ≈ 3–5 центов в час при проверке каждые 20 с.\nКадры уходят в интернет.", 13, 0xFF3C4043, false));
         final CheckBox on = new CheckBox(this);
         on.setText("Включить слежение камерой");
-        on.setChecked(prefs.getBoolean("aiOn", false));
+        on.setChecked(prefs.getBoolean("aiOn", true));
         l.addView(on);
-        final EditText key = field(l, "Ключ Claude API", prefs.getString("aiKey", ""), "sk-ant-…");
+        final EditText key = field(l, "Ключ Google AI или Claude", prefs.getString("aiKey", ""), "AIza… или sk-ant-…");
         l.addView(text("Модель", 13, DIM, false));
         final Spinner model = new Spinner(this);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"Opus 5.5 — точнее, дороже", "Haiku 5.5 — дешевле, проще"});
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"Gemini Flash-Lite — бесплатный лимит больше", "Gemini Flash — точнее", "Claude Opus 5.5 — точнее всех, платно", "Claude Haiku 5.5 — дешевле, платно"});
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         model.setAdapter(ad);
-        model.setSelection(AiWatch.HAIKU.equals(prefs.getString("aiModel", AiWatch.OPUS)) ? 1 : 0);
+        final String[] models = {AiWatch.GEMINI_LITE, AiWatch.GEMINI, AiWatch.OPUS, AiWatch.HAIKU};
+        String curM = AiWatch.model(prefs.getString("aiModel", ""), prefs.getString("aiKey", ""));
+        for (int i = 0; i < models.length; i++) if (models[i].equals(curM)) model.setSelection(i);
         l.addView(model);
         l.addView(text("Проверять каждые", 13, DIM, false));
         final Spinner every = new Spinner(this);
@@ -2444,19 +2454,19 @@ public class MainActivity extends Activity {
         ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"20 секунд", "1 минуту", "2 минуты", "5 минут", "10 минут"});
         ae.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         every.setAdapter(ae);
-        int cur = prefs.getInt("aiSec", 60);
+        int cur = prefs.getInt("aiSec", prefs.getString("aiKey", "").trim().startsWith("AIza") ? 120 : 60);
         for (int i = 0; i < mins.length; i++) if (mins[i] == cur) every.setSelection(i);
         l.addView(every);
         final CheckBox pause = new CheckBox(this);
         pause.setText("При браке сразу ставить печать на паузу");
-        pause.setChecked(prefs.getBoolean("aiPause", false));
+        pause.setChecked(prefs.getBoolean("aiPause", true));
         l.addView(pause);
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
         new AlertDialog.Builder(this).setTitle("Слежение камерой").setView(sv)
                 .setPositiveButton("Сохранить", (d, w) -> {
                     prefs.edit().putBoolean("aiOn", on.isChecked()).putString("aiKey", key.getText().toString().trim())
-                            .putString("aiModel", model.getSelectedItemPosition() == 1 ? AiWatch.HAIKU : AiWatch.OPUS)
+                            .putString("aiModel", AiWatch.model(models[model.getSelectedItemPosition()], key.getText().toString()))
                             .putInt("aiSec", mins[every.getSelectedItemPosition()]).putBoolean("aiPause", pause.isChecked()).apply();
                     if (on.isChecked() && !prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
                     renderExtras();

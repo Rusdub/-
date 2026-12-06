@@ -12,13 +12,24 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Проверка кадра с камеры нейросетью Claude: «печать идёт нормально или явный брак?».
- * Запрос идёт напрямую в Claude API (HTTPS) ключом, который пользователь ввёл в настройках.
+ * Проверка кадра с камеры нейросетью: «печать идёт нормально или явный брак?».
+ * Запрос идёт напрямую в Claude API или Google Gemini (HTTPS) ключом, который пользователь ввёл в настройках.
  * Сырой HTTP вместо SDK — приложение собирается без менеджера зависимостей.
  */
 public class AiWatch {
     public static String BASE = "https://api.anthropic.com";          // подменяется в тестах
     public static final String OPUS = "claude-opus-5-5", HAIKU = "claude-haiku-5-5";
+    public static String GBASE = "https://generativelanguage.googleapis.com";   // Google Gemini (ключ из aistudio.google.com)
+    public static final String GEMINI_LITE = "gemini-flash-lite-latest", GEMINI = "gemini-flash-latest";
+    static boolean gemini(String model) { return model != null && model.startsWith("gemini"); }
+    /** Модель по ключу: ключ Google (AIza…) — Gemini, ключ Claude (sk-ant…) — Claude. Сохранённый выбор, если подходит к ключу. */
+    public static String model(String saved, String key) {
+        key = key == null ? "" : key.trim();
+        boolean g = key.startsWith("AIza");
+        if (saved != null && !saved.isEmpty() && gemini(saved) == g) return saved;
+        return g ? GEMINI_LITE : OPUS;
+    }
+    public static String provider(String model) { return gemini(model) ? "Google Gemini" : "Claude API"; }
 
     public static class Result {
         public boolean problem;
@@ -46,57 +57,14 @@ public class AiWatch {
                             .put("reason", new JSONObject().put("type", "string")))
                     .put("required", new JSONArray().put("problem").put("confidence").put("reason"))
                     .put("additionalProperties", false);
-            JSONArray content = new JSONArray()
-                    .put(new JSONObject().put("type", "image").put("source", new JSONObject()
-                            .put("type", "base64").put("media_type", "image/jpeg").put("data", b64(jpeg))))
-                    .put(new JSONObject().put("type", "text").put("text", "Ход печати: " + progressInfo + ". Есть ли явный брак?"));
-            JSONObject body = new JSONObject()
-                    .put("model", model)
-                    .put("max_tokens", 4000)
-                    .put("system", SYSTEM)
-                    .put("output_config", new JSONObject().put("effort", "low")
-                            .put("format", new JSONObject().put("type", "json_schema").put("schema", schema)))
-                    .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", content)));
-            boolean fallback = OPUS.equals(model);       // если модель отклонит запрос, сервер сам повторит его на запасной
-            if (fallback) body.put("fallbacks", "default");
-
-            HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/v1/messages").openConnection();
-            try {
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(120000);
-                c.setRequestMethod("POST");
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("x-api-key", apiKey.trim());
-                c.setRequestProperty("anthropic-version", "2026-10-21");
-                if (fallback) c.setRequestProperty("anthropic-beta", "server-side-fallback-2026-07-01");
-                byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(data.length);
-                try (OutputStream os = c.getOutputStream()) { os.write(data); }
-                int http = c.getResponseCode();
-                String text = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
-                if (http == 401 || http == 403) throw new IOException("ключ Claude API не принят (ошибка " + http + ")");
-                if (http == 429) throw new IOException("превышен лимит запросов Claude API");
-                if (http >= 400) {
-                    String m = "";
-                    try { m = new JSONObject(text).getJSONObject("error").optString("message", ""); } catch (Exception ignored) { }
-                    throw new IOException("Claude API: ошибка " + http + (m.isEmpty() ? "" : " — " + m));
-                }
-                JSONObject r = new JSONObject(text);
-                Result res = new Result();
-                if (!"end_turn".equals(r.optString("stop_reason"))) { res.unknown = true; return res; }   // отказ или обрыв по длине
-                JSONArray blocks = r.optJSONArray("content");
-                String json = null;
-                if (blocks != null) for (int i = 0; i < blocks.length(); i++)
-                    if ("text".equals(blocks.getJSONObject(i).optString("type"))) json = blocks.getJSONObject(i).optString("text");
-                if (json == null) { res.unknown = true; return res; }
-                JSONObject o = new JSONObject(json);
-                res.problem = o.optBoolean("problem", false);
-                res.confidence = o.optDouble("confidence", 0);
-                res.reason = o.optString("reason", "");
-                return res;
-            } finally { c.disconnect(); }
-        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ Claude API", e); }
+            JSONObject o = ask(apiKey, model, SYSTEM, jpeg, "Ход печати: " + progressInfo + ". Есть ли явный брак?", schema);
+            Result res = new Result();
+            if (o == null) { res.unknown = true; return res; }
+            res.problem = o.optBoolean("problem", false);
+            res.confidence = o.optDouble("confidence", 0);
+            res.reason = o.optString("reason", "");
+            return res;
+        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ ИИ", e); }
     }
 
     /** Один запрос «кадр + вопрос» с ответом строго по JSON-схеме. null — модель отказалась или ответ оборвался. */
@@ -117,10 +85,11 @@ public class AiWatch {
             if (blocks != null) for (int i = 0; i < blocks.length(); i++)
                 if ("text".equals(blocks.getJSONObject(i).optString("type"))) return new JSONObject(blocks.getJSONObject(i).optString("text"));
             return null;
-        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ Claude API", e); }
+        } catch (org.json.JSONException e) { throw new IOException("непонятный ответ ИИ", e); }
     }
 
     static JSONObject post(String apiKey, JSONObject body, boolean fallback) throws IOException, org.json.JSONException {
+        if (gemini(body.optString("model"))) return geminiPost(apiKey, body);
         HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/v1/messages").openConnection();
         try {
             c.setConnectTimeout(15000);
@@ -145,6 +114,72 @@ public class AiWatch {
             }
             return new JSONObject(text);
         } finally { c.disconnect(); }
+    }
+
+    // ------------------------------------------------------------------ Google Gemini
+    /** Тот же запрос (в форме Claude Messages) — в Gemini generateContent; ответ приводится к форме Claude: stop_reason + content[text]. */
+    static JSONObject geminiPost(String apiKey, JSONObject body) throws IOException, org.json.JSONException {
+        String model = body.getString("model");
+        JSONArray parts = new JSONArray();
+        JSONArray content = body.getJSONArray("messages").getJSONObject(0).getJSONArray("content");
+        for (int i = 0; i < content.length(); i++) {
+            JSONObject b = content.getJSONObject(i);
+            if ("text".equals(b.optString("type"))) parts.put(new JSONObject().put("text", b.getString("text")));
+            else if ("image".equals(b.optString("type"))) {
+                JSONObject src = b.getJSONObject("source");
+                parts.put(new JSONObject().put("inline_data", new JSONObject().put("mime_type", src.getString("media_type")).put("data", src.getString("data"))));
+            }
+        }
+        JSONObject schema = body.optJSONObject("output_config") == null ? null
+                : body.getJSONObject("output_config").optJSONObject("format") == null ? null : body.getJSONObject("output_config").getJSONObject("format").optJSONObject("schema");
+        boolean withSchema = schema != null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            JSONObject gc = new JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2);
+            JSONArray ps = new JSONArray(parts.toString());
+            if (schema != null) {
+                if (withSchema) gc.put("responseJsonSchema", schema);
+                else ps.put(new JSONObject().put("text", "Ответь только JSON-объектом по схеме: " + schema));
+            }
+            JSONObject req = new JSONObject().put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", ps)))
+                    .put("generationConfig", gc);
+            if (!body.optString("system").isEmpty())
+                req.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", body.getString("system")))));
+            HttpURLConnection c = (HttpURLConnection) new URL(GBASE + "/v1beta/models/" + model + ":generateContent").openConnection();
+            int http; String text;
+            try {
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(120000);
+                c.setRequestMethod("POST");
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("x-goog-api-key", apiKey.trim());
+                byte[] data = req.toString().getBytes(StandardCharsets.UTF_8);
+                c.setFixedLengthStreamingMode(data.length);
+                try (OutputStream os = c.getOutputStream()) { os.write(data); }
+                http = c.getResponseCode();
+                text = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
+            } finally { c.disconnect(); }
+            String m = "";
+            if (http >= 400) try { m = new JSONObject(text).getJSONObject("error").optString("message", ""); } catch (Exception ignored) { }
+            if (http == 401 || http == 403 || (http == 400 && (m.contains("API key") || text.contains("API_KEY_INVALID"))))
+                throw new IOException("ключ Google AI не принят (ошибка " + http + ")");
+            if (http == 429) throw new IOException("исчерпан лимит запросов Google AI (бесплатный — в сутки/минуту); проверки отложены");
+            if (http == 404 && model.endsWith("-latest")) { model = model.equals(GEMINI) ? "gemini-2.5-flash" : "gemini-2.5-flash-lite"; continue; }
+            if (http == 400 && withSchema && (m.toLowerCase().contains("schema") || m.contains("responseJsonSchema"))) { withSchema = false; continue; }
+            if (http >= 400) throw new IOException("Google AI: ошибка " + http + (m.isEmpty() ? "" : " — " + m));
+            JSONObject r = new JSONObject(text);
+            JSONArray cands = r.optJSONArray("candidates");
+            JSONObject out = new JSONObject();
+            if (cands == null || cands.length() == 0 || !"STOP".equals(cands.getJSONObject(0).optString("finishReason"))) return out.put("stop_reason", "refusal");
+            StringBuilder sb = new StringBuilder();
+            JSONArray rp = cands.getJSONObject(0).optJSONObject("content") == null ? null : cands.getJSONObject(0).getJSONObject("content").optJSONArray("parts");
+            if (rp != null) for (int i = 0; i < rp.length(); i++)
+                if (!rp.getJSONObject(i).optBoolean("thought")) sb.append(rp.getJSONObject(i).optString("text"));
+            String t = sb.toString().trim();
+            if (t.startsWith("```")) t = t.replaceAll("^```(json)?\\s*", "").replaceAll("\\s*```$", "");
+            return out.put("stop_reason", "end_turn").put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", t)));
+        }
+        throw new IOException("Google AI: не удалось получить ответ");
     }
 
     /** Брак и качество для режима «Авто»: problem — явный брак; speed — «slower» / «same» / «faster». */

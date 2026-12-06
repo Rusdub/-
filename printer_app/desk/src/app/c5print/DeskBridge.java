@@ -350,7 +350,7 @@ public final class DeskBridge {
                             byte[] col = Scene.file(sceneDir, "colors.txt");
                             String info = String.format(Locale.ROOT, "файл %s, %.0f%%, слой %d. %s", file, p * 100, layer,
                                     ours ? "Задумано: " + (col == null ? "" : new String(col, StandardCharsets.UTF_8)) : "Нарезано не в приложении — ищи только брак.");
-                            Agent.Verdict v = Agent.check(key, cfg.optString("aiModel", AiWatch.OPUS), c1, null,
+                            Agent.Verdict v = Agent.check(key, AiWatch.model(cfg.optString("aiModel", ""), key), c1, null,
                                     ours ? Scene.file(sceneDir, "expected.jpg") : null, ours ? Scene.file(sceneDir, "photo.jpg") : null, info);
                             put("agentLast", (v.failure ? "брак: " : v.mismatch ? "цвет: " : "норма: ") + v.reason);
                             boolean bad = (v.failure || (v.mismatch && ours)) && v.confidence >= 0.65;

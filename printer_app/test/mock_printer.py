@@ -53,6 +53,20 @@ class H(BaseHTTPRequestHandler):
             return self.reply({"code": 0, "message": "Success"})
         try: j = json.loads(raw)
         except Exception: return self.reply({"code": -1, "message": "bad json"})
+        if ep.startswith("v1beta/models/") and ep.endswith(":generateContent"):     # имитация Google Gemini
+            if self.headers.get("x-goog-api-key") != "AIzaTEST": return self.reply({"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}, 400)
+            if "flash-lite-latest" in ep and state.setdefault("g404", 0) == 0:
+                state["g404"] = 1; return self.reply({"error": {"code": 404, "message": "model not found"}}, 404)
+            pr = j["contents"][0]["parts"]; img = [x for x in pr if "inline_data" in x]
+            ok = (img and img[0]["inline_data"]["mime_type"] == "image/jpeg" and "systemInstruction" in j
+                  and j["generationConfig"]["responseMimeType"] == "application/json" and "responseJsonSchema" in j["generationConfig"])
+            if not ok: return self.reply({"error": {"code": 400, "message": "bad request form"}}, 400)
+            import base64 as b64m; spag = b"SPAGHETTI" in b64m.b64decode(img[0]["inline_data"]["data"])
+            props = j["generationConfig"]["responseJsonSchema"]["properties"]
+            v = {"problem": spag, "confidence": 0.9 if spag else 0.1, "reason": "лапша на столе" if spag else "деталь на месте"}
+            if "speed" in props: v["speed"] = "same"
+            state.setdefault("gmodels", []).append(ep.split("/")[2].split(":")[0])
+            return self.reply({"candidates": [{"content": {"role": "model", "parts": [{"text": "думаю", "thought": True}, {"text": json.dumps(v, ensure_ascii=False)}]}, "finishReason": "STOP"}]})
         if ep == "v1/messages":        # имитация Claude API: проверяем форму запроса
             h = self.headers
             if h.get("x-api-key") != "sk-test": return self.reply({"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}, 401)

@@ -146,6 +146,15 @@ public class ClientTest {
         check("ИИ (Haiku): плохой кадр → брак, уверенность " + r2.confidence + ": " + r2.reason, r2.problem && r2.confidence >= 0.6);
         try { AiWatch.check("sk-wrong", AiWatch.OPUS, f1, "x"); check("ИИ: неверный ключ → ошибка", false); }
         catch (IOException e) { check("ИИ: неверный ключ → понятная ошибка", e.getMessage().contains("ключ")); }
+        // Google Gemini: тот же запрос, ключ AIza… — модель выбирается по ключу; -latest нет → запасная модель
+        AiWatch.GBASE = "http://" + host;
+        check("ИИ: ключ AIza → Gemini Flash-Lite", AiWatch.GEMINI_LITE.equals(AiWatch.model("", "AIzaTEST")) && AiWatch.OPUS.equals(AiWatch.model(AiWatch.GEMINI, "sk-ant-x")));
+        AiWatch.Result g1 = AiWatch.check("AIzaTEST", AiWatch.model("", "AIzaTEST"), f1, "40%");
+        check("ИИ (Gemini): нормальный кадр → брака нет: " + g1.reason, !g1.unknown && !g1.problem);
+        AiWatch.Quality gq = AiWatch.quality("AIzaTEST", AiWatch.GEMINI_LITE, bad, "40%");
+        check("ИИ (Gemini): лапша → брак " + gq.confidence + ", скорость " + gq.speed, gq.problem && gq.confidence >= 0.6 && "same".equals(gq.speed));
+        try { AiWatch.check("AIzaWRONG", AiWatch.GEMINI, f1, "x"); check("ИИ (Gemini): неверный ключ → ошибка", false); }
+        catch (IOException e) { check("ИИ (Gemini): неверный ключ → понятная ошибка: " + e.getMessage(), e.getMessage().contains("ключ Google")); }
 
         // температура: −200 = не менять
         c.temperature(new int[]{255, -200, -200, -200}, 85, -200);
