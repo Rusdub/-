@@ -151,7 +151,8 @@ public class MostService extends Service {
             long now = System.currentTimeMillis();
             if (now - batAt > 30000) { batAt = now; try { battery(); } catch (Exception ignored) { } }
             if (camOn && viewersN.get() == 0 && now > wantUntil) camH.post(this::camClose);
-            try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+            else if (camOn && now - openedAt > 6000 && now - jpegAt > 4000) { lastError = "камера встала — перезапускаю"; camH.post(() -> { camClose(); camOpen(); }); }
+            try { Thread.sleep(camOn ? 2000 : 5000); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -184,7 +185,7 @@ public class MostService extends Service {
                     p2.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH);
                 cam.setParameters(p2);
             } catch (Exception ignored) { }
-            cam.setPreviewTexture(new SurfaceTexture(10));
+            cam.setPreviewTexture(texture());                  // текстура, которую мы сами опустошаем — иначе кадры встают через пару штук
             final Camera.Size sz = cam.getParameters().getPreviewSize();
             for (int i = 0; i < 3; i++) cam.addCallbackBuffer(new byte[sz.width * sz.height * 3 / 2]);
             final long[] last = {0};
@@ -208,8 +209,33 @@ public class MostService extends Service {
                 });
             });
             cam.startPreview();
-            camOn = true; lastError = "";
+            if (torch) try { Camera.Parameters p3 = cam.getParameters(); p3.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH); cam.setParameters(p3); } catch (Exception ignored) { }
+            camOn = true; lastError = ""; openedAt = System.currentTimeMillis();
         } catch (Exception e) { lastError = "камера: " + e.getMessage(); camClose(); }
+    }
+
+    // ---- пустая GL-текстура для предпросмотра: камера отдаёт кадры, только если их кто-то забирает
+    private android.opengl.EGLDisplay eglD; private android.opengl.EGLContext eglC; private android.opengl.EGLSurface eglS;
+    private SurfaceTexture tex; private long openedAt;
+
+    private SurfaceTexture texture() {
+        if (tex != null) return tex;
+        try {
+            eglD = android.opengl.EGL14.eglGetDisplay(android.opengl.EGL14.EGL_DEFAULT_DISPLAY);
+            int[] v = new int[2];
+            android.opengl.EGL14.eglInitialize(eglD, v, 0, v, 1);
+            android.opengl.EGLConfig[] cf = new android.opengl.EGLConfig[1]; int[] n = new int[1];
+            android.opengl.EGL14.eglChooseConfig(eglD, new int[]{android.opengl.EGL14.EGL_RENDERABLE_TYPE, android.opengl.EGL14.EGL_OPENGL_ES2_BIT,
+                    android.opengl.EGL14.EGL_SURFACE_TYPE, android.opengl.EGL14.EGL_PBUFFER_BIT, android.opengl.EGL14.EGL_NONE}, 0, cf, 0, 1, n, 0);
+            eglC = android.opengl.EGL14.eglCreateContext(eglD, cf[0], android.opengl.EGL14.EGL_NO_CONTEXT, new int[]{android.opengl.EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, android.opengl.EGL14.EGL_NONE}, 0);
+            eglS = android.opengl.EGL14.eglCreatePbufferSurface(eglD, cf[0], new int[]{android.opengl.EGL14.EGL_WIDTH, 1, android.opengl.EGL14.EGL_HEIGHT, 1, android.opengl.EGL14.EGL_NONE}, 0);
+            android.opengl.EGL14.eglMakeCurrent(eglD, eglS, eglS, eglC);
+            int[] t = new int[1];
+            android.opengl.GLES20.glGenTextures(1, t, 0);
+            tex = new SurfaceTexture(t[0]);
+            tex.setOnFrameAvailableListener(st -> { try { st.updateTexImage(); } catch (Exception ignored) { } }, camH);
+        } catch (Throwable e) { tex = new SurfaceTexture(10); }
+        return tex;
     }
 
     private void camClose() {
@@ -265,7 +291,11 @@ public class MostService extends Service {
                     if (fm == null || !fm.contains(Camera.Parameters.FLASH_MODE_TORCH)) { lastError = "у камеры нет фонарика"; return; }
                     p.setFlashMode(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF);
                     cam.setParameters(p);
-                } catch (Exception e) { lastError = "фонарик: " + e.getMessage(); }
+                    if (!(on ? Camera.Parameters.FLASH_MODE_TORCH : Camera.Parameters.FLASH_MODE_OFF).equals(cam.getParameters().getFlashMode())) throw new Exception("камера не приняла");
+                } catch (Exception e) {                                // не вышло через камеру — перезапустить камеру с нужным светом
+                    lastError = "";
+                    camClose(); if (viewersN.get() > 0 || System.currentTimeMillis() < wantUntil) camOpen();
+                }
             } else torchManager(on);
         });
     }
