@@ -327,6 +327,12 @@ public class WatchService extends Service {
                 else sleep = 20000;                                                    // ждём печать — реже, бережём батарею
                 prefs.edit().putLong("watchOk", now).putString("watchErr", "").apply();
             } catch (Throwable e) {
+                if (e instanceof FfClient.ApiException && ((FfClient.ApiException) e).code == -2) {   // режим LAN выключен: камера есть, управления нет
+                    prefs.edit().putString("watchErr", FfClient.explain(e)).putLong("watchErrAt", System.currentTimeMillis()).apply();
+                    sleep = camOnly();
+                    try { Thread.sleep(sleep); } catch (InterruptedException x) { return; }
+                    continue;
+                }
                 long gone = System.currentTimeMillis() - lastOk;
                 nm.notify(ID_WATCH, watchNote("Нет связи с принтером", "Последний ответ " + (gone / 60000) + " мин назад · жду", 0, false, false));
                 prefs.edit().putString("watchErr", FfClient.explain(e)).putLong("watchErrAt", System.currentTimeMillis()).apply();
@@ -338,6 +344,77 @@ public class WatchService extends Service {
             }
             try { Thread.sleep(sleep); } catch (InterruptedException e) { return; }
         }
+    }
+
+    // ------------------------------------------------------------------ только камера (режим LAN выключен)
+    private byte[] coPrev;
+    private long coMoveAt, coAiAt, coRecheckAt, coMutedUntil;
+    private boolean coErrShown;
+
+    /** Уменьшенный серый кадр 32×24 — сравнить два снимка и понять, двигается ли голова (идёт ли печать). */
+    private static int[] thumb(byte[] jpg) {
+        if (jpg == null) return null;
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inSampleSize = 8;
+        android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeByteArray(jpg, 0, jpg.length, o);
+        if (b == null) return null;
+        android.graphics.Bitmap t = android.graphics.Bitmap.createScaledBitmap(b, 32, 24, true);
+        int[] px = new int[32 * 24]; t.getPixels(px, 0, 32, 0, 0, 32, 24);
+        for (int i = 0; i < px.length; i++) { int c = px[i]; px[i] = (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10; }
+        return px;
+    }
+
+    /** Доля заметно изменившихся точек между двумя снимками (0…1). */
+    static double moved(int[] a, int[] b) {
+        if (a == null || b == null || a.length != b.length) return 0;
+        int n = 0; for (int i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 18) n++;
+        return n / (double) a.length;
+    }
+
+    /**
+     * Принтер не пускает в управление (режим LAN выключен), но камера отдаёт видео. Движение в кадре = идёт печать:
+     * тогда нейросеть смотрит кадр, и на брак (два раза подряд) приходит уведомление. Паузу поставить нельзя — только сказать.
+     * Возвращает паузу до следующей проверки, мс.
+     */
+    private long camOnly() {
+        String url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
+        long now = System.currentTimeMillis();
+        byte[] a = CameraHub.grab(url, 6000);
+        if (a == null) {
+            nm.notify(ID_WATCH, watchNote("Режим LAN выключен", "Камера тоже не отвечает · жду", 0, false, false));
+            return 60000;
+        }
+        try { Thread.sleep(3000); } catch (InterruptedException e) { return 60000; }
+        byte[] b = CameraHub.grab(url, 6000);
+        double m = moved(thumb(a), thumb(b != null ? b : a));
+        if (m > 0.01) coMoveAt = now;
+        boolean printing = now - coMoveAt < 3 * 60000L;
+        String key = prefs.getString("aiKey", "");
+        boolean ai = prefs.getBoolean("aiOn", true) && !key.isEmpty();
+        nm.notify(ID_WATCH, watchNote(printing ? "Только камера · идёт печать" : "Только камера · жду печать",
+                "Режим LAN выключен: статуса и паузы нет" + (ai ? ", ИИ смотрит камеру и предупредит о браке" : ", включите ИИ для слежения"), 0, false, false));
+        if (!printing || !ai || now < coMutedUntil) return printing ? 30000 : 60000;
+        long every = Math.max(60, prefs.getInt("aiSec", AiWatch.isGoogle(key) ? 120 : 60)) * 1000L;
+        boolean recheck = coRecheckAt > 0 && now >= coRecheckAt;
+        if (!recheck && (coRecheckAt > 0 || now - coAiAt < every)) return 20000;
+        coAiAt = now;
+        byte[] jpg = b != null ? b : a;
+        try {
+            AiWatch.Quality r = AiWatch.quality(key, AiWatch.model(prefs.getString("aiModel", ""), key), jpg,
+                    "Режим LAN выключен — слой, процент и файл неизвестны. Если на столе ничего не печатается, это не брак.");
+            coErrShown = false;
+            boolean bad = r.problem && r.confidence >= 0.6;
+            if (bad && !recheck) { coRecheckAt = now + 20000; return 20000; }
+            coRecheckAt = 0;
+            if (bad) {
+                coMutedUntil = now + 15 * 60000L;
+                note(ID_AI, "Похоже на брак печати", r.reason + " Режим LAN выключен — поставить паузу я не могу, остановите на экране принтера.", false);
+            }
+        } catch (Throwable e) {
+            coRecheckAt = 0;
+            if (String.valueOf(e.getMessage()).contains("лимит")) coMutedUntil = now + 30 * 60000L;
+            if (!coErrShown) { coErrShown = true; note(ID_AI, "Слежение камерой не работает", String.valueOf(e.getMessage()), false); }
+        }
+        return 20000;
     }
 
     // ------------------------------------------------------------------ ИИ-агент
