@@ -3307,7 +3307,7 @@ public class MainActivity extends Activity {
                 final boolean pu = pushed;
                 ui.post(() -> {
                     brSt = st;
-                    new AlertDialog.Builder(this).setTitle("✓ Телефон-мост подключён")
+                    new AlertDialog.Builder(this).setTitle("✓ Телефон-мост подключён").setOnDismissListener(x -> recreate())
                             .setMessage("Камера моста — на главном экране под основной, её видит ИИ-слежение и агент.\n"
                                     + (pu ? "Мосту передан принтер " + prefs.getString("ip", Defaults.IP) + " — он сам подключился и следит: свой анализ кадров без интернета, звук, уведомления.\n" : "")
                                     + PhoneBridge.line(st)
@@ -3315,13 +3315,14 @@ public class MainActivity extends Activity {
                             .setPositiveButton("OK", null)
                             .setNeutralButton("🗣 Проверить голос", (x, w) -> net.execute(() -> { try { PhoneBridge.speak(this, "Связь с принтером есть"); } catch (Exception ignored) { } }))
                             .show();
-                    recreate();
                 });
             } catch (Exception e) {
                 ui.post(() -> {
-                    PhoneBridge.save(this, oh, ok);
-                    new AlertDialog.Builder(this).setTitle("Мост не отвечает")
-                            .setMessage(host + ": " + e.getMessage() + "\n\nОба телефона должны быть в одной Wi-Fi сети. На экране моста не должно быть «нет сети».")
+                    boolean wifi = PhoneBridge.onWifi(this);
+                    if (wifi) PhoneBridge.save(this, oh, ok);
+                    new AlertDialog.Builder(this).setOnDismissListener(x -> { if (!wifi) recreate(); }).setTitle("Мост не отвечает")
+                            .setMessage(!PhoneBridge.onWifi(this) ? "📵 " + PhoneBridge.NO_WIFI + "\n\nАдрес моста сохранён: как только телефон будет в домашнем Wi-Fi, камера моста на главном подключится сама."
+                                    : host + " не отвечает.\n\nПроверьте: оба телефона в одной Wi-Fi сети; на экране моста «✓ Мост работает» и тот же адрес; роутер не изолирует устройства (гостевая сеть).")
                             .setPositiveButton("OK", null).show();
                 });
             }

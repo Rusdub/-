@@ -61,7 +61,7 @@ public final class BridgeCamView extends FrameLayout {
                     });
                 } catch (Throwable e) {
                     if (th != me) return;
-                    post(() -> { info.setText("Нет связи с мостом — переподключаюсь…\n(оба телефона в одной Wi-Fi?)"); label.setText("○ МОСТ"); });
+                    post(() -> { info.setText(PhoneBridge.onWifi(getContext()) ? "Нет связи с мостом — переподключаюсь…\n(оба телефона в одной Wi-Fi? мост включён?)" : "📵 Телефон не в Wi-Fi (мобильный интернет)\nВключите домашний Wi-Fi — камера моста подключится сама"); label.setText("○ МОСТ"); });
                     try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
                 }
             }

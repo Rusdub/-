@@ -77,6 +77,20 @@ public final class PhoneBridge {
     public static void config(Context c, String ip, String sn, String code) throws Exception {
         get(c, "/config?ip=" + URLEncoder.encode(ip, "UTF-8") + "&sn=" + URLEncoder.encode(sn, "UTF-8") + "&code=" + URLEncoder.encode(code, "UTF-8"), 5000);
     }
+    /** Телефон в Wi-Fi? false — сидит на мобильном интернете (5G/4G): домашний мост и принтер ему не видны. */
+    public static boolean onWifi(Context c) {
+        try {
+            android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))) return true;
+            }
+            return false;
+        } catch (Throwable e) { return true; }
+    }
+
+    public static final String NO_WIFI = "Этот телефон сейчас на мобильном интернете (5G/4G), не в Wi-Fi. Мост и принтер видны только из домашней Wi-Fi — включите Wi-Fi и подключитесь к той же сети, что и мост. Вне дома — управление через Telegram «Мост».";
+
     public static boolean isEye(String k) { return "chaos".equals(k) || "stall".equals(k) || "gone".equals(k); }
     public static JSONArray events(Context c) throws Exception { return new JSONArray(get(c, "/events", 5000)); }
     public static boolean torch(Context c, boolean on) throws Exception { return new JSONObject(get(c, "/torch?on=" + (on ? 1 : 0), 5000)).optBoolean("torch", on); }
