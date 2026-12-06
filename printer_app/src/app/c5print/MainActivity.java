@@ -603,7 +603,7 @@ public class MainActivity extends Activity {
             android.widget.FrameLayout.LayoutParams fsp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
             fsp.setMargins(0, 0, px(8), px(8));
             fb2.addView(fs, fsp);
-            bridgeView.setOnClickListener(v -> { if (bridgeView.playing()) { bridgeView.stop(); bridgeView.info.setText("⏸ Камера моста — нажмите"); } else bridgeView.play(PhoneBridge.url(this, "/stream.mjpg")); });
+            bridgeView.setOnClickListener(v -> bridgeFull());     // нажатие — во весь экран: зум, запись, перемотка, управление камерой моста
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(Math.max(170, heightDp * 3 / 4)));
             bp.setMargins(0, px(8), 0, 0);
             camHolder.addView(fb2, bp);
@@ -3262,23 +3262,8 @@ public class MainActivity extends Activity {
 
     /** Камера моста во весь экран. */
     private void bridgeFull() {
-        android.app.Dialog dl = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
-        BridgeCamView v = new BridgeCamView(this);
-        fl.addView(v, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        TextView t = text("🔦 Фонарик", 15, Color.WHITE, true);
-        t.setPadding(px(14), px(8), px(14), px(8));
-        t.setBackground(shape(0x88000000, 14));
-        t.setOnClickListener(x -> bridgeTorch());
-        android.widget.FrameLayout.LayoutParams tp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP);
-        tp.setMargins(0, px(16), px(16), 0);
-        fl.addView(t, tp);
-        v.setOnClickListener(x -> dl.dismiss());
-        dl.setContentView(fl);
-        if (bridgeView != null) bridgeView.stop();
-        dl.setOnDismissListener(x -> { v.stop(); if (bridgeView != null && resumed) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg")); });
-        dl.show();
-        v.play(PhoneBridge.url(this, "/stream.mjpg"));
+        startActivity(new Intent(this, CamActivity.class).putExtra("url", PhoneBridge.url(this, "/stream.mjpg")).putExtra("bridge", true)
+                .putExtra("light", brSt != null && brSt.optBoolean("torch")));
     }
 
     /** «📱 Телефон-мост»: этот телефон — мост, или подключиться к мосту (QR / адрес). */

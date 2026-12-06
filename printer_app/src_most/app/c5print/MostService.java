@@ -167,7 +167,10 @@ public class MostService extends Service {
         if (cam != null) return;
         try {
             if (torch) torchManager(false);
-            cam = Camera.open();
+            int want0 = prefs(this).getBoolean("front", false) ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK, id = 0;
+            Camera.CameraInfo ci = new Camera.CameraInfo();
+            for (int i = 0; i < Camera.getNumberOfCameras(); i++) { Camera.getCameraInfo(i, ci); if (ci.facing == want0) { id = i; break; } }
+            cam = Camera.open(id);
             Camera.Parameters p = cam.getParameters();
             SharedPreferences pr = prefs(this);
             int want = pr.getInt("res", 640), wantH = want * 3 / 4;
@@ -209,6 +212,7 @@ public class MostService extends Service {
                 });
             });
             cam.startPreview();
+            applyLive();
             if (torch) try { Camera.Parameters p3 = cam.getParameters(); p3.setFlashMode(Camera.Parameters.FLASH_MODE_TORCH); cam.setParameters(p3); } catch (Exception ignored) { }
             camOn = true; lastError = ""; openedAt = System.currentTimeMillis();
         } catch (Exception e) { lastError = "камера: " + e.getMessage(); camClose(); }
@@ -236,6 +240,27 @@ public class MostService extends Service {
             tex.setOnFrameAvailableListener(st -> { try { st.updateTexImage(); } catch (Exception ignored) { } }, camH);
         } catch (Throwable e) { tex = new SurfaceTexture(10); }
         return tex;
+    }
+
+    static volatile int zoom, zoomMax, exp, expMin, expMax;
+
+    /** Зум и яркость — без перезапуска камеры. */
+    private void applyLive() {
+        if (cam == null) return;
+        try {
+            Camera.Parameters p = cam.getParameters();
+            SharedPreferences pr = prefs(this);
+            if (p.isZoomSupported()) { zoomMax = p.getMaxZoom(); zoom = Math.max(0, Math.min(zoomMax, pr.getInt("zoom", 0))); p.setZoom(zoom); } else zoomMax = 0;
+            expMin = p.getMinExposureCompensation(); expMax = p.getMaxExposureCompensation();
+            exp = Math.max(expMin, Math.min(expMax, pr.getInt("exp", 0))); p.setExposureCompensation(exp);
+            cam.setParameters(p);
+        } catch (Exception e) { lastError = "настройка камеры: " + e.getMessage(); }
+    }
+
+    /** Навести резкость (один раз), потом снова непрерывная фокусировка. */
+    private void focusOnce() {
+        if (cam == null) return;
+        try { cam.cancelAutoFocus(); cam.autoFocus((ok, c) -> { }); } catch (Exception ignored) { }
     }
 
     private void camClose() {
@@ -434,6 +459,25 @@ public class MostService extends Service {
                 case "/status": json(out, status()); break;
                 case "/events": json(out, eventsJson()); break;
                 case "/clip.wav": { int sec = 8; try { sec = Math.max(1, Math.min(15, Integer.parseInt(q.get("sec")))); } catch (Exception ignored) { } send(out, 200, "audio/wav", clip(sec)); break; }
+                case "/cam": {                                   // управление камерой моста с основного телефона
+                    SharedPreferences.Editor e = prefs(this).edit();
+                    boolean reopen = false, live = false;
+                    for (String f : new String[]{"res", "fps", "q", "rot"}) if (q.containsKey(f)) try { e.putInt(f, Integer.parseInt(q.get(f))); reopen = true; } catch (Exception ignored) { }
+                    if (q.containsKey("front")) { e.putBoolean("front", "1".equals(q.get("front"))); reopen = true; }
+                    if (q.containsKey("zoom")) try { e.putInt("zoom", Integer.parseInt(q.get("zoom"))); live = true; } catch (Exception ignored) { }
+                    if (q.containsKey("dzoom")) try { e.putInt("zoom", Math.max(0, Math.min(Math.max(zoomMax, 0), zoom + Integer.parseInt(q.get("dzoom"))))); live = true; } catch (Exception ignored) { }
+                    if (q.containsKey("dexp")) try { e.putInt("exp", Math.max(expMin, Math.min(expMax, exp + Integer.parseInt(q.get("dexp"))))); live = true; } catch (Exception ignored) { }
+                    if (q.containsKey("reset")) { e.putInt("zoom", 0).putInt("exp", 0); live = true; }
+                    e.apply();
+                    final boolean ro = reopen, lv = live, fo = q.containsKey("focus");
+                    camH.post(() -> {
+                        if (ro && cam != null) { camClose(); camOpen(); }
+                        else if (lv) applyLive();
+                        if (fo) focusOnce();
+                    });
+                    Thread.sleep(350);
+                    json(out, camJson()); break;
+                }
                 case "/listen": { boolean on = "1".equals(q.get("on")); prefs(this).edit().putBoolean("listen", on).apply(); setListen(on); json(out, "{\"listen\":" + on + "}"); break; }
                 case "/pair": json(out, "{\"s\":\"" + secret(this) + "\"}"); break;
                 case "/config": json(out, "{\"ok\":true,\"watch\":true}"); break;     // мост не следит сам — всё делает основной телефон
@@ -442,12 +486,18 @@ public class MostService extends Service {
         } catch (Exception ignored) { }
     }
 
+    private String camJson() {
+        SharedPreferences p = prefs(this);
+        return String.format(Locale.US, "{\"zoom\":%d,\"zoom_max\":%d,\"exp\":%d,\"exp_min\":%d,\"exp_max\":%d,\"front\":%b,\"res\":%d,\"fps\":%d,\"q\":%d,\"rot\":%d,\"cameras\":%d}",
+                zoom, zoomMax, exp, expMin, expMax, p.getBoolean("front", false), p.getInt("res", 640), p.getInt("fps", 10), p.getInt("q", 65), p.getInt("rot", 0), Camera.getNumberOfCameras());
+    }
+
     private String status() {
         return String.format(Locale.US, "{\"time\":%d,\"frame\":%d,\"camera\":%b,\"motion\":%.3f,\"luma\":%.1f,\"torch\":%b,"
                         + "\"sound_db\":%.1f,\"normal_db\":%.1f,\"sound\":\"%s\",\"listen\":%b,\"battery\":%d,\"charging\":%b,\"battery_temp\":%.1f,\"events\":%d,"
-                        + "\"error\":\"%s\",\"relay\":\"%s\",\"watch\":true,\"app\":\"c5most\"}",
+                        + "\"error\":\"%s\",\"relay\":\"%s\",\"watch\":true,\"cam\":%s,\"app\":\"c5most\"}",
                 System.currentTimeMillis(), frameNo, camOn, motion, luma, torch, soundDb, baseDb, sound, listening, battery, charging, batTemp, events.size(),
-                lastError.replace("\"", "'"), relay == null ? "" : relay.state.replace("\"", "'"));
+                lastError.replace("\"", "'"), relay == null ? "" : relay.state.replace("\"", "'"), camJson());
     }
 
     void battery() {

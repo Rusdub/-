@@ -59,7 +59,8 @@ public class CamActivity extends Activity {
     private SharedPreferences prefs;
     private float dp;
     private String url;
-    private boolean resumed, live = true, playing, lightOn;
+    private boolean resumed, live = true, playing, lightOn, bridge;
+    private TextView bInfo;
     private int pos = -1, fpsK, speedK, slowK;
     private long lastAccepted, fpsAt;
     private int fpsCount;
@@ -85,6 +86,7 @@ public class CamActivity extends Activity {
         url = getIntent().getStringExtra("url");
         if (url == null || url.isEmpty()) url = "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
         lightOn = getIntent().getBooleanExtra("light", false);
+        bridge = getIntent().getBooleanExtra("bridge", false);
         fpsK = Math.max(0, Math.min(FPS.length - 1, prefs.getInt("camFpsK", 0)));
         slowK = Math.max(0, Math.min(SLOW.length - 1, prefs.getInt("camSlowK", 0)));
         hyperK = Math.max(0, Math.min(HYPER.length - 1, prefs.getInt("camHyperK", 0)));
@@ -192,6 +194,7 @@ public class CamActivity extends Activity {
         r3.setGravity(Gravity.CENTER);
         for (TextView t : new TextView[]{bRec, bSlow, bHyper, bSave}) r3.addView(t, lp());
         bot.addView(r3);
+        if (bridge) bot.addView(bridgePanel(), 0);
         root.addView(bot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         setContentView(root);
         updateUi();
@@ -410,10 +413,76 @@ public class CamActivity extends Activity {
             long vs = el / HYPER[hyperK] / 1000;                                       // сколько уже выйдет видео
             tvRec.setText(String.format(Locale.ROOT, "● HYPER %d× %d:%02d:%02d → %d:%02d", HYPER[hyperK], el / 3600000, el / 60000 % 60, el / 1000 % 60, vs / 60, vs % 60));
         } else tvRec.setText(rec ? String.format(Locale.ROOT, "● REC %02d:%02d", el / 60000, el / 1000 % 60) : "");
-        bLight.setText(lightOn ? "💡 Свет ●" : "💡 Свет ○");
+        bLight.setText(bridge ? (lightOn ? "🔦 Фонарик ●" : "🔦 Фонарик ○") : lightOn ? "💡 Свет ●" : "💡 Свет ○");
+    }
+
+    // ------------------------------------------------------------------ управление камерой телефона-моста
+    /** Ряд кнопок: настоящий зум камеры моста, яркость, фокус, передняя/задняя, качество. */
+    private View bridgePanel() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        bInfo = txt("📱 Камера моста", 12, 0xFFB8F5A8);
+        bInfo.setPadding(px(4), 0, 0, px(6));
+        col.addView(bInfo);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout r = new LinearLayout(this);
+        Object[][] bs = {
+                {"🔍−", "dzoom=-5"}, {"🔍+", "dzoom=5"}, {"☀−", "dexp=-1"}, {"☀+", "dexp=1"},
+                {"🎯 Фокус", "focus=1"}, {"🔄 Перед/зад", null}, {"⚙ Качество", null}, {"↺ Сброс", "reset=1"}};
+        for (Object[] b : bs) {
+            TextView t = chip((String) b[0], 0x55000000);
+            final String q = (String) b[1], name = (String) b[0];
+            t.setOnClickListener(v -> {
+                if (name.startsWith("🔄")) bridgeCam("front=" + (bFront ? 0 : 1));
+                else if (name.startsWith("⚙")) bridgeQuality();
+                else bridgeCam(q);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, 0, px(8), 0);
+            r.addView(t, lp);
+        }
+        hs.addView(r);
+        col.addView(hs);
+        col.setPadding(0, 0, 0, px(10));
+        bridgeCam("");
+        return col;
+    }
+
+    private boolean bFront;
+
+    private void bridgeCam(String q) {
+        io.execute(() -> {
+            try {
+                org.json.JSONObject j = PhoneBridge.cam(this, q);
+                bFront = j.optBoolean("front");
+                String s = String.format(Locale.ROOT, "📱 Камера моста · %s · зум %s · яркость %+d · %dp %d к/с",
+                        bFront ? "передняя" : "задняя", j.optInt("zoom_max") > 0 ? (j.optInt("zoom") * 100 / Math.max(1, j.optInt("zoom_max"))) + "%" : "нет",
+                        j.optInt("exp"), j.optInt("res"), j.optInt("fps"));
+                ui.post(() -> bInfo.setText(s));
+            } catch (Exception e) { ui.post(() -> bInfo.setText("📱 Мост не ответил: " + e.getMessage())); }
+        });
+    }
+
+    private void bridgeQuality() {
+        String[] items = {"Плавно: 480p, 12 к/с", "Обычно: 640p, 10 к/с", "Чётко: 800p, 8 к/с", "Максимум: 1280p, 5 к/с", "Повернуть на 90°"};
+        String[] qs = {"res=480&fps=12&q=60", "res=640&fps=10&q=65", "res=800&fps=8&q=75", "res=1280&fps=5&q=80", null};
+        new android.app.AlertDialog.Builder(this).setTitle("Качество камеры моста").setItems(items, (d, w) -> {
+            if (qs[w] != null) bridgeCam(qs[w]);
+            else io.execute(() -> { try { int rot = PhoneBridge.cam(this, "").optInt("rot"); ui.post(() -> bridgeCam("rot=" + (rot + 90) % 360)); } catch (Exception ignored) { } });
+        }).show();
     }
 
     private void toggleLight() {
+        if (bridge) {                                            // у моста «свет» — его фонарик
+            final boolean on = !lightOn;
+            lightOn = on;
+            io.execute(() -> {
+                try { boolean r = PhoneBridge.torch(this, on); ui.post(() -> lightOn = r); }
+                catch (Exception e) { ui.post(() -> { lightOn = !on; Toast.makeText(this, "Фонарик моста: " + e.getMessage(), Toast.LENGTH_LONG).show(); }); }
+            });
+            return;
+        }
         final boolean on = !lightOn;
         lightOn = on;
         final FfClient c = new FfClient(prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", ""));

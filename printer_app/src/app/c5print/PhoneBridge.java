@@ -138,6 +138,8 @@ public final class PhoneBridge {
     public static boolean isEye(String k) { return "chaos".equals(k) || "stall".equals(k) || "gone".equals(k); }
     public static JSONArray events(Context c) throws Exception { return new JSONArray(get(c, "/events", 5000)); }
     public static boolean torch(Context c, boolean on) throws Exception { return new JSONObject(get(c, "/torch?on=" + (on ? 1 : 0), 5000)).optBoolean("torch", on); }
+    /** Управление камерой моста: zoom/dzoom/dexp/focus/front/res/fps/q/rot. Пустой запрос — только узнать настройки. */
+    public static JSONObject cam(Context c, String q) throws Exception { return new JSONObject(get(c, "/cam" + (q == null || q.isEmpty() ? "" : "?" + q), 8000)); }
     public static void speak(Context c, String text) throws Exception { get(c, "/speak?text=" + URLEncoder.encode(text, "UTF-8"), 5000); }
     public static byte[] snapshot(Context c) { return on(c) ? CameraHub.grab(url(c, "/snapshot.jpg"), 6000) : null; }
 
