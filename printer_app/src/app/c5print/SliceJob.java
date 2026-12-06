@@ -184,7 +184,7 @@ public final class SliceJob {
             g.put("meshfix_maximum_deviation", 0.01);
             g.put("minimum_polygon_circumference", 0.2);
         }
-        g.put("machine_start_gcode", start);
+        g.put("machine_start_gcode", ";C5MODE:" + (o.slowSmall ? "slow" : o.fast ? "fast" : "normal") + "\n" + start);   // режим нарезки — для спидометра в приложении
         g.put("machine_end_gcode", pack.getString("end"));
         return g;
     }

@@ -223,4 +223,57 @@ final class LiveViews {
         int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
         return 0xFF000000 | Math.round(ar + (br - ar) * k) << 16 | Math.round(ag + (bg - ag) * k) << 8 | Math.round(ab + (bb - ab) * k);
     }
+
+    /** Спидометр: дуга 240°, деления, стрелка плавно едет к скорости, число по центру. */
+    static final class Gauge extends Anim {
+        float max = 300; String value = "—", unit = "мм/с", sub = ""; int from, to, fg = 0xFFFFFFFF, dim = 0x88FFFFFF;
+        boolean live;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF r = new RectF();
+        Gauge(Context c, int from, int to) { super(c); this.from = from; this.to = to; tp.setTextAlign(Paint.Align.CENTER); }
+        /** v — мм/с (меньше 0 — неизвестно). */
+        void set(float v, String sub, boolean live) {
+            this.live = live; this.sub = sub == null ? "" : sub;
+            value = v < 0 ? "—" : String.valueOf(Math.round(v));
+            value(v < 0 ? 0 : v / max);
+        }
+        @Override protected void onDraw(Canvas c) {
+            boolean mv = step();
+            float w = getWidth(), h = getHeight(), t = t();
+            float rad = Math.min(w / 2f, h / 1.62f) - h * 0.06f, cx = w / 2f, cy = h * 0.06f + rad + h * 0.04f;
+            float sw = rad * 0.16f;
+            r.set(cx - rad, cy - rad, cx + rad, cy + rad);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setShader(null);
+            p.setStrokeWidth(sw); p.setColor(0x22FFFFFF);
+            c.drawArc(r, 150, 240, false, p);
+            float sh = shown;
+            if (live) sh = Math.max(0, Math.min(1, shown + (float) Math.sin(t * 9) * 0.006f));   // стрелка «дышит», как живая
+            if (sh > 0.002f) {
+                p.setShader(new android.graphics.SweepGradient(cx, cy, new int[]{to, from, 0xFFFF3D6E, to}, new float[]{0f, 0.42f, 0.75f, 1f}));
+                c.save(); c.rotate(0, cx, cy);
+                p.setShadowLayer(sw, 0, 0, alpha(from, 0.7f));
+                c.drawArc(r, 150, 240 * sh, false, p);
+                p.clearShadowLayer(); c.restore();
+                p.setShader(null);
+            }
+            p.setStrokeWidth(Math.max(1, rad * 0.025f)); p.setColor(dim);           // деления: каждые 50 мм/с
+            for (int k = 0; k <= 6; k++) {
+                double a = Math.toRadians(150 + 240.0 * k / 6);
+                float r1 = rad - sw * 1.1f, r2 = rad - sw * (k % 2 == 0 ? 2.0f : 1.6f);
+                c.drawLine(cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1, cx + (float) Math.cos(a) * r2, cy + (float) Math.sin(a) * r2, p);
+            }
+            double a = Math.toRadians(150 + 240 * sh);                         // стрелка
+            p.setStrokeWidth(rad * 0.05f); p.setColor(fg); p.setShadowLayer(rad * 0.12f, 0, 0, alpha(from, 0.9f));
+            c.drawLine(cx, cy, cx + (float) Math.cos(a) * (rad - sw * 1.4f), cy + (float) Math.sin(a) * (rad - sw * 1.4f), p);
+            p.clearShadowLayer();
+            p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, rad * 0.08f, p);
+            tp.setColor(fg); tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); tp.setTextSize(rad * 0.42f);
+            tp.setShadowLayer(rad * 0.15f, 0, 0, alpha(from, 0.8f));
+            c.drawText(value, cx, cy + rad * 0.55f, tp);
+            tp.clearShadowLayer(); tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.19f); tp.setColor(dim);
+            c.drawText(unit, cx, cy + rad * 0.78f, tp);
+            if (!sub.isEmpty()) { tp.setTextSize(rad * 0.2f); tp.setColor(from); c.drawText(sub, cx, Math.min(h - 2, cy + rad * 1.02f), tp); }
+            if (mv || live) tick();
+        }
+    }
 }

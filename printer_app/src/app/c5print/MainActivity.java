@@ -823,6 +823,10 @@ public class MainActivity extends Activity {
     private Button oPause, oStop, oSuper;
     private TextView oSub, oDot, oFile, oPct, oInfoL, oInfoR, oErr, oQueue, oBed, oCh, oMat, oSpeedHint, oAiLast, oPlans, oChipTg, oChipDesk, oChipTheme;
     private LiveViews.Progress oBar;
+    private LiveViews.Gauge oGauge;
+    private LinearLayout oSpdRow;
+    private TextView oSpdMode, oSpdSlice, oSpdLayer;
+    private boolean spdParsing;
     private LiveViews.Heat oBedBar, oChBar;
     private final LiveViews.Heat[] oNozBar = new LiveViews.Heat[4];
     private final LiveViews.Tube[] oTube = new LiveViews.Tube[4];
@@ -1034,6 +1038,27 @@ public class MainActivity extends Activity {
             hero.addView(oInfoL);
         }
         tip(oBar, "Ход печати. Время до конца считается по уже напечатанному; «закончит около» — по часам телефона.");
+        oSpdRow = new LinearLayout(this);                          // спидометр: скорость сейчас и режимы
+        oSpdRow.setGravity(Gravity.CENTER_VERTICAL);
+        oSpdRow.setPadding(0, px(8), 0, 0);
+        oGauge = new LiveViews.Gauge(this, T.accent, T.accent2);
+        oGauge.fg = FG; oGauge.dim = NeonViews.alpha(FG, 0.55f);
+        oSpdRow.addView(oGauge, new LinearLayout.LayoutParams(px(132), px(104)));
+        LinearLayout sc = new LinearLayout(this);
+        sc.setOrientation(LinearLayout.VERTICAL);
+        sc.setPadding(px(8), 0, 0, 0);
+        oSpdMode = text("", 13.5f, FG, true);
+        oSpdSlice = text("", 12.5f, DIM, false);
+        oSpdLayer = text("", 12, DIM, false);
+        oSpdSlice.setPadding(0, px(3), 0, 0);
+        oSpdLayer.setPadding(0, px(3), 0, 0);
+        sc.addView(oSpdMode); sc.addView(oSpdSlice); sc.addView(oSpdLayer);
+        oSpdRow.addView(sc, new LinearLayout.LayoutParams(0, -2, 1));
+        hero.addView(oSpdRow);
+        oSpdRow.setVisibility(View.GONE);
+        tip(oSpdRow, "Спидометр: средняя скорость печати текущего слоя по файлу (длина линий / время), умноженная на «скорость %» принтера. "
+                + "Принтер сам мм/с не сообщает — поэтому по слою, а не по каждой линии. Режим принтера меняется ниже («Тихий / Стандартный / Быстрый / Авто»), "
+                + "режим нарезки — при нарезке: ⚡ Быстро (топперы) или 🐢 Супер-медленно.");
         oErr = text("", 13, BAD, false);
         oErr.setPadding(px(4), px(8), px(4), 0);
         oErr.setVisibility(View.GONE);
@@ -1390,6 +1415,32 @@ public class MainActivity extends Activity {
     }
 
     /** Обновить окно по последнему ответу принтера и настройкам. */
+    /** Спидометр: мм/с текущего слоя из файла × скорость %, режим принтера и режим нарезки. */
+    private void renderSpeedo(JSONObject d, String fn, int speed, boolean paused) {
+        if (oGauge == null) return;
+        oSpdRow.setVisibility(View.VISIBLE);
+        File lp = new File(getFilesDir(), "lastprint.gcode");
+        if (!lp.exists() || !fn.equals(prefs.getString("lastPrintName", ""))) lp = new File(new File(getFilesDir(), "sliced"), fn);
+        SpeedMap sm = SpeedMap.cached(lp);
+        if (sm == null && lp.exists() && !spdParsing) {
+            spdParsing = true;
+            final File f = lp;
+            work.execute(() -> { SpeedMap.of(f); spdParsing = false; });
+        }
+        int layer = d.optInt("printLayer", 0);
+        double[] L = sm == null ? null : sm.at(layer);
+        float v = L == null || L[0] <= 0 ? -1 : (float) (L[0] * speed / 100.0);
+        oGauge.set(paused ? 0 : v, speed + "%", !paused && v > 0);
+        String mode = prefs.getString("speedMode", "normal");
+        int mi = 1;
+        for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) mi = i;
+        oSpdMode.setText((paused ? "⏸ Пауза · " : "") + "Принтер: " + MODE_NAMES[mi] + " · " + speed + "%");
+        String sr = sm == null ? "" : SpeedMap.modeRu(sm.mode);
+        oSpdSlice.setText(sm == null ? (lp.exists() ? "Читаю файл…" : "Файл не из приложения — мм/с неизвестны")
+                : "Нарезка: " + (sr.isEmpty() ? "режим не записан в файле" : sr) + (sm.layerH.isEmpty() ? "" : " · слой " + sm.layerH + " мм"));
+        oSpdLayer.setText(L == null ? "" : String.format(Locale.ROOT, "Слой %d: пик %.0f мм/с · пластик %.1f мм³/с", layer, L[1] * speed / 100.0, L[2] * speed / 100.0));
+    }
+
     private void renderOne(JSONObject dd) {
         if (oSub == null) return;
         JSONObject d = dd != null ? dd : last;
@@ -1440,11 +1491,13 @@ public class MainActivity extends Activity {
                 l2 = v2 ? "Осталось " + SliceInfo.hms(left) + " • закончит около " + at : "Осталось " + SliceInfo.hms(left) + " (" + at + ")";
             }
             int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
-            if (speed != 100) l1 += " • скорость " + speed + "%";
+            if (speed != 100 && oGauge == null) l1 += " • скорость " + speed + "%";
             if (paused) l1 = "На паузе • " + l1;
+            renderSpeedo(d, file, speed, paused);
             oBar.set((float) p, String.format(Locale.ROOT, "%.0f%%", p * 100), !paused, from, to);
             if (oPct != null) { oPct.setText(String.format(Locale.ROOT, "%.0f%%", p * 100)); oPct.setTextColor(from); }
         } else {
+            if (oSpdRow != null) oSpdRow.setVisibility(View.GONE);
             oBar.set(0, printing ? "нагрев" : "", printing, from, to);
             if (oPct != null) oPct.setText(printing ? "♨" : "");
             l1 = !has ? (configured() ? "Нет связи с принтером" : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
