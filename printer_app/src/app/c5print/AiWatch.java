@@ -24,11 +24,12 @@ public class AiWatch {
     static boolean gemini(String model) { return model != null && model.startsWith("gemini"); }
     /** Модель по ключу: ключ Google (AIza…) — Gemini, ключ Claude (sk-ant…) — Claude. Сохранённый выбор, если подходит к ключу. */
     public static String model(String saved, String key) {
-        key = key == null ? "" : key.trim();
-        boolean g = key.startsWith("AIza");
+        boolean g = isGoogle(key);
         if (saved != null && !saved.isEmpty() && gemini(saved) == g) return saved;
         return g ? GEMINI_LITE : OPUS;
     }
+    /** Ключ Claude всегда начинается с sk-ant-; всё остальное считаем ключом Google AI Studio. */
+    public static boolean isGoogle(String key) { key = key == null ? "" : key.trim(); return !key.isEmpty() && !key.startsWith("sk-ant"); }
     public static String provider(String model) { return gemini(model) ? "Google Gemini" : "Claude API"; }
 
     public static class Result {
@@ -105,7 +106,7 @@ public class AiWatch {
             try (OutputStream os = c.getOutputStream()) { os.write(data); }
             int http = c.getResponseCode();
             String text = readAll(http >= 400 ? c.getErrorStream() : c.getInputStream());
-            if (http == 401 || http == 403) throw new IOException("ключ Claude API не принят (ошибка " + http + ")");
+            if (http == 401 || http == 403) throw new IOException("ключ Claude API не принят (ошибка " + http + "). Ключ Claude начинается с sk-ant-, ключ Google — с AIza");
             if (http == 429) throw new IOException("превышен лимит запросов Claude API");
             if (http >= 400) {
                 String m = "";

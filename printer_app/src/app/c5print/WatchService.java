@@ -223,7 +223,7 @@ public class WatchService extends Service {
                     // слежение камерой: кадр на проверку нейросети; тревога только после двух подряд «брак»
                     String key = prefs.getString("aiKey", "");
                     if (prefs.getBoolean("aiOn", true) && !key.isEmpty() && layer > 5 && now > aiMutedUntil) {
-                        long every = Math.max(20, prefs.getInt("aiSec", key.trim().startsWith("AIza") ? 120 : 60)) * 1000L;
+                        long every = Math.max(20, prefs.getInt("aiSec", AiWatch.isGoogle(key) ? 120 : 60)) * 1000L;
                         boolean recheck = aiRecheckAt > 0 && now >= aiRecheckAt;
                         if (recheck || (aiRecheckAt == 0 && now - aiAt >= every)) {
                             aiAt = now;

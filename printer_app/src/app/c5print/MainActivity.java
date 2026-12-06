@@ -2454,7 +2454,7 @@ public class MainActivity extends Activity {
         ArrayAdapter<String> ae = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, new String[]{"20 секунд", "1 минуту", "2 минуты", "5 минут", "10 минут"});
         ae.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         every.setAdapter(ae);
-        int cur = prefs.getInt("aiSec", prefs.getString("aiKey", "").trim().startsWith("AIza") ? 120 : 60);
+        int cur = prefs.getInt("aiSec", AiWatch.isGoogle(prefs.getString("aiKey", "")) ? 120 : 60);
         for (int i = 0; i < mins.length; i++) if (mins[i] == cur) every.setSelection(i);
         l.addView(every);
         final CheckBox pause = new CheckBox(this);
