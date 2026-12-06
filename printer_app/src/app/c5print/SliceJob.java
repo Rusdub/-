@@ -254,11 +254,17 @@ public final class SliceJob {
         g.put("infill_sparse_density", Math.min(g.optDouble("infill_sparse_density", 15), 10));
         g.put("speed_infill", 250); g.put("speed_wall_x", 200);
         if (multi && !petg) g.put("prime_tower_min_volume", 12);
+        g.put("retraction_combing", "noskin");                    // в обход верха — без подъёмов не царапает
+        g.put("travel_avoid_supports", true);
     }
 
     /** Слой не быстрее 5 с (при смене сопла пластик и так стоит десятки секунд); ждущее сопло — 170° (PETG ещё не течёт, греется быстрее, чем со 150°).
      *  Было «рабочая −35°» = 200°: PETG вытекал на стоянке — паутина и чёрные капли по всей детали. */
     static void fastExtruder(JSONObject x) throws org.json.JSONException {
+        // подъём сопла: только когда путь идёт над уже напечатанным (а не на каждом откате) и 25 мм/с вместо 10 —
+        // на большой модели это ~190 тыс. подъёмов, часы работы; внутри детали сопло идёт в обход верхних слоёв (combing noskin)
+        x.put("retraction_hop_only_when_collides", true);
+        x.put("speed_z_hop", 25); x.put("wipe_hop_speed", 25);
         x.put("cool_min_layer_time", 5); x.put("cool_min_layer_time_fan_speed_max", 6);
         x.put("speed_infill", 250); x.put("speed_wall_x", 200);
         if (x.has("material_print_temperature"))
