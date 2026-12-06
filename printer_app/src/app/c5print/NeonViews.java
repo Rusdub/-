@@ -365,6 +365,7 @@ final class NeonViews {
                 case "info": c.drawCircle(12, 12, 8.5f, p); h.moveTo(12, 11); h.lineTo(12, 16.5f); h.moveTo(12, 7.8f); h.lineTo(12, 7.9f); break;
                 case "globe": c.drawCircle(12, 12, 8.5f, p); h.moveTo(3.5f, 12); h.lineTo(20.5f, 12); h.moveTo(12, 3.5f); h.cubicTo(8, 8, 8, 16, 12, 20.5f); h.moveTo(12, 3.5f); h.cubicTo(16, 8, 16, 16, 12, 20.5f); break;
                 case "laptop": c.drawRoundRect(5, 5, 19, 15, 1.5f, 1.5f, p); h.moveTo(2.5f, 18.5f); h.lineTo(21.5f, 18.5f); break;
+                case "robot": c.drawRoundRect(5, 8, 19, 19, 3, 3, p); h.moveTo(12, 8); h.lineTo(12, 4.5f); c.drawCircle(12, 3.8f, 1, p); c.drawCircle(9, 13, 1.3f, p); c.drawCircle(15, 13, 1.3f, p); h.moveTo(9.5f, 16.5f); h.lineTo(14.5f, 16.5f); h.moveTo(5, 13); h.lineTo(3, 13); h.moveTo(19, 13); h.lineTo(21, 13); break;
                 case "brain": c.drawCircle(9, 9, 4, p); c.drawCircle(15, 9, 4, p); c.drawCircle(9, 15, 4, p); c.drawCircle(15, 15, 4, p); break;
                 case "flame": h.moveTo(12, 3); h.cubicTo(13, 7, 18, 9, 18, 14); h.cubicTo(18, 17.5f, 15.3f, 20.5f, 12, 20.5f); h.cubicTo(8.7f, 20.5f, 6, 17.5f, 6, 14); h.cubicTo(6, 11, 8, 9.5f, 9, 8); h.cubicTo(9.5f, 10, 10.5f, 11, 11.5f, 11); h.cubicTo(12.5f, 8.5f, 12.5f, 5.5f, 12, 3); break;
                 case "snow": for (int i = 0; i < 3; i++) { double a = Math.PI / 3 * i; h.moveTo(12 + (float) Math.cos(a) * 9, 12 + (float) Math.sin(a) * 9); h.lineTo(12 - (float) Math.cos(a) * 9, 12 - (float) Math.sin(a) * 9); } break;

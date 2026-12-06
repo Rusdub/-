@@ -877,7 +877,9 @@ public class MainActivity extends Activity {
         TextView t = text(msg, 13.5f, FG, false);
         t.setLineSpacing(px(2), 1f);
         l.addView(t);
-        final android.widget.PopupWindow pw = new android.widget.PopupWindow(l, Math.min(getResources().getDisplayMetrics().widthPixels - px(32), px(340)), -2, true);
+        ScrollView box = new ScrollView(this);
+        box.addView(l);
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(box, Math.min(getResources().getDisplayMetrics().widthPixels - px(32), px(340)), -2, true);
         for (int i = 0; i + 1 < acts.length; i += 2) {
             final Runnable r = (Runnable) acts[i + 1];
             TextView a = pill((String) acts[i], T.accent, v -> { pw.dismiss(); r.run(); });
@@ -890,7 +892,19 @@ public class MainActivity extends Activity {
         pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
         pw.setOutsideTouchable(true);
         pw.setAnimationStyle(android.R.style.Animation_Dialog);
-        pw.showAsDropDown(anchor, 0, -px(4));
+        // место: под элементом, а если внизу экрана не помещается — над ним (раньше меню у нижних кнопок обрезалось в полоску)
+        int pwW = pw.getWidth();
+        l.measure(View.MeasureSpec.makeMeasureSpec(pwW, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int h = l.getMeasuredHeight();
+        android.graphics.Rect vis = new android.graphics.Rect();
+        anchor.getWindowVisibleDisplayFrame(vis);
+        int[] at = new int[2];
+        anchor.getLocationOnScreen(at);
+        int x = Math.max(vis.left + px(8), Math.min(at[0] + anchor.getWidth() / 2 - pwW / 2, vis.right - pwW - px(8)));
+        int below = at[1] + anchor.getHeight() + px(4), above = at[1] - h - px(4);
+        int y = below + h <= vis.bottom - px(8) ? below : above >= vis.top + px(8) ? above : Math.max(vis.top + px(8), vis.bottom - h - px(8));
+        if (h > vis.height() - px(16)) pw.setHeight(vis.height() - px(16));
+        pw.showAtLocation(anchor, Gravity.TOP | Gravity.START, x, y);
     }
 
     /** Удержание вида — подсказка. */
@@ -1075,12 +1089,13 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
                 tp.setMargins(0, px(4), 0, px(2));
                 c.addView(oTube[i], tp);
-                oNozName[i] = text("", 13, FG, true);
+                oNozName[i] = text("", 12.5f, FG, true);
                 oNozName[i].setGravity(Gravity.CENTER);
                 oNozName[i].setMaxLines(2);
                 c.addView(oNozName[i]);
-                oNozT[i] = text("", 13, FG, false);
+                oNozT[i] = text("", 12.5f, FG, false);
                 oNozT[i].setGravity(Gravity.CENTER);
+                oNozT[i].setSingleLine(true);
                 c.addView(oNozT[i]);
                 oNozFoot[i] = text("", 12.5f, DIM, false);
                 oNozFoot[i].setGravity(Gravity.CENTER);
@@ -1088,7 +1103,7 @@ public class MainActivity extends Activity {
             }
             c.setOnClickListener(v -> editTemp(k));
             tip(c, "Сопло " + (i + 1) + " и пластик слота " + (i + 1) + ". Нажмите — задать температуру. "
-                    + (v2 ? "Уровень в пробирке — остаток пластика (катушки или нужного до конца печати); пузырьки — сопло сейчас печатает. " : "Полоска — нагрев до цели. ")
+                    + (v2 ? "Уровень в пробирке — остаток на катушке (укажите его кнопкой ниже); «ещё N г» — сколько этого пластика нужно до конца печати; пузырьки — сопло сейчас печатает. " : "Полоска — нагрев до цели. ")
                     + "Метка сверху — когда это сопло снова в работе.", "Указать остаток катушки", (Runnable) () -> spoolDialog(k + 1));
             oNoz[i] = c;
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
@@ -1192,7 +1207,7 @@ public class MainActivity extends Activity {
         mc.addView(oAiLast);
         oTSmart = feat("brain", "Умный", v -> setMode(4));
         tip(oTSmart, "Умный режим: заранее греет следующее сопло, усыпляет ненужные и подбирает скорость по сменам сопел.", "⚙ Настроить", (Runnable) this::smartDialog);
-        oTAgent = feat("brain", "ИИ-агент", v -> agentSettings());
+        oTAgent = feat("robot", "ИИ-агент", v -> agentSettings());
         tip(oTAgent, "ИИ-агент смотрит в камеры и сверяет с задуманным. Брак — ставит паузу. Не тот цвет — сообщает, через 5 минут меняет сам, если нужный пластик заправлен.");
         oTWatch = feat("bell", "Слежение", v -> watchDialog());
         tip(oTWatch, "Фоновое слежение: уведомит о паузе, ошибке, конце печати; держит ваши температуры. ИИ проверяет кадр с камеры через заданный интервал.",
@@ -1467,7 +1482,9 @@ public class MainActivity extends Activity {
             if (active) { badge = "✓ сейчас"; bcol = 0xFF29E39B; }
             else if (ti != null && ti.left > 0) { badge = ti.nextMin < 1 ? "⏳ вот-вот" : "⏳ " + ToolTimeline.shortText(ti.nextMin); bcol = ti.nextMin < 3 ? 0xFFFF6B6B : 0xFFB46BFF; }
             else { badge = "слот " + id; bcol = DIM; }
-            String need = gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0fг", Math.max(0, gr[1] - gr[0])) : left >= 0 ? String.format(Locale.ROOT, "%.0fг", left) : "";
+            boolean done = gr != null && gr[1] > 0.05 && gr[1] - gr[0] < 0.5 && !active;      // этот цвет в печати больше не нужен
+            String need = done ? "" : gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0fг", Math.max(0, gr[1] - gr[0])) : left >= 0 ? String.format(Locale.ROOT, "%.0fг", left) : "";
+            if (done && badge.startsWith("слот")) { badge = "✓ готово"; bcol = DIM; }
             String mat = hs ? (s0.material.isEmpty() ? "?" : s0.material) : "пусто";
             GradientDrawable cg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{active ? NeonViews.alpha(col, 0.14f) : 0x14FFFFFF, 0x08FFFFFF});
             cg.setCornerRadius(px(18));
@@ -1481,7 +1498,7 @@ public class MainActivity extends Activity {
                 oNozT[i].setTextColor(tg > 0 && Math.abs(cur - tg) > 3 ? 0xFFFFB067 : FG);
                 oNozTg[i].setText(tg > 0 ? "→ " + Math.round(tg) + "°" : "выкл");
                 oNozBar[i].set(tg > 0 ? Math.min(1, cur / tg) : Math.min(1, cur / 300f), tg > 0 && cur < tg - 2, NeonViews.alpha(col, 0.55f), col);
-                oNozFoot[i].setText((need.isEmpty() ? "" : need + " • ") + (active ? "сейчас" : badge.replace("⏳ ", "")));
+                oNozFoot[i].setText(done ? "не нужен" : (need.isEmpty() ? "" : need + " • ") + (active ? "сейчас" : badge.replace("⏳ ", "")));
                 oNozFoot[i].setTextColor(active ? 0xFF29E39B : ti != null && ti.left > 0 ? 0xFFFFB238 : DIM);
             } else {
                 oNozBadge[i].setText(badge);
@@ -1489,12 +1506,13 @@ public class MainActivity extends Activity {
                 GradientDrawable bg = shape(NeonViews.alpha(bcol, 0.10f), 12);
                 bg.setStroke(px(1), NeonViews.alpha(bcol == DIM ? 0xFFFFFFFF : bcol, bcol == DIM ? 0.25f : 0.8f));
                 oNozBadge[i].setBackground(bg);
-                float level = left >= 0 ? left / Math.max(1, full) : gr != null && gr[1] > 0.05 ? (float) (1 - gr[0] / gr[1]) : hs ? 0.55f : 0;
+                float level = left >= 0 ? left / Math.max(1, full) : hs ? 0.7f : 0;   // остаток катушки; не указан — просто «пластик есть»
                 oTube[i].set(col, hs, active, level, tg > 0 ? cur / Math.max(tg, 1) : cur / 300f);
                 oNozName[i].setText(hs ? mat + " " + NeonViews.colorName(col) : mat);
-                oNozName[i].setTextColor(hs ? LiveViews.blend(col, 0xFFFFFFFF, 0.25f) : DIM);
-                oNozT[i].setText(Math.round(cur) + "° " + (tg > 0 ? "→ " + Math.round(tg) + "°" : "выкл"));
-                oNozFoot[i].setText(need.isEmpty() ? (hs ? "остаток?" : "") : (gr != null ? "ещё " : "ост. ") + need.replace("г", " г"));
+                int lum = (((col >> 16) & 255) * 3 + ((col >> 8) & 255) * 6 + (col & 255)) / 10;
+                oNozName[i].setTextColor(hs ? LiveViews.blend(col, 0xFFFFFFFF, lum < 90 ? 0.6f : 0.25f) : DIM);
+                oNozT[i].setText(Math.round(cur) + "°" + (tg > 0 ? "→" + Math.round(tg) + "°" : " выкл"));
+                oNozFoot[i].setText(done ? "в печати не нужен" : need.isEmpty() ? (hs ? "остаток? — удержите" : "") : (gr != null ? "ещё " : "ост. ") + need.replace("г", " г"));
             }
         }
         // стол и воздух
