@@ -369,6 +369,15 @@ final class NeonViews {
                 case "brain": c.drawCircle(9, 9, 4, p); c.drawCircle(15, 9, 4, p); c.drawCircle(9, 15, 4, p); c.drawCircle(15, 15, 4, p); break;
                 case "flame": h.moveTo(12, 3); h.cubicTo(13, 7, 18, 9, 18, 14); h.cubicTo(18, 17.5f, 15.3f, 20.5f, 12, 20.5f); h.cubicTo(8.7f, 20.5f, 6, 17.5f, 6, 14); h.cubicTo(6, 11, 8, 9.5f, 9, 8); h.cubicTo(9.5f, 10, 10.5f, 11, 11.5f, 11); h.cubicTo(12.5f, 8.5f, 12.5f, 5.5f, 12, 3); break;
                 case "snow": for (int i = 0; i < 3; i++) { double a = Math.PI / 3 * i; h.moveTo(12 + (float) Math.cos(a) * 9, 12 + (float) Math.sin(a) * 9); h.lineTo(12 - (float) Math.cos(a) * 9, 12 - (float) Math.sin(a) * 9); } break;
+                case "plus": c.drawRoundRect(3.5f, 3.5f, 20.5f, 20.5f, 5, 5, p); h.moveTo(12, 8); h.lineTo(12, 16); h.moveTo(8, 12); h.lineTo(16, 12); break;
+                case "rotate": h.addArc(new android.graphics.RectF(4.5f, 4.5f, 19.5f, 19.5f), -60, 300); h.moveTo(19.3f, 4); h.lineTo(19.3f, 8.5f); h.lineTo(14.8f, 8.5f); break;
+                case "target": c.drawCircle(12, 12, 6.5f, p); c.drawCircle(12, 12, 2, p); h.moveTo(12, 2.5f); h.lineTo(12, 5.5f); h.moveTo(12, 18.5f); h.lineTo(12, 21.5f); h.moveTo(2.5f, 12); h.lineTo(5.5f, 12); h.moveTo(18.5f, 12); h.lineTo(21.5f, 12); break;
+                case "size": h.moveTo(4, 20); h.lineTo(20, 4); h.moveTo(13, 4); h.lineTo(20, 4); h.lineTo(20, 11); h.moveTo(4, 13); h.lineTo(4, 20); h.lineTo(11, 20); break;
+                case "sliders": h.moveTo(4, 7); h.lineTo(20, 7); h.moveTo(4, 12); h.lineTo(20, 12); h.moveTo(4, 17); h.lineTo(20, 17); c.drawCircle(9, 7, 2, p); c.drawCircle(15, 12, 2, p); c.drawCircle(8, 17, 2, p); break;
+                case "spark": h.moveTo(12, 3); h.lineTo(13.8f, 10.2f); h.lineTo(21, 12); h.lineTo(13.8f, 13.8f); h.lineTo(12, 21); h.lineTo(10.2f, 13.8f); h.lineTo(3, 12); h.lineTo(10.2f, 10.2f); h.close(); break;
+                case "redo": h.moveTo(19, 9); h.lineTo(9, 9); h.cubicTo(5.5f, 9, 4, 11.5f, 4, 14); h.cubicTo(4, 16.5f, 5.5f, 19, 9, 19); h.lineTo(12, 19); h.moveTo(15, 5); h.lineTo(19, 9); h.lineTo(15, 13); break;
+                case "undo": h.moveTo(5, 9); h.lineTo(15, 9); h.cubicTo(18.5f, 9, 20, 11.5f, 20, 14); h.cubicTo(20, 16.5f, 18.5f, 19, 15, 19); h.lineTo(12, 19); h.moveTo(9, 5); h.lineTo(5, 9); h.lineTo(9, 13); break;
+                case "arrange": c.drawRoundRect(3.5f, 3.5f, 10.5f, 10.5f, 1.5f, 1.5f, p); c.drawRoundRect(13.5f, 13.5f, 20.5f, 20.5f, 1.5f, 1.5f, p); h.moveTo(14, 7); h.lineTo(20, 7); h.moveTo(17, 4); h.lineTo(20, 7); h.lineTo(17, 10); h.moveTo(10, 17); h.lineTo(4, 17); h.moveTo(7, 14); h.lineTo(4, 17); h.lineTo(7, 20); break;
                 case "back": h.moveTo(15, 5); h.lineTo(8, 12); h.lineTo(15, 19); break;
                 default: c.drawCircle(12, 12, 8, p);
             }

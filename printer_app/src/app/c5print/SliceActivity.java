@@ -100,8 +100,6 @@ public class SliceActivity extends Activity {
     private BedView bed;
     private TextView info, settingsLine;
     private LinearLayout selPanel, addRow, bottomBar;
-    private LinearLayout.LayoutParams bedLp;
-    private int bedNormalH, bedEditH;
     private TextView title;
     private final SliceJob.Options opt = new SliceJob.Options();
     private final String[] slotColor = {"#3E7CB1", "#E0E0E0", "#C0392B", "#2E2E2E"};
@@ -187,22 +185,55 @@ public class SliceActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
         root.setFitsSystemWindows(true);
-        root.setPadding(px(14), px(8), px(14), px(12));
+        root.setPadding(px(12), px(6), px(12), px(10));
 
-        title = text("Нарезка", 20, T.fg, true);
+        // ---- верх: ← · «Нарезка» и строка состояния · назад / вперёд
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView back = icoBtn("back", T.fg, false);
+        back.setOnClickListener(v -> onBackPressed());
+        top.addView(back, new LinearLayout.LayoutParams(px(40), px(40)));
+        LinearLayout tcol = new LinearLayout(this);
+        tcol.setOrientation(LinearLayout.VERTICAL);
+        title = text("Нарезка", 19, T.fg, true);
         title.setTypeface(T.head());
-        root.addView(title);
-        info = text("Добавьте модель STL или 3MF", 12.5f, T.dim, false);
+        tcol.addView(title);
+        info = text("Добавьте модель STL, 3MF или GLB", 12, T.dim, false);
         info.setMaxLines(1);
         info.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(info.getText()).setPositiveButton("ОК", null).show());
-        root.addView(info);
+        tcol.addView(info);
+        LinearLayout.LayoutParams tcl = new LinearLayout.LayoutParams(0, -2, 1);
+        tcl.setMargins(px(4), 0, px(6), 0);
+        top.addView(tcol, tcl);
+        undoBtn = icoBtn("undo", T.accent, true);
+        redoBtn = icoBtn("redo", T.accent, true);
+        undoBtn.setOnClickListener(x -> undoAct());
+        redoBtn.setOnClickListener(x -> redoAct());
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(px(42), px(42));
+        top.addView(undoBtn, ul);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(px(42), px(42));
+        rl.setMargins(px(8), 0, 0, 0);
+        top.addView(redoBtn, rl);
+        root.addView(top);
 
+        // ---- стол на всю высоту, инструменты — поверх него
         bed = new BedView(this);
         android.widget.FrameLayout bedBox = new android.widget.FrameLayout(this);
+        bedBoxV = bedBox;
+        GradientDrawable bbg = shape(T.seg, 22);
+        bbg.setStroke(Math.max(1, px(1)), (T.accent & 0x00FFFFFF) | 0x38000000);
+        bedBox.setBackground(bbg);
+        bedBox.setClipToOutline(true);
         bedBox.addView(bed, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        LinearLayout vt = new LinearLayout(this);                 // переключатель вида в углу
-        vt.setBackground(shape(T.seg, 12));
+
+        plateBar = new LinearLayout(this);                         // столы: 1 · 2 · ＋ (очередь печати)
+        plateBar.setBackground(shape(T.bg2, 12));
+        plateBar.setPadding(px(3), px(3), px(3), px(3));
+        bedBox.addView(plateBar, flp(Gravity.TOP | Gravity.START, 8, 8, 0, 0));
+
+        LinearLayout vt = new LinearLayout(this);                 // вид: объём / сверху, под ним — «как выйдет»
+        vt.setBackground(shape(T.bg2, 12));
         vt.setPadding(px(3), px(3), px(3), px(3));
         TextView v3 = text("Объём", 12.5f, T.fg, true), vTop = text("Сверху", 12.5f, T.fg, true);
         for (TextView t : new TextView[]{v3, vTop}) { t.setPadding(px(10), px(5), px(10), px(5)); vt.addView(t); }
@@ -213,72 +244,96 @@ public class SliceActivity extends Activity {
         v3.setOnClickListener(x -> { bed.setTop(false); paintView.run(); });
         vTop.setOnClickListener(x -> { bed.setTop(true); paintView.run(); });
         paintView.run();
-        bedBox.addView(vt, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
-        LinearLayout ur = new LinearLayout(this);                 // назад / вперёд — всегда под рукой
-        ur.setBackground(shape(T.seg, 12));
-        ur.setPadding(px(3), px(3), px(3), px(3));
-        undoBtn = text("↶", 20, T.fg, true);
-        redoBtn = text("↷", 20, T.fg, true);
-        for (TextView t : new TextView[]{undoBtn, redoBtn}) { t.setGravity(Gravity.CENTER); t.setPadding(px(14), px(2), px(14), px(4)); ur.addView(t); }
-        undoBtn.setOnClickListener(x -> undoAct());
-        redoBtn.setOnClickListener(x -> redoAct());
-        bedBox.addView(ur, new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-        plateBar = new LinearLayout(this);                         // столы: 1 · 2 · ＋ (очередь печати)
-        plateBar.setBackground(shape(T.seg, 12));
-        plateBar.setPadding(px(3), px(3), px(3), px(3));
-        android.widget.FrameLayout.LayoutParams pbl = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-        pbl.setMargins(0, 0, 0, px(4));
-        bedBox.addView(plateBar, pbl);
+        bedBox.addView(vt, flp(Gravity.TOP | Gravity.END, 0, 8, 8, 0));
+        android.widget.ImageView eye = icoBtn("eye", T.accent, true);
+        eye.setOnClickListener(v -> previewLast());
+        tipOn(eye, "Как выйдет: слои последней нарезки в цветах пластика");
+        android.widget.FrameLayout.LayoutParams el = flp(Gravity.TOP | Gravity.END, 0, 50, 10, 0);
+        el.width = el.height = px(40);
+        bedBox.addView(eye, el);
+
+        toolBar = new LinearLayout(this);                         // слева: инструменты выбранной детали
+        toolBar.setOrientation(LinearLayout.VERTICAL);
+        toolBar.setBackground(shape(T.bg2, 16));
+        toolBar.setPadding(px(3), px(4), px(3), px(4));
+        bedBox.addView(toolBar, flp(Gravity.START | Gravity.CENTER_VERTICAL, 6, 0, 0, 0));
+
+        toolScroll = new ScrollView(this) {                        // плавающая панель инструмента: не выше ~2/3 стола
+            @Override protected void onMeasure(int w, int h) {
+                int mh = (int) (bedBox.getHeight() * (editor != null || multiMode ? 0.42f : 0.74f));
+                super.onMeasure(w, mh > 0 ? MeasureSpec.makeMeasureSpec(mh, MeasureSpec.AT_MOST) : h);
+            }
+        };
+        GradientDrawable pbg = shape((T.bg2 & 0x00FFFFFF) | 0xF0000000, 18);
+        pbg.setStroke(Math.max(1, px(1)), (T.accent & 0x00FFFFFF) | 0x66000000);
+        toolScroll.setBackground(pbg);
+        toolScroll.setVerticalScrollBarEnabled(false);
+        selPanel = new LinearLayout(this);
+        selPanel.setOrientation(LinearLayout.VERTICAL);
+        selPanel.setPadding(px(10), px(6), px(10), px(10));
+        toolScroll.addView(selPanel);
+        bedBox.addView(toolScroll, flp(Gravity.TOP | Gravity.START, 70, 48, 0, 0));
+
+        addRow = new LinearLayout(this);                          // справа: добавить и расставить
+        addRow.setOrientation(LinearLayout.VERTICAL);
+        addRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        addRow.addView(roundBtn("plus", "Модель", v -> addMenu()));
+        addRow.addView(roundBtn("cam", "По фото", v -> pickPhoto3d()));
+        addRow.addView(roundBtn("target", "По центру", v -> centerSel()));
+        addRow.addView(roundBtn("arrange", "Разложить", v -> arrange(true)));
+        bedBox.addView(addRow, flp(Gravity.END | Gravity.CENTER_VERTICAL, 0, 40, 4, 0));
+
+        bottomBar = new LinearLayout(this);                       // низ стола: сколько деталей и «Несколько»
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setBackground(shape(T.bg2, 20));
+        bottomBar.setPadding(px(12), px(4), px(4), px(4));
+        countPill = text("", 12, T.fg, false);
+        countPill.setMaxLines(1);
+        countPill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bottomBar.addView(countPill);
+        multiChip = text("☐ Несколько", 12, T.fg, true);
+        multiChip.setPadding(px(10), px(5), px(10), px(5));
+        multiChip.setOnClickListener(v -> {
+            if (items.isEmpty()) { toast("Сначала добавьте модели"); return; }
+            if (editor != null) closeEditor();
+            multiMode = !multiMode;
+            multi.clear();
+            if (multiMode && sel != null) multi.add(sel);
+            if (!multiMode && sel == null && !items.isEmpty()) sel = items.get(0);
+            changed();
+        });
+        LinearLayout.LayoutParams mcl = new LinearLayout.LayoutParams(-2, -2);
+        mcl.setMargins(px(8), 0, 0, 0);
+        bottomBar.addView(multiChip, mcl);
+        bedBox.addView(bottomBar, flp(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 8, 0, 8, 8));
+
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, 0, 1);
+        bp.setMargins(0, px(6), 0, 0);
+        root.addView(bedBox, bp);
         plates.add(new ArrayList<>());
         renderPlates();
         updateUndo();
-        int screenH = getResources().getDisplayMetrics().heightPixels;     // стол — всегда около половины экрана
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Math.max(px(260), (int) (screenH * 0.46)));
-        bedLp = bp;
-        bedNormalH = bp.height;
-        bedEditH = Math.max(px(320), (int) (screenH * 0.6));
-        bp.setMargins(0, px(6), 0, 0);
-        root.addView(bedBox, bp);
 
-        ScrollView tools = new ScrollView(this);                    // всё остальное — прокручивается под столом
-        tools.setFillViewport(true);
-        LinearLayout tl = new LinearLayout(this);
-        tl.setOrientation(LinearLayout.VERTICAL);
-        tools.addView(tl);
-        selPanel = new LinearLayout(this);
-        selPanel.setOrientation(LinearLayout.VERTICAL);
-        tl.addView(selPanel);
-        addRow = row(btn("＋ Модель", T.btn, v -> addModel()), btn("📷 По фото", T.accent2, v -> pickPhoto3d()), btn("🌀 Спиннер", T.btn, v -> spinnerDialog()), btn("Разложить", T.btn, v -> arrange(true)));
-        tl.addView(addRow);
-        settingsLine = text("", 12, T.dim, false);
-        settingsLine.setPadding(0, px(8), 0, px(4));
+        // ---- под столом: настройки одной строкой и большая «Нарезать»
+        settingsLine = text("", 12.5f, T.fg, false);
+        settingsLine.setSingleLine(true);
+        settingsLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        settingsLine.setGravity(Gravity.CENTER);
+        GradientDrawable sbg = shape(T.bg2, 22);
+        sbg.setStroke(Math.max(1, px(1)), (T.accent & 0x00FFFFFF) | 0x40000000);
+        settingsLine.setBackground(sbg);
+        settingsLine.setPadding(px(14), px(10), px(14), px(10));
         settingsLine.setOnClickListener(v -> settings());
-        tl.addView(settingsLine);
-        root.addView(tools, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        Button set = btn("⚙", T.btn, v -> settings());               // низ всегда на месте: настройки и «Нарезать»
-        set.setTextSize(18);
-        Button go = btn("✂ Нарезать", T.accent, v -> slice());
-        go.setTextSize(16);
-        LinearLayout bottom = new LinearLayout(this);
-        bottomBar = bottom;
-        bottom.addView(set, new LinearLayout.LayoutParams(px(60), px(52)));
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, px(52), 1);
-        gp.setMargins(px(8), 0, 0, 0);
-        bottom.addView(go, gp);
-        Button rb = btn("🌈", T.btn, v -> bandEditor(null));          // «Радуга»: цвета по высоте
-        rb.setTextSize(18);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(60), px(52));
-        rp.setMargins(px(8), 0, 0, 0);
-        bottom.addView(rb, 1, rp);
-        Button eye = btn("👁", T.btn, v -> previewLast());
-        eye.setTextSize(18);
-        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(px(60), px(52));
-        ep.setMargins(px(8), 0, 0, 0);
-        bottom.addView(eye, ep);
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
-        bl.setMargins(0, px(8), 0, 0);
-        root.addView(bottom, bl);
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, -2);
+        sl.setMargins(0, px(8), 0, 0);
+        root.addView(settingsLine, sl);
+        goBtn = btn("✂ Нарезать", T.accent, v -> slice());
+        goBtn.setTextSize(17);
+        goBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        goBtn.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, blend(T.accent, T.accent2, 0.35f)}) {{ setCornerRadius(px(18)); }});
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, px(56));
+        gl.setMargins(0, px(8), 0, 0);
+        root.addView(goBtn, gl);
         setContentView(root);
         renderSel();
         renderSettings();
@@ -830,7 +885,7 @@ public class SliceActivity extends Activity {
                     else if (colorNote.length() > 0) toast("Цвета взяты из модели и разложены по соплам");
                     else if (!warn.isEmpty()) new AlertDialog.Builder(this).setTitle("Цвета модели не прочитались")
                             .setMessage("Модель открылась одним цветом: " + warn + ".\n\nЧто сделать: сохраните модель как 3MF с покраской "
-                                    + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «🎨 Варианты», «Покрасить по фото», «Редактор».")
+                                    + "(Flash Studio / Orca / Bambu) или GLB со встроенной текстурой PNG/JPG. Или покрасьте здесь: «Цвета» слева → «Варианты», «По фото», «Кисть».")
                             .setPositiveButton("Понятно", null).show();
                     if (liteFrom > LITE_TRIS) new AlertDialog.Builder(this).setTitle("Модель облегчена")
                             .setMessage(String.format(Locale.ROOT, "В модели %,d треугольников — в память телефона целиком не влезла. Открыл облегчённой: %,d тыс. "
@@ -996,7 +1051,7 @@ public class SliceActivity extends Activity {
         undoStack.clear(); redoStack.clear(); updateUndo();       // история — у каждого стола своя, при смене начинается заново
         sel = items.isEmpty() ? null : items.get(0);
         bed.viewDirty = true;
-        info.setText("Стол " + (np + 1) + (items.isEmpty() ? ": пусто — добавьте модель или перенесите деталь («⋯ Ещё» → «→ Стол»)" : ": деталей " + items.size()));
+        info.setText("Стол " + (np + 1) + (items.isEmpty() ? ": пусто — «＋ Модель» справа или перенесите деталь («Детали» → «→ Стол»)" : ": деталей " + items.size()));
         renderPlates();
         changed();
     }
@@ -1151,11 +1206,11 @@ public class SliceActivity extends Activity {
         renderSel();
     }
 
-    private int selTab;                                        // 0 — цвета, 1 — размер и поворот, 2 — ещё
+    private int selTab = 1;                                        // 0 — цвета, 1 — размер и поворот, 2 — ещё
     // ---------- история: назад / вперёд для всего — место, размер, поворот, цвета, сопла, полость, редактор
     static final class Snap { final List<Item> items = new ArrayList<>(); final List<Object[]> st = new ArrayList<>(); }
     private final List<Snap> undoStack = new ArrayList<>(), redoStack = new ArrayList<>();
-    private TextView undoBtn, redoBtn;
+    private View undoBtn, redoBtn;
 
     private Snap snap() {
         Snap sn = new Snap();
@@ -1283,11 +1338,6 @@ public class SliceActivity extends Activity {
         editColor = pal.isEmpty() ? def : pal.get(0);
         bed.zoom = 1;
         bed.viewDirty = true;
-        addRow.setVisibility(View.GONE);                          // больше места модели: стол выше, низ экрана скрыт
-        settingsLine.setVisibility(View.GONE);
-        bottomBar.setVisibility(View.GONE);
-        bedLp.height = bedEditH;
-        bed.requestLayout();
         editHint();
         renderSel();
         bed.invalidate();
@@ -1307,11 +1357,6 @@ public class SliceActivity extends Activity {
         editItem = null;
         it.plan = ColorPlan.build(it.parts);
         it.recolorPreview();
-        if (!locked()) addRow.setVisibility(View.VISIBLE);
-        settingsLine.setVisibility(View.VISIBLE);
-        bottomBar.setVisibility(View.VISIBLE);
-        bedLp.height = bedNormalH;
-        bed.requestLayout();
         info.setText(it.name + ": правка сохранена · «💾 Сохранить» — в файл 3MF");
         changed();
     }
@@ -1759,17 +1804,16 @@ public class SliceActivity extends Activity {
 
     /** Панель «☑ Несколько»: нажатие на деталь — отметить, палец по отмеченной — двигать все вместе. */
     private void renderMulti() {
-        TextView t = text(multi.isEmpty() ? "☑ Нажимайте на детали, чтобы отметить их" : "☑ Отмечено: " + multi.size() + " из " + items.size()
-                + " · тяните пальцем — двигаются вместе", 13.5f, T.fg, true);
-        t.setPadding(0, px(6), 0, px(6));
+        TextView t = text(multi.isEmpty() ? "☑ Нажимайте на детали — отмечу" : "☑ Отмечено " + multi.size() + " из " + items.size() + " · тяните — двигаются вместе", 12.5f, T.fg, true);
+        t.setPadding(0, px(4), 0, px(2));
         selPanel.addView(t);
         boolean all = multi.size() == items.size();
-        selPanel.addView(row(btn(all ? "Снять все" : "Все", T.btn, v -> { if (all) multi.clear(); else multi.addAll(items); renderSel(); bed.invalidate(); }),
-                btn("🗑 Удалить", multi.isEmpty() ? T.btn : T.danger, v -> { if (multi.isEmpty()) toast("Сначала отметьте детали"); else deleteItems(new ArrayList<>(multi)); })));
-        selPanel.addView(row(btn("🔗 Объединить", T.btn, v -> mergeSelected()),
-                btn("✂ Отделить", T.btn, v -> { if (multi.size() != 1) toast("Отметьте одну деталь — она разделится на куски"); else separateItem(multi.iterator().next()); }),
-                btn("💾 Сохранить", T.btn, v -> { if (multi.isEmpty()) toast("Сначала отметьте детали"); else saveDialog(new ArrayList<>(multi)); })));
-        selPanel.addView(row(btn("✓ Закончить выбор", T.accent, v -> { multiMode = false; if (multi.size() == 1) sel = multi.iterator().next(); multi.clear(); changed(); })));
+        selPanel.addView(row(pbtn(all ? "Снять все" : "Все", T.btn, v -> { if (all) multi.clear(); else multi.addAll(items); renderSel(); bed.invalidate(); }),
+                pbtn("По центру", T.btn, v -> centerSel()),
+                pbtn("🗑 Удалить", multi.isEmpty() ? T.btn : T.danger, v -> { if (multi.isEmpty()) toast("Сначала отметьте детали"); else deleteItems(new ArrayList<>(multi)); })));
+        selPanel.addView(row(pbtn("🔗 Объединить", T.btn, v -> mergeSelected()),
+                pbtn("Отделить", T.btn, v -> { if (multi.size() != 1) toast("Отметьте одну деталь — она разделится на куски"); else separateItem(multi.iterator().next()); }),
+                pbtn("💾 В 3MF", T.btn, v -> saveDialog(new ArrayList<>(multi.isEmpty() ? items : multi)))));
     }
 
     /** Убрать детали со стола (↶ — вернуть). */
@@ -1800,7 +1844,7 @@ public class SliceActivity extends Activity {
             catch (Throwable e) { ui.post(() -> info.setText(e instanceof OutOfMemoryError ? "Не хватило памяти, чтобы разделить" : "Не получилось: " + e.getMessage())); return; }
             ui.post(() -> {
                 if (got.isEmpty()) {
-                    info.setText("«" + it.name + "» — одно целое, отделять нечего. Разрезать — «⋯ Ещё → ✂ Разрезать на части»");
+                    info.setText("«" + it.name + "» — одно целое, отделять нечего. Разрезать — «Детали» → «✂ Разрезать»");
                     toast("Деталь — одно целое: отделять нечего");
                     return;
                 }
@@ -1811,7 +1855,7 @@ public class SliceActivity extends Activity {
                 multi.clear();
                 multiMode = true;                                    // сразу можно отметить ненужные и удалить
                 sel = got.get(0);
-                info.setText("«" + it.name + "» разделена на " + got.size() + " дет. Отметьте ненужные и «🗑 Удалить», или «✓ Закончить выбор». ↶ — вернуть");
+                info.setText("«" + it.name + "» разделена на " + got.size() + " дет. Отметьте ненужные и «🗑 Удалить», или «☑ Несколько» внизу — закончить. ↶ — вернуть");
                 changed();
             });
         });
@@ -1873,109 +1917,318 @@ public class SliceActivity extends Activity {
         });
     }
 
+    // ---------------------------------------------------------------- панель инструментов поверх стола
+    private android.widget.FrameLayout bedBoxV;
+    private LinearLayout toolBar;
+    private ScrollView toolScroll;
+    private TextView countPill, multiChip;
+    private Button goBtn;
+    private static final String[][] TOOLS = {{"rotate", "Поворот"}, {"palette", "Цвета"}, {"size", "Размер"}, {"layers", "Детали"}, {"spark", "Фишки"}};
+    private Item baItem; private double[] baPre; private List<MeshIO.Mesh> baParts; private double baVal;
+
+    private static int blend(int a, int b, float k) {
+        int r = 0;
+        for (int s = 0; s < 32; s += 8) r |= Math.round(((a >>> s) & 255) * (1 - k) + ((b >>> s) & 255) * k) << s;
+        return r;
+    }
+
+    private android.widget.FrameLayout.LayoutParams flp(int g, int l, int t, int r, int b) {
+        android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(-2, -2, g);
+        p.setMargins(px(l), px(t), px(r), px(b));
+        return p;
+    }
+
+    /** Круглая неоновая кнопка с линейной иконкой. */
+    private android.widget.ImageView icoBtn(String ico, int col, boolean ring) {
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageDrawable(new NeonViews.Ico(ico, col));
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+        iv.setPadding(px(9), px(9), px(9), px(9));
+        if (ring) {
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL);
+            g.setColor((col & 0x00FFFFFF) | 0x1A000000);
+            g.setStroke(Math.max(1, px(1.5f)), (col & 0x00FFFFFF) | 0xAA000000);
+            iv.setBackground(g);
+        }
+        return iv;
+    }
+
+    /** Кнопка правой колонки: кружок и подпись под ним. */
+    private View roundBtn(String ico, String label, View.OnClickListener l) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(0, px(4), 0, px(4));
+        android.widget.ImageView iv = icoBtn(ico, T.accent, true);
+        GradientDrawable g = (GradientDrawable) iv.getBackground();
+        g.setColor((T.bg2 & 0x00FFFFFF) | 0xE6000000);
+        c.addView(iv, new LinearLayout.LayoutParams(px(44), px(44)));
+        TextView t = text(label, 10, T.fg, false);
+        t.setGravity(Gravity.CENTER);
+        t.setShadowLayer(px(3), 0, 0, T.bg);
+        c.addView(t, new LinearLayout.LayoutParams(px(64), -2));
+        c.setOnClickListener(l);
+        iv.setOnClickListener(l);
+        return c;
+    }
+
+    private void tipOn(View v, String msg) { v.setOnLongClickListener(x -> { toast(msg); return true; }); }
+
+    private void addMenu() {
+        if (locked()) return;
+        new AlertDialog.Builder(this).setTitle("Добавить на стол")
+                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер"}, (d, w) -> {
+                    if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else spinnerDialog();
+                }).show();
+    }
+
+    private void centerSel() {
+        if (locked()) return;
+        List<Item> l = new ArrayList<>();
+        if (multiMode && !multi.isEmpty()) l.addAll(multi); else if (sel != null) l.add(sel);
+        if (l.isEmpty()) { if (items.isEmpty()) toast("Стол пуст"); else toast("Нажмите на деталь — поставлю её в центр"); return; }
+        pushHistory();
+        double cx = 0, cy = 0;
+        for (Item it : l) { cx += it.x; cy += it.y; }
+        cx /= l.size(); cy /= l.size();
+        for (Item it : l) { it.x += BED / 2 - cx; it.y += BED / 2 - cy; }
+        changed();
+    }
+
+    private double baseAreaCached(Item it) {
+        if (baItem != it || baPre != it.pre || baParts != it.parts) { baItem = it; baPre = it.pre; baParts = it.parts; baVal = it.baseArea(); }
+        return baVal;
+    }
+
+    /** Видимость частей экрана по состоянию: выбрана деталь, «Несколько», редактор покраски. */
+    private void layoutMode() {
+        if (toolBar == null) return;
+        boolean ed = editor != null, has = sel != null && items.contains(sel);
+        // левая полоса инструментов
+        toolBar.removeAllViews();
+        boolean showTools = has && !ed && !multiMode;
+        toolBar.setVisibility(showTools ? View.VISIBLE : View.GONE);
+        if (showTools) for (int i = 0; i < TOOLS.length; i++) {
+            if (locked() && i != 1) continue;
+            final int k = i;
+            boolean on = selTab == i;
+            LinearLayout b = new LinearLayout(this);
+            b.setOrientation(LinearLayout.VERTICAL);
+            b.setGravity(Gravity.CENTER_HORIZONTAL);
+            b.setPadding(px(2), px(6), px(2), px(5));
+            if (on) b.setBackground(shape((T.accent & 0x00FFFFFF) | 0x33000000, 12));
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageDrawable(new NeonViews.Ico(TOOLS[i][0], on ? T.accent : T.fg));
+            iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
+            b.addView(iv, new LinearLayout.LayoutParams(px(22), px(22)));
+            TextView t = text(TOOLS[i][1], 9.5f, on ? T.accent : T.dim, on);
+            t.setGravity(Gravity.CENTER);
+            b.addView(t, new LinearLayout.LayoutParams(px(54), -2));
+            b.setOnClickListener(v -> { selTab = selTab == k ? -1 : k; renderSel(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(0, i == 0 ? 0 : px(2), 0, 0);
+            toolBar.addView(b, lp);
+        }
+        // плавающая панель
+        boolean panel = selPanel.getChildCount() > 0;
+        toolScroll.setVisibility(panel ? View.VISIBLE : View.GONE);
+        android.widget.FrameLayout.LayoutParams pl = (android.widget.FrameLayout.LayoutParams) toolScroll.getLayoutParams();
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        if (ed || multiMode) {                                    // редактор и «Несколько» — снизу во всю ширину
+            pl.gravity = Gravity.BOTTOM | Gravity.START;
+            pl.width = -1;
+            pl.setMargins(px(8), 0, px(8), px(ed ? 8 : 52));
+        } else {
+            pl.gravity = Gravity.TOP | Gravity.START;
+            pl.width = Math.min(px(320), sw - px(24) - px(70) - px(70));
+            pl.setMargins(px(70), px(48), 0, 0);
+        }
+        toolScroll.setLayoutParams(pl);
+        // правая колонка, низ стола, настройки и «Нарезать»
+        addRow.setVisibility(!locked() && !ed && !multiMode ? View.VISIBLE : View.GONE);
+        plateBar.setVisibility(!locked() && !ed ? View.VISIBLE : View.GONE);
+        bottomBar.setVisibility(ed ? View.GONE : View.VISIBLE);
+        multiChip.setVisibility(locked() || items.isEmpty() ? View.GONE : View.VISIBLE);
+        multiChip.setText(multiMode ? "☑ Несколько" : "☐ Несколько");
+        multiChip.setTextColor(multiMode ? T.on(T.accent) : T.fg);
+        multiChip.setBackground(shape(multiMode ? T.accent : T.seg, 14));
+        countPill.setText(items.isEmpty() ? "Стол пуст · «＋ Модель» справа"
+                : multiMode ? "Отмечено " + multi.size() + " из " + items.size() + " · тяните вместе"
+                : has ? "Деталей: " + items.size() + " · двигайте пальцем" : "Деталей: " + items.size() + " · нажмите на деталь");
+        settingsLine.setVisibility(ed ? View.GONE : View.VISIBLE);
+        goBtn.setVisibility(ed ? View.GONE : View.VISIBLE);
+        goBtn.setText(goLabel());
+    }
+
+    /** «✂ Нарезать (1–3 PETG)»: какие сопла и пластик пойдут в печать. */
+    private String goLabel() {
+        java.util.TreeSet<Integer> ex = new java.util.TreeSet<>();
+        for (Item it : items) for (ColorPlan.Group g : it.plan.groups) ex.add(g.ext);
+        if (opt.bands != null) for (double[] bd : opt.bands) ex.add((int) bd[1]);
+        if (ex.isEmpty()) return "✂ Нарезать";
+        java.util.LinkedHashSet<String> m = new java.util.LinkedHashSet<>();
+        for (int e : ex) if (e >= 0 && e < 4) m.add(opt.mats[e]);
+        String n;
+        if (ex.size() == 1) n = String.valueOf(ex.first() + 1);
+        else if (ex.last() - ex.first() + 1 == ex.size()) n = (ex.first() + 1) + "–" + (ex.last() + 1);
+        else { StringBuilder sb = new StringBuilder(); for (int e : ex) sb.append(sb.length() > 0 ? "," : "").append(e + 1); n = sb.toString(); }
+        return "✂ Нарезать  (" + n + " · " + String.join("/", m) + ")";
+    }
+
+    private TextView panelHead(String s, boolean close) {
+        TextView t = text(s, 14, T.fg, true);
+        t.setPadding(0, px(4), 0, px(2));
+        if (close) {
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView x = text("✕", 16, T.dim, false);
+            x.setPadding(px(10), px(2), px(2), px(2));
+            x.setOnClickListener(v -> { selTab = -1; renderSel(); });
+            r.addView(x);
+            selPanel.addView(r);
+        } else selPanel.addView(t);
+        return t;
+    }
+
+    private Button pbtn(String s, int color, View.OnClickListener l) {
+        Button b = btn(s, color, l);
+        b.setTextSize(12.5f);
+        b.setMinHeight(px(38)); b.setMinimumHeight(px(38));
+        return b;
+    }
+
+    /** Пересчитать цвета детали на k штук (из исходных цветов модели). */
+    private void recolorK(Item it, int k) {
+        info.setText("Пересчитываю на " + k + " цв.…");
+        pushHistory();
+        work.execute(() -> {
+            Item tmp = it.copy();
+            try { tmp.prepareColors(k); tmp.plan = ColorPlan.build(tmp.parts); tmp.measure(); }
+            catch (Throwable e) { ui.post(() -> { dropHistory(); info.setText("Не получилось: " + e.getMessage()); }); return; }
+            ui.post(() -> {
+                it.parts = tmp.parts; it.plan = tmp.plan; it.refineLevel = tmp.refineLevel; it.speckle = tmp.speckle;
+                it.pv = tmp.pv; it.pt = tmp.pt; it.pp = tmp.pp; it.pn = tmp.pn; it.pk = tmp.pk; it.ppart = tmp.ppart;
+                autoNozzles();
+                info.setText(it.name + ": цветов " + it.plan.groups.size());
+                changed();
+            });
+        });
+    }
+
     private void renderSel() {
         selPanel.removeAllViews();
         multi.retainAll(items);
-        if (multiMode && editor == null) { renderMulti(); return; }
-        if (sel == null || !items.contains(sel)) {
-            sel = null;
-            if (!items.isEmpty()) {
-                selPanel.addView(text("Нажмите на деталь, чтобы выбрать её", 13, T.dim, false));
-                selPanel.addView(row(btn("☑ Выбрать несколько", T.btn, v -> { multiMode = true; multi.clear(); renderSel(); bed.invalidate(); }),
-                        btn("💾 Сохранить всё", T.btn, v -> saveDialog(new ArrayList<>(items)))));
-            }
-            return;
-        }
-        if (editor != null) { renderEditor(); return; }
+        if (sel != null && !items.contains(sel)) sel = null;
+        if (editor != null && sel != null) { renderEditor(); layoutMode(); return; }
+        if (multiMode) { renderMulti(); layoutMode(); return; }
+        if (sel == null || selTab < 0 || locked() && selTab != 1) { layoutMode(); return; }
         Item it = sel;
-        if (multiMode) { renderMulti(); return; }
-        String size = String.format(Locale.ROOT, "%.0f × %.0f × %.0f мм · %.0f %%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
-        TextView t = text(it.name + "  ·  " + size + (fits(it) ? "" : "  · ⚠ не на столе"), 13.5f, fits(it) ? T.fg : T.danger, true);
-        t.setPadding(0, px(6), 0, px(6));
-        t.setSingleLine(true);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        t.setOnClickListener(v -> sizeDialog(it));
-        selPanel.addView(t);
-        if (!locked()) {                                                   // самое нужное — всегда на виду
-            selPanel.addView(row(btn("🗑 Удалить", T.danger, v -> deleteItems(java.util.Collections.singletonList(it))),
-                    btn("☑ Несколько", T.btn, v -> { multiMode = true; multi.clear(); multi.add(it); renderSel(); bed.invalidate(); }),
-                    btn("✂ Отделить", T.btn, v -> separateItem(it)),
-                    btn("💾 Сохранить", T.btn, v -> saveDialog(java.util.Collections.singletonList(it)))));
-        }
-        // вкладки: показываем одну группу кнопок — стол не прячется
-        String[] tabs = locked() ? new String[]{"🎨 Цвета"} : new String[]{"🎨 Цвета", "📏 Размер", "⋯ Ещё"};
-        if (selTab >= tabs.length) selTab = 0;
-        LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(shape(T.seg, 12));
-        seg.setPadding(px(3), px(3), px(3), px(3));
-        for (int i = 0; i < tabs.length; i++) {
-            final int k = i;
-            TextView tb = text(tabs[i], 13.5f, i == selTab ? T.on(T.accent) : T.dim, true);
-            tb.setGravity(Gravity.CENTER);
-            tb.setPadding(0, px(8), 0, px(8));
-            if (i == selTab) tb.setBackground(shape(T.accent, 10));
-            tb.setOnClickListener(v -> { selTab = k; renderSel(); });
-            seg.addView(tb, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        selPanel.addView(seg);
+        String size = String.format(Locale.ROOT, "%.0f×%.0f×%.0f мм · %.0f%%", it.w * it.scale, it.d * it.scale, it.h * it.scale, it.scale * 100);
+        panelHead(selTab == 0 ? "↻ Поворот" : selTab == 1 ? "🎨 Цвета модели → сопла" : selTab == 2 ? "📏 Размер" : selTab == 3 ? "🧩 Деталь" : "✨ Фишки", true);
+        TextView nm = text(it.name + " · " + size + (fits(it) ? "" : " · ⚠ не на столе"), 11.5f, fits(it) ? T.dim : T.danger, false);
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        nm.setPadding(0, 0, 0, px(4));
+        nm.setOnClickListener(v -> sizeDialog(it));
+        selPanel.addView(nm);
         if (selTab == 0) {
+            selPanel.addView(row(pbtn("↻ 90°", T.btn, v -> { pushHistory(); it.rot = (it.rot + 90) % 360; keepOn(it); }),
+                    pbtn("↺ 90°", T.btn, v -> { pushHistory(); it.rot = (it.rot + 270) % 360; keepOn(it); })));
+            selPanel.addView(row(pbtn("⤵ На бок", T.btn, v -> layDown(it)), pbtn("⤴ Перевернуть", T.btn, v -> flipItem(it))));
+            TextView h = text("Двигать — пальцем по детали. Без поддержек: широкой стороной вниз.", 11, T.dim, false);
+            h.setPadding(0, px(6), 0, 0);
+            selPanel.addView(h);
+        } else if (selTab == 1) {
+            boolean multiColor = false;
+            for (MeshIO.Mesh m : it.parts) multiColor |= m.tc != null;
+            if (multiColor) {
+                double ba = baseAreaCached(it);
+                boolean good = it.speckle < 0.01 && ba >= 80;
+                TextView st = text(String.format(Locale.ROOT, "%s Крошек %.1f%%, опора %.0f мм² — %s", good ? "✓" : "⚠", it.speckle * 100, ba,
+                        good ? "отлично" : ba < 80 ? "опора мала, будет кайма" : "есть крошки: «✨ Довести»"), 11.5f, good ? 0xFF3DFFB2 : 0xFFFFC24A, false);
+                st.setPadding(0, 0, 0, px(4));
+                selPanel.addView(st);
+            }
+            if (it.rawParts != null && !locked()) {                      // сколько цветов: 2 · 3 · 4
+                LinearLayout kr = new LinearLayout(this);
+                kr.setGravity(Gravity.CENTER_VERTICAL);
+                kr.addView(text("Цветов:", 12, T.dim, false), new LinearLayout.LayoutParams(px(58), -2));
+                int cur = it.plan.groups.size();
+                for (int k = 2; k <= 4; k++) {
+                    final int kk = k;
+                    TextView c = text(String.valueOf(k), 13, k == cur ? T.on(T.accent) : T.fg, true);
+                    c.setGravity(Gravity.CENTER);
+                    c.setPadding(0, px(5), 0, px(5));
+                    c.setBackground(shape(k == cur ? T.accent : T.seg, 9));
+                    c.setOnClickListener(v -> { if (kk != it.plan.groups.size()) recolorK(it, kk); });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                    lp.setMargins(px(4), 0, 0, 0);
+                    kr.addView(c, lp);
+                }
+                selPanel.addView(kr);
+            }
             for (int gi = 0; gi < it.plan.groups.size(); gi++) {
                 ColorPlan.Group grp = it.plan.groups.get(gi);
                 LinearLayout r = new LinearLayout(this);
                 r.setGravity(Gravity.CENTER_VERTICAL);
-                View dot = new View(this);                           // цвет из модели (или пластика сопла, если в файле цвета нет)
-                GradientDrawable dg = shape(grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY), 11);
+                View dot = new View(this);
+                GradientDrawable dg = shape(grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY), 9);
                 dg.setStroke(Math.max(1, px(1)), T.fg);
                 dot.setBackground(dg);
-                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(22), px(22));
-                dl.setMargins(0, px(4), px(6), 0);
+                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(18), px(18));
+                dl.setMargins(0, px(4), px(4), 0);
                 r.addView(dot, dl);
-                TextView lbl = text(String.format(Locale.ROOT, "%.0f%% →", grp.amount / Math.max(1e-9, it.plan.total) * 100), 12, T.fg, false);
-                r.addView(lbl, new LinearLayout.LayoutParams(px(52), -2));
+                r.addView(text(String.format(Locale.ROOT, "%.0f%%→", grp.amount / Math.max(1e-9, it.plan.total) * 100), 11.5f, T.fg, false), new LinearLayout.LayoutParams(px(40), -2));
                 for (int e = 0; e < 4; e++) {
                     final int ex = e;
                     boolean on = grp.ext == e;
-                    TextView c = text((on ? "✓" : "") + (e + 1), 13.5f, on ? T.on(T.accent) : T.fg, true);
+                    TextView c = text((on ? "✓" : "") + (e + 1), 12.5f, on ? T.on(T.accent) : T.fg, true);
                     c.setGravity(Gravity.CENTER);
-                    c.setPadding(px(4), px(5), px(4), px(5));
-                    c.setCompoundDrawablePadding(px(4));
-                    GradientDrawable sw = shape(color(slotColor[e], Color.GRAY), 6);   // цвет пластика в сопле
-                    sw.setSize(px(11), px(11));
-                    sw.setStroke(1, 0xFF888888);
-                    c.setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null);
-                    c.setBackground(shape(on ? T.accent : T.seg, 9));
+                    c.setPadding(0, px(5), 0, px(5));
+                    GradientDrawable sw = shape(on ? T.accent : T.seg, 8);
+                    sw.setStroke(px(2), color(slotColor[e], Color.GRAY));      // рамка — цвет пластика в сопле
+                    c.setBackground(sw);
                     c.setOnClickListener(v -> { if (grp.ext != ex) { pushHistory(); grp.ext = ex; changed(); } });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-                    lp.setMargins(px(4), px(4), 0, 0);
+                    lp.setMargins(px(3), px(4), 0, 0);
                     r.addView(c, lp);
                 }
                 selPanel.addView(r);
             }
-            selPanel.addView(row(btn("🎨 Покрасить по фото", T.accent2, v -> {
+            if (locked()) {
+                selPanel.addView(row(pbtn("Сопла авто", T.btn, v -> autoDialog()), pbtn("🌈 По высоте", T.btn, v -> bandEditor(null))));
+                layoutMode();
+                return;
+            }
+            selPanel.addView(row(pbtn("📷 По фото", T.accent2, v -> {
                 paintItem = it;
                 Intent pi = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 pi.addCategory(Intent.CATEGORY_OPENABLE);
                 pi.setType("image/*");
                 startActivityForResult(pi, PAINT);
-            }), btn("✏️ Редактор", T.accent, v -> openEditor(it))));
-            selPanel.addView(row(btn("🎨 Варианты", T.accent2, v -> variantsDialog(it)), btn("✨ Довести", T.btn, v -> refineItem(it))));
-            selPanel.addView(row(btn("〰 Ровные края", T.btn, v -> smoothEdges(it)), btn("Цвета → сопла", T.btn, v -> colorsDialog(it))));
-        } else if (selTab == 1) {
-            selPanel.addView(row(btn("−10%", T.btn, v -> scaleBy(it, -0.10)), btn("−1%", T.btn, v -> scaleBy(it, -0.01)),
-                    btn("100%", T.btn, v -> { pushHistory(); it.scale = 1; keepOn(it); }), btn("+1%", T.btn, v -> scaleBy(it, 0.01)), btn("+10%", T.btn, v -> scaleBy(it, 0.10))));
-            selPanel.addView(row(btn("↻ 90°", T.btn, v -> { pushHistory(); it.rot = (it.rot + 90) % 360; keepOn(it); }),
-                    btn("⤵ На бок", T.btn, v -> layDown(it)), btn("⤴ Перевернуть", T.btn, v -> flipItem(it)),
-                    btn("📏 Размер, мм", T.btn, v -> sizeDialog(it))));
+            }), pbtn("Сопла авто", T.btn, v -> autoDialog())));
+            selPanel.addView(row(pbtn("Варианты", T.btn, v -> variantsDialog(it)), pbtn("Ровные края", T.btn, v -> smoothEdges(it))));
+            selPanel.addView(row(pbtn("✏️ Кисть", T.accent, v -> openEditor(it)), pbtn("✨ Довести", T.btn, v -> refineItem(it))));
+        } else if (selTab == 2) {
+            selPanel.addView(row(pbtn("−10%", T.btn, v -> scaleBy(it, -0.10)), pbtn("−1%", T.btn, v -> scaleBy(it, -0.01)),
+                    pbtn("+1%", T.btn, v -> scaleBy(it, 0.01)), pbtn("+10%", T.btn, v -> scaleBy(it, 0.10))));
+            selPanel.addView(row(pbtn("100%", T.btn, v -> { pushHistory(); it.scale = 1; keepOn(it); }), pbtn("📏 Точно, мм", T.accent2, v -> sizeDialog(it))));
+        } else if (selTab == 3) {
+            selPanel.addView(row(pbtn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
+                    pbtn("📋 Заполнить", T.btn, v -> fillDialog(it))));
+            selPanel.addView(row(pbtn("✂ Разрезать", T.btn, v -> splitDialog(it)), pbtn("Отделить", T.btn, v -> separateItem(it))));
+            selPanel.addView(row(pbtn("→ Стол…", T.btn, v -> moveToPlate(it)), pbtn("💾 В 3MF", T.btn, v -> saveDialog(java.util.Collections.singletonList(it)))));
+            selPanel.addView(row(pbtn("🗑 Удалить", T.danger, v -> deleteItems(java.util.Collections.singletonList(it)))));
         } else {
-            selPanel.addView(row(btn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
-                    btn(it.inserts.isEmpty() ? "🧲 Магниты, грузы" : "🧲 Закладные: " + it.inserts.size(), it.inserts.isEmpty() ? T.btn : T.accent2, v -> insertDialog(it)),
-                    btn("По центру", T.btn, v -> { pushHistory(); it.x = BED / 2; it.y = BED / 2; changed(); })));
-            selPanel.addView(row(btn("Копия", T.btn, v -> { pushHistory(); Item c = it.copy(); items.add(c); place(c); sel = c; if (!fits(c)) toast("Копия не влезает — разложите или уменьшите"); changed(); }),
-                    btn("📋 Заполнить", T.btn, v -> fillDialog(it)),
-                    btn("→ Стол…", T.btn, v -> moveToPlate(it))));
-            selPanel.addView(row(btn("✂ Разрезать на части", T.btn, v -> splitDialog(it))));
+            selPanel.addView(row(pbtn(it.cav == null ? "🪴 Горшок" : "🪴 Полость ✓", it.cav == null ? T.btn : T.accent2, v -> potDialog(it)),
+                    pbtn(it.inserts.isEmpty() ? "🧲 Магниты" : "🧲 Закладные: " + it.inserts.size(), it.inserts.isEmpty() ? T.btn : T.accent2, v -> insertDialog(it))));
+            selPanel.addView(row(pbtn("🌈 Цвета по высоте", opt.bands != null && !opt.bands.isEmpty() ? T.accent2 : T.btn, v -> bandEditor(null))));
         }
+        layoutMode();
     }
+
 
     private void scaleBy(Item it, double d) {
         pushHistory();
@@ -2371,14 +2624,15 @@ public class SliceActivity extends Activity {
     private static int indexOf(String[] a, String v) { for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i; return 0; }
 
     private void renderSettings() {
-        String s = "⚙ слой " + opt.layer + " мм · заполнение " + opt.infill + " % " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)] + " · стенок " + opt.walls
-                + " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)] + " · " + ADHESION_NAMES[indexOf(ADHESIONS, opt.adhesion)]
-                + (opt.spiral ? " · ваза спиралью" : "") + (!"std".equals(opt.shell) ? " · оболочка " + SHELL_NAMES[indexOf(SHELLS, opt.shell)] : "")
-                + (opt.slowSmall ? " · 🐢 супер-медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
-                + bandsLine()
-                + (!"none".equals(opt.tex) ? " · снаружи " + TEX_NAMES[indexOf(TEXES, opt.tex)].toLowerCase() + " (" + TEX_SIZES[opt.texSize] + ")" : "") + " · 🧹 многоцвет без усов" + "\nголовки: ";
-        for (int i = 0; i < 4; i++) s += (i + 1) + " " + opt.mats[i] + (i < 3 ? ", " : "");
+        String s = "⚙ " + opt.layer + " мм · " + opt.infill + "% " + PATTERN_NAMES[indexOf(PATTERNS, opt.pattern)].toLowerCase(Locale.ROOT) + " · " + opt.walls + " стен."
+                + ("none".equals(opt.support) ? " · без поддержек" : " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)].toLowerCase(Locale.ROOT))
+                + ("brim".equals(opt.adhesion) ? " · кайма" : "")
+                + (opt.spiral ? " · ваза" : "") + (!"std".equals(opt.shell) ? " · оболочка" : "")
+                + (opt.slowSmall ? " · 🐢 медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
+                + (opt.bands != null && !opt.bands.isEmpty() ? " · 🌈" : "")
+                + (!"none".equals(opt.tex) ? " · текстура" : "");
         settingsLine.setText(s);
+        if (goBtn != null) goBtn.setText(goLabel());
     }
 
     interface Pick { void on(int i); }
