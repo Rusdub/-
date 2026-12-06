@@ -244,6 +244,7 @@ public class MainActivity extends Activity {
     private final android.widget.ImageView[] navIco = new android.widget.ImageView[NTAB];
 
     private void showTab(int k) {
+        if (tabs[0] == null) { renderPlans(); renderMore(); renderExtras(); renderWatch(); renderCamAuto(); return; }
         if (k < 0 || k >= NTAB) k = 0;
         for (int i = 0; i < NTAB; i++) {
             scrolls[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
@@ -332,6 +333,13 @@ public class MainActivity extends Activity {
         buildDevice(page(1));
         buildControl(page(2));
         buildSettings(page(3));
+        if (oneMode) {                                           // всё в одном окне: старые вкладки собраны, но не показаны (их кнопки живут в окне и меню)
+            content.addView(buildOne(), new android.widget.FrameLayout.LayoutParams(-1, -1));
+            setContentView(root);
+            renderPlans(); renderMore(); renderWatch(); renderExtras(); renderCamAuto(); applySharp();
+            render(null, null); renderOne(null);
+            return;
+        }
         for (ScrollView sv : scrolls) content.addView(sv, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         // нижняя панель: значки линиями
@@ -559,7 +567,8 @@ public class MainActivity extends Activity {
         hint.setBackground(shape(0x66000000, 10));
         android.widget.FrameLayout.LayoutParams lp3 = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         lp3.setMargins(0, 0, px(8), px(8));
-        f.addView(hint, lp3);
+        if (!oneMode) f.addView(hint, lp3);
+        camFrame = f;
         android.view.GestureDetector gd = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(android.view.MotionEvent e) { return true; }
             @Override public boolean onSingleTapConfirmed(android.view.MotionEvent e) { if (!camOn) { camWanted = true; startCam(); } return true; }
@@ -805,6 +814,739 @@ public class MainActivity extends Activity {
             stopCam();
             recreate();
         }).show();
+    }
+
+    // ------------------------------------------------------------------ всё в одном окне (вид 1 — карточки, вид 2 — пробирки)
+    private boolean oneMode = true;
+    private android.widget.FrameLayout camFrame;
+    private int oneVar;
+    private Button oPause, oStop, oSuper;
+    private TextView oSub, oDot, oFile, oPct, oInfoL, oInfoR, oErr, oQueue, oBed, oCh, oMat, oSpeedHint, oAiLast, oPlans, oChipTg, oChipDesk, oChipTheme;
+    private LiveViews.Progress oBar;
+    private LiveViews.Heat oBedBar, oChBar;
+    private final LiveViews.Heat[] oNozBar = new LiveViews.Heat[4];
+    private final LiveViews.Tube[] oTube = new LiveViews.Tube[4];
+    private final LinearLayout[] oNoz = new LinearLayout[4];
+    private final TextView[] oNozName = new TextView[4], oNozT = new TextView[4], oNozTg = new TextView[4], oNozFoot = new TextView[4], oNozBadge = new TextView[4];
+    private final View[] oNozDot = new View[4];
+    private final Button[] oMode = new Button[4];
+    private final TextView[] oMatChip = new TextView[4];
+    private LinearLayout oTSmart, oTAgent, oTWatch, oTLapse;
+    private final java.util.Map<LinearLayout, TextView[]> oTileText = new java.util.HashMap<>();
+    private final TextView[] oCamChip = new TextView[4];
+    private android.widget.Switch oCamSw;
+    private Button oPlanBtn;
+
+    /** Неоновая карточка без заголовка, плотнее. */
+    private LinearLayout ocard() {
+        LinearLayout l = ncard(null, null);
+        l.setPadding(px(12), px(12), px(12), px(12));
+        return l;
+    }
+
+    /** Таблетка-кнопка: тёмное стекло, обводка цветом. */
+    private TextView pill(String s, int col, View.OnClickListener l) {
+        TextView t = text(s, 12.5f, FG, true);
+        t.setPadding(px(10), px(6), px(10), px(6));
+        GradientDrawable g = shape(0xAA06070F, 14);
+        g.setStroke(px(1), NeonViews.alpha(col, 0.55f));
+        t.setBackground(g);
+        t.setSingleLine(true);
+        if (l != null) t.setOnClickListener(l);
+        return t;
+    }
+
+    /** Кнопка-обводка для шапки и низа. */
+    private Button oBtn(String label, String icon, int col, View.OnClickListener l) {
+        Button b = obtn(label, icon, col);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    // ---------- всплывающие подсказки в стиле окна: удержание → пузырь с пояснением и действиями
+    /** Пузырь над видом: текст и (по желанию) кнопки действий. */
+    private void bubble(View anchor, String msg, Object... acts) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(14), px(12), px(14), px(12));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xF2121530, 0xF20A0B1C});
+        g.setCornerRadius(px(16));
+        g.setStroke(px(1.2f), NeonViews.alpha(T.accent, 0.8f));
+        l.setBackground(g);
+        l.setElevation(px(12));
+        TextView t = text(msg, 13.5f, FG, false);
+        t.setLineSpacing(px(2), 1f);
+        l.addView(t);
+        final android.widget.PopupWindow pw = new android.widget.PopupWindow(l, Math.min(getResources().getDisplayMetrics().widthPixels - px(32), px(340)), -2, true);
+        for (int i = 0; i + 1 < acts.length; i += 2) {
+            final Runnable r = (Runnable) acts[i + 1];
+            TextView a = pill((String) acts[i], T.accent, v -> { pw.dismiss(); r.run(); });
+            a.setTextColor(T.accent);
+            a.setPadding(px(12), px(9), px(12), px(9));
+            LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
+            ap.setMargins(0, px(8), 0, 0);
+            l.addView(a, ap);
+        }
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        pw.setOutsideTouchable(true);
+        pw.setAnimationStyle(android.R.style.Animation_Dialog);
+        pw.showAsDropDown(anchor, 0, -px(4));
+    }
+
+    /** Удержание вида — подсказка. */
+    private <V extends View> V tip(V v, String msg, Object... acts) {
+        v.setOnLongClickListener(x -> { bubble(x, msg, acts); return true; });
+        return v;
+    }
+
+    /** Меню-пузырь: список действий. */
+    private void menu(View anchor, String title, Object... acts) { bubble(anchor, title, acts); }
+
+    private View buildOne() {
+        oneVar = prefs.getInt("homeVar", 2);
+        boolean v2 = oneVar == 2;
+        LinearLayout pg = new LinearLayout(this);
+        pg.setOrientation(LinearLayout.VERTICAL);
+        pg.setPadding(px(12), px(6), px(12), px(20));
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        sv.addView(pg);
+
+        // шапка
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout hl = new LinearLayout(this);
+        hl.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("CREATOR 5 PRO", 25, T.accent, true);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setShadowLayer(px(12), 0, 0, NeonViews.alpha(T.accent, 0.85f));
+        tip(title, "Главный экран — всё в одном окне. Удерживайте любой элемент, чтобы узнать, что он делает.",
+                v2 ? "Вид 1 — карточки" : "Вид 2 — пробирки", (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
+        hl.addView(title);
+        LinearLayout subRow = new LinearLayout(this);
+        subRow.setGravity(Gravity.CENTER_VERTICAL);
+        oDot = text("●", 12, OK, true);
+        if (!v2) subRow.addView(oDot);
+        oSub = text("", 12.5f, DIM, false);
+        oSub.setPadding(v2 ? 0 : px(6), 0, 0, 0);
+        oSub.setOnClickListener(v -> settings());
+        tip(oSub, "Адрес принтера в сети и прошивка. Нажмите — IP, серийный номер и код доступа.");
+        subRow.addView(oSub);
+        hl.addView(subRow);
+        head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
+        oPause = oBtn("Пауза", v2 ? null : "pause", T.accent, v -> pauseResume());
+        tip(oPause, "Пауза — сопло отъезжает, нагрев держится. Супер-пауза останавливает печать на слое, чтобы сменить пластик, и потом продолжает с этого места.",
+                "⏸⏸ Супер-пауза — сменить цвет", (Runnable) this::superPause);
+        oStop = oBtn("Стоп", null, 0xFFFF4D6D, v -> confirmStop());
+        tip(oStop, "Отменить печать (спросит подтверждение).");
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, px(40));
+        bp.setMargins(px(6), 0, 0, 0);
+        head.addView(oPause, bp);
+        head.addView(oStop, new LinearLayout.LayoutParams(bp));
+        android.widget.ImageView gear = new android.widget.ImageView(this);
+        gear.setImageDrawable(new NeonViews.Ico("gear", DIM));
+        gear.setPadding(px(8), px(8), px(4), px(8));
+        gear.setOnClickListener(this::settingsMenu);
+        tip(gear, "Настройки: принтер, подсветка, Telegram, ноутбук-мост, ИИ, камеры, вид главной.");
+        head.addView(gear, new LinearLayout.LayoutParams(px(38), px(40)));
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
+        hp.setMargins(px(2), px(4), 0, px(8));
+        pg.addView(head, hp);
+
+        if (v2) {                                              // строка состояний: Telegram · ноутбук · подсветка
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            oChipTg = pill("", T.accent, v -> bridgeSettings());
+            tip(oChipTg, "Telegram через «Мост» — управление и уведомления из любого места.");
+            oChipDesk = pill("", T.accent, v -> deskSettings());
+            tip(oChipDesk, "Ноутбук-мост: агент и нарезка на компьютере дома, если телефон вне сети.");
+            oChipTheme = pill("", T.accent, v -> pickTheme());
+            tip(oChipTheme, "Цвет подсветки приложения.");
+            for (TextView c : new TextView[]{oChipTg, oChipDesk, oChipTheme}) {
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+                cp.setMargins(0, 0, px(6), 0);
+                chips.addView(c, cp);
+            }
+            hs.addView(chips);
+            LinearLayout.LayoutParams hsp = new LinearLayout.LayoutParams(-1, -2);
+            hsp.setMargins(0, 0, 0, px(10));
+            pg.addView(hs, hsp);
+        }
+
+        // камера + ход печати
+        LinearLayout hero = ocard();
+        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x1CFFFFFF, 0x08FFFFFF});
+        hg.setCornerRadius(px(22));
+        hg.setStroke(px(1.2f), NeonViews.alpha(T.accent, v2 ? 0.25f : 0.6f));
+        hero.setBackground(hg);
+        hero.addView(camBlock(v2 ? 250 : 220));
+        camOverlay(v2);
+        if (!v2) {
+            LinearLayout fr = new LinearLayout(this);
+            fr.setGravity(Gravity.CENTER_VERTICAL);
+            fr.setPadding(px(4), px(12), px(4), 0);
+            oFile = text("", 16, FG, true);
+            oFile.setSingleLine(true);
+            oFile.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            fr.addView(oFile, new LinearLayout.LayoutParams(0, -2, 1));
+            oPct = text("", 34, T.accent, true);
+            oPct.setShadowLayer(px(10), 0, 0, NeonViews.alpha(T.accent, 0.8f));
+            fr.addView(oPct);
+            hero.addView(fr);
+            oBar = new LiveViews.Progress(this, false, T.accent, T.accent2);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(22));
+            bl.setMargins(px(2), px(4), px(2), px(4));
+            hero.addView(oBar, bl);
+            LinearLayout ir = new LinearLayout(this);
+            ir.setPadding(px(4), 0, px(4), 0);
+            oInfoL = text("", 12.5f, DIM, false);
+            oInfoR = text("", 12.5f, DIM, false);
+            ir.addView(oInfoL, new LinearLayout.LayoutParams(0, -2, 1));
+            ir.addView(oInfoR);
+            hero.addView(ir);
+        } else {
+            oFile = text("", 13.5f, DIM, false);
+            oFile.setGravity(Gravity.CENTER);
+            oFile.setSingleLine(true);
+            oFile.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            oFile.setPadding(0, px(10), 0, px(6));
+            hero.addView(oFile);
+            oBar = new LiveViews.Progress(this, true, T.accent, T.accent2);
+            hero.addView(oBar, new LinearLayout.LayoutParams(-1, px(44)));
+            oInfoL = text("", 12, DIM, false);
+            oInfoL.setGravity(Gravity.CENTER);
+            oInfoL.setPadding(0, px(8), 0, 0);
+            hero.addView(oInfoL);
+        }
+        tip(oBar, "Ход печати. Время до конца считается по уже напечатанному; «закончит около» — по часам телефона.");
+        oErr = text("", 13, BAD, false);
+        oErr.setPadding(px(4), px(8), px(4), 0);
+        oErr.setVisibility(View.GONE);
+        hero.addView(oErr);
+        oQueue = text("", 12.5f, T.accent, true);
+        oQueue.setPadding(px(4), px(6), px(4), 0);
+        oQueue.setOnClickListener(v -> queueAsk(true));
+        oQueue.setVisibility(View.GONE);
+        hero.addView(oQueue);
+        oSuper = oBtn("▶▶ Супер-старт", "play", T.accent2, v -> superStart());
+        tip(oSuper, "Продолжить печать с места супер-паузы: откроется тот же стол, печать начнётся с нужного слоя.");
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
+        sp.setMargins(0, px(8), 0, 0);
+        hero.addView(oSuper, sp);
+        pg.addView(hero);
+
+        // сопла
+        LinearLayout nr = new LinearLayout(this);
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(v2 ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            c.setPadding(px(v2 ? 6 : 10), px(10), px(v2 ? 6 : 8), px(10));
+            if (!v2) {
+                LinearLayout top = new LinearLayout(this);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+                oNozDot[i] = new View(this);
+                top.addView(oNozDot[i], new LinearLayout.LayoutParams(px(10), px(10)));
+                oNozName[i] = text("Сопло " + (i + 1), 13, FG, true);
+                oNozName[i].setPadding(px(6), 0, 0, 0);
+                top.addView(oNozName[i]);
+                c.addView(top);
+                oNozT[i] = text("—", 26, FG, true);
+                oNozT[i].setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                oNozT[i].setPadding(0, px(6), 0, 0);
+                c.addView(oNozT[i]);
+                oNozTg[i] = text("", 12.5f, DIM, false);
+                c.addView(oNozTg[i]);
+                oNozBar[i] = new LiveViews.Heat(this, T.accent, T.accent2);
+                LinearLayout.LayoutParams hb = new LinearLayout.LayoutParams(-1, px(7));
+                hb.setMargins(0, px(10), 0, px(8));
+                c.addView(oNozBar[i], hb);
+                oNozFoot[i] = text("", 11.5f, 0xFFFFB238, true);
+                oNozFoot[i].setSingleLine(true);
+                c.addView(oNozFoot[i]);
+            } else {
+                oNozBadge[i] = text("слот " + (i + 1), 11, FG, true);
+                oNozBadge[i].setPadding(px(8), px(3), px(8), px(3));
+                oNozBadge[i].setSingleLine(true);
+                c.addView(oNozBadge[i]);
+                oTube[i] = new LiveViews.Tube(this);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+                tp.setMargins(0, px(4), 0, px(2));
+                c.addView(oTube[i], tp);
+                oNozName[i] = text("", 13, FG, true);
+                oNozName[i].setGravity(Gravity.CENTER);
+                oNozName[i].setMaxLines(2);
+                c.addView(oNozName[i]);
+                oNozT[i] = text("", 13, FG, false);
+                oNozT[i].setGravity(Gravity.CENTER);
+                c.addView(oNozT[i]);
+                oNozFoot[i] = text("", 12.5f, DIM, false);
+                oNozFoot[i].setGravity(Gravity.CENTER);
+                c.addView(oNozFoot[i]);
+            }
+            c.setOnClickListener(v -> editTemp(k));
+            tip(c, "Сопло " + (i + 1) + " и пластик слота " + (i + 1) + ". Нажмите — задать температуру. "
+                    + (v2 ? "Уровень в пробирке — остаток пластика (катушки или нужного до конца печати); пузырьки — сопло сейчас печатает. " : "Полоска — нагрев до цели. ")
+                    + "Метка сверху — когда это сопло снова в работе.", "Указать остаток катушки", (Runnable) () -> spoolDialog(k + 1));
+            oNoz[i] = c;
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
+            cp.setMargins(i == 0 ? 0 : px(7), 0, 0, 0);
+            nr.addView(c, cp);
+        }
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
+        np.setMargins(0, 0, 0, px(12));
+        pg.addView(nr, np);
+
+        // стол, воздух, пластик
+        if (!v2) {
+            LinearLayout br = new LinearLayout(this);
+            br.setGravity(Gravity.CENTER_VERTICAL);
+            br.setPadding(px(4), 0, 0, 0);
+            oBed = text("", 14, FG, false);
+            oBed.setOnClickListener(v -> editTemp(4));
+            tip(oBed, "Стол: сейчас / цель. Нажмите — задать.");
+            oCh = text("", 14, FG, false);
+            oCh.setPadding(px(16), 0, 0, 0);
+            oCh.setOnClickListener(v -> editTemp(5));
+            tip(oCh, "Воздух внутри принтера. Нажмите — включить подогрев камеры.");
+            br.addView(oBed); br.addView(oCh, new LinearLayout.LayoutParams(0, -2, 1));
+            oMat = pill("PETG ▾", T.accent, this::matMenu);
+            oMat.setTextColor(0xFF05060E);
+            oMat.setBackground(shape(T.accent, 16));
+            tip(oMat, "Подогрев под пластик: сопло со слотом этого пластика и стол. ❄ — остудить всё.");
+            br.addView(oMat);
+            LinearLayout.LayoutParams brp = new LinearLayout.LayoutParams(-1, -2);
+            brp.setMargins(0, 0, 0, px(12));
+            pg.addView(br, brp);
+        } else {
+            LinearLayout hc = ocard();
+            LinearLayout r = new LinearLayout(this);
+            LinearLayout a = new LinearLayout(this), b = new LinearLayout(this);
+            a.setOrientation(LinearLayout.VERTICAL); b.setOrientation(LinearLayout.VERTICAL);
+            oBed = text("", 14, 0xFFFF8A3D, true);
+            oBedBar = new LiveViews.Heat(this, 0xFFFF3D3D, 0xFFFFB238);
+            a.addView(oBed);
+            LinearLayout.LayoutParams hb = new LinearLayout.LayoutParams(-1, px(12));
+            hb.setMargins(0, px(8), 0, 0);
+            a.addView(oBedBar, hb);
+            a.setOnClickListener(v -> editTemp(4));
+            tip(a, "Стол: сейчас → цель. Нажмите — задать.");
+            oCh = text("", 14, FG, true);
+            oChBar = new LiveViews.Heat(this, 0xFF6B7AFF, 0xFFB46BFF);
+            b.addView(oCh);
+            b.addView(oChBar, new LinearLayout.LayoutParams(hb));
+            b.setOnClickListener(v -> editTemp(5));
+            tip(b, "Воздух внутри принтера. Нажмите — подогрев камеры.");
+            r.addView(a, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(0, -2, 1);
+            bp2.setMargins(px(14), 0, 0, 0);
+            r.addView(b, bp2);
+            hc.addView(r);
+            LinearLayout mr = new LinearLayout(this);
+            mr.setPadding(0, px(12), 0, 0);
+            for (int k = 0; k < 4; k++) {
+                final int mk = k;
+                oMatChip[k] = text(Materials.NAMES[k], 15, FG, true);
+                oMatChip[k].setGravity(Gravity.CENTER);
+                oMatChip[k].setPadding(0, px(10), 0, px(10));
+                oMatChip[k].setOnClickListener(v -> preheat(mk));
+                tip(oMatChip[k], "Нагреть под " + Materials.NAMES[k] + ": сопло " + Materials.NOZZLE[mk] + "°, стол " + Materials.BED[mk] + "°.",
+                        "❄ Остудить всё", (Runnable) () -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
+                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1);
+                mp.setMargins(k == 0 ? 0 : px(6), 0, 0, 0);
+                mr.addView(oMatChip[k], mp);
+            }
+            hc.addView(mr);
+            pg.addView(hc);
+        }
+
+        // режим печати и помощники
+        LinearLayout mc = ocard();
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(shape(0x26000000, 14));
+        seg.setPadding(px(3), px(3), px(3), px(3));
+        String[] mn = {"Тихий", v2 ? "Стандартный" : "Стандарт", "Быстрый", "Авто"};
+        String[] mt = {"Тише и аккуратнее, печать дольше.", "Скорости как заданы в файле при нарезке.", "Быстрее, но шумнее; на тонких деталях качество может упасть.",
+                "Скорость по слоям: мелкие — медленнее, чтобы остыли; длинные — быстрее. С ИИ — ещё и по камере."};
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            Button b = new Button(this);
+            b.setText(mn[i]); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(FG);
+            b.setPadding(0, 0, 0, 0); b.setStateListAnimator(null); b.setBackground(null);
+            b.setMinHeight(px(40)); b.setMinimumHeight(px(40)); b.setMinWidth(0); b.setMinimumWidth(0);
+            b.setOnClickListener(v -> setMode(k));
+            tip(b, mt[i]);
+            oMode[i] = b;
+            seg.addView(b, new LinearLayout.LayoutParams(0, -2, i == 1 ? 1.5f : 1));
+        }
+        mc.addView(seg);
+        oSpeedHint = text("", 12.5f, DIM, false);
+        oSpeedHint.setGravity(v2 ? Gravity.CENTER : Gravity.START);
+        oSpeedHint.setPadding(px(4), px(8), px(4), px(4));
+        oSpeedHint.setVisibility(v2 ? View.VISIBLE : View.GONE);
+        mc.addView(oSpeedHint);
+        oAiLast = text("", 12, T.accentSoft, false);
+        oAiLast.setPadding(px(4), 0, px(4), px(4));
+        mc.addView(oAiLast);
+        oTSmart = feat("brain", "Умный", v -> setMode(4));
+        tip(oTSmart, "Умный режим: заранее греет следующее сопло, усыпляет ненужные и подбирает скорость по сменам сопел.", "⚙ Настроить", (Runnable) this::smartDialog);
+        oTAgent = feat("brain", "ИИ-агент", v -> agentSettings());
+        tip(oTAgent, "ИИ-агент смотрит в камеры и сверяет с задуманным. Брак — ставит паузу. Не тот цвет — сообщает, через 5 минут меняет сам, если нужный пластик заправлен.");
+        oTWatch = feat("bell", "Слежение", v -> watchDialog());
+        tip(oTWatch, "Фоновое слежение: уведомит о паузе, ошибке, конце печати; держит ваши температуры. ИИ проверяет кадр с камеры через заданный интервал.",
+                "🤖 Настроить ИИ-слежение", (Runnable) this::aiSettings);
+        oTLapse = feat("film", "Таймлапс", v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
+        tip(oTLapse, "Своё видео печати: кадр раз в несколько слоёв, ролик собирается в конце и сохраняется в галерею.");
+        if (!v2) {
+            LinearLayout fr = new LinearLayout(this);
+            LinearLayout[] ts = {oTSmart, oTAgent, oTWatch, oTLapse};
+            for (int i = 0; i < 4; i++) {
+                LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, px(84), 1);
+                fp.setMargins(i == 0 ? 0 : px(8), px(10), 0, 0);
+                fr.addView(ts[i], fp);
+            }
+            mc.addView(fr);
+        } else {
+            mc.addView(hrow(8, oTSmart, oTAgent));
+            mc.addView(hrow(8, oTWatch, oTLapse));
+        }
+        pg.addView(mc);
+
+        if (v2) {
+            oPlans = text("", 13.5f, FG, false);
+            oPlans.setGravity(Gravity.CENTER);
+            oPlans.setPadding(px(10), px(12), px(10), px(12));
+            GradientDrawable pgd = shape(0x10FFFFFF, 16);
+            pgd.setStroke(px(1), 0x26FFFFFF);
+            oPlans.setBackground(pgd);
+            oPlans.setOnClickListener(v -> plansMenu(v));
+            tip(oPlans, "Печать по времени: начнёт сама в заданный час. За 5 минут — напоминание с кнопкой «Отменить».");
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
+            pp.setMargins(0, 0, 0, px(12));
+            pg.addView(oPlans, pp);
+        }
+        Button bSl = oBtn("Нарезка", "scissors", 0xFFFF4D6D, v -> openSlicer(null, null));
+        tip(bSl, "Нарезка в телефоне: STL, 3MF, GLB — цвета, сопла, поддержки, несколько столов.");
+        oPlanBtn = oBtn("План", "calendar", T.accent, this::plansMenu);
+        tip(oPlanBtn, "Запланировать печать на время или посмотреть планы.");
+        Button bFi = oBtn("Файл", "folder", T.accent, this::fileMenu);
+        tip(bFi, "Отправить файл с телефона, запустить снова с принтера или выбрать модель в каталоге.");
+        pg.addView(row(bSl, oPlanBtn, bFi));
+        return sv;
+    }
+
+    /** Плитка помощника: значок, название, состояние. */
+    private LinearLayout feat(String ico, String name, View.OnClickListener l) {
+        LinearLayout t = new LinearLayout(this);
+        boolean v2 = oneVar == 2;
+        t.setOrientation(v2 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        t.setGravity(v2 ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
+        t.setPadding(px(10), px(10), px(10), px(10));
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setImageDrawable(new NeonViews.Ico(ico, T.accent));
+        t.addView(iv, new LinearLayout.LayoutParams(px(v2 ? 24 : 28), px(v2 ? 24 : 28)));
+        TextView n = text(name, 13.5f, FG, true), s = text("", 12, DIM, false);
+        if (v2) {
+            LinearLayout tx = new LinearLayout(this);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setPadding(px(8), 0, 0, 0);
+            tx.addView(n); tx.addView(s);
+            t.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+        } else {
+            n.setGravity(Gravity.CENTER); n.setPadding(0, px(6), 0, 0);
+            t.addView(n);
+        }
+        t.setOnClickListener(l);
+        oTileText.put(t, new TextView[]{n, s});
+        return t;
+    }
+
+    private void featState(LinearLayout t, boolean on, String status) {
+        if (t == null) return;
+        GradientDrawable g = shape(on ? NeonViews.alpha(T.accent, 0.10f) : 0x10FFFFFF, 16);
+        g.setStroke(px(on ? 1.5f : 1), on ? NeonViews.alpha(T.accent, 0.9f) : 0x26FFFFFF);
+        t.setBackground(g);
+        TextView[] tv = oTileText.get(t);
+        if (tv != null) { tv[1].setText(status); tv[0].setTextColor(on ? FG : DIM); }
+    }
+
+    /** Наложения на камеру: вид 1 — «Камера и стол ▾» и «Весь экран», вид 2 — строки состояния и выключатель. */
+    private void camOverlay(boolean v2) {
+        if (camFrame == null) return;
+        if (!v2) {
+            TextView menu = pill("📷 Камера и стол ▾", T.accent, this::camMenu);
+            tip(menu, "Доп. камера, снимок пустого стола, резкость, включение камеры при запуске.");
+            android.widget.FrameLayout.LayoutParams a = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
+            a.setMargins(px(10), 0, 0, px(10));
+            camFrame.addView(menu, a);
+            TextView full = pill("⛶ Весь экран", T.accent, v -> openCam());
+            tip(full, "Во весь экран: зум, запись, перемотка, слоумо. Ещё — двойное касание по камере.");
+            android.widget.FrameLayout.LayoutParams b = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+            b.setMargins(0, 0, px(10), px(10));
+            camFrame.addView(full, b);
+            return;
+        }
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        oCamChip[0] = pill("", T.accent, v -> cam2Settings());
+        tip(oCamChip[0], "Дополнительная камера (RTSP/телефон): второй вид и звук; агент смотрит в обе.");
+        oCamChip[1] = pill("", T.accent, v -> rememberBed());
+        tip(oCamChip[1], "Снимок пустого стола: по нему приложение понимает, что деталь сняли, и запускает очередь.");
+        oCamChip[2] = pill("⛶ Во весь экран: зум, запись, перемотка, слоумо", T.accent, v -> openCam());
+        oCamChip[3] = pill("", T.accent, v -> { prefs.edit().putBoolean("camAuto", !prefs.getBoolean("camAuto", true)).apply(); renderCamAuto(); renderOne(null); });
+        tip(oCamChip[3], "Включать камеру сразу при открытии приложения или только по нажатию.");
+        for (TextView c : oCamChip) {
+            c.setTextSize(11.5f);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.setMargins(0, px(4), 0, 0);
+            col.addView(c, cp);
+        }
+        android.widget.FrameLayout.LayoutParams a = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
+        a.setMargins(px(8), 0, 0, px(8));
+        camFrame.addView(col, a);
+        oCamSw = new android.widget.Switch(this);
+        oCamSw.setChecked(true);
+        oCamSw.setOnCheckedChangeListener((v, on) -> { if (on == camOn) return; if (on) { camWanted = true; startCam(); } else { camWanted = false; stopCam(); } });
+        tip(oCamSw, "Камера вкл/выкл (выключенная не тратит трафик и батарею).");
+        android.widget.FrameLayout.LayoutParams b = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+        b.setMargins(0, 0, px(8), px(8));
+        camFrame.addView(oCamSw, b);
+    }
+
+    private void camMenu(View v) {
+        boolean auto = prefs.getBoolean("camAuto", true), sharp = prefs.getBoolean("sharp", true);
+        menu(v, "Камера и стол",
+                "📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "подключена"), (Runnable) this::cam2Settings,
+                "📸 Пустой стол: " + (prefs.getString("bedRef", "").isEmpty() ? "сделать снимок" : "снимок сохранён — обновить"), (Runnable) this::rememberBed,
+                "📷 Камера при запуске: " + (auto ? "сама" : "по нажатию"), (Runnable) () -> { prefs.edit().putBoolean("camAuto", !auto).apply(); renderCamAuto(); },
+                "✨ Резкость картинки: " + (sharp ? "вкл" : "выкл"), (Runnable) () -> { prefs.edit().putBoolean("sharp", !sharp).apply(); applySharp(); },
+                camOn ? "⏹ Выключить камеру" : "▶ Включить камеру", (Runnable) () -> { if (camOn) { camWanted = false; stopCam(); } else { camWanted = true; startCam(); } });
+    }
+
+    private void matMenu(View v) {
+        Object[] a = new Object[(Materials.NAMES.length + 1) * 2];
+        for (int k = 0; k < Materials.NAMES.length; k++) {
+            final int mk = k;
+            a[k * 2] = "🔥 " + Materials.NAMES[k] + " — сопло " + Materials.NOZZLE[k] + "°, стол " + Materials.BED[k] + "°";
+            a[k * 2 + 1] = (Runnable) () -> preheat(mk);
+        }
+        a[a.length - 2] = "❄ Остудить всё";
+        a[a.length - 1] = (Runnable) () -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен");
+        menu(v, "Подогрев под пластик", a);
+    }
+
+    private void fileMenu(View v) {
+        menu(v, "Печать",
+                "📂 Файл с телефона", (Runnable) this::pick,
+                "🖨 На принтере — запустить снова", (Runnable) this::storedFiles,
+                "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+    }
+
+    private void plansMenu(View v) {
+        List<JSONObject> l = Plans.list(this);
+        Object[] a = new Object[2 + l.size() * 2];
+        a[0] = "⏰ Запланировать печать"; a[1] = (Runnable) this::planSource;
+        for (int i = 0; i < l.size(); i++) {
+            JSONObject p = l.get(i);
+            a[2 + i * 2] = String.format(Locale.ROOT, "✕ %td.%<tm %<tH:%<tM — ", p.optLong("at")) + p.optString("name") + " (отменить)";
+            a[3 + i * 2] = (Runnable) () -> { Plans.remove(this, p.optString("id")); renderPlans(); };
+        }
+        menu(v, l.isEmpty() ? "Планов нет. План выполняет устройство, которое в это время дома в одной сети с принтером." : "Запланировано: " + l.size(), a);
+    }
+
+    private void settingsMenu(View v) {
+        boolean v2 = oneVar == 2;
+        menu(v, "Настройки",
+                "🔌 Принтер: " + prefs.getString("ip", Defaults.IP), (Runnable) this::settings,
+                "🎨 Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))], (Runnable) this::pickTheme,
+                "🌍 Telegram", (Runnable) this::bridgeSettings,
+                "💻 Ноутбук-мост", (Runnable) this::deskSettings,
+                "🤖 ИИ-слежение и ключ", (Runnable) this::aiSettings,
+                "🧠 ИИ-агент", (Runnable) this::agentSettings,
+                "📹 Доп. камера", (Runnable) this::cam2Settings,
+                "ℹ Сведения о принтере", (Runnable) () -> new AlertDialog.Builder(this).setTitle("Сведения").setMessage(tvTemps.getText() + "\n\n" + tvFile.getText()).setPositiveButton("OK", null).show(),
+                "🖼 Вид главной: " + (v2 ? "пробирки → карточки" : "карточки → пробирки"), (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
+    }
+
+    private String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; }
+    }
+
+    /** Обновить окно по последнему ответу принтера и настройкам. */
+    private void renderOne(JSONObject dd) {
+        if (oSub == null) return;
+        JSONObject d = dd != null ? dd : last;
+        boolean v2 = oneVar == 2;
+        String st = status(d);
+        boolean has = d != null, printing = has && busy(d), paused = st.equals("pause") || st.equals("paused");
+        boolean bad = st.equals("error") || (has && !d.optString("errorCode", "").isEmpty());
+        // шапка
+        boolean canPause = has && (paused || st.equals("printing"));
+        oPause.setText(paused ? "Продолжить" : "Пауза");
+        oPause.setEnabled(canPause); oPause.setAlpha(canPause ? 1f : 0.35f);
+        oStop.setEnabled(printing); oStop.setAlpha(printing ? 1f : 0.35f);
+        String ip = has ? d.optString("ipAddr", prefs.getString("ip", Defaults.IP)) : prefs.getString("ip", Defaults.IP);
+        String fw = has ? d.optString("firmwareVersion", "") : "";
+        boolean tgOn = prefs.getBoolean("bridge", false) || !prefs.getString("tgToken", "").isEmpty();
+        if (v2) oSub.setText(ip + (fw.isEmpty() ? "" : " • прошивка " + fw) + " • v" + appVersion());
+        else oSub.setText(ip + " • Мост: " + (prefs.getString("deskIp", "").isEmpty() ? (tgOn ? "Telegram" : "нет") : prefs.getString("deskName", "ноутбук")) + " ▾");
+        int sc = !has || tvErr.getVisibility() == View.VISIBLE ? BAD : bad ? BAD : paused ? WARN : printing ? T.accent : OK;
+        oDot.setTextColor(sc);
+        if (oChipTg != null) {
+            boolean paired = prefs.getLong("tgChat", 0) != 0;
+            oChipTg.setText("✈ Telegram: " + (!Defaults.BRIDGE ? "«Мост» дома" : prefs.getBoolean("bridge", false) ? (paired ? "работает" : "ждёт привязки") : tgOn ? "уведомления" : "выкл"));
+            oChipDesk.setText((prefs.getString("deskIp", "").isEmpty() ? "○ " : "● ") + "Ноутбук-мост: " + (prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён")));
+            oChipTheme.setText("● Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))]);
+            oChipTheme.setTextColor(T.accent);
+        }
+        // ход печати
+        oErr.setText(tvErr.getText());
+        oErr.setVisibility(tvErr.getVisibility());
+        Object[] qn = has ? queueNext() : null;
+        oQueue.setVisibility(qn != null ? View.VISIBLE : View.GONE);
+        if (qn != null) oQueue.setText("В очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этой печати" : " — нажмите, чтобы начать"));
+        oSuper.setVisibility(hasSuper() && !printing ? View.VISIBLE : View.GONE);
+        if (hasSuper()) oSuper.setText(String.format(Locale.ROOT, "▶▶ Супер-старт с %.1f мм", prefs.getFloat("superZ", 0)));
+        String file = has ? d.optString("printFileName", "") : "";
+        boolean extruding = st.equals("printing") && has && d.optDouble("printDuration", 0) > 0;
+        double p = has ? d.optDouble("printProgress", 0) : 0;
+        int from = bad ? 0xFFFF3D6E : paused ? 0xFFFFB238 : T.accent, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFE08A : T.accent2;
+        String l1 = "", l2 = "";
+        if (printing && sane(d) && (extruding || paused)) {
+            int dur = (int) d.optDouble("printDuration", 0);
+            l1 = (v2 ? "Слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer") : "Слой " + d.optInt("printLayer") + "/" + d.optInt("targetPrintLayer")) + " • идёт " + SliceInfo.hms(dur);
+            if (p >= 0.02 && dur > 0) {
+                int left = (int) (dur * (1 - p) / p);
+                java.util.Calendar c = java.util.Calendar.getInstance();
+                c.add(java.util.Calendar.SECOND, left);
+                String at = String.format(Locale.ROOT, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+                l2 = v2 ? "Осталось " + SliceInfo.hms(left) + " • закончит около " + at : "Осталось " + SliceInfo.hms(left) + " (" + at + ")";
+            }
+            int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
+            if (speed != 100) l1 += " • скорость " + speed + "%";
+            if (paused) l1 = "На паузе • " + l1;
+            oBar.set((float) p, String.format(Locale.ROOT, "%.0f%%", p * 100), !paused, from, to);
+            if (oPct != null) { oPct.setText(String.format(Locale.ROOT, "%.0f%%", p * 100)); oPct.setTextColor(from); }
+        } else {
+            oBar.set(0, printing ? "нагрев" : "", printing, from, to);
+            if (oPct != null) oPct.setText(printing ? "♨" : "");
+            l1 = !has ? (configured() ? "Нет связи с принтером" : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
+                    : st.equals("completed") ? "Снимите деталь и подтвердите завершение на экране принтера" : bad ? "Код ошибки: " + d.optString("errorCode", "") : "Можно отправлять файл";
+        }
+        if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
+        oFile.setText(file.isEmpty() ? (!has ? "—" : st.equals("ready") ? "Принтер свободен" : stateRu(d)) : file);
+        if (v2) oInfoL.setText(l2.isEmpty() ? l1 : l1 + " • " + l2);
+        else { oInfoL.setText(l1); oInfoR.setText(l2); }
+        // камера: состояния
+        if (oCamChip[0] != null) {
+            oCamChip[0].setText("📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "есть"));
+            oCamChip[1].setText("📸 Пустой стол: " + (prefs.getString("bedRef", "").isEmpty() ? "нет снимка" : "снимок сохранён"));
+            oCamChip[3].setText("📷 Камера при запуске: " + (prefs.getBoolean("camAuto", true) ? "сама" : "по нажатию"));
+            if (oCamSw.isChecked() != camOn) oCamSw.setChecked(camOn);
+        }
+        // сопла
+        JSONArray nt = has ? d.optJSONArray("nozzleTemps") : null, ntt = has ? d.optJSONArray("nozzleTargetTemps") : null;
+        int act = -1; double best = 0;
+        if (ntt != null) for (int i = 0; i < Math.min(4, ntt.length()); i++) if (ntt.optDouble(i) > best) { best = ntt.optDouble(i); act = i; }
+        List<Slot> sl = slots(d);
+        for (int i = 0; i < 4; i++) {
+            int id = i + 1;
+            Slot s0 = null;
+            for (Slot x : sl) if (x.id == id) s0 = x;
+            boolean hs = s0 != null && s0.has;
+            int col = hs ? color(s0.color, 0xFF888888) : 0xFF555A66;
+            float cur = nt == null ? 0 : (float) nt.optDouble(i, 0), tg = ntt == null ? 0 : (float) ntt.optDouble(i, 0);
+            ToolTimeline.Info ti = has ? toolInfo(d, id) : null;
+            boolean active = printing && (ti != null ? ti.active : act == i);
+            double[] gr = hs ? filamentGrams(d, id, s0.material) : null;
+            float g0 = prefs.getFloat("spoolG_" + id, -1), full = prefs.getFloat("spoolFull_" + id, 1000);
+            float left = g0 < 0 ? -1 : (float) Math.max(0, g0 - (printing && gr != null ? gr[0] : 0));
+            String badge; int bcol;
+            if (active) { badge = "✓ сейчас"; bcol = 0xFF29E39B; }
+            else if (ti != null && ti.left > 0) { badge = ti.nextMin < 1 ? "⏳ вот-вот" : "⏳ " + ToolTimeline.shortText(ti.nextMin); bcol = ti.nextMin < 3 ? 0xFFFF6B6B : 0xFFB46BFF; }
+            else { badge = "слот " + id; bcol = DIM; }
+            String need = gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0fг", Math.max(0, gr[1] - gr[0])) : left >= 0 ? String.format(Locale.ROOT, "%.0fг", left) : "";
+            String mat = hs ? (s0.material.isEmpty() ? "?" : s0.material) : "пусто";
+            GradientDrawable cg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{active ? NeonViews.alpha(col, 0.14f) : 0x14FFFFFF, 0x08FFFFFF});
+            cg.setCornerRadius(px(18));
+            cg.setStroke(px(active ? 1.6f : 1), active ? NeonViews.alpha(v2 ? col : T.accent, 0.95f) : 0x26FFFFFF);
+            oNoz[i].setBackground(cg);
+            if (!v2) {
+                GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL); dg.setColor(col);
+                if (hs) dg.setStroke(px(1), 0x55FFFFFF);
+                oNozDot[i].setBackground(dg);
+                oNozT[i].setText(Math.round(cur) + "°");
+                oNozT[i].setTextColor(tg > 0 && Math.abs(cur - tg) > 3 ? 0xFFFFB067 : FG);
+                oNozTg[i].setText(tg > 0 ? "→ " + Math.round(tg) + "°" : "выкл");
+                oNozBar[i].set(tg > 0 ? Math.min(1, cur / tg) : Math.min(1, cur / 300f), tg > 0 && cur < tg - 2, NeonViews.alpha(col, 0.55f), col);
+                oNozFoot[i].setText((need.isEmpty() ? "" : need + " • ") + (active ? "сейчас" : badge.replace("⏳ ", "")));
+                oNozFoot[i].setTextColor(active ? 0xFF29E39B : ti != null && ti.left > 0 ? 0xFFFFB238 : DIM);
+            } else {
+                oNozBadge[i].setText(badge);
+                oNozBadge[i].setTextColor(bcol == DIM ? FG : bcol);
+                GradientDrawable bg = shape(NeonViews.alpha(bcol, 0.10f), 12);
+                bg.setStroke(px(1), NeonViews.alpha(bcol == DIM ? 0xFFFFFFFF : bcol, bcol == DIM ? 0.25f : 0.8f));
+                oNozBadge[i].setBackground(bg);
+                float level = left >= 0 ? left / Math.max(1, full) : gr != null && gr[1] > 0.05 ? (float) (1 - gr[0] / gr[1]) : hs ? 0.55f : 0;
+                oTube[i].set(col, hs, active, level, tg > 0 ? cur / Math.max(tg, 1) : cur / 300f);
+                oNozName[i].setText(hs ? mat + " " + NeonViews.colorName(col) : mat);
+                oNozName[i].setTextColor(hs ? LiveViews.blend(col, 0xFFFFFFFF, 0.25f) : DIM);
+                oNozT[i].setText(Math.round(cur) + "° " + (tg > 0 ? "→ " + Math.round(tg) + "°" : "выкл"));
+                oNozFoot[i].setText(need.isEmpty() ? (hs ? "остаток?" : "") : (gr != null ? "ещё " : "ост. ") + need.replace("г", " г"));
+            }
+        }
+        // стол и воздух
+        float bt = has ? (float) d.optDouble("platTemp", 0) : 0, btg = has ? (float) d.optDouble("platTargetTemp", 0) : 0;
+        float ct = has ? (float) d.optDouble("chamberTemp", 0) : 0, ctg = has ? (float) d.optDouble("chamberTargetTemp", 0) : 0;
+        if (!v2) {
+            oBed.setText("🔥 Стол: " + Math.round(bt) + "°/" + (btg > 0 ? Math.round(btg) + "°" : "выкл"));
+            oCh.setText("🌡 Камера: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
+        } else {
+            oBed.setText("🌡 Стол: " + Math.round(bt) + "° " + (btg > 0 ? "→ " + Math.round(btg) + "°" : "выкл"));
+            oCh.setText("📷 Камера: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
+            oBedBar.set(btg > 0 ? Math.min(1, bt / btg) : bt / 120f, btg > 0 && bt < btg - 1, 0xFFFF3D3D, 0xFFFFB238);
+            oChBar.set(ctg > 0 ? Math.min(1, ct / ctg) : ct / 65f, ctg > 0 && ct < ctg - 1, 0xFF6B7AFF, 0xFFB46BFF);
+        }
+        String cm = "";
+        if (act >= 0) for (Slot x : sl) if (x.id == act + 1 && x.has) cm = x.material;
+        if (cm.isEmpty()) for (Slot x : sl) if (x.has && !x.material.isEmpty()) { cm = x.material; break; }
+        int mk = Materials.index(cm);
+        if (oMat != null) oMat.setText((mk >= 0 ? Materials.NAMES[mk] : "Пластик") + " ▾");
+        for (int k = 0; k < 4; k++) if (oMatChip[k] != null) {
+            boolean on = k == mk;
+            GradientDrawable g = shape(on ? T.accent : 0x10FFFFFF, 14);
+            if (!on) g.setStroke(px(1), 0x26FFFFFF);
+            oMatChip[k].setBackground(g);
+            oMatChip[k].setTextColor(on ? 0xFF05060E : FG);
+        }
+        // режим
+        String mode = prefs.getString("speedMode", "normal");
+        for (int i = 0; i < 4; i++) {
+            boolean on = MODES[i].equals(mode);
+            GradientDrawable mg = shape(on ? T.accent : 0x00000000, 12);
+            oMode[i].setBackground(mg);
+            oMode[i].setTextColor(on ? 0xFF05060E : FG);
+            oMode[i].setShadowLayer(on ? px(8) : 0, 0, 0, NeonViews.alpha(T.accent, 0.8f));
+        }
+        oSpeedHint.setText(tvSpeedHint.getText());
+        oAiLast.setText(tvAiLast.getText());
+        oAiLast.setVisibility(tvAiLast.getText().length() > 0 ? View.VISIBLE : View.GONE);
+        boolean smart = "smart".equals(mode);
+        featState(oTSmart, smart, smart ? "подогрев, спячка и скорость по сменам сопел ⚙" : "выкл — нажмите");
+        boolean ag = prefs.getBoolean("agentOn", false);
+        featState(oTAgent, ag, ag ? "брак — пауза, цвет — сам" : "выключен");
+        boolean w = prefs.getBoolean("watch", true), ai = prefs.getBoolean("aiOn", true) && !prefs.getString("aiKey", "").isEmpty();
+        int aiSec = prefs.getInt("aiSec", AiWatch.isGoogle(prefs.getString("aiKey", "")) ? 120 : 60);
+        String aiTxt = aiSec < 60 ? aiSec + " с" : aiSec / 60 + " мин";
+        featState(oTWatch, w, (w ? "вкл" : "выкл") + (ai ? " • ИИ каждые " + aiTxt : prefs.getBoolean("aiOn", true) ? " • ИИ: нужен ключ" : ""));
+        if (!v2 && oTileText.get(oTWatch) != null) oTileText.get(oTWatch)[0].setText(ai ? aiTxt : "Слежение");
+        boolean lp = prefs.getBoolean("lapse2", true);
+        featState(oTLapse, lp, lp ? "включён" : "выключен");
+        int np = Plans.list(this).size();
+        if (oPlans != null) oPlans.setText("📅 Запланированная печать: " + (np == 0 ? "планов нет" : np + " — нажмите, чтобы посмотреть"));
+        if (oPlanBtn != null) oPlanBtn.setText(v2 ? "План" : "План (" + np + ")");
     }
 
     // ------------------------------------------------------------------ нагрев
@@ -1066,6 +1808,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderPlans() {
+        ui.post(() -> renderOne(null));
         if (plansBox == null) return;
         plansBox.removeAllViews();
         List<JSONObject> l = Plans.list(this);
@@ -1108,6 +1851,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ мост (Telegram)
     private void renderMore() {
+        ui.post(() -> renderOne(null));
         if (bBridge == null) return;
         boolean on = prefs.getBoolean("bridge", false);
         boolean paired = prefs.getLong("tgChat", 0) != 0;
@@ -1324,6 +2068,7 @@ public class MainActivity extends Activity {
     }
 
     private void renderWatch() {
+        ui.post(() -> renderOne(null));
         boolean on = prefs.getBoolean("watch", true);
         setTile(bWatch, "🔔", "Слежение", on ? "включено" : "выключено");
         bWatch.setBackground(shape(on ? T.okBg : T.btn, 14));
@@ -1663,6 +2408,7 @@ public class MainActivity extends Activity {
         renderHero(d);
         renderHeat(d);
         renderNeon(d);
+        renderOne(d);
     }
 
     /** Смены сопла для слота: по копии печатаемого файла и привязке «пластик файла → слот». null — неизвестно. */
@@ -2170,6 +2916,7 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ таймлапс и слежение камерой
     private void renderExtras() {
+        ui.post(() -> renderOne(null));
         setTile(bLapse, "🎞", "Таймлапс", prefs.getBoolean("lapse2", true) ? "включён" : "выключен");
         bLapse.setBackground(shape(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn, 14));
         bLapse.setTextColor(T.on(prefs.getBoolean("lapse2", true) ? T.okBg : T.btn));
