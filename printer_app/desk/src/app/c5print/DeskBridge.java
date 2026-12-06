@@ -220,7 +220,8 @@ public final class DeskBridge {
             case "stop_yes": c.job("cancel"); put("agentWaitUntil", 0); ans = "Печать остановлена"; say("⏹ Печать остановлена.", null); break;
             case "light": c.light(!"open".equals(c.detail().optString("lightStatus"))); ans = "Свет переключён"; break;
             case "agent_keep":
-                put("agentWaitUntil", 0); put("agentMutedFile", c.detail().optString("printFileName", "")); c.job("continue");
+                boolean crit = "failure".equals(cfg.optString("agentIssue"));
+                put("agentWaitUntil", 0); put("agentMutedFile", c.detail().optString("printFileName", "")); if (crit) c.job("continue");
                 ans = "Продолжаю как есть"; say("▶️ Продолжаю как есть. Цвет на этой печати больше не проверяю.", null); break;
             case "agent_fix": put("agentWaitUntil", 0); agentFix(false); ans = "Исправляю"; break;
             case "audio": recordAudio(); ans = "Пишу звук 30 с"; break;
@@ -328,8 +329,8 @@ public final class DeskBridge {
                 if (waitUntil > 0 && now >= waitUntil && !fixing) {
                     put("agentWaitUntil", 0);
                     boolean mism = "mismatch".equals(cfg.optString("agentIssue"));
-                    if (mism && cfg.optBoolean("agentAuto") && cfg.optBoolean("superVerified")) agentFix(true);
-                    else say("⏳ Печать ждёт вас: " + (mism ? "цвет не тот, сам не исправляю (выключено или супер-старт ещё не проверен)." : "похоже на брак — сам не продолжаю."), null);
+                    if (mism) colorTimeout(file);
+                    else say("⏳ Печать ждёт вас: похоже на брак — сам не продолжаю.", null);
                 }
 
                 boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
@@ -367,19 +368,31 @@ public final class DeskBridge {
         }
     }
 
+    /** Брак — пауза; цвет не тот — только сообщение, через 5 мин без ответа: пластик есть — исправить, нет — печатать дальше. */
     static void agentAlarm(Agent.Verdict v, byte[] jpg) {
-        put("pauseAsked", System.currentTimeMillis());
-        put("agentIssue", v.failure ? "failure" : "mismatch");
-        put("agentWaitUntil", System.currentTimeMillis() + cfg.optInt("agentWait", 10) * 60000L);
-        try { client().job("pause"); } catch (Throwable ignored) { }
-        boolean auto = cfg.optBoolean("agentAuto") && cfg.optBoolean("superVerified") && !v.failure;
-        String title = v.failure ? "ИИ-агент: похоже на брак" : "ИИ-агент: цвет или рисунок не тот";
-        String text = v.reason + " Печать на паузе." + (v.failure ? "" : auto ? " Если не ответите за " + cfg.optInt("agentWait", 10)
-                + " мин — сделаю супер-паузу, разложу цвета по соплам с похожим пластиком и продолжу." : "");
+        boolean crit = v.failure;
+        put("agentIssue", crit ? "failure" : "mismatch");
+        put("agentWaitUntil", System.currentTimeMillis() + (crit ? cfg.optInt("agentWait", 10) : 5) * 60000L);
+        if (crit) { put("pauseAsked", System.currentTimeMillis()); try { client().job("pause"); } catch (Throwable ignored) { } }
+        String title = crit ? "ИИ-агент: брак — печать на паузе" : "ИИ-агент: цвет не тот (печать идёт)";
+        String text = v.reason + (crit ? " Печать на паузе." : " Печать НЕ останавливаю. Если не ответите за 5 мин: нужный пластик есть в соплах — "
+                + "сам поставлю на паузу, переложу цвета и продолжу; нет — просто печатаю дальше.");
         log(title + ": " + v.reason);
-        String[][] row1 = v.failure ? new String[][]{{"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}}
-                : new String[][]{{"🛠 Исправить", "agent_fix"}, {"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}};
+        String[][] row1 = crit ? new String[][]{{"▶️ Продолжить", "agent_keep"}, {"⏹ Стоп", "stop"}}
+                : new String[][]{{"🛠 Исправить сейчас", "agent_fix"}, {"▶️ Оставить так", "agent_keep"}, {"⏹ Стоп", "stop"}};
         sayPhoto(jpg, "⚠️ <b>" + Telegram.esc(title) + "</b>\n" + Telegram.esc(text), Telegram.keyboard(new String[][][]{row1, {{"📷 Фото", "photo"}, {"🎙 Звук 30 с", "audio"}}}));
+    }
+
+    static void colorTimeout(String file) {
+        try {
+            File sceneDir = new File(data, "scene");
+            if (!SliceInfo.safeName(Scene.output(sceneDir)).equals(file)) throw new java.io.IOException("файл нарезан не в приложении");
+            Agent.ColorCheck cc = Agent.colorCheck(sceneDir, Agent.slots(client().detail(), null));
+            if (cc.missing.isEmpty() && cc.changes) { agentFix(true); return; }
+            put("agentMutedFile", file);
+            say("ℹ️ " + Telegram.esc(!cc.missing.isEmpty() ? "Нужного пластика нет в соплах (" + String.join(", ", cc.missing) + "). Печать не трогаю."
+                    : "Цвета уже разложены по самым похожим соплам — исправлять нечем. Печать не трогаю."), null);
+        } catch (Throwable e) { put("agentMutedFile", file); say("ℹ️ Цвет не исправить: " + Telegram.esc(String.valueOf(e.getMessage())) + ". Печать не трогаю.", null); }
     }
 
     static String guardFile = "";

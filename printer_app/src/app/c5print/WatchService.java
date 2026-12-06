@@ -92,9 +92,10 @@ public class WatchService extends Service {
                 else if (ACT_RESUME.equals(act)) c.job("continue");
                 else if (ACT_STOP.equals(act)) { c.job("cancel"); nm.cancel(ID_ALERT); nm.cancel(ID_AI); nm.cancel(ID_AGENT); prefs.edit().putLong("agentWaitUntil", 0).apply(); }
                 else if (ACT_AGENT_KEEP.equals(act)) {                     // «продолжить как есть»: агент больше не трогает этот файл
+                    boolean crit = "failure".equals(prefs.getString("agentIssue", ""));
                     prefs.edit().putLong("agentWaitUntil", 0).putString("agentMutedFile", c.detail().optString("printFileName", "")).apply();
                     nm.cancel(ID_AGENT);
-                    c.job("continue");
+                    if (crit) c.job("continue");
                     Bridge.say(this, "▶️ Продолжаю как есть. Цвет на этой печати больше не проверяю.", null);
                 }
                 else if (ACT_AGENT_FIX.equals(act)) { prefs.edit().putLong("agentWaitUntil", 0).apply(); nm.cancel(ID_AGENT); agentFix(false); }
@@ -296,10 +297,8 @@ public class WatchService extends Service {
                 if (waitUntil > 0 && now >= waitUntil) {
                     prefs.edit().putLong("agentWaitUntil", 0).apply();
                     boolean mism = "mismatch".equals(prefs.getString("agentIssue", ""));
-                    if (mism && prefs.getBoolean("agentAuto", false) && prefs.getBoolean("superVerified", false)) agentFix(true);
-                    else note(ID_AGENT, "Печать ждёт вас", mism ? "Цвет не тот, печать на паузе. Самостоятельное исправление "
-                            + (prefs.getBoolean("superVerified", false) ? "выключено в настройках агента." : "откроется после одной ручной супер-паузы и супер-старта.")
-                            : "Похоже на брак — продолжать сам не буду. Посмотрите камеру.", true);
+                    if (mism) { if (act) colorTimeout(file); }
+                    else note(ID_AGENT, "Печать ждёт вас", "Похоже на брак — продолжать сам не буду. Посмотрите камеру.", true);
                 }
                 if (!act && wasPrinting) {
                     boolean ok = s.equals("completed") || s.equals("ready");
@@ -348,27 +347,52 @@ public class WatchService extends Service {
     private int[] guardExp;
     private int guardBad;
 
-    /** Пауза + уведомление с выбором; ответа нет — решение по настройкам (см. цикл). */
+    /** Брак (критично) — пауза + уведомление. Цвет не тот (не критично) — только уведомление, печать идёт;
+     *  нет ответа 5 мин — сам: нужный пластик заправлен → супер-пауза, переразложить цвета, продолжить; не заправлен — только уведомить. */
+    static final int COLOR_WAIT_MIN = 5;
     private void agentAlarm(Agent.Verdict v, byte[] jpg, String file) {
-        prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).putString("agentIssue", v.failure ? "failure" : "mismatch")
-                .putLong("agentWaitUntil", System.currentTimeMillis() + prefs.getInt("agentWait", 10) * 60000L).apply();
-        try { client().job("pause"); } catch (Throwable ignored) { }
-        boolean auto = prefs.getBoolean("agentAuto", false) && prefs.getBoolean("superVerified", false) && !v.failure;
-        String title = v.failure ? "ИИ-агент: похоже на брак" : "ИИ-агент: цвет или рисунок не тот";
-        String text = v.reason + " Печать на паузе." + (v.failure ? "" : auto ? " Если не ответите за " + prefs.getInt("agentWait", 10)
-                + " мин — сделаю супер-паузу, разложу цвета по соплам с похожим пластиком и продолжу." : "");
+        boolean crit = v.failure;
+        prefs.edit().putString("agentIssue", crit ? "failure" : "mismatch")
+                .putLong("agentWaitUntil", System.currentTimeMillis() + (crit ? prefs.getInt("agentWait", 10) : COLOR_WAIT_MIN) * 60000L).apply();
+        if (crit) {
+            prefs.edit().putLong("pauseAsked", System.currentTimeMillis()).apply();
+            try { client().job("pause"); } catch (Throwable ignored) { }
+        }
+        String title = crit ? "ИИ-агент: брак — печать на паузе" : "ИИ-агент: цвет не тот (печать идёт)";
+        String text = v.reason + (crit ? " Печать на паузе." : " Печать НЕ останавливаю. Если не ответите за " + COLOR_WAIT_MIN
+                + " мин: нужный пластик есть в соплах — сам поставлю на паузу, переложу цвета и продолжу; нет — просто печатаю дальше.");
         Notification.Builder b = builder(CH_ALERT).setSmallIcon(android.R.drawable.stat_sys_warning).setContentTitle(title).setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(app(false, 14));
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
-        if (!v.failure) b.addAction(new Notification.Action.Builder(null, "Исправить", svc(ACT_AGENT_FIX, 24)).build());
-        b.addAction(new Notification.Action.Builder(null, "Как есть", svc(ACT_AGENT_KEEP, 25)).build());
+        if (!crit) b.addAction(new Notification.Action.Builder(null, "Исправить сейчас", svc(ACT_AGENT_FIX, 24)).build());
+        b.addAction(new Notification.Action.Builder(null, crit ? "Продолжить" : "Оставить так", svc(ACT_AGENT_KEEP, 25)).build());
         if (!Cam2.url(this).isEmpty()) b.addAction(new Notification.Action.Builder(null, "🎙 Звук 30 с", svc(ACT_AUDIO, 26)).build());
         nm.notify(ID_AGENT, b.build());
         if (jpg != null) Bridge.photo(this, jpg, "⚠️ " + title);
-        String[][] row1 = v.failure ? new String[][]{{"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}}
-                : new String[][]{{"🛠 Исправить", "agent_fix"}, {"▶️ Как есть", "agent_keep"}, {"⏹ Стоп", "stop"}};
+        String[][] row1 = crit ? new String[][]{{"▶️ Продолжить", "agent_keep"}, {"⏹ Стоп", "stop"}}
+                : new String[][]{{"🛠 Исправить сейчас", "agent_fix"}, {"▶️ Оставить так", "agent_keep"}, {"⏹ Стоп", "stop"}};
         Bridge.say(this, "⚠️ <b>" + Telegram.esc(title) + "</b>\n" + Telegram.esc(text),
                 Telegram.keyboard(new String[][][]{row1, {{"📷 Фото", "photo"}, {"🎙 Звук 30 с", "audio"}}}));
+    }
+
+    /** Цвет не тот, ответа нет: проверить, заправлен ли нужный пластик; есть — исправить, нет — уведомить и не трогать печать. */
+    private void colorTimeout(String file) {
+        new Thread(() -> {
+            try {
+                java.io.File sceneDir = new java.io.File(getFilesDir(), "scene");
+                if (!SliceInfo.safeName(Scene.output(sceneDir)).equals(file)) throw new java.io.IOException("файл нарезан не в приложении — с чем сверять цвета, неизвестно");
+                Agent.ColorCheck cc = Agent.colorCheck(sceneDir, Agent.slots(client().detail(), null));
+                if (cc.missing.isEmpty() && cc.changes) { agentFix(true); return; }
+                prefs.edit().putString("agentMutedFile", file).apply();            // больше не дёргаем по цвету на этой печати
+                String msg = !cc.missing.isEmpty() ? "Нужного пластика нет в соплах (" + String.join(", ", cc.missing) + "). Печать не трогаю, цвет на этой печати больше не проверяю."
+                        : "Цвета уже разложены по самым похожим соплам — исправлять нечем. Печать не трогаю.";
+                note(ID_AGENT, "ИИ-агент: цвет не исправить", msg, false);
+                Bridge.say(this, "ℹ️ " + Telegram.esc(msg), null);
+            } catch (Throwable e) {
+                prefs.edit().putString("agentMutedFile", file).apply();
+                note(ID_AGENT, "ИИ-агент: цвет не исправить", FfClient.explain(e) + ". Печать не трогаю.", false);
+            }
+        }, "agent-color").start();
     }
 
     /** Температуры против файла: стол ушёл больше чем на 8° или все сопла выключены во время печати — вернуть и сообщить. */

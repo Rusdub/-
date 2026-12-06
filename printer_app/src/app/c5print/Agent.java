@@ -33,7 +33,8 @@ public final class Agent {
             + "оранжевый, потому что в сопле не тот пластик; цвета перепутаны местами; нужного цвета нет вовсе). Сравнивай только то, что "
             + "уже напечатано до текущей высоты; блики, тени, освещение, полупрозрачность, лёгкие оттенки и мелкие неточности рисунка — не повод.\n"
             + "fix: none | remap (переразложить цвета по соплам, где заправлен похожий пластик) | slower (снизить скорость) | pause_only "
-            + "(нужен человек). Будь осторожен: ложная тревога останавливает печать. Если не уверен — false с низкой уверенностью. "
+            + "(нужен человек). failure ставь ТОЛЬКО за физический брак, который испортит печать дальше; не тот цвет — это mismatch, не failure. "
+            + "Будь осторожен: ложная тревога останавливает печать. Если не уверен — false с низкой уверенностью. "
             + "reason — одно-два коротких предложения по-русски: что видно и почему.";
 
     /** Один запрос к Claude: все картинки сразу. Пустые (null) пропускаются. */
@@ -167,6 +168,27 @@ public final class Agent {
         Scene.save(sceneDir, items, o, out);                 // следующая супер-пауза — уже по новому файлу
         f.report = rep.length() == 0 ? "сопла оставлены как были" : rep.toString();
         return f;
+    }
+
+    /** Можно ли исправить цвет тем, что уже заправлено: changes — после переразложения хоть один цвет уходит в другое сопло;
+     *  missing — задуманные цвета, похожего на которые нет ни в одном сопле (тогда исправлять нечем — только уведомить). */
+    public static final class ColorCheck { public boolean changes; public List<String> missing = new ArrayList<>(); }
+    static final double SIMILAR = 30 * 30;                 // «похожий пластик»: разница цвета до ~30 (Lab)
+    public static ColorCheck colorCheck(File sceneDir, int[] slot) throws Exception {
+        ColorCheck r = new ColorCheck();
+        List<Item> items = Scene.load(sceneDir, new SliceJob.Options());
+        for (Item it : items) {
+            int[] after = remap(it.plan.groups, slot);
+            for (int i = 0; i < after.length; i++) {
+                ColorPlan.Group g = it.plan.groups.get(i);
+                if (after[i] != g.ext) r.changes = true;
+                if (g.rgb != 0 && (slot[after[i]] == 0 || dist(g.rgb, slot[after[i]]) > SIMILAR)) {
+                    String c = String.format("#%06X", g.rgb & 0xFFFFFF);
+                    if (!r.missing.contains(c)) r.missing.add(c);
+                }
+            }
+        }
+        return r;
     }
 
     /** Пластик по соплам из ответа принтера (matlStationInfo). */
