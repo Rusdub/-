@@ -1,8 +1,8 @@
 import numpy as np, manifold3d as mf, json
 from scipy.spatial import cKDTree
 def man(V, F): return mf.Manifold(mf.Mesh(vert_properties=np.array(V, np.float32), tri_verts=np.array(F, np.uint32)))
-d = np.load('body1b.npz'); V, F, C = d['V'], d['F'], d['C']; M = man(V, F); M0 = M
-v = np.load('voids.npz'); VO = man(v['V'], v['F'])
+d = np.load('body1c.npz'); V, F, C = d['V'], d['F'], d['C']; M = man(V, F); M0 = M
+v = np.load('voidsc.npz'); VO = man(v['V'], v['F'])
 W = []
 for pss in range(3):
     Wp = []; prev = None
@@ -25,9 +25,9 @@ M = sorted(M.decompose(), key=lambda p: -p.volume())[0]
 q = M.to_mesh(); Vb = np.asarray(q.vert_properties)[:, :3].astype(float); Fb = np.asarray(q.tri_verts).astype(np.int64)
 dd, nn = cKDTree(V[F].mean(1)).query(Vb[Fb].mean(1)); Cb = C[nn]
 # стенки шахты
-xf = json.load(open('xf.json')); fc = np.array(xf['flue_c']); opn = []
+xf = json.load(open('xfc.json')); fc = np.array(xf['flue_c']); opn = []
 for z in np.arange(0.3, 21.0, 0.4):
     ps = VO.slice(float(z)); ring = ps.offset(0.8, mf.JoinType.Round) - ps
     if (ring - M.slice(float(z))).area() > 0.05: opn.append(round(float(z), 1))
-np.savez('body2b.npz', V=Vb, F=Fb, C=Cb)
+np.savez('body2c.npz', V=Vb, F=Fb, C=Cb)
 print(json.dumps(dict(wedges=len(W), add=round(M.volume() - M0.volume(), 1), open_z=opn, vol=round(M.volume(), 1))))

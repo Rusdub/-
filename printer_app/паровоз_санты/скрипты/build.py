@@ -43,20 +43,27 @@ for z in zs:
     rin.append(best)
 ztop_hole = min([z for z, r in zip(zs, rin) if r is not None], default=None)
 outer = [np.sqrt(sum(c.area() for c in M.slice(float(z)).decompose() if np.hypot(*(np.asarray(c.to_polygons()[0]).mean(0) - flue_c)) < 4) / np.pi) for z in (ztop_hole - 1.0, ztop_hole - 3.0)]
-FR = 2.0
+FR = float(__import__('os').environ.get('FR', '2.7'))   # канал пара шире (было 2,0 — мало)
+def rifle(r, n=4, g=0.4):                                     # нарезка как в стволе: круг + n канавок
+    th = np.linspace(0, 2 * np.pi, 240, endpoint=False)
+    rr = r + g * np.clip(np.cos(n * th) * 1.6, -1, 1) * 0.5 + g * 0.5
+    return mf.CrossSection([np.c_[rr * np.cos(th), rr * np.sin(th)]])
 info.update(chimney_hole_z=round(float(ztop_hole), 2), chimney_outer_r=[round(x, 2) for x in outer], flue_r=round(FR, 2))
 inlet = mf.CrossSection.circle(5.6, 96).translate(tuple(HOLE)) ^ mf.CrossSection.circle(RIM - 0.6, 256)
 flue = mf.CrossSection.circle(FR, 64).translate(tuple(flue_c))
 travel = 5.6 + SH - FR; hf = travel + 0.4
 funnel = mf.Manifold.batch_hull([inlet.extrude(1).translate((0, 0, -1)), flue.extrude(0.01).translate((0, 0, hf))])
-shaft = flue.extrude(30).translate((0, 0, hf - 0.3))
+TW = 1.0 / 14.0                                            # виток на 14 мм: нарезка печатается без провисания
+shaft = rifle(FR).extrude(30, 240, 360.0 * 30 * TW, (0.82, 0.82)).translate((flue_c[0], flue_c[1], hf - 0.3))   # сужается кверху — пар разгоняется и закручивается
 info['funnel_h'] = round(hf, 2)
 def oval(w, l): t = np.linspace(0, 2 * np.pi, 96, endpoint=False); return mf.CrossSection([np.c_[w / 2 * np.cos(t), l / 2 * np.sin(t)]]).translate(tuple(PLUG))
-sock = oval(PW + 2 * STOP + 0.3, PL + 2 * STOP + 0.3).extrude(2.25).translate((0, 0, -1)) + oval(PW + 0.2, PL + 0.2).extrude(3.2).translate((0, 0, -0.1))
+SC = 0.3
+sock = oval(PW + 2 * STOP + 0.6, PL + 2 * STOP + 0.6).extrude(2.25).translate((0, 0, -1)) + oval(PW + 2 * SC, PL + 2 * SC).extrude(3.2).translate((0, 0, -0.1)) \
+    + mf.Manifold.batch_hull([oval(PW + 2 * SC + 0.8, PL + 2 * SC + 0.8).extrude(0.01).translate((0, 0, 1.24)), oval(PW + 2 * SC, PL + 2 * SC).extrude(0.01).translate((0, 0, 1.64))])
 # стенки вокруг воронки и гнезда (под паровозом между колёс бывает пусто)
 shell = mf.Manifold.batch_hull([inlet.offset(1.0, mf.JoinType.Round).extrude(0.01), flue.offset(1.0, mf.JoinType.Round).extrude(0.01).translate((0, 0, hf + 0.8))])
-collar = mf.Manifold.cylinder(15.0 - hf, FR + 1.1, FR + 1.1, 64).translate((flue_c[0], flue_c[1], hf))
-sblk = oval(PW + 2 * STOP + 2.3, PL + 2 * STOP + 2.3).extrude(DT + 0.05) + (oval(PW + 2 * STOP + 2.3, PL + 2 * STOP + 2.3) ^ (FP0.offset(0.45, mf.JoinType.Round) + mf.CrossSection.square((30, 5.0)).translate((-15, 0)))).extrude(4.2)
+collar = mf.Manifold.cylinder(15.0 - hf, FR + 1.6, FR + 1.6, 64).translate((flue_c[0], flue_c[1], hf)) + mf.Manifold.cylinder(3.8, 3.95, 3.95, 96).translate((flue_c[0], flue_c[1], 14.9))   # шейка трубы чуть толще: стенка ≥0,9 вокруг нарезки
+sblk = oval(PW + 2 * STOP + 2.9, PL + 2 * STOP + 2.9).extrude(DT + 0.05) + (oval(PW + 2 * STOP + 2.9, PL + 2 * STOP + 2.9) ^ (FP0.offset(0.45, mf.JoinType.Round) + mf.CrossSection.square((30, 5.0)).translate((-15, 0)))).extrude(4.2)
 clip = (FP ^ mf.CrossSection.circle(RIM, 256)).extrude(80).translate((0, 0, -5))
 def inside(cs, m): return round((cs - FP).area(), 2)
 info['out_of_fp'] = dict(sock=inside(oval(PW + 2 * STOP + 1.9, PL + 2 * STOP + 1.9), 0), inlet=inside(inlet.offset(0.8, mf.JoinType.Round), 0), hole=inside(mf.CrossSection.circle(6.5, 96).translate(tuple(HOLE)), 0))
@@ -71,16 +78,16 @@ for z in np.arange(0.3, ztop_hole - 0.5, 0.4):
     if (ring - M.slice(float(z))).area() > 0.05: opn.append(round(float(z), 1))
 info['flue_open_z'] = opn
 info['bbox'] = [round(x, 1) for x in M.bounding_box()]
-shq = shell.to_mesh(); np.savez('shell.npz', V=np.asarray(shq.vert_properties)[:, :3], F=np.asarray(shq.tri_verts))
-vq = (funnel + shaft + sock).to_mesh(); np.savez('voids.npz', V=np.asarray(vq.vert_properties)[:, :3], F=np.asarray(vq.tri_verts))
-q = M.to_mesh(); np.savez('body0b.npz', V=np.asarray(q.vert_properties)[:, :3], F=np.asarray(q.tri_verts))
-json.dump(dict(ang=float(ang), flue_c=flue_c.tolist(), K=K, S=S, ZS=ZS, z0=float(bb[2])), open('xf.json', 'w'))
+shq = shell.to_mesh(); np.savez('shellc.npz', V=np.asarray(shq.vert_properties)[:, :3], F=np.asarray(shq.tri_verts))
+vq = (funnel + shaft + sock).to_mesh(); np.savez('voidsc.npz', V=np.asarray(vq.vert_properties)[:, :3], F=np.asarray(vq.tri_verts))
+q = M.to_mesh(); np.savez('body0c.npz', V=np.asarray(q.vert_properties)[:, :3], F=np.asarray(q.tri_verts))
+json.dump(dict(ang=float(ang), flue_c=flue_c.tolist(), K=K, S=S, ZS=ZS, z0=float(bb[2])), open('xfc.json', 'w'))
 print(json.dumps(info, ensure_ascii=False))
 sk = []
 for z in np.arange(0.2, 4.2, 0.2):
-    v = sock.slice(float(z)); ring = (v.offset(0.8, mf.JoinType.Round) if v.area() > 0 else oval(PW + 0.2, PL + 0.2).offset(0.8, mf.JoinType.Round)) - v
+    v = sock.slice(float(z)); ring = (v.offset(0.8, mf.JoinType.Round) if v.area() > 0 else oval(PW + 2 * SC, PL + 2 * SC).offset(0.8, mf.JoinType.Round)) - v
     if (ring - M.slice(float(z))).area() > 0.05: sk.append(round(float(z), 1))
 print('sock_open_z', sk)
 for z in (1.6, 2.4, 3.6, 4.0):
-    v = sock.slice(float(z)); ring = (v.offset(0.8, mf.JoinType.Round) if v.area() > 0 else oval(PW + 0.2, PL + 0.2).offset(0.8, mf.JoinType.Round)) - v
+    v = sock.slice(float(z)); ring = (v.offset(0.8, mf.JoinType.Round) if v.area() > 0 else oval(PW + 2 * SC, PL + 2 * SC).offset(0.8, mf.JoinType.Round)) - v
     g = ring - M.slice(float(z)); print(z, round(g.area(), 2), [round(x, 1) for x in g.bounds()])

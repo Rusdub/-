@@ -174,7 +174,7 @@ public final class SliceJob {
         if (o.noTower) g.put("prime_tower_enable", false);
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
-        if (o.fast && !o.slowSmall) fastGlobal(g, used.length > 1);
+        if (o.fast && !o.slowSmall) fastGlobal(g, used.length > 1, petgUsed(o, used));
         texture(g, o);
         // мелкие сечения (ось спиннера, шейка пробки, ножки, тонкие колонны) — сплошные: при 2 стенках и 15 % заполнения
         // ось Ø4,6 мм выходила трубкой с пустотой внутри и отламывалась вместе с верхушкой
@@ -247,18 +247,22 @@ public final class SliceJob {
      * Быстро для мелких многоцветных моделей. Время топпера уходит не на пластик, а на ожидание остывания слоя (каждый слой
      * растягивался до 10 с) и на башню очистки. Здесь: заполнение 10 % и внутренние стенки на полной скорости, башня меньше. Наружная стенка — с той же скоростью, что и обычно.
      */
-    static void fastGlobal(JSONObject g, boolean multi) throws org.json.JSONException {
+    static boolean petgUsed(Options o, int[] used) { for (int e : used) if ("PETG".equals(o.mats[e])) return true; return false; }
+
+    /** PETG: башню очистки НЕ уменьшаем — с 12 мм³ подтёк после стоянки летел на деталь паутиной и каплями. */
+    static void fastGlobal(JSONObject g, boolean multi, boolean petg) throws org.json.JSONException {
         g.put("infill_sparse_density", Math.min(g.optDouble("infill_sparse_density", 15), 10));
         g.put("speed_infill", 250); g.put("speed_wall_x", 200);
-        if (multi) g.put("prime_tower_min_volume", 12);
+        if (multi && !petg) g.put("prime_tower_min_volume", 12);
     }
 
-    /** Слой не быстрее 5 с (при смене сопла пластик и так стоит десятки секунд); ждущее сопло — на 35° ниже рабочей. */
+    /** Слой не быстрее 5 с (при смене сопла пластик и так стоит десятки секунд); ждущее сопло — 170° (PETG ещё не течёт, греется быстрее, чем со 150°).
+     *  Было «рабочая −35°» = 200°: PETG вытекал на стоянке — паутина и чёрные капли по всей детали. */
     static void fastExtruder(JSONObject x) throws org.json.JSONException {
         x.put("cool_min_layer_time", 5); x.put("cool_min_layer_time_fan_speed_max", 6);
         x.put("speed_infill", 250); x.put("speed_wall_x", 200);
-        if (x.has("material_print_temperature"))                      // ждущее сопло не остывает до 150° — после смены не греется по 40 с
-            x.put("material_standby_temperature", Math.max(x.optDouble("material_standby_temperature", 150), x.getDouble("material_print_temperature") - 35));
+        if (x.has("material_print_temperature"))
+            x.put("material_standby_temperature", Math.min(170, Math.max(x.optDouble("material_standby_temperature", 150), x.getDouble("material_print_temperature") - 65)));
     }
 
     /** Супер-медленно: скорости 15–40 мм/с, мягкие ускорения — тонкие стенки не качаются, слой успевает остыть. */
