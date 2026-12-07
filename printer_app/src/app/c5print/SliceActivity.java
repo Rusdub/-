@@ -2009,9 +2009,20 @@ public class SliceActivity extends Activity {
     }
 
     /** Цвета пластиков спектрума — из того, что сейчас в головках (иначе тело может взяться старым пластиком). */
+    private static int nearestSpool(int c) {
+        double[] l = Colors.lab(c);
+        int b = 0; double bd = 1e18;
+        for (int i = 0; i < Spectrum.SPOOL_RGB.length; i++) {
+            double[] q = Colors.lab(Spectrum.SPOOL_RGB[i]);
+            double d = (l[0] - q[0]) * (l[0] - q[0]) + (l[1] - q[1]) * (l[1] - q[1]) + (l[2] - q[2]) * (l[2] - q[2]);
+            if (d < bd) { bd = d; b = i; }
+        }
+        return b;
+    }
+
     private int[] syncInks() {
         int[] ink = Spectrum.ink.clone();
-        for (int e = 0; e < 4; e++) if (slotHas[e]) ink[e] = color(slotColor[e], ink[e]);
+        for (int e = 0; e < 4; e++) if (slotHas[e] || slotColor[e] != null && !slotColor[e].isEmpty()) ink[e] = color(slotColor[e], ink[e]);
         Spectrum.setInks(ink);
         return ink;
     }
@@ -2122,8 +2133,15 @@ public class SliceActivity extends Activity {
         String[] sizes = {"10 см", "15 см", "20 см"};
         int[] mm = {100, 150, 200};
         String[] modes = {"Точками — для обычного (непрозрачного) пластика", "Слоями 0,12 мм (по ТЗ) — лицом вверх, на светлой подложке"};
+        syncInks();
+        String[] bodies = new String[4];
+        Spectrum.bodyOverride = -1;
+        int auto = Spectrum.white();
+        for (int e = 0; e < 4; e++) bodies[e] = "Головка " + (e + 1) + " · " + Spectrum.SPOOL_NAMES[nearestSpool(Spectrum.ink[e])] + (e == auto ? " — самая светлая (советую)" : "");
         new AlertDialog.Builder(this).setTitle("🖼 Как смешивать цвета").setItems(modes, (d0, mode) ->
+        new AlertDialog.Builder(this).setTitle("🖼 Подложка — чем печатать тело (лучше белым)").setItems(bodies, (db, body) ->
         new AlertDialog.Builder(this).setTitle("🖼 Ширина картины").setItems(sizes, (d, w) -> {
+            Spectrum.bodyOverride = body;
             info.setText("Строю картину…");
             syncInks();
             boolean[] has = spectrumHas();
@@ -2140,13 +2158,15 @@ public class SliceActivity extends Activity {
                     if (mode == 0) Spectrum.dither(px, pw, ph, has);
                     Item it = Spectrum.picture(px, pw, ph, 1.0, mode == 0 ? 2.4 : 2.41, "Картина " + pw + "×" + ph + " мм", mode == 1);
                     int k = Spectrum.apply(it, has);
+                    final int bodyHead = Spectrum.white() + 1;
+                    Spectrum.bodyOverride = -1;
                     if (mode == 1) it.plan.band = Spectrum.THIN;                  // слоями: тонкие слои 0.12 сверху на белой подложке
                     it.measure();
                     ui.post(() -> {
                         pushHistory();
                         items.add(it); place(it); sel = it; multiMode = false;
                         opt.layer = "0.12"; saveOptions(); renderSettings();
-                        info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12 · подложка — головка " + (Spectrum.white() + 1));
+                        info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12 · подложка — головка " + bodyHead);
                         changed();
                         new AlertDialog.Builder(this).setTitle("🖼 Картина готова к нарезке")
                                 .setMessage((mode == 1 ? "Печатается лицом вверх: светлая подложка, сверху 3 тонких слоя по 0,12 мм — нижние просвечивают сквозь верхние. Все смены цвета — в последних 0,36 мм. " : "Печатается лицом вниз, на стекле: лицо выйдет гладким и блестящим. Все смены цвета — только в первых 1,2 мм, ")
@@ -2156,7 +2176,7 @@ public class SliceActivity extends Activity {
                     });
                 } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); }
             });
-        }).show()).show();
+        }).show()).show()).show();
     }
 
     private void centerSel() {

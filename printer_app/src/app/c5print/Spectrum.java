@@ -127,7 +127,11 @@ public final class Spectrum {
         return all.subList(0, Math.min(top, all.size()));
     }
 
+    /** Головка подложки, выбранная человеком (−1 — самая светлая сама). */
+    public static int bodyOverride = -1;
+
     public static int white() {
+        if (bodyOverride >= 0 && bodyOverride < 4) return bodyOverride;
         int b = 0;
         for (int e = 1; e < 4; e++) if (Colors.lab(ink[e])[0] > Colors.lab(ink[b])[0]) b = e;
         return b;
