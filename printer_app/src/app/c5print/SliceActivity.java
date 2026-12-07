@@ -1322,12 +1322,16 @@ public class SliceActivity extends Activity {
     private int editTool, editColor;                            // 0 — кисть, 1 — палочка, 2 — контур
     private boolean wandRelief = true;
     private double brushMm = 3;
+    private static final int[] FREE = {0xFFE53935, 0xFFFF8F00, 0xFFFDD835, 0xFF7CB342, 0xFF2E7D32, 0xFF00ACC1, 0xFF1E88E5, 0xFF5E35B1,
+            0xFF8E24AA, 0xFFEC407A, 0xFFF8BBD0, 0xFFFFE0B2, 0xFF6D4C41, 0xFF9E9E9E, 0xFF212121, 0xFFFAFAFA};
 
     /** Цвета для редактора: цвета детали + пластик в соплах. */
     private List<Integer> editPalette() {
         List<Integer> l = new ArrayList<>();
         for (ColorPlan.Group g : editItem.plan.groups) if (g.rgb != 0 && !l.contains(g.rgb)) l.add(g.rgb);
         for (int e = 0; e < 4; e++) if (slotHas[e]) { int c = color(slotColor[e], 0); if (c != 0 && !l.contains(c)) l.add(c); }
+        // любые цвета — для «🌈 Спектрум» (смешает из 4 пластиков); без спектрума похожие сольются до 4
+        for (int c : FREE) if (!l.contains(c)) l.add(c);
         return l;
     }
 
