@@ -73,7 +73,7 @@ public class SliceActivity extends Activity {
     static final String[] LAYERS = {"0.12", "0.16", "0.2", "0.28"};
     static final String[] LAYER_NAMES = {"0.12 детально", "0.16 тонко", "0.2 обычно", "0.28 быстро"};
     static final int[] INFILL = {0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100};
-    static final String[] PATTERNS = {"grid", "gyroid", "lines", "triangles", "cubic", "zigzag"};
+    static final String[] PATTERNS = {"grid", "gyroid", "lines", "triangles", "cubic", "zigzag", "lightning"};
     static final String[] SHELLS = {"std", "outer", "strong", "thin", "solid"};
     static final String[] SHELL_NAMES = {"обычная", "точная снаружи", "прочная", "тонкие детали", "монолит"};
     static final String[] SHELL_HINT = {"Стенки изнутри наружу, как в профиле.",
@@ -82,7 +82,7 @@ public class SliceActivity extends Activity {
             "Стенки до 0,2 мм и заполнение щелей: зубцы, надписи, тонкие лепестки не пропадают.",
             "Всё сплошное (100 % линиями) — маленькие прочные детали, шестерёнки."};
     static final String[] SEAMS = {"back", "sharpest_corner", "random", "shortest"};
-    static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг"};
+    static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг", "молния (макеты: только под верхом)"};
     static final String[] SUPPORTS = {"none", "tree", "normal"}, SUPPORT_NAMES = {"нет", "деревом", "обычные"};
     static final String[] ADHESIONS = {"skirt", "brim", "none"}, ADHESION_NAMES = {"юбка", "кайма", "ничего"};
     static final String[] MATS = SliceJob.MATS;
