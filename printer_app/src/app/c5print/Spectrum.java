@@ -33,6 +33,56 @@ public final class Spectrum {
     public static int recipe(int in, int md, int out) { return in * 16 + md * 4 + out; }
 
     /** Самый светлый пластик — им печатается тело (подложка-отражатель). */
+    /** Частые цвета катушек: название и цвет (для выбора «что у меня есть»). */
+    public static final String[] SPOOL_NAMES = {"белый", "жёлтый", "золотой", "оранжевый", "красный", "розовый", "пурпурный", "фиолетовый",
+            "синий", "голубой", "зелёный", "салатовый", "коричневый", "бежевый", "серый", "чёрный"};
+    public static final int[] SPOOL_RGB = {0xFFF4F4F0, 0xFFF5D400, 0xFFC9A227, 0xFFF07800, 0xFFD01F25, 0xFFF26DA8, 0xFFD5208A, 0xFF7A3FB0,
+            0xFF1E4FB5, 0xFF00A6D6, 0xFF1F9B47, 0xFF8CC63F, 0xFF6B4226, 0xFFD9C3A0, 0xFF8A8D91, 0xFF202020};
+
+    /** Результат подбора: индексы катушек (из списка) и средняя ошибка цвета ΔE. */
+    public static final class Pick { public int[] idx; public double de; public int[] rgb; }
+
+    /**
+     * Какие 4 катушки лучше всего повторят картинку: перебор всех четвёрок из того, что есть, у каждой — 64 рецепта по
+     * расчёту, ошибка = средняя ΔE от пикселя картинки до ближайшего рецепта. Возвращает лучшие (до top штук).
+     */
+    public static List<Pick> pickInks(int[] px, int[] spools, int top) {
+        int n = spools.length;
+        java.util.Random rnd = new java.util.Random(1);
+        int S = Math.min(1500, px.length);
+        double[][] sample = new double[S][];
+        for (int i = 0; i < S; i++) {
+            int c = px[px.length <= 1500 ? i : rnd.nextInt(px.length)];
+            if ((c >>> 24) < 128) c = 0xFFFFFFFF;
+            sample[i] = Colors.lab(c | 0xFF000000);
+        }
+        int[] save = ink.clone();
+        List<Pick> all = new ArrayList<>();
+        try {
+            for (int a = 0; a < n; a++) for (int b = a + 1; b < n; b++) for (int c = b + 1; c < n; c++) for (int d = c + 1; d < n; d++) {
+                int[] set = {spools[a], spools[b], spools[c], spools[d]};
+                ink = set;
+                double[][] pal = new double[N][];
+                for (int r = 0; r < N; r++) pal[r] = predict(r);
+                double err = 0;
+                for (double[] q : sample) {
+                    double best = 1e9;
+                    for (double[] p : pal) {
+                        double dl = q[0] - p[0], da = q[1] - p[1], db = q[2] - p[2];
+                        double e2 = dl * dl + da * da + db * db;
+                        if (e2 < best) best = e2;
+                    }
+                    err += Math.sqrt(best);
+                }
+                Pick pk = new Pick();
+                pk.idx = new int[]{a, b, c, d}; pk.rgb = set; pk.de = err / S;
+                all.add(pk);
+            }
+        } finally { ink = save; synchronized (cache) { cache.clear(); } }
+        all.sort((x, y) -> Double.compare(x.de, y.de));
+        return all.subList(0, Math.min(top, all.size()));
+    }
+
     public static int white() {
         int b = 0;
         for (int e = 1; e < 4; e++) if (Colors.lab(ink[e])[0] > Colors.lab(ink[b])[0]) b = e;
