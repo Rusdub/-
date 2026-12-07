@@ -28,8 +28,40 @@ public final class ColorPlan {
     public int[] partGroup;                            // основной цвет каждой части
     public int[][] triGroup;                           // цвет каждого треугольника (null — часть одного цвета)
     public double total;
+    /** «Спектрум»: рецепт каждого треугольника = три головки слоями под поверхностью (внутри·16 + середина·4 + снаружи), −1 — без рецепта. */
+    public int[][] spec;
+    public static final double BAND = 0.4;             // толщина одного цветного слоя спектрума (1 линия)
 
     private ColorPlan() { }
+
+    /** План «Спектрум»: группы — сами головки (цвет пластика), тело — головкой body, под поверхностью три слоя по рецептам. */
+    public static ColorPlan spectrum(List<MeshIO.Mesh> parts, int[] ink, int body, int[][] spec) {
+        ColorPlan p = new ColorPlan();
+        for (int e = 0; e < 4; e++) { Group g = new Group(); g.rgb = ink[e]; g.ext = e; p.groups.add(g); }
+        p.spec = spec;
+        p.partGroup = new int[parts.size()];
+        p.triGroup = new int[parts.size()][];
+        for (int pi = 0; pi < parts.size(); pi++) {
+            MeshIO.Mesh m = parts.get(pi);
+            p.partGroup[pi] = body;
+            double vol = volume(m), shells = 0;
+            int[] sp = spec[pi];
+            if (sp != null) {
+                int[] tg = new int[sp.length];
+                for (int i = 0; i < sp.length; i++) {
+                    int r = sp[i];
+                    tg[i] = r < 0 ? body : r & 3;                  // на экране — цвет наружного слоя
+                    if (r < 0) continue;
+                    double a = area(m.v, m.t, i * 3) * BAND;
+                    for (int k = 0; k < 3; k++) { int e = (r >> (2 * k)) & 3; if (e != body) { p.groups.get(e).amount += a; shells += a; } }
+                }
+                p.triGroup[pi] = tg;
+            }
+            p.groups.get(body).amount += Math.max(0, vol - shells);
+        }
+        for (Group g : p.groups) p.total += g.amount;
+        return p;
+    }
 
     static double volume(MeshIO.Mesh m) {
         double s = 0;
@@ -176,7 +208,7 @@ public final class ColorPlan {
     public ColorPlan copy() {
         ColorPlan c = new ColorPlan();
         for (Group g : groups) { Group n = new Group(); n.rgb = g.rgb; n.amount = g.amount; n.ext = g.ext; c.groups.add(n); }
-        c.partGroup = partGroup; c.triGroup = triGroup; c.total = total;
+        c.partGroup = partGroup; c.triGroup = triGroup; c.total = total; c.spec = spec;
         return c;
     }
 
@@ -193,10 +225,25 @@ public final class ColorPlan {
     /** Части для движка: тело — головкой основного цвета, остальные цвета — режущими оболочками. placed — части уже на столе. */
     public List<SliceJob.Part> sliceParts(List<MeshIO.Mesh> placed) {
         List<SliceJob.Part> out = new ArrayList<>();
+        MeshIO.Mesh[] band = new MeshIO.Mesh[12];                   // спектрум: одна оболочка на (глубина, головка) для всех частей
         for (int pi = 0; pi < placed.size(); pi++) {
             MeshIO.Mesh m = placed.get(pi);
             int body = groups.get(partGroup[pi]).ext;
             out.add(new SliceJob.Part(m, body));
+            if (spec != null && spec[pi] != null) {                 // спектрум: снаружи → внутрь три слоя по BAND, каждая головка — своей оболочкой
+                int[] sp = spec[pi];
+                for (int k = 0; k < 3; k++) for (int e = 0; e < 4; e++) {
+                    if (e == body) continue;                         // тело и так этой головкой
+                    boolean[] sel = new boolean[sp.length];
+                    int n = 0;
+                    for (int i = 0; i < sp.length; i++) if (sp[i] >= 0 && ((sp[i] >> (2 * k)) & 3) == e) { sel[i] = true; n++; }
+                    if (n == 0) continue;
+                    MeshIO.Mesh sh = shell(m, sel, k * BAND, (k + 1) * BAND);
+                    if (sh.t.length == 0) continue;
+                    band[k * 4 + e] = join(band[k * 4 + e], sh);
+                }
+                continue;
+            }
             int[] tg = triGroup[pi];
             if (tg == null) continue;
             for (int e = 0; e < 4; e++) {
@@ -212,7 +259,23 @@ public final class ColorPlan {
                 out.add(sp);
             }
         }
+        for (int b = 0; b < band.length; b++) if (band[b] != null) {
+            SliceJob.Part sp = new SliceJob.Part(band[b], b & 3);
+            sp.cutting = true;
+            out.add(sp);
+        }
         return out;
+    }
+
+    static MeshIO.Mesh join(MeshIO.Mesh a, MeshIO.Mesh b) {
+        if (a == null) { b.name = "спектрум"; return b; }
+        int nv = a.v.length / 3;
+        float[] v = Arrays.copyOf(a.v, a.v.length + b.v.length);
+        System.arraycopy(b.v, 0, v, a.v.length, b.v.length);
+        int[] t = Arrays.copyOf(a.t, a.t.length + b.t.length);
+        for (int i = 0; i < b.t.length; i++) t[a.t.length + i] = b.t[i] + nv;
+        a.v = v; a.t = t;
+        return a;
     }
 
     /** Толщина цветного слоя по размеру детали. */
@@ -224,7 +287,11 @@ public final class ColorPlan {
     }
 
     /** Замкнутая оболочка под выбранными треугольниками: наружу на 0,05 мм, внутрь на depth, по краю — стенки. */
-    static MeshIO.Mesh shell(MeshIO.Mesh m, boolean[] sel, double depth) {
+    static MeshIO.Mesh shell(MeshIO.Mesh m, boolean[] sel, double depth) { return shell(m, sel, 0, depth); }
+
+    /** Слой под поверхностью от d0 до d1 мм вглубь (d0 = 0 — с запасом 0,05 мм наружу). */
+    static MeshIO.Mesh shell(MeshIO.Mesh m, boolean[] sel, double d0, double depth) {
+        double out0 = d0 <= 0 ? 0.05 : -d0;
         float[] v = m.v;
         int nv = v.length / 3;
         // сварка совпадающих вершин (STL и многие 3MF хранят вершины у каждого треугольника отдельно)
@@ -253,7 +320,7 @@ public final class ColorPlan {
                 double l = Math.sqrt(nrm[q * 3] * nrm[q * 3] + nrm[q * 3 + 1] * nrm[q * 3 + 1] + nrm[q * 3 + 2] * nrm[q * 3 + 2]);
                 double nx = l > 0 ? nrm[q * 3] / l : 0, ny = l > 0 ? nrm[q * 3 + 1] / l : 0, nz = l > 0 ? nrm[q * 3 + 2] / l : 0;
                 map[q] = ov.size() / 6;
-                ov.add((float) (pos[q * 3] + nx * 0.05)); ov.add((float) (pos[q * 3 + 1] + ny * 0.05)); ov.add((float) (pos[q * 3 + 2] + nz * 0.05));
+                ov.add((float) (pos[q * 3] + nx * out0)); ov.add((float) (pos[q * 3 + 1] + ny * out0)); ov.add((float) (pos[q * 3 + 2] + nz * out0));
                 ov.add((float) (pos[q * 3] - nx * depth)); ov.add((float) (pos[q * 3 + 1] - ny * depth)); ov.add((float) (pos[q * 3 + 2] - nz * depth));
             }
             int a = map[w[0]], b = map[w[1]], c = map[w[2]];

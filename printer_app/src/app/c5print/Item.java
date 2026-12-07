@@ -366,6 +366,7 @@ String sliceKey() {
     k.append(System.identityHashCode(parts)).append('/').append(System.identityHashCode(holes)).append('/').append(Arrays.toString(localMatrix()));
     for (MeshIO.Mesh m : parts) k.append('/').append(System.identityHashCode(m)).append(':').append(System.identityHashCode(m.tc));
     for (ColorPlan.Group g : plan.groups) k.append('/').append(g.ext);
+    if (plan.spec != null) k.append("/spec").append(System.identityHashCode(plan.spec));
     k.append('/').append(Arrays.toString(plan.partGroup));
     for (Insert in : inserts) k.append("/ins").append(in.label()).append(',').append(in.x).append(',').append(in.y).append(',').append(in.z).append(',').append(in.clear);
     if (cav != null) k.append("/cav").append(cav.mode).append(',').append(cav.wall).append(',').append(cav.bottom).append(',').append(cav.drain).append(',').append(cav.diam).append(',').append(cav.depth);

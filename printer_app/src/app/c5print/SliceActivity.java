@@ -59,7 +59,7 @@ public class SliceActivity extends Activity {
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer", EXTRA_RESUME_TOOL = "resumeTool";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4;
+    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4, SPECTRUM = 5;
     /** «☑ Несколько»: отмеченные детали (удалить, объединить, двигать вместе, сохранить). */
     final java.util.Set<Item> multi = new java.util.LinkedHashSet<>();
     boolean multiMode;
@@ -411,6 +411,7 @@ public class SliceActivity extends Activity {
         super.onActivityResult(rq, rc, data);
         if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
         if (rq == PHOTO3D && rc == RESULT_OK && data != null && data.getData() != null) { photo3dDialog(data.getData()); return; }
+        if (rq == SPECTRUM) { if (rc == RESULT_OK && data != null) spectrumAct(data.getStringExtra("act")); return; }
         if (rq == SAVE3MF) { if (rc == RESULT_OK && data != null && data.getData() != null && saveList != null) writeSave(data.getData(), saveList); saveList = null; return; }
         if (rq != ADD || rc != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
@@ -928,6 +929,14 @@ public class SliceActivity extends Activity {
 
     /** mode: -1 — как в файле (3MF из Flash Studio/Orca), иначе по пластику в соплах или по количеству; 0 — по цвету; 1 — по количеству. */
     private void autoNozzles(int mode) {
+        // у деталей «Спектрум» головки = рецепты (физические сопла) — их не переставлять
+        java.util.Map<ColorPlan.Group, Integer> keep = new java.util.HashMap<>();
+        for (Item it : items) if (it.plan.spec != null) for (ColorPlan.Group g : it.plan.groups) keep.put(g, g.ext);
+        autoNozzles0(mode);
+        for (java.util.Map.Entry<ColorPlan.Group, Integer> e : keep.entrySet()) e.getKey().ext = e.getValue();
+    }
+
+    private void autoNozzles0(int mode) {
         if (mode == -1) {                                          // файл сам говорит, какой цвет каким соплом (как Flash Studio)
             boolean any = false;
             for (Item it : items) any |= applyFileNozzles(it);
@@ -1978,9 +1987,73 @@ public class SliceActivity extends Activity {
     private void addMenu() {
         if (locked()) return;
         new AlertDialog.Builder(this).setTitle("Добавить на стол")
-                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер"}, (d, w) -> {
-                    if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else spinnerDialog();
+                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер", "🌈 Спектрум — любой цвет из 4 пластиков"}, (d, w) -> {
+                    if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else if (w == 2) spinnerDialog(); else openSpectrum();
                 }).show();
+    }
+
+    // ------------------------------------------------------------------ «Спектрум»
+    private boolean[] spectrumHas() {
+        boolean any = false;
+        for (boolean h : slotHas) any |= h;
+        return any ? slotHas.clone() : null;                       // принтер не сказал, что заправлено — считаем, что всё
+    }
+
+    private void openSpectrum() {
+        int[] ink = Spectrum.ink.clone();
+        for (int e = 0; e < 4; e++) if (slotHas[e]) ink[e] = color(slotColor[e], ink[e]);
+        Spectrum.setInks(ink);
+        startActivityForResult(new Intent(this, SpectrumActivity.class).putExtra("ink", ink).putExtra("has", spectrumHas()), SPECTRUM);
+    }
+
+    private void spectrumAct(String act) {
+        if ("plate".equals(act)) {
+            info.setText("Строю пластину спектрума…");
+            work.execute(() -> {
+                Item it = Spectrum.plate();
+                try { it.measure(); } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); return; }
+                ui.post(() -> {
+                    pushHistory();
+                    items.add(it);
+                    place(it);
+                    sel = it;
+                    multiMode = false;
+                    opt.layer = "0.12"; saveOptions(); renderSettings();
+                    info.setText("🌈 Пластина спектрума: 64 квадрата, слой 0.12");
+                    changed();
+                    new AlertDialog.Builder(this).setTitle("🌈 Калибровочная пластина")
+                            .setMessage("64 квадрата 10×10 мм — все рецепты (снизу, середина, снаружи) из 4 головок, тело — самым светлым пластиком. "
+                                    + "Маленький кубик-метка стоит слева от квадрата №1.\n\nПосле печати: положите пластину на ровный дневной свет "
+                                    + "(без бликов), откройте ⊕ → 🌈 Спектрум → «2️⃣ Снять пластину» и отметьте 4 угловых квадрата.")
+                            .setPositiveButton("Понятно", null).show();
+                });
+            });
+            return;
+        }
+        if ("apply".equals(act)) {
+            Item it = sel;
+            if (it == null) { toast("Сначала выберите деталь на столе (нажмите на неё), потом 🌈 → «3️⃣ Раскрасить»"); return; }
+            pushHistory();
+            info.setText("Подбираю рецепты цветов…");
+            boolean[] has = spectrumHas();
+            work.execute(() -> {
+                int n;
+                try { n = Spectrum.apply(it, has); it.measure(); } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); return; }
+                final int k = n;
+                ui.post(() -> {
+                    if (!"0.12".equals(opt.layer) && !"0.08".equals(opt.layer)) { opt.layer = "0.12"; saveOptions(); renderSettings(); }
+                    info.setText("🌈 Спектрум: " + k + " оттенков" + (Spectrum.calibrated() ? " (по вашей пластине)" : " (по расчёту)"));
+                    changed();
+                    if (k == 0) toast("У детали нет цветов (одноцветная) — будет белой. Раскрасьте её или загрузите цветную модель (3MF, GLB с текстурой).");
+                    else new AlertDialog.Builder(this).setTitle("🌈 Деталь раскрашена спектром")
+                            .setMessage("Цвета модели → " + k + " рецептов из 4 пластиков: под поверхностью 3 слоя по 0,4 мм, тело — самым светлым. "
+                                    + "На экране видно только наружный слой — настоящий цвет получится смешением слоёв."
+                                    + (Spectrum.calibrated() ? "" : "\n\n⚠ Пластина ещё не снята — цвета по расчёту. Для точности: 🌈 → пластина → фото.")
+                                    + "\n\nСлой 0.12. Если поменяете цвета детали — снова 🌈 → «3️⃣ Раскрасить».")
+                            .setPositiveButton("Понятно", null).show();
+                });
+            });
+        }
     }
 
     private void centerSel() {
