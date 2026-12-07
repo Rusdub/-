@@ -19,7 +19,7 @@ public final class Spectrum {
 
     public static final int N = 64;
     public static final int COLS = 8;
-    public static final double PATCH = 10, GAP = 3, PATCH_H = 1.93;   // 0,25 + 14×0,12: верхние слои рецепта точно по слоям 0.12
+    public static final double PATCH = 10, GAP = 3, PATCH_H = 1.93, BASE_H = 0.61;   // подложка: 0,25 + 3×0,12;   // 0,25 + 14×0,12: верхние слои рецепта точно по слоям 0.12
 
     public static int[] ink = {0xFF00A0E0, 0xFFE0007A, 0xFFF5D800, 0xFFF4F4F4};   // по умолчанию C, M, Y, белый
     public static double[][] measured;                 // Lab каждого рецепта с пластины (null — нет калибровки)
@@ -276,7 +276,7 @@ public final class Spectrum {
     public static Item plate() {
         Item it = new Item();
         it.name = "🌈 Пластина спектрума (64 цвета)";
-        int[][] spec = new int[N + 1][];
+        int[][] spec = new int[N + 2][];
         for (int k = 0; k < N; k++) {
             double x = (k % COLS) * (PATCH + GAP), y = -(k / COLS) * (PATCH + GAP);
             MeshIO.Mesh m = box(x, y, 0, x + PATCH, y + PATCH, PATCH_H);
@@ -289,6 +289,12 @@ public final class Spectrum {
         mark.name = "Метка";
         it.parts.add(mark);
         spec[N] = null;
+        // общая подложка (как в ТЗ): квадраты не отрываются соплом и не валятся при сменах, снизу — светлый фон
+        double w = (COLS - 1) * (PATCH + GAP) + PATCH, h = (N / COLS - 1) * (PATCH + GAP) + PATCH;
+        MeshIO.Mesh base = box(-9, -h + PATCH - 3, 0, w + 3, PATCH + 3, BASE_H);
+        base.name = "Подложка";
+        it.parts.add(base);
+        spec[N + 1] = null;
         it.plan = ColorPlan.spectrum(it.parts, ink, white(), spec);
         it.plan.band = THIN;
         return it;
