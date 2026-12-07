@@ -269,6 +269,7 @@ public final class SliceJob {
         x.put("speed_infill", 250); x.put("speed_wall_x", 200);
         if (x.has("material_print_temperature"))
             x.put("material_standby_temperature", Math.min(170, Math.max(x.optDouble("material_standby_temperature", 150), x.getDouble("material_print_temperature") - 65)));
+        if (x.optDouble("material_print_temperature", 0) >= 230) x.put("material_standby_temperature", 135);   // PETG: стоянка −100° как у Flashforge — в доке не течёт
     }
 
     /** Супер-медленно: скорости 15–40 мм/с, мягкие ускорения — тонкие стенки не качаются, слой успевает остыть. */
@@ -330,7 +331,9 @@ public final class SliceJob {
         if (used.length > 1 && !o.noTower) {
             g.put("prime_tower_enable", true);
             g.put("prime_tower_wipe_enabled", true);
-            g.put("prime_tower_min_volume", petg ? 30 : 20);
+            g.put("prime_tower_min_volume", petg ? 45 : 25);          // как у Flashforge: большая башня — сопло успевает прочиститься
+            g.put("prime_tower_size", TOWER_SIZE);
+            g.put("speed_travel", 500); g.put("acceleration_travel", 10000);   // официальный профиль C5: быстрые переезды — короче нити
             g.put("prime_tower_brim_enable", true);
             g.put("prime_tower_position_x", TOWER_X + TOWER_SIZE / 2);     // башня — в известном месте: туда сопло едет сразу после смены
             g.put("prime_tower_position_y", TOWER_Y - TOWER_SIZE / 2);
@@ -348,7 +351,7 @@ public final class SliceJob {
      * откат при смене головки 4 мм; «накат» в конце линии (последние 0,06 мм³ — без подачи, давление в сопле спадает);
      * обдув 30 %, мосты и нависания 60 %, слой не быстрее 10 с. Остальные пластики — только откат, подъём и накат.
      */
-    static final double TOWER_SIZE = 20, TOWER_X = 236, TOWER_Y = 236;   // центр башни очистки, мм стола
+    static final double TOWER_SIZE = 30, TOWER_X = 236, TOWER_Y = 236;   // центр башни очистки, мм стола
 
     /**
      * Смена сопла без капель на детали: взятое сопло сразу поднимается на 2 мм и едет к башне — греется и подтекает
@@ -360,6 +363,8 @@ public final class SliceJob {
         x.put("machine_extruder_start_pos_abs", true);
         x.put("machine_extruder_start_pos_x", TOWER_X); x.put("machine_extruder_start_pos_y", TOWER_Y);
         x.put("retraction_hop_after_extruder_switch", true); x.put("retraction_hop_after_extruder_switch_height", 2.0);
+        // подогрев заранее (у Flashforge — за 20 с до смены): сопло к смене уже горячее и не ждёт над башней
+        x.put("machine_nozzle_heat_up_speed", 4.0); x.put("machine_nozzle_cool_down_speed", 2.0); x.put("machine_min_cool_heat_time_window", 20);
     }
 
     static void cleanExtruder(JSONObject x, String mat, boolean slow) throws org.json.JSONException {
@@ -371,14 +376,14 @@ public final class SliceJob {
             x.put("material_initial_print_temperature", t);
             x.put("material_final_print_temperature", t - 10);
             x.put("cool_min_temperature", t);
-            x.put("material_standby_temperature", 150);
+            x.put("material_standby_temperature", 135);              // официальный профиль Flashforge: ожидание −100°, подогрев заранее
             x.put("cool_fan_enabled", true);
             x.put("cool_fan_speed", 30); x.put("cool_fan_speed_min", 30); x.put("cool_fan_speed_max", 60);
             x.put("bridge_fan_speed", 60);
             x.put("cool_min_layer_time", Math.max(10, x.optDouble("cool_min_layer_time", 0)));
             x.put("cool_min_layer_time_fan_speed_max", Math.max(10, x.optDouble("cool_min_layer_time_fan_speed_max", 0)));
             x.put("coasting_enable", true); x.put("coasting_volume", 0.02); x.put("coasting_min_volume", 0.8);   // 0,06 оставляло засечку 0,75 мм на шве каждого слоя
-            ret = 1.4; sw = 4.0;
+            ret = 0.8; sw = 3.0;                                       // как в профиле Flashforge C5 (было 1,4/4 — длинный откат тянет «волосы»)
         } else if ("TPU".equals(mat)) { ret = 0.8; sw = 2.0; }
         x.put("retraction_enable", true);
         x.put("retraction_amount", ret);
