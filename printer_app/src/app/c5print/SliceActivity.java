@@ -83,7 +83,9 @@ public class SliceActivity extends Activity {
             "Всё сплошное (100 % линиями) — маленькие прочные детали, шестерёнки."};
     static final String[] SEAMS = {"back", "sharpest_corner", "random", "shortest"};
     static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг", "молния (макеты: только под верхом)"};
-    static final String[] SUPPORTS = {"none", "tree", "normal"}, SUPPORT_NAMES = {"нет", "деревом", "обычные"};
+    static final String[] SUPPORTS = {"none", "pick", "tree", "normal"}, SUPPORT_NAMES = {"нет", "выбрать места", "деревом", "обычные"};
+    private MeshIO.Mesh pickedSupport;                 // опоры, выбранные человеком перед нарезкой
+    private boolean supportPicked;
     static final String[] ADHESIONS = {"skirt", "brim", "none"}, ADHESION_NAMES = {"юбка", "кайма", "ничего"};
     static final String[] MATS = SliceJob.MATS;
 
@@ -3162,6 +3164,122 @@ public class SliceActivity extends Activity {
     }
 
     private void runSlice(File engine) {
+        if ("pick".equals(opt.support) && !supportPicked) { pickSupports(engine); return; }
+        supportPicked = false;
+        runSlice0(engine);
+    }
+
+    /** Где нужны опоры: каждое место — с номером на картинке, размером, высотой, граммами и советом; человек оставляет нужные. */
+    private void pickSupports(File engine) {
+        AlertDialog wait = new AlertDialog.Builder(this).setMessage("Ищу нависания…").setCancelable(false).show();
+        new Thread(() -> {
+            List<MeshIO.Mesh> placed = new ArrayList<>();
+            List<Supports.Region> rs;
+            try {
+                for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
+                rs = Supports.find(placed, 50);
+            } catch (Throwable e) { rs = new ArrayList<>(); }
+            final List<Supports.Region> regions = rs;
+            ui.post(() -> { wait.dismiss(); showSupports(engine, placed, regions); });
+        }).start();
+    }
+
+    private void showSupports(File engine, List<MeshIO.Mesh> placed, List<Supports.Region> rs) {
+        if (rs.isEmpty()) {
+            toast("Нависаний нет — печатаю без опор");
+            pickedSupport = null; supportPicked = true; runSlice(engine); return;
+        }
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(16), px(8), px(16), px(8));
+        android.widget.ImageView img = new android.widget.ImageView(this);
+        img.setAdjustViewBounds(true);
+        l.addView(img, new LinearLayout.LayoutParams(-1, -2));
+        TextView sum = text("", 14, 0xFF202124, true);
+        l.addView(sum);
+        l.addView(text("Оранжевым — где опора будет, серо-синим — где уберу. Номера на картинке — как в списке (вид спереди и сверху).", 12, 0xFF5F6368, false));
+        List<android.widget.CheckBox> boxes = new ArrayList<>();
+        Runnable refresh = () -> {
+            img.setImageBitmap(supportPicture(placed, rs));
+            int k = 0; double g = 0;
+            for (Supports.Region r : rs) if (r.keep) { k++; g += r.grams; }
+            sum.setText(String.format(Locale.ROOT, "Опор: %d из %d мест · ≈%.1f г", k, rs.size(), g));
+        };
+        for (Supports.Region r : rs) {
+            android.widget.CheckBox cb = new android.widget.CheckBox(this);
+            cb.setText(r.label());
+            cb.setChecked(r.keep);
+            cb.setOnCheckedChangeListener((v, on) -> { r.keep = on; refresh.run(); });
+            boxes.add(cb);
+            l.addView(cb);
+        }
+        LinearLayout row = new LinearLayout(this);
+        String[] bn = {"как советую", "все", "ни одной"};
+        for (int i = 0; i < 3; i++) {
+            final int w = i;
+            Button b = new Button(this);
+            b.setText(bn[i]); b.setAllCaps(false);
+            b.setOnClickListener(v -> { for (int j = 0; j < rs.size(); j++) boxes.get(j).setChecked(w == 0 ? rs.get(j).needed : w == 1); });
+            row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        l.addView(row);
+        refresh.run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Поддержки — где ставить").setView(sv)
+                .setPositiveButton("Нарезать", (d, w) -> {
+                    pickedSupport = Supports.mesh(rs);
+                    supportPicked = true;
+                    runSlice(engine);
+                }).setNegativeButton("Отмена", null).show();
+    }
+
+    /** Картинка: модель серым (спереди и сверху), места опор цветом и номером. */
+    private android.graphics.Bitmap supportPicture(List<MeshIO.Mesh> placed, List<Supports.Region> rs) {
+        double x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z1 = 1;
+        for (MeshIO.Mesh m : placed) for (int i = 0; i < m.v.length; i += 3) {
+            x0 = Math.min(x0, m.v[i]); x1 = Math.max(x1, m.v[i]); y0 = Math.min(y0, m.v[i + 1]); y1 = Math.max(y1, m.v[i + 1]); z1 = Math.max(z1, m.v[i + 2]);
+        }
+        int W = 900, gap = 30;
+        double w = Math.max(1, x1 - x0), sc = (W - gap) / 2.0 / w;
+        double hz = z1 * sc, hy = (y1 - y0) * sc;
+        if (Math.max(hz, hy) > 700) { sc *= 700 / Math.max(hz, hy); }
+        int H = (int) Math.max(z1 * sc, (y1 - y0) * sc) + 20;
+        android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bm);
+        c.drawColor(0xFFF4F4F4);
+        Paint p = new Paint();
+        p.setColor(0xFF9AA0A6);
+        int off = (int) ((x1 - x0) * sc) + gap;
+        for (MeshIO.Mesh m : placed) {
+            int step = Math.max(1, m.v.length / 3 / 120000);
+            for (int i = 0; i < m.v.length; i += 3 * step) {
+                float x = (float) ((m.v[i] - x0) * sc);
+                c.drawPoint(x, (float) (H - 10 - m.v[i + 2] * sc), p);
+                c.drawPoint(off + x, (float) (10 + (y1 - m.v[i + 1]) * sc), p);
+            }
+        }
+        Paint t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        t.setTextSize(30); t.setFakeBoldText(true);
+        for (Supports.Region r : rs) {
+            p.setColor(r.keep ? 0xFFFF8A00 : 0xFF7E9CC0);
+            for (float[] f : r.faces) for (int k = 0; k < 9; k += 3) {
+                float x = (float) ((f[k] - x0) * sc);
+                float zb = (float) (H - 10 - f[k + 2] * sc);
+                c.drawRect(x - 2, zb - 2, x + 2, zb + 2, p);
+                if (r.keep) c.drawLine(x, zb, x, H - 10, p);
+                float yy = (float) (10 + (y1 - f[k + 1]) * sc);
+                c.drawRect(off + x - 2, yy - 2, off + x + 2, yy + 2, p);
+            }
+            t.setColor(r.keep ? 0xFFB34700 : 0xFF2F4F7F);
+            c.drawText(String.valueOf(r.id), (float) ((r.cx - x0) * sc) + 6, (float) (H - 10 - r.cz * sc) - 6, t);
+            c.drawText(String.valueOf(r.id), off + (float) ((r.cx - x0) * sc) + 6, (float) (10 + (y1 - r.cy) * sc) - 6, t);
+        }
+        return bm;
+    }
+
+    private void runSlice0(File engine) {
+        final MeshIO.Mesh supMesh = "pick".equals(opt.support) ? pickedSupport : null;
         pendingKey = sceneKey();
         final List<SliceJob.Part> parts = new ArrayList<>();
         final List<Item> snapshot = new ArrayList<>();
@@ -3210,6 +3328,7 @@ public class SliceActivity extends Activity {
         new Thread(() -> {
             try {
                 parts.addAll(Item.partsFor(snapshot));
+                if (supMesh != null && !parts.isEmpty()) { SliceJob.Part sp = new SliceJob.Part(supMesh, parts.get(0).extruder); sp.support = true; parts.add(sp); }
                 opt.pauses = Item.pausesFor(snapshot, prefs.getInt("insPauseSec", 180));
                 File sceneDir = new File(getFilesDir(), "scene");
                 Scene.save(sceneDir, snapshot, opt, outName);        // для «супер-старта» и ИИ-агента
@@ -3270,6 +3389,8 @@ public class SliceActivity extends Activity {
         StringBuilder s = new StringBuilder();
         s.append(String.format(Locale.ROOT, "Печать: %d ч %02d мин\nПластик: %.1f г", r.seconds / 3600, r.seconds % 3600 / 60, r.totalGrams));
         for (int e = 0; e < 4; e++) if (r.grams[e] > 0.05) s.append(String.format(Locale.ROOT, "\n   головка %d (%s): %.1f г", e + 1, opt.mats[e], r.grams[e]));
+        if (r.supportGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них опоры: %.1f г", r.supportGrams));
+        if (r.towerGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них башня очистки (сзади справа): %.1f г, сторона %.0f мм%s", r.towerGrams, opt.towerSize, opt.towerSize < 30 ? " — мелкая печать, экономно" : ""));
         s.append(String.format(Locale.ROOT, "\nНарезано за %d с (время печати — оценка).", ms / 1000));
         boolean pla = false;
         for (int e = 0; e < 4; e++) pla |= r.grams[e] > 0.05 && "PLA".equals(opt.mats[e]);

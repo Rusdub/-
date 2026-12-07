@@ -33,6 +33,8 @@ public final class SliceJob {
         public int infill = 15, walls = 2;
         public boolean spiral;
         public boolean noTower;
+        public double towerSize = 30, towerVol = 0;   // башня очистки: сторона, мм; мин. объём на слой (0 — по пластику). Мелким фигуркам — меньше
+        public boolean supportParts;                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
         public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
         public String seam = "back";    // шов: back | sharpest_corner | random | shortest
@@ -53,6 +55,7 @@ public final class SliceJob {
         public int extruder;           // 0…3
         public boolean cutting;        // режущая оболочка: вырезает свой объём из других деталей и печатается своей головкой
         public boolean band;           // слой по высоте другой головкой (метка смены цвета): режущий брусок на весь стол
+        public boolean support;        // опора под выбранное нависание: движок опускает её до стола/модели (support_mesh)
         public boolean hole;           // объём для вычитания: вырезает и ничего не печатает (полость горшка, дренаж)
         public double[] at;            // куда поставить сетку на столе (null — уже на месте): копии делят одну сетку, памяти — как на одну
         public Part(MeshIO.Mesh m, int e) { mesh = m; extruder = e; }
@@ -64,6 +67,7 @@ public final class SliceJob {
         public int seconds;
         public double[] grams = new double[4], meters = new double[4];
         public double totalGrams;
+        public double supportGrams, towerGrams;           // сколько из них — опоры и башня очистки
         public String log = "";
         public List<int[]> pauseLayers = new ArrayList<>();   // {номер слоя перед которым остановка (с 1), секунд}
         public List<String> pauseWhat = new ArrayList<>();
@@ -172,6 +176,12 @@ public final class SliceJob {
                 .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
                 .replace("{initial_extruder_nr}", String.valueOf(used[0]));
         if (o.noTower) g.put("prime_tower_enable", false);
+        if (o.supportParts) {                                  // опоры только там, где выбрал человек
+            g.put("support_meshes_present", true); g.put("support_enable", false);
+            g.put("support_pattern", "zigzag"); g.put("support_infill_rate", 12); g.put("support_line_distance", 3.3);
+            g.put("support_top_distance", 0.2); g.put("support_bottom_distance", 0.2); g.put("support_xy_distance", 0.8);
+            g.put("support_interface_enable", false); g.put("support_wall_count", 0);
+        }
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
         if (o.fast && !o.slowSmall) fastGlobal(g, used.length > 1, petgUsed(o, used));
@@ -331,12 +341,12 @@ public final class SliceJob {
         if (used.length > 1 && !o.noTower) {
             g.put("prime_tower_enable", true);
             g.put("prime_tower_wipe_enabled", true);
-            g.put("prime_tower_min_volume", petg ? 45 : 25);          // как у Flashforge: большая башня — сопло успевает прочиститься
-            g.put("prime_tower_size", TOWER_SIZE);
+            g.put("prime_tower_min_volume", o.towerVol > 0 ? o.towerVol : petg ? 45 : 25);   // как у Flashforge; мелким — экономно
+            g.put("prime_tower_size", o.towerSize);
             g.put("speed_travel", 500); g.put("acceleration_travel", 10000);   // официальный профиль C5: быстрые переезды — короче нити
             g.put("prime_tower_brim_enable", true);
-            g.put("prime_tower_position_x", TOWER_X + TOWER_SIZE / 2);     // башня — в известном месте: туда сопло едет сразу после смены
-            g.put("prime_tower_position_y", TOWER_Y - TOWER_SIZE / 2);
+            g.put("prime_tower_position_x", TOWER_X + o.towerSize / 2);     // башня — в известном месте: туда сопло едет сразу после смены
+            g.put("prime_tower_position_y", TOWER_Y - o.towerSize / 2);
         }
         g.put("retraction_combing_max_distance", 10);
         g.put("travel_avoid_other_parts", true);
@@ -433,6 +443,7 @@ public final class SliceJob {
         work = work.getAbsoluteFile();                       // движок запускается из папки work — пути только полные
         work.mkdirs();
         parts = withBands(parts, o);
+        autoTower(parts, o);
         int[] used = used(parts);
         if (used.length == 0) throw new IOException("на столе нет моделей");
         writeSettings(compose(pack, o, used), new File(work, "global.json"));
@@ -453,6 +464,7 @@ public final class SliceJob {
             MeshIO.writeStl(p.mesh, p.at == null ? toCenter : MeshIO.mul(toCenter, p.at), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
             if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=" + (p.band ? 2 : 1)); }
+            if (p.support) { cmd.add("-s"); cmd.add("support_mesh=true"); cmd.add("-s"); cmd.add("support_mesh_drop_down=true"); }
             if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }
         }
         File raw = new File(work, "raw.gcode");
@@ -496,10 +508,60 @@ public final class SliceJob {
         res.gcode = new File(work, outName);
         finish(raw, res.gcode, res, o, used);
         raw.delete();
+        try { byType(res.gcode, res, res.totalGrams / Math.max(1e-6, meters[0] + meters[1] + meters[2] + meters[3]) / 1000); } catch (Throwable ignored) { }
         return res;
     }
 
     /** Шапка и хвост файла в стиле OrcaSlicer: их читают приложение (время, граммы, пластики) и экран принтера. */
+    /** Башня по размеру печати: мелкой фигурке — маленькая и экономная (одинаково каждый раз), большой — полная. */
+    static void autoTower(List<Part> parts, Options o) {
+        double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = 0;
+        o.supportParts = false;
+        for (Part p : parts) {
+            if (p.support) { o.supportParts = true; continue; }
+            if (p.cutting || p.hole || p.band) continue;
+            float[] v = p.mesh.v;
+            for (int i = 0; i < v.length; i += 3) {
+                double x = v[i], y = v[i + 1], z = v[i + 2];
+                if (p.at != null) { double[] a = p.at; double xx = a[0] * x + a[1] * y + a[2] * z + a[3], yy = a[4] * x + a[5] * y + a[6] * z + a[7]; z = a[8] * x + a[9] * y + a[10] * z + a[11]; x = xx; y = yy; }
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+            }
+        }
+        double area = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+        boolean petg = false;
+        for (String m : o.mats) petg |= "PETG".equals(m);
+        if (area <= 3600 && z1 <= 60) { o.towerSize = 15; o.towerVol = petg ? 30 : 15; }          // фигурка до 6×6 см
+        else if (area <= 10000) { o.towerSize = 22; o.towerVol = petg ? 38 : 20; }              // до 10×10 см
+        else { o.towerSize = 30; o.towerVol = 0; }
+    }
+
+    /** Граммы опор и башни очистки — по меткам ;TYPE: в готовом G-коде. gPerMm — граммы на мм нити. */
+    static void byType(File gc, Result r, double gPerMm) throws IOException {
+        double sup = 0, tow = 0, last = 0;
+        boolean rel = true;
+        int ty = 0;
+        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(gc), 1 << 16)) {
+            for (String l; (l = br.readLine()) != null; ) {
+                if (l.startsWith(";TYPE:")) { ty = l.startsWith(";TYPE:SUPPORT") ? 1 : l.startsWith(";TYPE:PRIME-TOWER") ? 2 : 0; continue; }
+                if (l.startsWith("M83")) rel = true; else if (l.startsWith("M82")) rel = false;
+                else if (l.startsWith("G92")) { int k = l.indexOf(" E"); if (k > 0) last = num(l, k + 2); }
+                else if (l.startsWith("T")) ty = 0;
+                else if (l.startsWith("G1 ") || l.startsWith("G0 ")) {
+                    int k = l.indexOf(" E"); if (k < 0) continue;
+                    double e = num(l, k + 2), d = rel ? e : e - last;
+                    if (!rel) last = e;
+                    if (d > 0) { if (ty == 1) sup += d; else if (ty == 2) tow += d; }
+                }
+            }
+        }
+        r.supportGrams = sup * gPerMm; r.towerGrams = tow * gPerMm;
+    }
+
+    private static double num(String l, int from) {
+        int e = from; while (e < l.length() && " ;".indexOf(l.charAt(e)) < 0) e++;
+        try { return Double.parseDouble(l.substring(from, e)); } catch (Exception x) { return 0; }
+    }
+
     static void finish(File raw, File out, Result r, Options o, int[] used) throws IOException {
         List<Double> zs = Resume.layerZ(raw);                 // метки слоёв как у Orca — по ним принтер считает «слой N из M»
         // остановки для закладных: перед первым слоем, середина которого выше верха гнезда (этот слой закрывает закладную)
