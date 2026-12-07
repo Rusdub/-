@@ -3922,7 +3922,7 @@ public class SliceActivity extends Activity {
                 double c = Math.cos(Math.toRadians(it.rot)), sn = Math.sin(Math.toRadians(it.rot)), sc = it.scale;
                 boolean ok = fits(it);
                 int[] base = new int[it.plan.groups.size()];
-                for (int gi = 0; gi < base.length; gi++) { ColorPlan.Group grp = it.plan.groups.get(gi); base[gi] = grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY); }
+                for (int gi = 0; gi < base.length; gi++) { ColorPlan.Group grp = it.plan.groups.get(gi); base[gi] = it.plan.spec == null && grp.ext >= 0 && grp.ext < 4 && slotHas[grp.ext] ? color(slotColor[grp.ext], grp.rgb) : grp.rgb != 0 ? grp.rgb : color(slotColor[grp.ext], Color.GRAY); }   // вид — цветом заправленной катушки
                 float[] v = it.pv;
                 int[] t = it.pt;
                 int nv = v.length / 3;
