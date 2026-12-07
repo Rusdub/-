@@ -33,6 +33,50 @@ public final class Spectrum {
     public static int recipe(int in, int md, int out) { return in * 16 + md * 4 + out; }
 
     /** Самый светлый пластик — им печатается тело (подложка-отражатель). */
+    /**
+     * Смешение точками (для непрозрачного пластика): каждая точка картинки — один чистый пластик, ошибка цвета
+     * переносится на соседей (Флойд — Стейнберг). Издалека глаз смешивает точки в нужный оттенок. Цвета пластиков —
+     * с пластины, если она снята. argb меняется на месте: в нём остаются только цвета 4 пластиков.
+     */
+    public static void dither(int[] argb, int w, int h, boolean[] has) {
+        List<double[]> labs = new ArrayList<>();
+        List<double[]> rgbs = new ArrayList<>();
+        List<Integer> outs = new ArrayList<>();
+        for (int e = 0; e < 4; e++) {
+            if (has != null && !has[e]) continue;
+            double[] lab = lab(e * 21);                                   // чистый рецепт: все три слоя одним пластиком
+            int rgb = rgb(lab);
+            labs.add(lab); outs.add(ink[e]);
+            rgbs.add(new double[]{rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255});
+        }
+        if (outs.isEmpty()) return;
+        double[][] buf = new double[w * h][3];
+        for (int i = 0; i < buf.length; i++) { int c = argb[i]; buf[i][0] = c >> 16 & 255; buf[i][1] = c >> 8 & 255; buf[i][2] = c & 255; }
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = y * w + x;
+            double[] p = buf[i];
+            int c = 0xFF000000 | (int) Math.max(0, Math.min(255, p[0])) << 16 | (int) Math.max(0, Math.min(255, p[1])) << 8 | (int) Math.max(0, Math.min(255, p[2]));
+            double[] q = Colors.lab(c);
+            int bi = 0; double bd = 1e18;
+            for (int k = 0; k < labs.size(); k++) {
+                double[] l = labs.get(k);
+                double d = (q[0] - l[0]) * (q[0] - l[0]) + (q[1] - l[1]) * (q[1] - l[1]) + (q[2] - l[2]) * (q[2] - l[2]);
+                if (d < bd) { bd = d; bi = k; }
+            }
+            double[] r = rgbs.get(bi);
+            argb[i] = outs.get(bi) | 0xFF000000;
+            for (int ch = 0; ch < 3; ch++) {
+                double err = p[ch] - r[ch];
+                if (x + 1 < w) buf[i + 1][ch] += err * 7 / 16;
+                if (y + 1 < h) {
+                    if (x > 0) buf[i + w - 1][ch] += err * 3 / 16;
+                    buf[i + w][ch] += err * 5 / 16;
+                    if (x + 1 < w) buf[i + w + 1][ch] += err / 16;
+                }
+            }
+        }
+    }
+
     /** Частые цвета катушек: название и цвет (для выбора «что у меня есть»). */
     public static final String[] SPOOL_NAMES = {"белый", "жёлтый", "золотой", "оранжевый", "красный", "розовый", "пурпурный", "фиолетовый",
             "синий", "голубой", "зелёный", "салатовый", "коричневый", "бежевый", "серый", "чёрный"};
@@ -180,6 +224,7 @@ public final class Spectrum {
 
     /** Лучший рецепт под цвет (из головок, где есть пластик). */
     public static int best(int rgb, boolean[] has) {
+        for (int e = 0; e < 4; e++) if ((ink[e] | 0xFF000000) == (rgb | 0xFF000000) && (has == null || has[e])) return e * 21;   // точка «чистым» пластиком
         long key = ((long) (rgb & 0xFCFCFC) << 4) | (has == null ? 15 : (has[0] ? 1 : 0) | (has[1] ? 2 : 0) | (has[2] ? 4 : 0) | (has[3] ? 8 : 0));
         synchronized (cache) { Integer c = cache.get(key); if (c != null) return c; }
         double[] t = Colors.lab(rgb);

@@ -2114,6 +2114,8 @@ public class SliceActivity extends Activity {
     private void pictureDialog(Uri u) {
         String[] sizes = {"10 см", "15 см", "20 см"};
         int[] mm = {100, 150, 200};
+        String[] modes = {"Точками — для обычного (непрозрачного) пластика", "Слоями — для полупрозрачного пластика"};
+        new AlertDialog.Builder(this).setTitle("🖼 Как смешивать цвета").setItems(modes, (d0, mode) ->
         new AlertDialog.Builder(this).setTitle("🖼 Ширина картины").setItems(sizes, (d, w) -> {
             info.setText("Строю картину…");
             boolean[] has = spectrumHas();
@@ -2127,6 +2129,7 @@ public class SliceActivity extends Activity {
                     android.graphics.Bitmap s = android.graphics.Bitmap.createScaledBitmap(b, pw, ph, true);
                     int[] px = new int[pw * ph];
                     s.getPixels(px, 0, pw, 0, 0, pw, ph);
+                    if (mode == 0) Spectrum.dither(px, pw, ph, has);
                     Item it = Spectrum.picture(px, pw, ph, 1.0, 2.4, "Картина " + pw + "×" + ph + " мм");
                     int k = Spectrum.apply(it, has);
                     it.measure();
@@ -2144,7 +2147,7 @@ public class SliceActivity extends Activity {
                     });
                 } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); }
             });
-        }).show();
+        }).show()).show();
     }
 
     private void centerSel() {
