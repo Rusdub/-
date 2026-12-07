@@ -2008,10 +2008,16 @@ public class SliceActivity extends Activity {
         return any ? slotHas.clone() : null;                       // принтер не сказал, что заправлено — считаем, что всё
     }
 
-    private void openSpectrum() {
+    /** Цвета пластиков спектрума — из того, что сейчас в головках (иначе тело может взяться старым пластиком). */
+    private int[] syncInks() {
         int[] ink = Spectrum.ink.clone();
         for (int e = 0; e < 4; e++) if (slotHas[e]) ink[e] = color(slotColor[e], ink[e]);
         Spectrum.setInks(ink);
+        return ink;
+    }
+
+    private void openSpectrum() {
+        int[] ink = syncInks();
         startActivityForResult(new Intent(this, SpectrumActivity.class).putExtra("ink", ink).putExtra("has", spectrumHas()), SPECTRUM);
     }
 
@@ -2044,6 +2050,7 @@ public class SliceActivity extends Activity {
             if (it == null) { toast("Сначала выберите деталь на столе (нажмите на неё), потом 🌈 → «3️⃣ Раскрасить»"); return; }
             pushHistory();
             info.setText("Подбираю рецепты цветов…");
+            syncInks();
             boolean[] has = spectrumHas();
             work.execute(() -> {
                 int n;
@@ -2118,6 +2125,7 @@ public class SliceActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("🖼 Как смешивать цвета").setItems(modes, (d0, mode) ->
         new AlertDialog.Builder(this).setTitle("🖼 Ширина картины").setItems(sizes, (d, w) -> {
             info.setText("Строю картину…");
+            syncInks();
             boolean[] has = spectrumHas();
             work.execute(() -> {
                 try {
@@ -2138,7 +2146,7 @@ public class SliceActivity extends Activity {
                         pushHistory();
                         items.add(it); place(it); sel = it; multiMode = false;
                         opt.layer = "0.12"; saveOptions(); renderSettings();
-                        info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12");
+                        info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12 · подложка — головка " + (Spectrum.white() + 1));
                         changed();
                         new AlertDialog.Builder(this).setTitle("🖼 Картина готова к нарезке")
                                 .setMessage((mode == 1 ? "Печатается лицом вверх: светлая подложка, сверху 3 тонких слоя по 0,12 мм — нижние просвечивают сквозь верхние. Все смены цвета — в последних 0,36 мм. " : "Печатается лицом вниз, на стекле: лицо выйдет гладким и блестящим. Все смены цвета — только в первых 1,2 мм, ")
