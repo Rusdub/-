@@ -176,6 +176,9 @@ public class SliceActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             if (mats != null && i < mats.length && matOf(mats[i]) != null) { opt.mats[i] = matOf(mats[i]); slotHas[i] = true; }
             if (cols != null && i < cols.length && cols[i] != null && !cols[i].isEmpty()) slotColor[i] = cols[i].length() == 9 ? cols[i].substring(0, 7) : cols[i];
+            String oc = prefs.getString("slotOv" + i, ""), om = prefs.getString("slotMat" + i, "");   // ручная замена: цвет и пластик головки
+            if (!oc.isEmpty()) { slotColor[i] = oc; slotHas[i] = true; }
+            if (!om.isEmpty()) { opt.mats[i] = om; slotHas[i] = true; }
             opt.colors[i] = slotColor[i];
         }
 
@@ -2009,6 +2012,55 @@ public class SliceActivity extends Activity {
     }
 
     /** Цвета пластиков спектрума — из того, что сейчас в головках (иначе тело может взяться старым пластиком). */
+    /** Цвет и марка пластика головки вручную (если принтер не знает или заправили другую катушку). */
+    private void editSlot(int e, GradientDrawable dotBg, TextView lbl) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), px(4));
+        android.widget.GridLayout grid = new android.widget.GridLayout(this);
+        grid.setColumnCount(4);
+        final String[] pick = {slotColor[e]};
+        TextView cur = text("Выбран: " + Spectrum.SPOOL_NAMES[nearestSpool(color(slotColor[e], Color.GRAY))], 14, 0xFF202124, true);
+        for (int i = 0; i < Spectrum.SPOOL_RGB.length; i++) {
+            final int k = i;
+            TextView c = text(Spectrum.SPOOL_NAMES[i], 11, Colors.lab(Spectrum.SPOOL_RGB[i])[0] > 60 ? Color.BLACK : Color.WHITE, false);
+            c.setGravity(Gravity.CENTER);
+            c.setBackground(shape(Spectrum.SPOOL_RGB[i], 10));
+            c.setOnClickListener(v -> { pick[0] = String.format(Locale.ROOT, "#%06X", Spectrum.SPOOL_RGB[k] & 0xFFFFFF); cur.setText("Выбран: " + Spectrum.SPOOL_NAMES[k]); });
+            android.widget.GridLayout.LayoutParams gp = new android.widget.GridLayout.LayoutParams();
+            gp.width = px(70); gp.height = px(40); gp.setMargins(px(3), px(3), px(3), px(3));
+            grid.addView(c, gp);
+        }
+        l.addView(grid);
+        l.addView(cur);
+        EditText hex = new EditText(this);
+        hex.setHint("или свой цвет: #RRGGBB");
+        hex.setSingleLine(true);
+        l.addView(hex);
+        EditText brand = new EditText(this);
+        brand.setHint("Марка (например: eSUN PETG, Bambu, Creality)");
+        brand.setText(prefs.getString("slotBrand" + e, ""));
+        brand.setSingleLine(true);
+        l.addView(brand);
+        new AlertDialog.Builder(this).setTitle("Головка " + (e + 1) + " — какой пластик").setView(l)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    String h = hex.getText().toString().trim();
+                    if (h.matches("#?[0-9A-Fa-f]{6}")) pick[0] = h.startsWith("#") ? h : "#" + h;
+                    slotColor[e] = pick[0]; opt.colors[e] = pick[0]; slotHas[e] = true;
+                    String b = brand.getText().toString().trim();
+                    prefs.edit().putString("slotOv" + e, pick[0]).putString("slotBrand" + e, b).putString("slotMat" + e, opt.mats[e]).apply();
+                    dotBg.setColor(color(pick[0], Color.GRAY));
+                    lbl.setText((e + 1) + (b.isEmpty() ? "" : "\n" + b));
+                    syncInks();
+                    changed();
+                })
+                .setNeutralButton("Как в принтере", (d, w) -> {
+                    prefs.edit().remove("slotOv" + e).remove("slotMat" + e).remove("slotBrand" + e).apply();
+                    toast("Головка " + (e + 1) + ": снова как сообщает принтер — откройте нарезку заново");
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
     private static int nearestSpool(int c) {
         double[] l = Colors.lab(c);
         int b = 0; double bd = 1e18;
@@ -3225,7 +3277,7 @@ public class SliceActivity extends Activity {
         sp.setPadding(0, px(14), 0, 0);
         sp.setOnCheckedChangeListener((v, on) -> opt.spiral = on);
         l.addView(sp);
-        l.addView(head("Пластик в головках"));
+        l.addView(head("Пластик в головках (нажмите на кружок — цвет и марка)"));
         for (int e = 0; e < 4; e++) {
             final int ex = e;
             LinearLayout r = new LinearLayout(this);
@@ -3237,8 +3289,12 @@ public class SliceActivity extends Activity {
             LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(20), px(20));
             dl.setMargins(0, 0, px(8), 0);
             r.addView(dot, dl);
-            r.addView(text((e + 1) + (slotHas[e] ? "" : " (пусто)"), 14, 0xFF202124, true), new LinearLayout.LayoutParams(px(78), -2));
-            r.addView(chips(MATS, indexOf(MATS, opt.mats[e]), i -> opt.mats[ex] = MATS[i]), new LinearLayout.LayoutParams(0, -2, 1));
+            String brand = prefs.getString("slotBrand" + e, "");
+            TextView lbl = text((e + 1) + (slotHas[e] ? "" : " (пусто)") + (brand.isEmpty() ? "" : "\n" + brand), 13, 0xFF202124, true);
+            r.addView(lbl, new LinearLayout.LayoutParams(px(78), -2));
+            View.OnClickListener edit = v -> editSlot(ex, g, lbl);
+            dot.setOnClickListener(edit); lbl.setOnClickListener(edit);
+            r.addView(chips(MATS, indexOf(MATS, opt.mats[ex]), i -> { opt.mats[ex] = MATS[i]; prefs.edit().putString("slotMat" + ex, MATS[i]).apply(); }), new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
             rp.setMargins(0, 0, 0, px(6));
             l.addView(r, rp);
