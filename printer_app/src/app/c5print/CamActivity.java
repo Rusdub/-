@@ -185,7 +185,7 @@ public class CamActivity extends Activity {
         bHyper = btn("");
         bHyper.setOnClickListener(v -> pickHyper());
         bRec = btn("");
-        bRec.setOnClickListener(v -> { if (rec) stopRec(); else startRec(); });
+        bRec.setOnClickListener(v -> { if (HyperService.running) { HyperService.stop(this); Toast.makeText(this, "Гиперлапс останавливается и собирается — придёт уведомление", Toast.LENGTH_LONG).show(); } else if (rec) stopRec(); else startRec(); });
         TextView bSave = btn("💾 буфер");
         bSave.setOnClickListener(v -> saveBuffer());
         for (TextView t : new TextView[]{bLive, bSpeed, bFps}) r2.addView(t, lp());
@@ -247,7 +247,14 @@ public class CamActivity extends Activity {
         resumed = false;
         CameraHub.unwatch();
         ui.removeCallbacksAndMessages(null);
-        if (rec) stopRec();
+        if (rec) {
+            if (HYPER[hyperK] > 1 && !isChangingConfigurations()) {          // гиперлапс не прерываем — пишет фоновый сервис до конца печати
+                rec = false;
+                long[] t = new long[recT.size()];
+                for (int i = 0; i < t.length; i++) t[i] = recT.get(i);
+                HyperService.start(getApplicationContext(), url, HYPER[hyperK], recDir, t, recStart);
+            } else stopRec();
+        }
     }
 
     @Override protected void onDestroy() { super.onDestroy(); dec.shutdown(); io.shutdown(); }
@@ -409,7 +416,11 @@ public class CamActivity extends Activity {
         bRec.setText(rec ? "■ Стоп записи" : "● Запись");
         setBg(bRec, rec ? 0x66FF3D6E : 0x33FFFFFF, rec ? 0xFFFF3D6E : 0x33FFFFFF);
         long el = SystemClock.uptimeMillis() - recStart;
-        if (rec && HYPER[hyperK] > 1) {
+        if (!rec && HyperService.running) {                                          // пишет в фоне (камера: та, с которой начали)
+            int hk = HyperService.hyperNow; long e2 = SystemClock.uptimeMillis() - HyperService.startedAt, v2 = e2 / hk / 1000;
+            bRec.setText("■ Стоп гиперлапса"); setBg(bRec, 0x66FF3D6E, 0xFFFF3D6E);
+            tvRec.setText(String.format(Locale.ROOT, "● HYPER %d× в фоне %d:%02d:%02d → %d:%02d", hk, e2 / 3600000, e2 / 60000 % 60, e2 / 1000 % 60, v2 / 60, v2 % 60));
+        } else if (rec && HYPER[hyperK] > 1) {
             long vs = el / HYPER[hyperK] / 1000;                                       // сколько уже выйдет видео
             tvRec.setText(String.format(Locale.ROOT, "● HYPER %d× %d:%02d:%02d → %d:%02d", HYPER[hyperK], el / 3600000, el / 60000 % 60, el / 1000 % 60, vs / 60, vs % 60));
         } else tvRec.setText(rec ? String.format(Locale.ROOT, "● REC %02d:%02d", el / 60000, el / 1000 % 60) : "");
@@ -573,7 +584,7 @@ public class CamActivity extends Activity {
                     prefs.edit().putInt("camHyperK", hyperK).putInt("camSlowK", slowK).apply();
                     updateUi();
                     d.dismiss();
-                    if (hyperK > 0) Toast.makeText(this, "Нажмите «● Запись». Экран камеры держите открытым до конца печати", Toast.LENGTH_LONG).show();
+                    if (hyperK > 0) Toast.makeText(this, "Нажмите «● Запись». Можно выйти из приложения — гиперлапс пишется в фоне до конца печати", Toast.LENGTH_LONG).show();
                 })
                 .show();
     }

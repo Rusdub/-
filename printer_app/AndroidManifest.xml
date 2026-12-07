@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.c5print"
-    android:versionCode="94" android:versionName="12.4">
+    android:versionCode="95" android:versionName="12.5">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -54,6 +54,7 @@
         <activity android:name="app.c5print.CatalogActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <service android:name="app.c5print.WatchService" android:exported="false" />
         <service android:name="app.c5print.DryService" android:exported="false" />
+        <service android:name="app.c5print.HyperService" android:exported="false" />
         <receiver android:name="app.c5print.BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

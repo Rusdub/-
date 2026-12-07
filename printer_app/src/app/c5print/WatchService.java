@@ -31,7 +31,7 @@ public class WatchService extends Service {
     private static final String CH_WATCH = "watch", CH_ALERT = "alert";
     private static final int ID_WATCH = 1, ID_ALERT = 2, ID_LAPSE = 3, ID_AI = 4, ID_AGENT = 5, ID_AUDIO = 6, ID_INSERT = 7;
     static volatile boolean running;
-    static volatile boolean printingNow;
+    static volatile boolean printingNow, activeNow;   // activeNow — печать идёт или на паузе
 
     private volatile Thread loop;
     private PowerManager.WakeLock wake;
@@ -172,7 +172,7 @@ public class WatchService extends Service {
                 String f = d.optString("printFileName", "");
                 if (!f.isEmpty()) file = f;
                 double p = d.optDouble("printProgress", 0);
-                printingNow = act && !paused;
+                printingNow = act && !paused; activeNow = act;
                 bridgeSound(act && !paused, now, file);
                 boolean sane = p >= 0 && p <= 1 && !(p != 0 && Math.abs(p) < 1e-12);
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
