@@ -1235,6 +1235,14 @@ public class MainActivity extends Activity {
                 mr.addView(oMatChip[k], mp);
             }
             hc.addView(mr);
+            TextView dry = text(DryService.on ? "🔥 Сушка идёт — посмотреть" : "🔥 Сушка пластика в принтере", 15, FG, true);
+            dry.setGravity(Gravity.CENTER);
+            dry.setPadding(0, px(11), 0, px(11));
+            dry.setBackground(shape(0x26FF9A3C, 14));
+            dry.setOnClickListener(v -> dryDialog());
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+            dlp.setMargins(0, px(10), 0, 0);
+            hc.addView(dry, dlp);
             pg.addView(hc);
         }
 
@@ -2330,6 +2338,37 @@ public class MainActivity extends Activity {
                 ui.postAtTime(this::poll, "poll", android.os.SystemClock.uptimeMillis() + (busy(last) ? 2500 : 5000));
             });
         });
+    }
+
+    /** Сушка пластика: выбор пластика и часов → инструкция → нагрев стола и камеры в фоне с таймером. */
+    private void dryDialog() {
+        if (DryService.on) {
+            new AlertDialog.Builder(this).setTitle("🔥 Сушка идёт").setMessage(DryService.line.isEmpty() ? "Греется…" : DryService.line)
+                    .setPositiveButton("Ок", null).setNegativeButton("Остановить", (d, w) -> { DryService.stop(this); toast("Сушка остановлена, нагрев выключен"); recreate(); }).show();
+            return;
+        }
+        String[] items = new String[DryService.MODES.length];
+        for (int i = 0; i < items.length; i++) {
+            Object[] m = DryService.MODES[i];
+            items[i] = m[0] + " — стол " + m[1] + "°, камера " + m[2] + "°, " + m[3] + " ч\n   " + m[4];
+        }
+        new AlertDialog.Builder(this).setTitle("🔥 Что сушим?").setItems(items, (d, w) -> {
+            Object[] m = DryService.MODES[w];
+            int def = (Integer) m[3];
+            String[] hs = {def - 2 + " ч", def + " ч (обычно)", def + 3 + " ч (очень сырой: трещит, пузыри)"};
+            int[] hv = {def - 2, def, def + 3};
+            new AlertDialog.Builder(this).setTitle("Сколько сушить " + m[0] + "?").setItems(hs, (d2, w2) ->
+                    new AlertDialog.Builder(this).setTitle("Перед стартом")
+                            .setMessage("1. Опустите стол (Z вниз) — катушка до 7 см, не должна упираться в головки.\n"
+                                    + "2. Под катушку — картон или сложенное полотенце (стол горячий, катушку может повести).\n"
+                                    + "3. Влезет: лёжа — 1 катушка, стоя на ребре — 2–3.\n"
+                                    + "4. Закройте дверцу и крышку. Ещё лучше — накрыть катушки картонной коробкой: внутри станет ~60°.\n"
+                                    + "5. На середине переверните катушку.\n\n"
+                                    + "Приложение держит нагрев (повторяет каждые 2 мин), показывает температуры в уведомлении и само всё выключит через "
+                                    + hv[w2] + " ч. Если начнётся печать — нагрев не трогает.\n\nПосле: катушки сразу в пакет с застёжкой и силикагелем — PETG снова сыреет за 1–2 дня.")
+                            .setPositiveButton("🔥 Начать", (d3, w3) -> { DryService.start(this, w, hv[w2]); toast("Сушка началась — ход в уведомлении"); recreate(); })
+                            .setNegativeButton("Отмена", null).show()).show();
+        }).show();
     }
 
     private static String status(JSONObject d) { return d == null ? "" : d.optString("status", "").toLowerCase(Locale.ROOT); }
