@@ -19,7 +19,7 @@ public final class Spectrum {
 
     public static final int N = 64;
     public static final int COLS = 8;
-    public static final double PATCH = 10, GAP = 3, PATCH_H = 2.0;
+    public static final double PATCH = 10, GAP = 3, PATCH_H = 1.93;   // 0,25 + 14×0,12: верхние слои рецепта точно по слоям 0.12
 
     public static int[] ink = {0xFF00A0E0, 0xFFE0007A, 0xFFF5D800, 0xFFF4F4F4};   // по умолчанию C, M, Y, белый
     public static double[][] measured;                 // Lab каждого рецепта с пластины (null — нет калибровки)
@@ -290,6 +290,7 @@ public final class Spectrum {
         it.parts.add(mark);
         spec[N] = null;
         it.plan = ColorPlan.spectrum(it.parts, ink, white(), spec);
+        it.plan.band = THIN;
         return it;
     }
 
@@ -298,7 +299,13 @@ public final class Spectrum {
      * гладко, как стекло, и все смены цвета — только в первых ~1,2 мм, дальше тело одним пластиком). Зеркалится, чтобы
      * после переворота читалась правильно. argb — строки сверху вниз.
      */
-    public static Item picture(int[] argb, int w, int h, double px, double thick, String name) {
+    /** Тонкий слой рецепта (как в ТЗ): один слой 0.12 — сквозь него видно нижние. */
+    public static final double THIN = 0.12;
+
+    public static Item picture(int[] argb, int w, int h, double px, double thick, String name) { return picture(argb, w, h, px, thick, name, false); }
+
+    /** faceUp — картинка сверху (тонкие слои рецепта просвечивают на белой подложке); иначе — снизу, лицом на стол. */
+    public static Item picture(int[] argb, int w, int h, double px, double thick, String name, boolean faceUp) {
         int W = w + 1, H = h + 1;
         float[] v = new float[W * H * 2 * 3];
         for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) {
@@ -310,11 +317,12 @@ public final class Spectrum {
         int ti = 0, T = W * H;
         for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
             int a = j * W + i, b = a + 1, c = a + W + 1, d = a + W;
-            int col = argb[(h - 1 - j) * w + (w - 1 - i)] | 0xFF000000;        // зеркально: смотреть будут снизу
-            t[ti * 3] = a; t[ti * 3 + 1] = c; t[ti * 3 + 2] = b; tc[ti++] = col;   // низ (лицо картины)
-            t[ti * 3] = a; t[ti * 3 + 1] = d; t[ti * 3 + 2] = c; tc[ti++] = col;
-            t[ti * 3] = T + a; t[ti * 3 + 1] = T + b; t[ti * 3 + 2] = T + c; ti++;  // верх (задник)
-            t[ti * 3] = T + a; t[ti * 3 + 1] = T + c; t[ti * 3 + 2] = T + d; ti++;
+            int col = faceUp ? argb[(h - 1 - j) * w + i] | 0xFF000000 : argb[(h - 1 - j) * w + (w - 1 - i)] | 0xFF000000;   // снизу — зеркально
+            int down = faceUp ? 0 : col, up = faceUp ? col : 0;
+            t[ti * 3] = a; t[ti * 3 + 1] = c; t[ti * 3 + 2] = b; tc[ti++] = down;   // низ
+            t[ti * 3] = a; t[ti * 3 + 1] = d; t[ti * 3 + 2] = c; tc[ti++] = down;
+            t[ti * 3] = T + a; t[ti * 3 + 1] = T + b; t[ti * 3 + 2] = T + c; tc[ti++] = up;  // верх
+            t[ti * 3] = T + a; t[ti * 3 + 1] = T + c; t[ti * 3 + 2] = T + d; tc[ti++] = up;
         }
         int[][] edges = new int[(w + h) * 2][];
         int e = 0;

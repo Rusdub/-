@@ -31,6 +31,8 @@ public final class ColorPlan {
     /** «Спектрум»: рецепт каждого треугольника = три головки слоями под поверхностью (внутри·16 + середина·4 + снаружи), −1 — без рецепта. */
     public int[][] spec;
     public static final double BAND = 0.4;             // толщина одного цветного слоя спектрума (1 линия)
+    /** Толщина слоя рецепта у этой детали: 0,4 — объёмные модели (бока — линия сопла); 0,12 — плоские (пластина, картина): тонкие слои просвечивают, как в ТЗ. */
+    public double band = BAND;
 
     private ColorPlan() { }
 
@@ -208,7 +210,7 @@ public final class ColorPlan {
     public ColorPlan copy() {
         ColorPlan c = new ColorPlan();
         for (Group g : groups) { Group n = new Group(); n.rgb = g.rgb; n.amount = g.amount; n.ext = g.ext; c.groups.add(n); }
-        c.partGroup = partGroup; c.triGroup = triGroup; c.total = total; c.spec = spec;
+        c.partGroup = partGroup; c.triGroup = triGroup; c.total = total; c.spec = spec; c.band = band;
         return c;
     }
 
@@ -238,7 +240,7 @@ public final class ColorPlan {
                     int n = 0;
                     for (int i = 0; i < sp.length; i++) if (sp[i] >= 0 && ((sp[i] >> (2 * k)) & 3) == e) { sel[i] = true; n++; }
                     if (n == 0) continue;
-                    MeshIO.Mesh sh = shell(m, sel, k * BAND, (k + 1) * BAND);
+                    MeshIO.Mesh sh = shell(m, sel, k * this.band, (k + 1) * this.band);
                     if (sh.t.length == 0) continue;
                     band[k * 4 + e] = join(band[k * 4 + e], sh);
                 }

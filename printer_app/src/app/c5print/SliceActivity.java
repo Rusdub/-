@@ -2114,7 +2114,7 @@ public class SliceActivity extends Activity {
     private void pictureDialog(Uri u) {
         String[] sizes = {"10 см", "15 см", "20 см"};
         int[] mm = {100, 150, 200};
-        String[] modes = {"Точками — для обычного (непрозрачного) пластика", "Слоями — для полупрозрачного пластика"};
+        String[] modes = {"Точками — для обычного (непрозрачного) пластика", "Слоями 0,12 мм (по ТЗ) — лицом вверх, на светлой подложке"};
         new AlertDialog.Builder(this).setTitle("🖼 Как смешивать цвета").setItems(modes, (d0, mode) ->
         new AlertDialog.Builder(this).setTitle("🖼 Ширина картины").setItems(sizes, (d, w) -> {
             info.setText("Строю картину…");
@@ -2130,8 +2130,9 @@ public class SliceActivity extends Activity {
                     int[] px = new int[pw * ph];
                     s.getPixels(px, 0, pw, 0, 0, pw, ph);
                     if (mode == 0) Spectrum.dither(px, pw, ph, has);
-                    Item it = Spectrum.picture(px, pw, ph, 1.0, 2.4, "Картина " + pw + "×" + ph + " мм");
+                    Item it = Spectrum.picture(px, pw, ph, 1.0, mode == 0 ? 2.4 : 2.41, "Картина " + pw + "×" + ph + " мм", mode == 1);
                     int k = Spectrum.apply(it, has);
+                    if (mode == 1) it.plan.band = Spectrum.THIN;                  // слоями: тонкие слои 0.12 сверху на белой подложке
                     it.measure();
                     ui.post(() -> {
                         pushHistory();
@@ -2140,8 +2141,8 @@ public class SliceActivity extends Activity {
                         info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12");
                         changed();
                         new AlertDialog.Builder(this).setTitle("🖼 Картина готова к нарезке")
-                                .setMessage("Печатается лицом вниз, на стекле: лицо выйдет гладким и блестящим. Все смены цвета — только в первых 1,2 мм, "
-                                        + "дальше — задник одним пластиком, поэтому быстро.\n\nПервый слой должен лечь идеально: стол чистый, без отпечатков пальцев. "
+                                .setMessage((mode == 1 ? "Печатается лицом вверх: светлая подложка, сверху 3 тонких слоя по 0,12 мм — нижние просвечивают сквозь верхние. Все смены цвета — в последних 0,36 мм. " : "Печатается лицом вниз, на стекле: лицо выйдет гладким и блестящим. Все смены цвета — только в первых 1,2 мм, ")
+                                        + (mode == 1 ? "" : "дальше — задник одним пластиком, поэтому быстро.") + "\n\nПервый слой должен лечь идеально: стол чистый, без отпечатков пальцев. "
                                         + "После печати дайте столу остыть — картина отстанет сама." + (Spectrum.calibrated() ? "" : "\n\n⚠ Цвета по расчёту: для точности снимите пластину 🌈 Спектрума."))
                                 .setPositiveButton("Понятно", null).show();
                     });
