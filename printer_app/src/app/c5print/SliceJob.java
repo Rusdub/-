@@ -34,7 +34,8 @@ public final class SliceJob {
         public boolean spiral;
         public boolean noTower;
         public double towerSize = 30, towerVol = 0;   // башня очистки: сторона, мм; мин. объём на слой (0 — по пластику). Мелким фигуркам — меньше
-        public boolean supportParts;                  // есть выбранные вручную опоры
+        public boolean supportParts;
+        public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
         public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
         public String seam = "back";    // шов: back | sharpest_corner | random | shortest
@@ -176,6 +177,12 @@ public final class SliceJob {
                 .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
                 .replace("{initial_extruder_nr}", String.valueOf(used[0]));
         if (o.noTower) g.put("prime_tower_enable", false);
+        if (o.fabric > 0) {                                    // на ткани: без юбки и башни, первый слой толще, медленно, без обдува — вплавить в волокна
+            g.put("adhesion_type", "none"); g.put("prime_tower_enable", false);
+            g.put("layer_height_0", 0.3); g.put("speed_layer_0", 10); g.put("speed_print_layer_0", 10); g.put("speed_travel_layer_0", 60);
+            g.put("cool_fan_speed_0", 0); g.put("cool_fan_full_layer", 3); g.put("material_flow_layer_0", 115);
+            g.put("retraction_hop_enabled", true); g.put("retraction_hop", 0.6);
+        }
         if (o.supportParts) {                                  // опоры только там, где выбрал человек
             g.put("support_meshes_present", true); g.put("support_enable", false);
             g.put("support_pattern", "zigzag"); g.put("support_infill_rate", 12); g.put("support_line_distance", 3.3);
@@ -453,6 +460,10 @@ public final class SliceJob {
         for (int e = 0; e < 4; e++) {
             File ef = new File(work, "e" + e + ".json");
             JSONObject xe = extruder(pack, o, e, clean(o, used));
+            if (o.fabric > 0) {                                  // горячее первый слой — пластик входит в ткань
+                double t0 = xe.optDouble("material_print_temperature_layer_0", xe.optDouble("material_print_temperature", 240));
+                xe.put("material_print_temperature_layer_0", Math.min("PETG".equals(o.mats[e]) ? 255 : 260, t0 + 10));
+            }
             if (used.length > 1 && !o.noTower) parkAtTower(xe);
             writeSettings(xe, ef);
             cmd.add("-e" + e); cmd.add("-j"); cmd.add(ef.getPath());
@@ -535,6 +546,18 @@ public final class SliceJob {
         else { o.towerSize = 30; o.towerVol = 0; }
     }
 
+    static final int FABRIC_WAIT = 180;
+
+    /**
+     * Перед первым слоем: голова назад, стол вниз, 3 мин — положить ткань гладко и прижать зажимами; дальше вся печать
+     * выше на толщину ткани (G92: принтер считает, что он на прежней высоте). Полоса прочистки уже напечатана на голом столе.
+     */
+    static String fabricGcode(double t) {
+        return String.format(Locale.ROOT, ";FABRIC_START\n; ТКАНЬ: положите ткань гладко, прижмите зажимами по краям стола (не сзади справа), печать начнётся через %d с\n"
+                + "M400\nG1 E-1.5 F1800\nG90\nG1 Z10 F900\nG1 X128 Y250 F9000\nM400\nG4 S%d\n"
+                + "G1 Z%.3f F600\nG92 Z10\nG1 E1.5 F1800\n;FABRIC_END\n", FABRIC_WAIT, FABRIC_WAIT, 10 + t);
+    }
+
     /** Граммы опор и башни очистки — по меткам ;TYPE: в готовом G-коде. gPerMm — граммы на мм нити. */
     static void byType(File gc, Result r, double gPerMm) throws IOException {
         double sup = 0, tow = 0, last = 0;
@@ -576,6 +599,7 @@ public final class SliceJob {
                 r.pauseWhat.add(o.pauses.get(k).what);
             }
         }
+        if (o.fabric > 0) r.seconds += FABRIC_WAIT + 15;
         int h = r.seconds / 3600, m = r.seconds % 3600 / 60, s = r.seconds % 60;
         StringBuilder ids = new StringBuilder(), types = new StringBuilder(), cols = new StringBuilder(), gr = new StringBuilder();
         for (int e = 0; e < 4; e++) {
@@ -604,6 +628,7 @@ public final class SliceJob {
                         } catch (NumberFormatException ignored) { }
                     }
                 }
+                if (o.fabric > 0 && l.startsWith(";LAYER:0")) w.write(fabricGcode(o.fabric));
                 if (l.startsWith(";LAYER:") && !l.startsWith(";LAYER:-"))
                     for (int k = 0; k < pauseAt.length; k++) if (pauseAt[k] == li && li > 0)
                         w.write(Insert.pauseGcode(o.pauses.get(k).what, o.pauses.get(k).seconds, px, py, pz));

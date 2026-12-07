@@ -59,7 +59,7 @@ public class SliceActivity extends Activity {
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer", EXTRA_RESUME_TOOL = "resumeTool";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4, SPECTRUM = 5, PICTURE = 6;
+    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4, SPECTRUM = 5, PICTURE = 6, CLOTH = 7;
     /** «☑ Несколько»: отмеченные детали (удалить, объединить, двигать вместе, сохранить). */
     final java.util.Set<Item> multi = new java.util.LinkedHashSet<>();
     boolean multiMode;
@@ -413,6 +413,7 @@ public class SliceActivity extends Activity {
         super.onActivityResult(rq, rc, data);
         if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
         if (rq == PHOTO3D && rc == RESULT_OK && data != null && data.getData() != null) { photo3dDialog(data.getData()); return; }
+        if (rq == CLOTH && rc == RESULT_OK && data != null && data.getData() != null) { clothDialog(data.getData()); return; }
         if (rq == PICTURE && rc == RESULT_OK && data != null && data.getData() != null) { pictureDialog(data.getData()); return; }
         if (rq == SPECTRUM) { if (rc == RESULT_OK && data != null) spectrumAct(data.getStringExtra("act")); return; }
         if (rq == SAVE3MF) { if (rc == RESULT_OK && data != null && data.getData() != null && saveList != null) writeSave(data.getData(), saveList); saveList = null; return; }
@@ -1994,9 +1995,9 @@ public class SliceActivity extends Activity {
     private void addMenu() {
         if (locked()) return;
         new AlertDialog.Builder(this).setTitle("Добавить на стол")
-                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер", "🌈 Спектрум — любой цвет из 4 пластиков", "🖼 Картина из фото (спектрум, лицом на стол)"}, (d, w) -> {
+                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер", "🌈 Спектрум — любой цвет из 4 пластиков", "🖼 Картина из фото (спектрум, лицом на стол)", "👕 Рисунок на одежду из картинки"}, (d, w) -> {
                     if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else if (w == 2) spinnerDialog(); else if (w == 3) openSpectrum();
-                    else { Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*"); startActivityForResult(i, PICTURE); }
+                    else { Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*"); startActivityForResult(i, w == 4 ? PICTURE : CLOTH); }
                 }).show();
     }
 
@@ -2062,6 +2063,51 @@ public class SliceActivity extends Activity {
                 });
             });
         }
+    }
+
+    /** Рисунок на одежду: ширина и толщина на выбор; потом передвиньте его на столе туда, где будет ткань. */
+    private void clothDialog(Uri u) {
+        String[] sizes = {"5 см", "8 см", "10 см", "15 см", "20 см"};
+        int[] mm = {50, 80, 100, 150, 200};
+        String[] th = {"0.6 мм — мягко, гнётся с тканью", "1.0 мм — обычно", "1.5 мм — объёмно"};
+        double[] tv = {0.6, 1.0, 1.5};
+        new AlertDialog.Builder(this).setTitle("👕 Ширина рисунка").setItems(sizes, (d, w) ->
+                new AlertDialog.Builder(this).setTitle("👕 Толщина рисунка").setItems(th, (d2, k) -> {
+                    info.setText("Строю рисунок…");
+                    work.execute(() -> {
+                        try {
+                            android.graphics.Bitmap b;
+                            try (InputStream in = getContentResolver().openInputStream(u)) { b = android.graphics.BitmapFactory.decodeStream(in); }
+                            if (b == null) throw new java.io.IOException("картинка не читается");
+                            int pw = Math.min(400, mm[w] * 2), ph = Math.max(1, Math.round((float) pw * b.getHeight() / b.getWidth()));
+                            if (ph > 400) { pw = Math.max(1, pw * 400 / ph); ph = 400; }
+                            double pxmm = mm[w] / (double) pw;
+                            android.graphics.Bitmap s = android.graphics.Bitmap.createScaledBitmap(b, pw, ph, true);
+                            int[] px = new int[pw * ph];
+                            s.getPixels(px, 0, pw, 0, 0, pw, ph);
+                            Item it = Fabric.item(Fabric.mask(px, pw, ph), pw, ph, pxmm, tv[k], "Рисунок " + Math.round(pw * pxmm) + "×" + Math.round(ph * pxmm) + " мм");
+                            it.measure();
+                            ui.post(() -> {
+                                pushHistory();
+                                items.add(it); place(it); sel = it; multiMode = false;
+                                if (opt.fabric <= 0) opt.fabric = 0.5;
+                                opt.layer = "0.2"; opt.support = "none"; saveOptions(); renderSettings();
+                                info.setText("👕 Рисунок на ткань: толщина ткани " + opt.fabric + " мм (Настройки → «Печать на ткани»)");
+                                changed();
+                                new AlertDialog.Builder(this).setTitle("👕 Печать на одежде")
+                                        .setMessage("1. Передвиньте рисунок на столе туда, где будет нужное место ткани.\n"
+                                                + "2. В настройках «Печать на ткани» выберите толщину ткани (сейчас " + opt.fabric + " мм).\n"
+                                                + "3. Запустите печать на ПУСТОМ столе: принтер прогреется, проведёт полосу прочистки и остановится на 3 мин — голова уедет назад.\n"
+                                                + "4. За это время положите ткань гладко, без складок, ОДНИМ слоем: у футболки на стол — только нужная сторона, вторую отверните наружу. "
+                                                + "Прижмите канцелярскими зажимами по краям стола.\n"
+                                                + "5. Печать пойдёт сама: первый слой горячее на 10°, медленно и без обдува — пластик впаивается в волокна.\n\n"
+                                                + "Лучше всего держится на хлопке и смесовой ткани. Один цвет — надёжнее (башни очистки на ткани нет). "
+                                                + "Стирать — наизнанку, в холодной воде, не гладить по рисунку.")
+                                        .setPositiveButton("Понятно", null).show();
+                            });
+                        } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); }
+                    });
+                }).show()).show();
     }
 
     /** Картина: ширина на выбор, пиксель 1 мм (сопло 0,4 — мельче не различить), толщина 2,4 мм. */
@@ -2724,6 +2770,7 @@ public class SliceActivity extends Activity {
         opt.texSize = prefs.getInt("sl_texs", 1);
         opt.support = prefs.getString("sl_support", "none");
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
+        opt.fabric = prefs.getFloat("sl_fabric", 0f);
         opt.spiral = prefs.getBoolean("sl_spiral", false);
         opt.fine = prefs.getBoolean("sl_fine", true);
         int vq = prefs.getInt("viewQuality", Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1 : 0);
@@ -2734,10 +2781,12 @@ public class SliceActivity extends Activity {
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
+                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
                 .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize).apply();
     }
+
+    private int fabricIndex() { for (int i = 0; i < Fabric.THICK.length; i++) if (Math.abs(Fabric.THICK[i] - opt.fabric) < 1e-6) return i; return 0; }
 
     private static int indexOf(String[] a, String v) { for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i; return 0; }
 
@@ -3119,6 +3168,8 @@ public class SliceActivity extends Activity {
         l.addView(fst);
         l.addView(head("Поддержки под нависаниями"));
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
+        l.addView(head("👕 Печать на ткани (толщина ткани)"));
+        l.addView(chips(Fabric.THICK_NAMES, fabricIndex(), i -> opt.fabric = Fabric.THICK[i]));
         l.addView(head("Прилипание к столу"));
         l.addView(chips(new String[]{"юбка (обводка рядом)", "кайма (поля вокруг)", "ничего"}, indexOf(ADHESIONS, opt.adhesion), i -> opt.adhesion = ADHESIONS[i]));
         Switch fn = new Switch(this);
@@ -3453,7 +3504,7 @@ public class SliceActivity extends Activity {
     /** Что влияет на нарезку: детали, их место, цвета, сопла, полости, настройки. Совпало — готовый файл ещё верен. */
     String sceneKey() {
         StringBuilder b = new StringBuilder();
-        b.append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
+        b.append(opt.fabric).append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
                 .append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
