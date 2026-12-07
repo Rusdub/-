@@ -457,9 +457,11 @@ public final class SliceJob {
             } catch (IOException e) {
                 String m = String.valueOf(e.getMessage());
                 boolean crash = m.contains("ошибкой 139") || m.contains("ошибкой 134") || m.contains("ошибкой 136");
-                if (!crash || t >= 2) throw e;
-                if (t == 0 && !"grid".equals(o.pattern)) { o.pattern = "grid"; note = "движок упал на заполнении — перенарезано с сеткой"; }
-                else if (!"0.2".equals(o.layer)) { o.layer = "0.2"; o.pattern = "grid"; note = "движок упал — перенарезано с сеткой и слоем 0.2 мм"; }
+                if (!crash || t >= 3) throw e;
+                if (o.tex != null && !"none".equals(o.tex)) { o.tex = "none"; o.pattern = "grid"; note = "движок упал на шершавой поверхности — нарезано гладко, с сеткой"; }
+                else if (!"grid".equals(o.pattern)) { o.pattern = "grid"; note = "движок упал на заполнении — перенарезано с сеткой"; }
+                else if (!"std".equals(o.shell)) { o.shell = "std"; note = "движок упал на тонкой оболочке — нарезано с обычной"; }
+                else if (!"0.2".equals(o.layer)) { o.layer = "0.2"; note = "движок упал — перенарезано со слоем 0.2 мм"; }
                 else throw e;
             }
         }
