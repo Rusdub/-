@@ -59,7 +59,7 @@ public class SliceActivity extends Activity {
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
     static final String EXTRA_RESUME_Z = "resumeZ", EXTRA_NO_TOWER = "resumeNoTower", EXTRA_RESUME_LAYER = "resumeLayer", EXTRA_RESUME_TOOL = "resumeTool";
     static final double BED = 256, MAX_H = 250;
-    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4, SPECTRUM = 5;
+    private static final int ADD = 1, PAINT = 2, PHOTO3D = 3, SAVE3MF = 4, SPECTRUM = 5, PICTURE = 6;
     /** «☑ Несколько»: отмеченные детали (удалить, объединить, двигать вместе, сохранить). */
     final java.util.Set<Item> multi = new java.util.LinkedHashSet<>();
     boolean multiMode;
@@ -413,6 +413,7 @@ public class SliceActivity extends Activity {
         super.onActivityResult(rq, rc, data);
         if (rq == PAINT && rc == RESULT_OK && data != null && data.getData() != null && paintItem != null) { paintFrom(paintItem, data.getData()); return; }
         if (rq == PHOTO3D && rc == RESULT_OK && data != null && data.getData() != null) { photo3dDialog(data.getData()); return; }
+        if (rq == PICTURE && rc == RESULT_OK && data != null && data.getData() != null) { pictureDialog(data.getData()); return; }
         if (rq == SPECTRUM) { if (rc == RESULT_OK && data != null) spectrumAct(data.getStringExtra("act")); return; }
         if (rq == SAVE3MF) { if (rc == RESULT_OK && data != null && data.getData() != null && saveList != null) writeSave(data.getData(), saveList); saveList = null; return; }
         if (rq != ADD || rc != RESULT_OK || data == null || data.getData() == null) return;
@@ -1993,8 +1994,9 @@ public class SliceActivity extends Activity {
     private void addMenu() {
         if (locked()) return;
         new AlertDialog.Builder(this).setTitle("Добавить на стол")
-                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер", "🌈 Спектрум — любой цвет из 4 пластиков"}, (d, w) -> {
-                    if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else if (w == 2) spinnerDialog(); else openSpectrum();
+                .setItems(new String[]{"📂 Модель из файла (STL, 3MF, GLB, OBJ, ZIP)", "📷 3D-модель по фото", "🌀 Спиннер", "🌈 Спектрум — любой цвет из 4 пластиков", "🖼 Картина из фото (спектрум, лицом на стол)"}, (d, w) -> {
+                    if (w == 0) addModel(); else if (w == 1) pickPhoto3d(); else if (w == 2) spinnerDialog(); else if (w == 3) openSpectrum();
+                    else { Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("image/*"); startActivityForResult(i, PICTURE); }
                 }).show();
     }
 
@@ -2060,6 +2062,43 @@ public class SliceActivity extends Activity {
                 });
             });
         }
+    }
+
+    /** Картина: ширина на выбор, пиксель 1 мм (сопло 0,4 — мельче не различить), толщина 2,4 мм. */
+    private void pictureDialog(Uri u) {
+        String[] sizes = {"10 см", "15 см", "20 см"};
+        int[] mm = {100, 150, 200};
+        new AlertDialog.Builder(this).setTitle("🖼 Ширина картины").setItems(sizes, (d, w) -> {
+            info.setText("Строю картину…");
+            boolean[] has = spectrumHas();
+            work.execute(() -> {
+                try {
+                    android.graphics.Bitmap b;
+                    try (InputStream in = getContentResolver().openInputStream(u)) { b = android.graphics.BitmapFactory.decodeStream(in); }
+                    if (b == null) throw new java.io.IOException("картинка не читается");
+                    int pw = mm[w], ph = Math.max(1, Math.round((float) pw * b.getHeight() / b.getWidth()));
+                    if (ph > 200) { pw = Math.max(1, pw * 200 / ph); ph = 200; }
+                    android.graphics.Bitmap s = android.graphics.Bitmap.createScaledBitmap(b, pw, ph, true);
+                    int[] px = new int[pw * ph];
+                    s.getPixels(px, 0, pw, 0, 0, pw, ph);
+                    Item it = Spectrum.picture(px, pw, ph, 1.0, 2.4, "Картина " + pw + "×" + ph + " мм");
+                    int k = Spectrum.apply(it, has);
+                    it.measure();
+                    ui.post(() -> {
+                        pushHistory();
+                        items.add(it); place(it); sel = it; multiMode = false;
+                        opt.layer = "0.12"; saveOptions(); renderSettings();
+                        info.setText("🖼 Картина: " + k + " оттенков из 4 пластиков, слой 0.12");
+                        changed();
+                        new AlertDialog.Builder(this).setTitle("🖼 Картина готова к нарезке")
+                                .setMessage("Печатается лицом вниз, на стекле: лицо выйдет гладким и блестящим. Все смены цвета — только в первых 1,2 мм, "
+                                        + "дальше — задник одним пластиком, поэтому быстро.\n\nПервый слой должен лечь идеально: стол чистый, без отпечатков пальцев. "
+                                        + "После печати дайте столу остыть — картина отстанет сама." + (Spectrum.calibrated() ? "" : "\n\n⚠ Цвета по расчёту: для точности снимите пластину 🌈 Спектрума."))
+                                .setPositiveButton("Понятно", null).show();
+                    });
+                } catch (Throwable e) { ui.post(() -> info.setText("Не получилось: " + e.getMessage())); }
+            });
+        }).show();
     }
 
     private void centerSel() {

@@ -198,6 +198,47 @@ public final class Spectrum {
         return it;
     }
 
+    /**
+     * Картина из фото: пластина толщиной thick, пиксель = px мм. Картинка — на НИЖНЕЙ грани (печатается лицом на стол:
+     * гладко, как стекло, и все смены цвета — только в первых ~1,2 мм, дальше тело одним пластиком). Зеркалится, чтобы
+     * после переворота читалась правильно. argb — строки сверху вниз.
+     */
+    public static Item picture(int[] argb, int w, int h, double px, double thick, String name) {
+        int W = w + 1, H = h + 1;
+        float[] v = new float[W * H * 2 * 3];
+        for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) {
+            int k = (j * W + i) * 3, q = (W * H + j * W + i) * 3;
+            v[k] = v[q] = (float) (i * px); v[k + 1] = v[q + 1] = (float) (j * px); v[k + 2] = 0; v[q + 2] = (float) thick;
+        }
+        int nt = w * h * 4 + (w + h) * 4;
+        int[] t = new int[nt * 3], tc = new int[nt];
+        int ti = 0, T = W * H;
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            int a = j * W + i, b = a + 1, c = a + W + 1, d = a + W;
+            int col = argb[(h - 1 - j) * w + (w - 1 - i)] | 0xFF000000;        // зеркально: смотреть будут снизу
+            t[ti * 3] = a; t[ti * 3 + 1] = c; t[ti * 3 + 2] = b; tc[ti++] = col;   // низ (лицо картины)
+            t[ti * 3] = a; t[ti * 3 + 1] = d; t[ti * 3 + 2] = c; tc[ti++] = col;
+            t[ti * 3] = T + a; t[ti * 3 + 1] = T + b; t[ti * 3 + 2] = T + c; ti++;  // верх (задник)
+            t[ti * 3] = T + a; t[ti * 3 + 1] = T + c; t[ti * 3 + 2] = T + d; ti++;
+        }
+        int[][] edges = new int[(w + h) * 2][];
+        int e = 0;
+        for (int i = 0; i < w; i++) { edges[e++] = new int[]{i, i + 1}; edges[e++] = new int[]{h * W + i + 1, h * W + i}; }
+        for (int j = 0; j < h; j++) { edges[e++] = new int[]{(j + 1) * W, j * W}; edges[e++] = new int[]{j * W + w, (j + 1) * W + w}; }
+        for (int[] g : edges) {
+            int a = g[0], b = g[1];
+            t[ti * 3] = a; t[ti * 3 + 1] = b; t[ti * 3 + 2] = T + b; ti++;
+            t[ti * 3] = a; t[ti * 3 + 1] = T + b; t[ti * 3 + 2] = T + a; ti++;
+        }
+        MeshIO.Mesh m = new MeshIO.Mesh();
+        m.v = v; m.t = t; m.tc = tc; m.name = name;
+        Item it = new Item();
+        it.name = "🖼 " + name;
+        it.parts.add(m);
+        it.plan = ColorPlan.build(it.parts);
+        return it;
+    }
+
     static MeshIO.Mesh box(double x0, double y0, double z0, double x1, double y1, double z1) {
         MeshIO.Mesh m = new MeshIO.Mesh();
         m.v = new float[]{(float) x0, (float) y0, (float) z0, (float) x1, (float) y0, (float) z0, (float) x1, (float) y1, (float) z0, (float) x0, (float) y1, (float) z0,
