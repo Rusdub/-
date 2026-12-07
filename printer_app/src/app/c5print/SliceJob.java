@@ -70,6 +70,7 @@ public final class SliceJob {
         public double totalGrams;
         public double supportGrams, towerGrams;           // сколько из них — опоры и башня очистки
         public String log = "";
+        public String note;                               // что пришлось изменить, чтобы движок не упал
         public List<int[]> pauseLayers = new ArrayList<>();   // {номер слоя перед которым остановка (с 1), секунд}
         public List<String> pauseWhat = new ArrayList<>();
     }
@@ -446,6 +447,25 @@ public final class SliceJob {
 
     /** holder — сюда кладётся запущенный процесс, чтобы его можно было остановить кнопкой «Отмена». */
     public static Result run(File engine, JSONObject pack, Options o, List<Part> parts, File work, String outName, Progress progress,
+                             java.util.concurrent.atomic.AtomicReference<Process> holder) throws Exception {
+        String note = null;
+        for (int t = 0; ; t++) {
+            try {
+                Result r = run1(engine, pack, o, parts, work, outName, progress, holder);
+                r.note = note;
+                return r;
+            } catch (IOException e) {
+                String m = String.valueOf(e.getMessage());
+                boolean crash = m.contains("ошибкой 139") || m.contains("ошибкой 134") || m.contains("ошибкой 136");
+                if (!crash || t >= 2) throw e;
+                if (t == 0 && !"grid".equals(o.pattern)) { o.pattern = "grid"; note = "движок упал на заполнении — перенарезано с сеткой"; }
+                else if (!"0.2".equals(o.layer)) { o.layer = "0.2"; o.pattern = "grid"; note = "движок упал — перенарезано с сеткой и слоем 0.2 мм"; }
+                else throw e;
+            }
+        }
+    }
+
+    private static Result run1(File engine, JSONObject pack, Options o, List<Part> parts, File work, String outName, Progress progress,
                              java.util.concurrent.atomic.AtomicReference<Process> holder) throws Exception {
         work = work.getAbsoluteFile();                       // движок запускается из папки work — пути только полные
         work.mkdirs();

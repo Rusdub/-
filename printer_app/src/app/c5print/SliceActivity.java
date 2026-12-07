@@ -3568,6 +3568,7 @@ public class SliceActivity extends Activity {
         s.append(String.format(Locale.ROOT, "Печать: %d ч %02d мин\nПластик: %.1f г", r.seconds / 3600, r.seconds % 3600 / 60, r.totalGrams));
         for (int e = 0; e < 4; e++) if (r.grams[e] > 0.05) s.append(String.format(Locale.ROOT, "\n   головка %d (%s): %.1f г", e + 1, opt.mats[e], r.grams[e]));
         if (r.supportGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них опоры: %.1f г", r.supportGrams));
+        if (r.note != null) s.append("\n⚠ ").append(r.note);
         if (r.towerGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них башня очистки (сзади справа): %.1f г, сторона %.0f мм%s", r.towerGrams, opt.towerSize, opt.towerSize < 30 ? " — мелкая печать, экономно" : ""));
         s.append(String.format(Locale.ROOT, "\nНарезано за %d с (время печати — оценка).", ms / 1000));
         boolean pla = false;
