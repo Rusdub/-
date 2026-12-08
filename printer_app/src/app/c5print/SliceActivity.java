@@ -3341,8 +3341,30 @@ public class SliceActivity extends Activity {
         runSlice(engine);
     }
 
+    private boolean noSupWarned;
     private void runSlice(File engine) {
         if ("pick".equals(opt.support) && !supportPicked) { pickSupports(engine); return; }
+        if ("none".equals(opt.support) && !supportPicked && !noSupWarned) {          // без опор: предупредить, если они точно нужны
+            new Thread(() -> {
+                List<MeshIO.Mesh> placed = new ArrayList<>();
+                List<Supports.Region> rs;
+                try {
+                    for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
+                    rs = Supports.find(placed, 50);
+                } catch (Throwable e) { rs = new ArrayList<>(); }
+                int crit = 0, mid = 0;
+                for (Supports.Region r : rs) { if (r.level == 2) crit++; else if (r.level == 1) mid++; }
+                final List<Supports.Region> regions = rs; final int c = crit, m = mid;
+                ui.post(() -> {
+                    if (c + m == 0) { noSupWarned = true; runSlice(engine); noSupWarned = false; return; }
+                    new AlertDialog.Builder(this).setTitle(c > 0 ? "⚠ Тут обязательно нужны опоры" : "Опоры желательны")
+                            .setMessage((c > 0 ? "Критичных мест: " + c + " — без опоры там пойдёт в воздух. " : "") + (m > 0 ? "Средних: " + m + "." : ""))
+                            .setPositiveButton("Выбрать опоры", (d, w) -> showSupports(engine, placed, regions))
+                            .setNegativeButton("Печатать без", (d, w) -> { noSupWarned = true; runSlice(engine); noSupWarned = false; }).show();
+                });
+            }).start();
+            return;
+        }
         supportPicked = false;
         runSlice0(engine);
     }
@@ -3383,21 +3405,32 @@ public class SliceActivity extends Activity {
             for (Supports.Region r : rs) if (r.keep) { k++; g += r.grams; }
             sum.setText(String.format(Locale.ROOT, "Опор: %d из %d мест · ≈%.1f г", k, rs.size(), g));
         };
-        for (Supports.Region r : rs) {
+        int nOpt = 0;
+        for (Supports.Region r : rs) if (r.level == 0) nOpt++;
+        TextView more = text(nOpt > 0 ? "▸ ещё мелкие, по желанию: " + nOpt + " (показать)" : "", 13, 0xFF1A73E8, true);
+        List<View> opts = new ArrayList<>();
+        for (int lv = 2; lv >= 0; lv--) for (Supports.Region r : rs) {
+            if (r.level != lv) continue;
             android.widget.CheckBox cb = new android.widget.CheckBox(this);
-            cb.setText(r.label());
+            if (lv == 0) opts.add(cb);
+            if (lv == 2) cb.setTextColor(0xFFD93025);
+            cb.setText((lv == 2 ? "❗ " : lv == 1 ? "• " : "") + r.label());
             cb.setChecked(r.keep);
             cb.setOnCheckedChangeListener((v, on) -> { r.keep = on; refresh.run(); });
+            cb.setTag(r);
             boxes.add(cb);
+            if (lv == 0 && opts.size() == 1) l.addView(more);
             l.addView(cb);
+            if (lv == 0) cb.setVisibility(View.GONE);
         }
+        more.setOnClickListener(v -> { for (View o : opts) o.setVisibility(View.VISIBLE); more.setVisibility(View.GONE); });
         LinearLayout row = new LinearLayout(this);
-        String[] bn = {"как советую", "все", "ни одной"};
-        for (int i = 0; i < 3; i++) {
+        String[] bn = {"критичные", "+средние", "все", "ни одной"};
+        for (int i = 0; i < 4; i++) {
             final int w = i;
             Button b = new Button(this);
-            b.setText(bn[i]); b.setAllCaps(false);
-            b.setOnClickListener(v -> { for (int j = 0; j < rs.size(); j++) boxes.get(j).setChecked(w == 0 ? rs.get(j).needed : w == 1); });
+            b.setText(bn[i]); b.setAllCaps(false); b.setTextSize(12);
+            b.setOnClickListener(v -> { for (android.widget.CheckBox cb : boxes) { int lv = ((Supports.Region) cb.getTag()).level; cb.setChecked(w == 0 ? lv == 2 : w == 1 ? lv >= 1 : w == 2); } });
             row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         l.addView(row);

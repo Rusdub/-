@@ -72,28 +72,84 @@ public class HyperService extends Service {
 
     private void run(String url, int hyper, File dir, ArrayList<Long> t) {
         final long every = Math.max(200, hyper * 1000L / 30 - 15);
-        final long[] last = {0};
-        boolean seenPrint = WatchService.printingNow;
-        long idleSince = 0, noteAt = 0;
+        String printer = "http://" + getSharedPreferences("printer", MODE_PRIVATE).getString("ip", Defaults.IP).trim() + ":8080/?action=stream";
+        String c2 = Cam2.url(this);
+        String other = url.equals(printer) ? c2 : printer;                  // вторая камера — снизу в том же видео
+        final File dir2 = new File(dir.getParentFile(), dir.getName() + "_2");
+        final ArrayList<Long> t2 = new ArrayList<>();
+        Thread th2 = null;
+        if (other != null && !other.isEmpty() && !other.equals(url)) {
+            for (File f : dir2.listFiles() == null ? new File[0] : dir2.listFiles()) f.delete();
+            dir2.mkdirs();
+            th2 = new Thread(() -> grabLoop(other, every, dir2, t2), "hyper2");
+            th2.start();
+        }
+        long noteAt = 0;
         String why = "остановлено";
+        grabLoopUntilEnd(url, every, dir, t, hyper);
+        stop = true;
+        if (th2 != null) try { th2.join(20000); } catch (InterruptedException ignored) { }
+        if (endWhy != null) why = endWhy;
+        if (t2.size() >= 2) try { stack(dir, t, dir2, t2); } catch (Throwable ignored) { }
+        for (File f : dir2.listFiles() == null ? new File[0] : dir2.listFiles()) f.delete();
+        finish(dir, t, hyper, why);
+    }
+
+    private void grabLoopUntilEnd(String url, long every, File dir, ArrayList<Long> t, int hyper) {
+        long noteAt = 0;
         while (!stop) {
-            try {
+            grabOnce(url, every, dir, t, true);
+            if (checkEnd()) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - noteAt > 30000) { noteAt = now; upd(t.size(), hyper); }
+        }
+    }
+
+    private void grabLoop(String url, long every, File dir, ArrayList<Long> t) { while (!stop) grabOnce(url, every, dir, t, false); }
+
+    /** Поток MJPEG (http) или кадры по одному (RTSP-камера); кадр — не чаще every. */
+    private void grabOnce(String url, long every, File dir, ArrayList<Long> t, boolean main) {
+        final long[] last = {0};
+        try {
+            if (url.startsWith("http")) {
                 CameraHub.read(url, 15000, jpg -> {
                     long now = SystemClock.uptimeMillis();
                     if (now - last[0] < every) return !stop;
                     last[0] = now;
-                    try { Timelapse.save(dir, t.size(), jpg); t.add(now); } catch (Exception ignored) { }
-                    return !stop && !checkEnd();
+                    try { Timelapse.save(dir, t.size(), jpg); synchronized (t) { t.add(now); } } catch (Exception ignored) { }
+                    return !stop && !(main && checkEnd());
                 });
-            } catch (Throwable e) {
-                try { Thread.sleep(3000); } catch (InterruptedException ie) { break; }
+            } else {
+                long st = SystemClock.uptimeMillis();
+                byte[] jpg = Cam2.grab(this, url, 8000);
+                long now = SystemClock.uptimeMillis();
+                if (jpg != null) { Timelapse.save(dir, t.size(), jpg); synchronized (t) { t.add(now); } }
+                long w = every - (SystemClock.uptimeMillis() - st);
+                if (w > 0) Thread.sleep(w);
             }
-            if (checkEnd()) { why = endWhy; break; }
-            long now = SystemClock.uptimeMillis();
-            if (now - noteAt > 30000) { noteAt = now; upd(t.size(), hyper); }
+        } catch (Throwable e) { try { Thread.sleep(3000); } catch (InterruptedException ie) { stop = true; } }
+    }
+
+    /** Два видео в одно: кадр основной камеры сверху, ближайший по времени кадр второй — снизу. */
+    private void stack(File dir, ArrayList<Long> t, File dir2, ArrayList<Long> t2) throws Exception {
+        File[] a = dir.listFiles((d, n) -> n.endsWith(".jpg")), b = dir2.listFiles((d, n) -> n.endsWith(".jpg"));
+        java.util.Arrays.sort(a); java.util.Arrays.sort(b);
+        int na = Math.min(a.length, t.size()), nb = Math.min(b.length, t2.size());
+        int j = 0;
+        for (int i = 0; i < na; i++) {
+            while (j + 1 < nb && Math.abs(t2.get(j + 1) - t.get(i)) <= Math.abs(t2.get(j) - t.get(i))) j++;
+            android.graphics.Bitmap top = android.graphics.BitmapFactory.decodeFile(a[i].getPath()), bot = android.graphics.BitmapFactory.decodeFile(b[j].getPath());
+            if (top == null || bot == null) continue;
+            int W = top.getWidth() & ~15, h1 = top.getHeight() * W / top.getWidth(), h2 = (bot.getHeight() * W / bot.getWidth());
+            int H = (h1 + h2) & ~15;
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(out);
+            android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            c.drawBitmap(top, null, new android.graphics.Rect(0, 0, W, h1), pt);
+            c.drawBitmap(bot, null, new android.graphics.Rect(0, h1, W, H), pt);
+            try (java.io.FileOutputStream fo = new java.io.FileOutputStream(a[i])) { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, fo); }
+            top.recycle(); bot.recycle(); out.recycle();
         }
-        if (endWhy != null) why = endWhy;
-        finish(dir, t, hyper, why);
     }
 
     private volatile String endWhy;

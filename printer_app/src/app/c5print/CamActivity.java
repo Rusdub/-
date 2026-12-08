@@ -504,6 +504,14 @@ public class CamActivity extends Activity {
 
     // ------------------------------------------------------------------ запись
     private void startRec() {
+        if (HYPER[hyperK] > 1) {                                   // гиперлапс — сразу в фоновом сервисе, обе камеры, до конца печати
+            File d = new File(getCacheDir(), "hyperbg");
+            deleteDir(d); d.mkdirs();
+            HyperService.start(getApplicationContext(), url, HYPER[hyperK], d, new long[0], SystemClock.uptimeMillis());
+            Toast.makeText(this, "Гиперлапс пишется в фоне с обеих камер (сверху и снизу) до конца печати — можно выйти", Toast.LENGTH_LONG).show();
+            ui.postDelayed(this::updateUi, 300);
+            return;
+        }
         try { recDir = new File(getCacheDir(), "camrec"); deleteDir(recDir); recDir.mkdirs(); } catch (Exception e) { return; }
         recIdx = 0; recT.clear(); lastRecT = 0;
         recStart = SystemClock.uptimeMillis();

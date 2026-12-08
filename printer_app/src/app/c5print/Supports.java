@@ -22,6 +22,7 @@ public final class Supports {
         public double height;                // средняя высота опоры, мм
         public double flat;                  // насколько потолок плоский: 1 — горизонтальный
         public boolean needed;               // совет
+        public int level;                    // 2 — критично, 1 — средне, 0 — по желанию
         public boolean keep;                 // выбор человека (сначала = совет)
         public String why = "";
 
@@ -96,6 +97,8 @@ public final class Supports {
             else if (r.flat > 0.93) { r.needed = false; r.why = "узко, перекроется мостом — можно без"; }
             else if (r.area > 40 && r.flat > 0.85) { r.needed = true; r.why = "крутое нависание — лучше с опорой"; }
             else { r.needed = false; r.why = "наклон — скорее всего без"; }
+            r.level = !r.needed ? 0 : r.flat > 0.93 && w > 8 && r.area > 25 ? 2 : 1;
+            if (r.level == 2) r.why = "КРИТИЧНО: " + r.why;
             r.keep = r.needed;
             out.add(r);
         }
