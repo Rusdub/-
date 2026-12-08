@@ -13,6 +13,7 @@ public final class Item {
     static final double BED = 256;
     static long PREVIEW_TRIS = 120000;           // треугольников на экране (меньше — быстрее, больше — подробнее)
     double x = BED / 2, y = BED / 2, rot, scale = 1;
+    double sink;          // насколько утоплена в стол, мм: низ ниже стола движок срезает
     float[][] hull;                              // контур каждой части сверху, мм от центра детали (до масштаба)
     double cx, cy, zmin, w, d, h;                // габариты после pre, до масштаба
     float[] pv;                                  // упрощённая сетка для показа: от центра детали, низ z = 0, до масштаба
@@ -56,7 +57,7 @@ public final class Item {
     Item copy() {
         Item c = new Item();
         c.name = name; c.parts = parts; c.plan = plan.copy(); c.pre = pre.clone();
-        c.x = x; c.y = y; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
+        c.x = x; c.y = y; c.sink = sink; c.rot = rot; c.scale = scale; c.hull = hull; c.cx = cx; c.cy = cy; c.zmin = zmin; c.w = w; c.d = d; c.h = h;
         c.pv = pv; c.pt = pt; c.pp = pp; c.pn = pn; c.pk = pk; c.ppart = ppart;
         c.cav = cav == null ? null : cav.copy();
         c.photo = photo; c.refineLevel = refineLevel; c.rawTc = rawTc; c.rawParts = rawParts; c.holes = holes;
@@ -112,7 +113,7 @@ public final class Item {
 
     double[] placeMatrix() {
         double c = Math.cos(Math.toRadians(rot)), s = Math.sin(Math.toRadians(rot));
-        return new double[]{c, -s, 0, x, s, c, 0, y, 0, 0, 1, 0};
+        return new double[]{c, -s, 0, x, s, c, 0, y, 0, 0, 1, -sink};
     }
 
     String cavKeyNow() {
@@ -500,7 +501,7 @@ static List<Item> separate(Item it) {
         n.name = it.name + " · " + (i + 1);
         n.parts = pieces.get(i);
         n.pre = it.pre.clone();
-        n.rot = it.rot; n.scale = it.scale;
+        n.rot = it.rot; n.scale = it.scale; n.sink = it.sink;
         n.plan = ColorPlan.build(n.parts);
         List<Integer> ex = new ArrayList<>();
         for (int q = 0; q < n.parts.size(); q++) ex.add(pieceExt.get(i));

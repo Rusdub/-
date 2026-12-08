@@ -3434,10 +3434,27 @@ public class SliceActivity extends Activity {
             row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         l.addView(row);
+        double low = 0;                                            // критичное место у самого низа — проще утопить модель в стол
+        for (Supports.Region r : rs) if (r.level == 2 && r.z1 < 4) low = Math.max(low, r.z1);
+        final double sinkBy = Math.ceil((low + 0.05) * 10) / 10;
+        final AlertDialog[] dlg = {null};
+        if (low > 0) {
+            Button sk = new Button(this);
+            sk.setAllCaps(false);
+            sk.setText(String.format(Locale.ROOT, "⬇ Опустить в стол на %.1f мм — низ срежется, опора не нужна", sinkBy));
+            sk.setOnClickListener(v -> {
+                for (Item it : items) it.sink += sinkBy;
+                if (dlg[0] != null) dlg[0].dismiss();
+                changed();
+                toast(String.format(Locale.ROOT, "Опустил на %.1f мм", sinkBy));
+                pickSupports(engine);
+            });
+            l.addView(sk);
+        }
         refresh.run();
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
-        new AlertDialog.Builder(this).setTitle("Поддержки — где ставить").setView(sv)
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Поддержки — где ставить").setView(sv)
                 .setPositiveButton("Нарезать", (d, w) -> {
                     pickedSupport = Supports.mesh(rs);
                     supportPicked = true;
