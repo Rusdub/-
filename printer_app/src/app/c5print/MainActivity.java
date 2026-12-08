@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
+        sp = prefs;
         cleanupAfterUpdate();
         dp = getResources().getDisplayMetrics().density;
         T = Theme.current(this);
@@ -1162,7 +1163,7 @@ public class MainActivity extends Activity {
                 oNozFoot[i].setGravity(Gravity.CENTER);
                 c.addView(oNozFoot[i]);
             }
-            c.setOnClickListener(v -> editTemp(k));
+            c.setOnClickListener(v -> slotMenu(k));
             tip(c, "Сопло " + (i + 1) + " и пластик слота " + (i + 1) + ". Нажмите — задать температуру. "
                     + (v2 ? "Уровень в пробирке — остаток на катушке (укажите его кнопкой ниже); «ещё N г» — сколько этого пластика нужно до конца печати; пузырьки — сопло сейчас печатает. " : "Полоска — нагрев до цели. ")
                     + "Метка сверху — когда это сопло снова в работе.", "Указать остаток катушки", (Runnable) () -> spoolDialog(k + 1));
@@ -2814,6 +2815,67 @@ public class MainActivity extends Activity {
     }
 
     static class Slot { int id; boolean has; String material = "", color = ""; }
+    private static SharedPreferences sp;
+
+    /** Ручная замена пластика и цвета слота (то же, что в нарезке): поверх того, что сообщил принтер. */
+    private static void override(Slot s) {
+        if (sp == null) return;
+        String oc = sp.getString("slotOv" + (s.id - 1), ""), om = sp.getString("slotMat" + (s.id - 1), "");
+        if (!oc.isEmpty()) { s.color = oc; s.has = true; }
+        if (!om.isEmpty()) { s.material = om; s.has = true; }
+    }
+
+    private void slotMenu(int i) {
+        new AlertDialog.Builder(this).setTitle("Слот " + (i + 1))
+                .setItems(new String[]{"🎨 Пластик и цвет", "🌡 Температура сопла", "⚖ Остаток катушки"}, (d, w) -> {
+                    if (w == 0) slotEdit(i); else if (w == 1) editTemp(i); else spoolDialog(i + 1);
+                }).show();
+    }
+
+    /** Какой пластик и цвет стоит в слоте — сразу с главного экрана; запоминается и идёт в нарезку. */
+    private void slotEdit(int i) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(18), px(8), px(18), px(8));
+        final String[] mat = {prefs.getString("slotMat" + i, "PETG")}, col = {prefs.getString("slotOv" + i, "")};
+        if (mat[0].isEmpty()) mat[0] = "PETG";
+        TextView cur = text("", 15, 0xFF202124, true);
+        l.addView(cur);
+        Runnable upd = () -> cur.setText("Сейчас: " + mat[0] + (col[0].isEmpty() ? "" : " · " + col[0]));
+        android.widget.GridLayout mg = new android.widget.GridLayout(this);
+        mg.setColumnCount(5);
+        for (String m : new String[]{"PLA", "PETG", "ABS", "ASA", "TPU"}) {
+            Button b = new Button(this); b.setText(m); b.setAllCaps(false); b.setTextSize(12);
+            b.setOnClickListener(v -> { mat[0] = m; upd.run(); });
+            mg.addView(b);
+        }
+        l.addView(mg);
+        android.widget.GridLayout cg = new android.widget.GridLayout(this);
+        cg.setColumnCount(4);
+        for (int k = 0; k < Spectrum.SPOOL_RGB.length; k++) {
+            final String hex = String.format("#%06X", Spectrum.SPOOL_RGB[k] & 0xFFFFFF), name = Spectrum.SPOOL_NAMES[k];
+            TextView c = text(name, 12, (Spectrum.SPOOL_RGB[k] & 0xFF) + ((Spectrum.SPOOL_RGB[k] >> 8) & 0xFF) > 300 ? 0xFF202124 : 0xFFFFFFFF, true);
+            c.setGravity(Gravity.CENTER);
+            GradientDrawable g = new GradientDrawable(); g.setColor(Spectrum.SPOOL_RGB[k]); g.setCornerRadius(px(10)); g.setStroke(px(1), 0x33000000);
+            c.setBackground(g);
+            c.setOnClickListener(v -> { col[0] = hex; upd.run(); });
+            android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
+            lp.width = px(70); lp.height = px(40); lp.setMargins(px(3), px(3), px(3), px(3));
+            cg.addView(c, lp);
+        }
+        l.addView(cg);
+        upd.run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("Слот " + (i + 1) + " — что заправлено").setView(sv)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    SharedPreferences.Editor e = prefs.edit().putString("slotMat" + i, mat[0]);
+                    if (!col[0].isEmpty()) e.putString("slotOv" + i, col[0]);
+                    e.apply(); toast("Слот " + (i + 1) + ": " + mat[0] + " — запомнил, нарезка возьмёт это"); poll();
+                })
+                .setNeutralButton("Как в принтере", (d, w) -> { prefs.edit().remove("slotOv" + i).remove("slotMat" + i).remove("slotBrand" + i).apply(); poll(); })
+                .setNegativeButton("Отмена", null).show();
+    }
 
     private static List<Slot> slots(JSONObject d) {
         List<Slot> r = new ArrayList<>();
@@ -2828,6 +2890,7 @@ public class MainActivity extends Activity {
             s.has = o.optBoolean("hasFilament", false);
             s.material = o.optString("materialName", "");
             s.color = o.optString("materialColor", "");
+            override(s);
             r.add(s);
         }
         return r;
