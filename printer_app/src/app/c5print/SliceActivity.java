@@ -3632,7 +3632,7 @@ public class SliceActivity extends Activity {
                 long tris = 0;
                 for (SliceJob.Part p : parts) tris += p.mesh.t.length / 3;
                 try {                                                // стол для «супер-старта» и агента — не мешает нарезке, если не сохранился
-                    if (tris > 3_000_000) throw new IOException("слишком большая сцена");
+                    if (tris > 3_000_000) throw new java.io.IOException("слишком большая сцена");
                     Scene.save(sceneDir, snapshot, opt, outName);
                     Scene.putFile(sceneDir, "expected.jpg", expectedJpg);
                     for (Item it : snapshot) if (it.photo != null) { Scene.putFile(sceneDir, "photo.jpg", it.photo); break; }
