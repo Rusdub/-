@@ -3178,6 +3178,11 @@ public class SliceActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), 0, px(20), px(8));
         sv.addView(l);
+        Button auto = new Button(this);
+        auto.setAllCaps(false);
+        auto.setText("🤖 Авто по модели — 3 варианта");
+        auto.setOnClickListener(v -> { if (setDlg != null) setDlg.dismiss(); autoSettings(); });
+        l.addView(auto);
         l.addView(head("Качество (высота слоя)"));
         l.addView(chips(LAYER_NAMES, indexOf(LAYERS, opt.layer), i -> opt.layer = LAYERS[i]));
         l.addView(head("Заполнение внутри"));
@@ -3299,10 +3304,75 @@ public class SliceActivity extends Activity {
             rp.setMargins(0, 0, 0, px(6));
             l.addView(r, rp);
         }
-        new AlertDialog.Builder(this).setTitle("Настройки печати").setView(sv)
+        setDlg = new AlertDialog.Builder(this).setTitle("Настройки печати").setView(sv)
                 .setPositiveButton("Готово", (d, w) -> { saveOptions(); renderSettings(); changed(); })
                 .setOnDismissListener(d -> { saveOptions(); renderSettings(); changed(); })
                 .show();
+    }
+
+    private AlertDialog setDlg;
+
+    /** Настройки под эту модель: высота, толщина деталей, нависания, опора о стол — и три варианта. */
+    private void autoSettings() {
+        if (items.isEmpty()) { toast("Сначала добавьте модель"); return; }
+        AlertDialog wait = new AlertDialog.Builder(this).setMessage("Смотрю модель…").setCancelable(false).show();
+        new Thread(() -> {
+            List<MeshIO.Mesh> placed = new ArrayList<>();
+            List<Supports.Region> rs;
+            double H = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, vol = 0, area = 0, base = 0;
+            try {
+                for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
+                for (MeshIO.Mesh m : placed) {
+                    float[] v = m.v; int[] t = m.t;
+                    for (int i = 0; i < v.length; i += 3) { H = Math.max(H, v[i + 2]); x0 = Math.min(x0, v[i]); x1 = Math.max(x1, v[i]); y0 = Math.min(y0, v[i + 1]); y1 = Math.max(y1, v[i + 1]); }
+                    for (int k = 0; k < t.length; k += 3) {
+                        int a = t[k] * 3, b = t[k + 1] * 3, c = t[k + 2] * 3;
+                        double ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2], wx = v[c] - v[a], wy = v[c + 1] - v[a + 1], wz = v[c + 2] - v[a + 2];
+                        double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, L = Math.sqrt(nx * nx + ny * ny + nz * nz);
+                        area += L / 2;
+                        vol += (v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c])) / 6;
+                        if (L > 0 && nz / L < -0.9 && Math.max(v[a + 2], Math.max(v[b + 2], v[c + 2])) < 0.5) base += L / 2;
+                    }
+                }
+                rs = Supports.find(placed, 50);
+            } catch (Throwable e) { rs = new ArrayList<>(); }
+            final double h = H, w = Math.max(1, Math.min(x1 - x0, y1 - y0)), thick = area > 0 ? 2 * Math.abs(vol) / area : 5, bs = base;
+            int crit = 0, mid = 0;
+            for (Supports.Region r : rs) { if (r.level == 2) crit++; else if (r.level == 1) mid++; }
+            final int c2 = crit, m1 = mid;
+            ui.post(() -> { wait.dismiss(); autoPick(h, w, thick, bs, c2, m1); });
+        }).start();
+    }
+
+    private void autoPick(double H, double w, double thick, double base, int crit, int mid) {
+        boolean thin = thick < 2.5, tiny = H < 30, tall = H > 2.2 * w || base < 150;
+        String sup = crit > 0 ? "pick" : "none", adh = tall ? "brim" : "skirt";
+        // {слой, заполнение, узор, стенки, оболочка, шов, медленно, быстро, опоры, прилипание}
+        Object[][] v = {
+            {thin || tiny ? "0.2" : "0.28", 8, "grid", thin ? 3 : 2, "std", "shortest", false, true, sup, adh},
+            {tiny ? "0.16" : "0.2", 15, "gyroid", thin ? 3 : 2, "std", "sharpest_corner", false, false, sup, adh},
+            {H < 60 ? "0.12" : "0.16", 20, "gyroid", thin ? 4 : 3, "outer", "sharpest_corner", thin || tiny, false, crit + mid > 0 ? "pick" : "none", adh},
+        };
+        String[] names = {"⚡ Быстро и экономно", "⚖ Сбалансировано (советую)", "💎 Качество и прочность"};
+        String why = String.format(Locale.ROOT, "Модель: высота %.0f мм, ширина %.0f мм, детали %s (≈%.1f мм), опора о стол %s, нависаний: критичных %d, средних %d.",
+                H, w, thin ? "тонкие" : "толстые", thick, tall ? "мала — нужна кайма" : "хорошая", crit, mid);
+        String[] items2 = new String[3];
+        for (int i = 0; i < 3; i++) {
+            Object[] o = v[i];
+            items2[i] = names[i] + "\n   слой " + o[0] + " · " + o[1] + "% " + PATTERN_NAMES[indexOf(PATTERNS, (String) o[2])].toLowerCase(Locale.ROOT) + " · стенки " + o[3]
+                    + ((boolean) o[6] ? " · медленно мелкое" : "") + ((boolean) o[7] ? " · быстро" : "")
+                    + " · " + ("pick".equals(o[8]) ? "опоры: выберу места" : "без опор") + ("brim".equals(o[9]) ? " · кайма" : "");
+        }
+        new AlertDialog.Builder(this).setTitle("Авто по модели").setMessage(why.length() > 0 ? null : null)
+                .setItems(items2, (d, i) -> {
+                    Object[] o = v[i];
+                    opt.layer = (String) o[0]; opt.infill = (int) o[1]; opt.pattern = (String) o[2]; opt.walls = (int) o[3]; opt.shell = (String) o[4];
+                    opt.seam = (String) o[5]; opt.slowSmall = (boolean) o[6]; opt.fast = (boolean) o[7]; opt.support = (String) o[8]; opt.adhesion = (String) o[9];
+                    opt.tex = "none"; opt.spiral = false; opt.topBottom = 0;
+                    saveOptions(); renderSettings(); changed();
+                    toast(names[i] + " — настройки поставлены");
+                }).setNegativeButton("Отмена", null).show();
+        toast(why);
     }
 
     // ------------------------------------------------------------------ нарезка
