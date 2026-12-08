@@ -2,6 +2,7 @@ package app.c5print;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -34,6 +35,7 @@ public final class Relay {
     public static int PORT_TLS = 8883, PORT_PLAIN = 1883;
     public static boolean TLS = true;
     /** Мост: уменьшить кадр для пересылки (на Android — пережатие). */
+    public interface Prog { void on(long sent, long total); }
     public interface Shrink { byte[] apply(byte[] jpeg); }
     public static volatile Shrink shrink = j -> j;
 
@@ -120,6 +122,53 @@ public final class Relay {
         finally { waits.remove(id); }
     }
 
+    /** Файл на принтер через мост: кусками по 64 КБ на мост, потом мост сам отправляет его multipart-запросом. */
+    public Object[] upload(String url, java.util.Map<String, String> hdr, byte[] head, InputStream file, long size, byte[] tail,
+                           Prog progress) throws IOException {
+        if (!connected) throw new java.net.ConnectException("нет связи с мостом через интернет");
+        String uid = Long.toHexString(rnd.nextLong());
+        byte[] b = new byte[65536];
+        long sent = 0; int idx = 0;
+        try {
+            while (sent < size) {
+                int n = 0, r;
+                while (n < b.length && (r = file.read(b, n, b.length - n)) > 0) n += r;
+                if (n <= 0) break;
+                byte[] chunk = java.util.Arrays.copyOf(b, n);
+                Object[] res = call(new JSONObject().put("t", "chunk").put("uid", uid).put("i", idx++), chunk, 30000);
+                if ((int) res[0] != 200) throw new IOException("мост не принял часть файла");
+                sent += n;
+                if (progress != null) progress.on(sent, size);
+            }
+            if (sent != size) throw new IOException("Файл изменился во время отправки");
+            JSONObject h = new JSONObject().put("t", "up").put("uid", uid).put("url", url).put("size", size)
+                    .put("head", new String(head, StandardCharsets.ISO_8859_1)).put("tail", new String(tail, StandardCharsets.ISO_8859_1));
+            JSONObject hj = new JSONObject();
+            for (Map.Entry<String, String> e : hdr.entrySet()) hj.put(e.getKey(), e.getValue());
+            h.put("hdr", hj);
+            return call(h, new byte[0], 180000);
+        } catch (org.json.JSONException e) { throw new IOException(e); }
+    }
+
+    private Object[] call(JSONObject h, byte[] body, int timeoutMs) throws IOException {
+        usedAt = System.currentTimeMillis();
+        String id = Long.toHexString(rnd.nextLong());
+        LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>();
+        waits.put(id, q);
+        try {
+            h.put("id", id).put("rt", "res/" + me).put("to", timeoutMs);
+            publish("req", pack2(h, body));
+            byte[] r = q.poll(timeoutMs + 8000, TimeUnit.MILLISECONDS);
+            if (r == null) throw new java.net.SocketTimeoutException("мост не ответил через интернет");
+            Object[] p = unpack(r);
+            JSONObject rh = (JSONObject) p[0];
+            if (rh.has("err")) throw new java.net.ConnectException("мост: " + rh.optString("err"));
+            return new Object[]{rh.optInt("code"), rh.optString("ct"), p[1]};
+        } catch (org.json.JSONException e) { throw new IOException(e); }
+        catch (InterruptedException e) { throw new IOException("прервано"); }
+        finally { waits.remove(id); }
+    }
+
     /** Поток кадров камеры по адресу в домашней сети. sink вернул false — хватит. */
     public void stream(String url, CameraHub.Sink sink) throws IOException {
         String cid = hex(sha(url)).substring(0, 12);
@@ -153,6 +202,7 @@ public final class Relay {
                 if (was == null) new Thread(() -> camPump(url, cid), "relay-cam").start();
                 return;
             }
+            if ("chunk".equals(h.optString("t")) || "up".equals(h.optString("t"))) { new Thread(() -> onUpload(h, (byte[]) p[1]), "relay-up").start(); return; }
             new Thread(() -> {
                 JSONObject r = new JSONObject();
                 byte[] body = new byte[0];
@@ -178,6 +228,41 @@ public final class Relay {
                 try { publish(h.optString("rt"), pack2(r, body)); } catch (Exception ignored) { }
             }, "relay-http").start();
         } catch (Exception ignored) { }
+    }
+
+    /** Мост: копит файл по кускам и сам загружает его на принтер (из домашней сети). */
+    private void onUpload(JSONObject h, byte[] data) {
+        JSONObject r = new JSONObject();
+        byte[] body = new byte[0];
+        File f = new File(System.getProperty("java.io.tmpdir", "/data/local/tmp"), "relay_up_" + h.optString("uid").replaceAll("[^0-9a-f]", "") + ".bin");
+        try {
+            r.put("id", h.getString("id"));
+            if ("chunk".equals(h.optString("t"))) {
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(f, h.optInt("i") > 0)) { if (data != null) o.write(data); }
+                r.put("code", 200);
+            } else {
+                byte[] head = h.optString("head").getBytes(StandardCharsets.ISO_8859_1), tail = h.optString("tail").getBytes(StandardCharsets.ISO_8859_1);
+                if (f.length() != h.optLong("size")) throw new IOException("файл дошёл не целиком");
+                HttpURLConnection c = (HttpURLConnection) new URL(h.getString("url")).openConnection();
+                try {
+                    c.setConnectTimeout(6000); c.setReadTimeout(180000);
+                    c.setRequestMethod("POST"); c.setDoOutput(true);
+                    JSONObject hd = h.optJSONObject("hdr");
+                    if (hd != null) for (java.util.Iterator<String> it = hd.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, hd.getString(k)); }
+                    c.setFixedLengthStreamingMode(head.length + f.length() + tail.length);
+                    try (OutputStream os = c.getOutputStream(); java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                        os.write(head);
+                        byte[] b = new byte[65536]; int n;
+                        while ((n = in.read(b)) > 0) os.write(b, 0, n);
+                        os.write(tail);
+                    }
+                    int code = c.getResponseCode();
+                    body = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream());
+                    r.put("code", code).put("ct", c.getContentType() == null ? "" : c.getContentType());
+                } finally { c.disconnect(); f.delete(); }
+            }
+        } catch (Exception e) { f.delete(); try { r.put("err", e.getClass().getSimpleName() + ": " + e.getMessage()); } catch (Exception ignored) { } }
+        try { publish(h.optString("rt"), pack2(r, body)); } catch (Exception ignored) { }
     }
 
     private void camPump(String url, String cid) {

@@ -178,13 +178,25 @@ public class FfClient {
      * они передаются только в printGcode.
      */
     public void upload(InputStream file, long size, String fileName, Progress progress) throws IOException {
-        if (Relay.via(base + "uploadGcode"))
-            throw new IOException("Вы не дома: файл на принтер можно отправить только из домашней Wi-Fi. Управление, камера и слежение через мост работают.");
         String boundary = "----c5print" + Long.toHexString(System.nanoTime());
         byte[] head = ("--" + boundary + "\r\n"
                 + "Content-Disposition: form-data; name=\"gcodeFile\"; filename=\"" + fileName + "\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        if (Relay.via(base + "uploadGcode")) {                 // не дома — файл идёт через телефон-мост
+            if (Relay.link == null) throw new IOException("Вы не дома, а мост не подключён — файл отправить нельзя.");
+            java.util.Map<String, String> hd = new java.util.LinkedHashMap<>();
+            hd.put("Content-Type", "multipart/form-data; boundary=" + boundary);
+            hd.put("serialNumber", serial); hd.put("checkCode", checkCode); hd.put("fileSize", Long.toString(size));
+            hd.put("printNow", "false"); hd.put("levelingBeforePrint", "false"); hd.put("flowCalibration", "false");
+            hd.put("firstLayerInspection", "false"); hd.put("timeLapseVideo", "false"); hd.put("useMatlStation", "false"); hd.put("gcodeToolCnt", "0");
+            Object[] r;
+            try { r = Relay.link.upload(base + "uploadGcode", hd, head, file, size, tail, progress == null ? null : progress::onProgress); }
+            catch (java.net.ConnectException e) { throw new IOException("Мост: " + e.getMessage() + ". Если мост старой версии — обновите на нём приложение «C5 Мост»."); }
+            catch (java.net.SocketTimeoutException e) { throw new IOException("Мост не ответил. Скорее всего, на нём старая версия — обновите «C5 Мост» на телефоне у принтера."); }
+            parse((int) r[0], new String((byte[]) r[2], StandardCharsets.UTF_8));
+            return;
+        }
         HttpURLConnection c = (HttpURLConnection) new URL(base + "uploadGcode").openConnection();
         try {
             c.setConnectTimeout(6000);
