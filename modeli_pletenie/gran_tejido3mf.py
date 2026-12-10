@@ -22,7 +22,7 @@ def ringpts(z,shift,off,ks):
     a=np.pi*ks/NF+fsh
     bsh=(bb%2)*0.5 if bb*BAND<NECK-1e-6 else 0
     q=NB*a/(2*np.pi)+bsh; tri=np.abs(2*(q%1)-1)
-    mod=1.0 if bb*BAND>=NECK-1e-6 else max(0.04,1-abs(2*zb-1))
+    mod=max(0.04,min(1.0,(z-NECK)/(0.6*(H-NECK)))) if bb*BAND>=NECK-1e-6 else max(0.04,1-abs(2*zb-1))   # горло раскрывается плавно от тела, без ступеньки
     big=T0*r/Rmax*mod*(1-tri)
     rr=r-big-np.where(ks%2==1,TF,0)-off
     return np.stack([rr*np.cos(a),rr*np.sin(a),np.full(len(ks),z)],1)
