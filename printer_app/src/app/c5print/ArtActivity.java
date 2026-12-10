@@ -122,7 +122,7 @@ public class ArtActivity extends Activity {
         cal.setTextColor(TXT);
         cal.setOnCheckedChangeListener((v, c) -> { p.calib = c; changed(); });
         box.addView(cal);
-        box.addView(t("Подсказки:\n• Плетение и бисер — прочные: нити и капли сплавлены по всей стенке.\n• Капли столбиками — ажурные, на большом размере хрупкие: держатся только столбиками.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• Узор и тканьё меняют головку по рядам; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
+        box.addView(t("Подсказки:\n• Плетение и бисер — прочные: нити и капли сплавлены по всей стенке.\n• Капли столбиками — ажурные, на большом размере хрупкие: держатся только столбиками.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• 🧵 Тканьё волной — как на видео «tejido»: сплошная нить волной вверх-вниз, полосы цветов по виткам. Самая прочная из узорных.\n• Узор и тканьё меняют головку по рядам; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
 
         go = new Button(this); go.setAllCaps(false); go.setText("▶ Печатать"); go.setTextSize(16); go.setTextColor(0xFFFFFFFF);
         GradientDrawable gg = new GradientDrawable(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
@@ -162,9 +162,9 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo"}[q.mode] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna"}[q.mode] + ".gcode");
             try {
-                if (q.mode >= 3 && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
+                if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
                 else r = Woven.makeFit(pack, q, f, mh);
             } catch (Throwable e) { err = "Не получилось: " + e.getMessage(); }
             final Woven.Result rr = r; final String er = err;

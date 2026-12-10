@@ -15,8 +15,8 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)"};
-    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)"};
+    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок"};
 
     public static class Params {
         public int shape = 0;
@@ -70,6 +70,18 @@ public class Woven {
                 if (t < 0.9) { double s0 = (t - 0.46) / 0.44; return 0.62 + 0.38 * Math.sin(Math.PI * s0); }
                 return 0.62 - 0.04 * (t - 0.9) / 0.1;
             }
+            case 6: {                                   // амфора: узкая ножка, широкое тело, плечи, узкое горло, раскрытый край
+                if (t < 0.06) return 0.52 + 0.05 * t / 0.06;
+                if (t < 0.72) { double s0 = (t - 0.06) / 0.66; return 0.57 + 0.43 * Math.sin(Math.PI * (0.18 + 0.82 * s0)) * (1 - 0.15 * s0); }
+                if (t < 0.9) return 0.48 - 0.06 * Math.sin(Math.PI * (t - 0.72) / 0.18 * 0.5);
+                return 0.42 + 0.14 * Math.pow((t - 0.9) / 0.1, 1.5);
+            }
+            case 7: {                                   // волчок: от узкого дна конусом к острому «экватору», выше — конусом к горлу
+                if (t < 0.12) return 0.5;
+                if (t < 0.58) return 0.5 + 0.5 * (t - 0.12) / 0.46;
+                if (t < 0.85) return 1.0 - 0.55 * (t - 0.58) / 0.27;
+                return 0.45;
+            }
             default: return 1;
         }
     }
@@ -104,7 +116,7 @@ public class Woven {
         for (int i = 0; i < nz; i++) prof[i] = R * profile(p.shape, i * 0.1 / H);
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
-        double kk = (p.mode == 0 ? 1.1 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.0 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
         for (int i = 1; i < nz; i++) { double c = Math.max(prof[i - 1] - kk, Math.min(prof[i - 1] + kk, prof[i])); changed = Math.max(changed, Math.abs(c - prof[i])); prof[i] = c; }
         if (changed > 0.08 * R) r.warn = "Форма слишком пологая для такой высоты — сгладил наклон стенок до печатного. Чтобы было ближе к задуманному, сделайте выше.";
 
@@ -141,7 +153,8 @@ public class Woven {
             }
         }
         double z0 = h * baseLayers;
-        if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r, K);
+        if (p.mode == 5) wave(body, st, pos, p, prof, z0, H, pack, r, K, fil);
+        else if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r, K);
         else {
         // --- стенка: одна спираль, волна с N + ½ периодами на оборот
         int turns = (int) Math.ceil((H - z0) / h);
@@ -194,6 +207,53 @@ public class Woven {
             o.write("; filament_type = " + types + "\n; filament_colour = " + cols + "\n; printer_model = Flashforge Creator 5 Pro\n");
         }
         return r;
+    }
+
+    /**
+     * Тканьё волной (как на видео с вазами-«tejido»): непрерывная нить идёт по кругу и волной вверх-вниз;
+     * волн на виток N + ½ — соседние витки в противофазе, стежки ложатся кирпичиком. Цвет меняется по виткам — полосы.
+     */
+    private static void wave(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K, double fil) throws Exception {
+        double h = 1.0 * K, w = 0.75, lineH = 0.6;
+        double ePer = w * lineH / fil * 1.05;
+        double Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
+        int N = (int) Math.max(10, Math.round(2 * Math.PI * Rm / (4.5 * K)));
+        int seg = (int) ((N + 0.5) * 10);
+        int turns = (int) ((H - z0 - 0.4) / h);
+        r.turns = turns;
+        b.append("M106 S255\n");
+        boolean first = true;
+        for (int tn = 0; tn < turns; tn++) {
+            b.append(";LAYER:").append(3 + tn).append('\n');
+            int col = stripe(p, tn, turns);
+            if (col != (int) st[4]) {
+                double a0 = 0, rr0 = prof[(int) Math.min(prof.length - 1, (z0 + tn * h) / 0.1)];
+                toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, rr0 + 14, r.changes++);
+                first = true;
+            }
+            for (int k = 0; k <= seg; k++) {
+                double f = tn + (double) k / seg, a = 2 * Math.PI * f;
+                double ramp = Math.min(1, Math.min(f / 1.0, (turns - f) / 1.0));
+                double Az = 0.32 * K * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, 4 * tn / Math.max(1, turns))] : 1);
+                double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * a));
+                double rr = prof[(int) Math.min(prof.length - 1, z / 0.1)] - w / 2;
+                double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
+                if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
+                extrude(b, st, pos, x, y, z, ePer, tn < 1 ? 10 : 18);
+                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+            }
+        }
+    }
+
+    /** Полосы по виткам: края — цветом 2-го слота; через каждые ~10 витков фона — группа узких полос из остальных цветов. */
+    static int stripe(Params p, int tn, int turns) {
+        int[] s = p.slots;
+        if (s.length == 1) return s[0];
+        int m = s.length - 1;
+        if (tn < 2 || tn >= turns - 2) return s[1];
+        int P = 2 * m + 9, q = (tn - 2) % P;
+        if (q < 2 * m) return s[1 + q % m];
+        return s[0];
     }
 
     /** Бисер и капли: сопло стоит на месте и выдавливает каплю; ряды капель растут вверх. */
