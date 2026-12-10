@@ -568,10 +568,30 @@ public class ArtActivity extends Activity {
         return l;
     }
 
+    private final android.graphics.Bitmap[] surfBmp = new android.graphics.Bitmap[2];
     /** Объёмный вид результата из точек пути сопла в цветах слотов. */
     private void draw3d(Canvas c, Woven.Result r, String[] cols, float yaw, float pitch, float w, float h, Paint pt, float dotScale) {
         c.drawColor(0xFF0E0C17);
-        if (r == null || r.p3N == 0) return;
+        if (r == null) return;
+        boolean small = dotScale > 1.2f;                                   // значок — грубее, редактор — подробно
+        if (r.surf == null) r.surf = new WovenSurf[2];
+        WovenSurf[] ss = (WovenSurf[]) r.surf;
+        int si = small ? 0 : 1;
+        if (ss[si] == null) ss[si] = small ? WovenSurf.of(r, 110, 120) : WovenSurf.of(r, 420, 360);
+        if (ss[si] != null) {
+            int[] sc = new int[4];
+            for (int i = 0; i < 4; i++) sc[i] = parse(cols[i]);
+            int n = ss[si].project(yaw, pitch, w, h, sc);
+            int bw = Math.max(1, (int) w), bh = Math.max(1, (int) h);         // программный холст: drawVertices с цветами работает на всех версиях
+            if (surfBmp[si] == null || surfBmp[si].getWidth() != bw || surfBmp[si].getHeight() != bh)
+                surfBmp[si] = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas bc = new Canvas(surfBmp[si]); bc.drawColor(0xFF0E0C17);
+            Paint vp = new Paint(); vp.setAntiAlias(false);
+            bc.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, ss[si].verts(), 0, null, 0, ss[si].colors(), 0, null, 0, 0, vp);
+            c.drawBitmap(surfBmp[si], 0, 0, null);
+            return;
+        }
+        if (r.p3N == 0) return;
         float minZ = 1e9f, maxZ = -1e9f, maxR = 1;
         for (int i = 0; i < r.p3N; i++) { float z = r.p3[i * 4 + 2]; minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); maxR = Math.max(maxR, Math.abs(r.p3[i * 4] - 128)); maxR = Math.max(maxR, Math.abs(r.p3[i * 4 + 1] - 128)); }
         float cy0 = (minZ + maxZ) / 2, cyaw = (float) Math.cos(yaw), syaw = (float) Math.sin(yaw), cp = (float) Math.cos(pitch), spt = (float) Math.sin(pitch);

@@ -121,7 +121,37 @@ public class Woven {
         public double kUsed;
         public float[] prev = new float[0]; public int prevN;          // предпросмотр сбоку: x, z, слот, 1 — капля / 0 — нить
         public float[] p3 = new float[0]; public int p3N; private int skip = 1, cnt;   // объёмный предпросмотр: x, y, z, слот + 10·капля
+        /** Поверхность изделия: внешний радиус и цвет по углу (GT шагов) и высоте (GZ мм) — из всех точек пути, без прореживания. */
+        public static final int GT = 360; public static final float GZ = 0.25f;
+        public float[] gr = new float[0]; public byte[] gc = new byte[0]; public int gRows; public Object surf;
+        private void grid(double x, double y, double z, int slot, boolean bead) {
+            double dx = x - 128, dy = y - 128, r = Math.hypot(dx, dy);
+            if (r < 1) return;
+            int row = (int) (z / GZ);
+            if (row < 0 || row >= 4800) return;
+            if (row >= gRows) {
+                int need = (row + 1) * GT;
+                if (need > gr.length) { int cap = Math.max(need, gr.length * 2); gr = java.util.Arrays.copyOf(gr, cap); gc = java.util.Arrays.copyOf(gc, cap); }
+                gRows = row + 1;
+            }
+            double a = Math.atan2(dy, dx);
+            int col = (int) Math.floor((a + Math.PI) / (2 * Math.PI) * GT) % GT;
+            if (!bead) { int k = row * GT + col; if (r > gr[k]) { gr[k] = (float) r; gc[k] = (byte) slot; } return; }
+            double br = 1.3, cw = r * 2 * Math.PI / GT;                   // капля: купол Ø2.6 мм
+            int dr = (int) Math.ceil(br / GZ), dc = (int) Math.ceil(br / cw);
+            for (int j = -dr; j <= dr; j++) {
+                int rr = row + j; if (rr < 0 || rr >= gRows) continue;
+                for (int i = -dc; i <= dc; i++) {
+                    double d2 = (j * GZ) * (j * GZ) + (i * cw) * (i * cw);
+                    if (d2 > br * br) continue;
+                    double h = r + 0.9 * Math.sqrt(1 - d2 / (br * br));
+                    int k = rr * GT + ((col + i) % GT + GT) % GT;
+                    if (h > gr[k]) { gr[k] = (float) h; gc[k] = (byte) slot; }
+                }
+            }
+        }
         void pt(double x, double y, double z, int slot, boolean bead) {
+            grid(x, y, z, slot, bead);
             if (cnt++ % skip == 0) {
                 if (p3N * 4 + 4 > p3.length) {
                     if (p3N >= 90000) { for (int i = 0; i < p3N / 2; i++) System.arraycopy(p3, i * 8, p3, i * 4, 4); p3N /= 2; skip *= 2; }
@@ -284,7 +314,7 @@ public class Woven {
                 double x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
                 if (firstW) { travel(body, st, pos, x, y, z); firstW = false; continue; }
                 extrude(body, st, pos, x, y, z, ePerMm, tn < 2 ? 15 : wallSpeed);
-                if ((k & 1) == 0) r.pt(x, y, z, p.slot, false);
+                r.pt(x, y, z, p.slot, false);
             }
             if (tn == 2) body.append(FAN);
         }
@@ -355,7 +385,7 @@ public class Woven {
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer, tn < 1 ? 10 : 18);
-                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+                r.pt(x, y, z, col, false);
             }
         }
     }
@@ -408,7 +438,7 @@ public class Woven {
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer * flow, spd);
-                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+                r.pt(x, y, z, col, false);
             }
             if (p.strong >= 2 && (m == 6 || m == 8 || m == 9 || m == 11) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
                 double dep = m == 6 ? T6 : m == 8 ? D8 : m == 9 ? 0.35 : 0;
@@ -509,7 +539,7 @@ public class Woven {
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer * Math.max(0.45, Math.sqrt(q)), tn < 1 ? 10 : q < 0.6 ? 10 : 18);
-                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+                r.pt(x, y, z, col, false);
             }
             zb += h; tn++;
         }

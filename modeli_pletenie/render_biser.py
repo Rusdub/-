@@ -17,7 +17,12 @@ Nn[..., 2] += lay; Nn /= np.linalg.norm(Nn, axis=-1, keepdims=True)
 C = np.zeros(P.shape); C[:] = [0x1F, 0x7A, 0x43]
 YM2 = zoom(d['YM'].astype(float), (up, up), order=0)[:T2.shape[0], :T2.shape[1]] > 0.5
 C[((T2 - G2) > 0.12) & YM2] = [0xF2, 0xB0, 0x10]
-C[ZZ < Zf] = [0xC6, 0x28, 0x28]; C[ZZ > Zr] = [0x6A, 0x2C, 0x91]; C /= 255
+C[ZZ < Zf] = [0xC6, 0x28, 0x28]; C[ZZ > Zr] = [0x6A, 0x2C, 0x91]
+INC = np.array([0x3A, 0x18, 0x55])
+if 'CI' in d.files:
+    PAL = np.array([[0x6A, 0x2C, 0x91], [0xB2, 0x3A, 0x2A], [0x1F, 0x7A, 0x43], [0xF2, 0xB0, 0x10]])
+    C = PAL[zoom(d['CI'], (up, up), order=0)[:T2.shape[0], :T2.shape[1]]].astype(float); INC = PAL[d['CI'][-1, 0]] * 0.6
+C /= 255
 pitch = np.radians(-12); cp, sp = np.cos(pitch), np.sin(pitch)
 L = np.array([-0.55, -0.75, 0.5]); L /= np.linalg.norm(L); V = np.array([0, -cp, -sp])
 Hh = L + np.array([0, -1, 0.2]); Hh /= np.linalg.norm(Hh)
@@ -40,11 +45,11 @@ for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
     imf[k] = cc[ok]; zb[k] = np.minimum(zb[k], D[ok])
 # горло изнутри: тёмный эллипс
 mask = (zb.reshape(Hd, Wd) < 1e8)
-r_in = 54.8; yy, xx = np.mgrid[0:Hd, 0:Wd]
+r_in = float(d['RIN']) if 'RIN' in d.files else 54.8; yy, xx = np.mgrid[0:Hd, 0:Wd]
 ctr = (-240 * cp) * sc + 255 * sc
 ell = ((xx - Wd / 2) / (r_in * sc)) ** 2 + ((yy - ctr) / (r_in * abs(sp) * sc)) ** 2 < 1
 inside = ell & ~mask
-img[inside] = np.array([0x3A, 0x18, 0x55]) / 255 * (0.35 + 0.4 * ((yy[inside] - ctr) / (r_in * abs(sp) * sc) + 1) / 2)[:, None]
+img[inside] = INC / 255 * (0.35 + 0.4 * ((yy[inside] - ctr) / (r_in * abs(sp) * sc) + 1) / 2)[:, None]
 mask |= inside
 bg = np.linspace(0.94, 0.86, Hd)[:, None, None] * np.ones((1, Wd, 3))
 floor_y = 255 * sc + 0 * sc
