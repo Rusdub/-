@@ -664,7 +664,10 @@ public class Woven {
     /** Смена головки: старую — втянуть и в ожидание; новую — догреть и прочистить сбоку от изделия (иначе первые капли пустые и с нитками). */
     private static void toolChange(StringBuilder b, double[] st, Params p, int from, int to, double z, JSONObject pack, double purgeR, int k) throws Exception {
         Object pa = pack.getJSONObject("pa").opt(p.mats[to]);
-        double a = 0.35 * k, px = 128 + purgeR * Math.cos(a), py = 128 + purgeR * Math.sin(a);   // каждый раз в новом месте — не копится горка
+        double a = 0.35 * k;                                              // каждый раз в новом месте — не копится горка
+        for (int t = 0; t < 64 && (Math.abs(purgeR * Math.cos(a)) > 121 || Math.abs(purgeR * Math.sin(a)) > 121); t++) a += 0.1;   // широкое изделие — капаем в углах стола
+        purgeR = Math.min(purgeR, 170);
+        double px = Math.max(6, Math.min(250, 128 + purgeR * Math.cos(a))), py = Math.max(6, Math.min(250, 128 + purgeR * Math.sin(a)));
         px = Math.max(5, Math.min(251, px)); py = Math.max(5, Math.min(251, py));
         b.append(String.format(Locale.ROOT, "G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
                 z + 3, nozzleT(p.mats[from]) - 70, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));

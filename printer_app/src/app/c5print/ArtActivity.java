@@ -186,7 +186,7 @@ public class ArtActivity extends Activity {
             final int sh = i;
             addBtn(g, Woven.SHAPES[i], 3, () -> {
                 p.shape = sh; p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1;
-                if (Woven.ASPECT[sh] > 0) p.height = Math.max(20, Math.min(220, Math.round(p.diameter * Woven.ASPECT[sh])));
+                if (Woven.ASPECT[sh] > 0) p.height = Math.max(20, Math.min(240, Math.round(p.diameter * Woven.ASPECT[sh])));
                 if (m == 11 && p.pic == null) p.pic = demoPic();
                 showEditor();
             });
@@ -291,10 +291,10 @@ public class ArtActivity extends Activity {
                 if (v == 8) { pickPhoto(); return; }
                 if (Woven.ASPECT[v] > 0) setHeight(p.diameter * Woven.ASPECT[v]);       // пропорции как у образца
             }));
-            LinearLayout hs = slider("Высота", 20, 220, (int) p.height, " мм", v -> p.height = v);
+            LinearLayout hs = slider("Высота", 20, 240, (int) p.height, " мм", v -> p.height = v);
             hBar = (SeekBar) hs.getChildAt(1);
             box.addView(hs);
-            LinearLayout ds = slider("Диаметр", 20, 200, (int) p.diameter, " мм", v -> p.diameter = v);
+            LinearLayout ds = slider("Диаметр", 20, 240, (int) p.diameter, " мм", v -> p.diameter = v);
             dBar = (SeekBar) ds.getChildAt(1);
             box.addView(ds);
         } else {
@@ -371,7 +371,7 @@ public class ArtActivity extends Activity {
     private void scaleBy(double f) {
         if (p.grid != null) { p.gs = Math.max(0.3, Math.min(1.5, p.gs * f)); changed(); return; }
         setHeight(p.height * f);
-        p.diameter = Math.max(20, Math.min(200, Math.round(p.diameter * f)));
+        p.diameter = Math.max(20, Math.min(240, Math.round(p.diameter * f)));
         if (dBar != null) dBar.setProgress((int) p.diameter - 20);
         changed();
     }
@@ -380,7 +380,7 @@ public class ArtActivity extends Activity {
     private static final int PICK = 1, MODEL = 2;
 
     private void setHeight(double hgt) {
-        int v = (int) Math.max(20, Math.min(220, Math.round(hgt)));
+        int v = (int) Math.max(20, Math.min(240, Math.round(hgt)));
         p.height = v;
         if (hBar != null) hBar.setProgress(v - 20);
     }
@@ -470,7 +470,7 @@ public class ArtActivity extends Activity {
                 if (f == null) { Toast("Не получилось снять силуэт: нужен однотонный фон и ваза целиком в кадре."); return; }
                 p.custom = java.util.Arrays.copyOfRange(f, 1, f.length);
                 p.shape = 8; p.grid = null; p.bandTop = null; p.bandSlot = null;
-                p.height = Math.max(20, Math.min(220, Math.round(p.diameter * f[0])));
+                p.height = Math.max(20, Math.min(240, Math.round(p.diameter * f[0])));
                 if (screen != 2) showEditor(); else { setHeight(p.height); changed(); }
             });
         });
