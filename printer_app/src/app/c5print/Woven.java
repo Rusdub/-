@@ -16,7 +16,7 @@ import org.json.JSONObject;
  */
 public class Woven {
     public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом"};
-    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели"};
+    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели", "НЛО (как на видео)"};
     /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
     /** Описание каждой техники для экрана «Виды печати»: что получается и как сопло это делает. */
     public static final String[] INFO = {
@@ -33,7 +33,7 @@ public class Woven {
         "Непланарно: на каждом витке ~47 утолщений, сопло приподнимается и выдавливает больше — утолщения складываются в рельефные столбики.",
         "Ваш рисунок (фото, картинка) выдавливается рельефом на стенке, как вязаная ёлка и зайцы: тёмное — выпуклое. Светится на просвет."};
     public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4};       // форма-образец для превью каждой техники
-    public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0};
+    public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0, 0.8};
     // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
     static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
             0.928, 0.945, 0.96, 0.975, 0.985, 0.992, 0.998, 0.999, 0.995, 0.986, 0.975, 0.958, 0.934, 0.906, 0.451, 0.42, 0.417, 0.421, 0.432,
@@ -101,6 +101,7 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public double band = 4.0;                       // высота полосы у «звезды», мм
         public double gs = 1;                           // масштаб своей модели
         public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
         public double[] bandTop; public int[] bandSlot;   // пояса модели: верх пояса (мм) и слот
@@ -165,9 +166,16 @@ public class Woven {
             case 10: { if (t < 0.5) { double s0 = t / 0.5; return 0.3 + 0.7 * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * s0)), 0.45); }
                 double s0 = (t - 0.5) / 0.5; return 0.3 + 0.62 * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * s0)), 0.45); }
             case 11: return Math.max(0.12, 1 - 0.86 * t);
+            case 14: return table(UFO, t);
             default: return 1;
         }
     }
+
+    /** Ваза-«НЛО» с видео nicolassanchezav: прямая ножка, острый край на 54 % высоты, конус к горлу. Снято с кадра. */
+    static final double[] UFO = {0.42, 0.415, 0.41, 0.41, 0.415, 0.42, 0.425, 0.43, 0.44, 0.47, 0.52, 0.56, 0.60, 0.67, 0.74, 0.80, 0.86, 0.905, 0.95, 0.975, 1.0,
+            0.995, 0.97, 0.94, 0.88, 0.82, 0.76, 0.70, 0.645, 0.59, 0.54, 0.50, 0.46, 0.43, 0.415, 0.405, 0.40, 0.40, 0.40, 0.395, 0.385};
+    /** Полосы «НЛО» по рядам звезды снизу вверх (0 фон-жёлтый, 1 красный, 2 синий, 3 зелёный), 48 рядов. */
+    static final int[] UFO_BANDS = {0,3,2,1,0,1,2, 0,0,0,0,0,0,0, 3,2,1,2, 0,0,0, 2,3,1,0,2,1,3,2,1, 0,0,0,0,0,0, 2,1,2, 0,0,0, 3,2,1,2,3, 0};
 
     /** Сечение: у «квадрата» радиус меняется по углу (скруглённый квадрат), у остальных — круг. */
     static double sec(Params p, double a) {
@@ -208,7 +216,7 @@ public class Woven {
         for (int i = 0; i < nz; i++) prof[i] = p.grid != null ? gmax(p, i * 0.1) : R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
-        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 || p.mode == 10 ? 0.6 : p.mode == 7 ? 0.8 : p.mode >= 6 ? 1.0 : 0.5) * 0.1, changed = 0;
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 || p.mode == 10 ? 0.6 : p.mode == 7 ? 0.8 : p.mode == 6 ? 1.4 : p.mode >= 6 ? 1.0 : 0.5) * 0.1, changed = 0;
         // только «срезаем» внутрь: расширение вверх — не круче предела (снизу вверх), сужение вверх — тоже (сверху вниз);
         // так горло и края остаются на месте, а слишком плоские плечи начинаются чуть раньше
         double[] orig = prof.clone();
@@ -373,14 +381,16 @@ public class Woven {
         boolean first = true;
         for (int tn = 0; tn < turns; tn++) {
             b.append(";LAYER:").append(3 + tn).append('\n');
-            int col = m == 6 && p.slots.length > 1 ? p.slots[(int) ((tn * h) / 4.0) % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
+            int bandNo = (int) ((tn * h) / p.band);
+            int col = m == 6 && p.shape == 14 && p.slots.length >= 4 ? p.slots[UFO_BANDS[(int) Math.min(UFO_BANDS.length - 1, (long) bandNo * UFO_BANDS.length / Math.max(1, (int) Math.ceil((H - z0) / p.band)))]]
+                    : m == 6 && p.slots.length > 1 ? p.slots[bandNo % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
             if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, Rm + 14, r.changes++); first = true; }
             for (int k = 0; k <= seg; k++) {
                 double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, u = (double) k / seg;
                 double ramp = Math.max(0, Math.min(1, Math.min(f, turns - f)));
                 double z = z0 + 0.25 + f * h, flow = 1, spd = tn < 1 ? 10 : sp;
                 double r0 = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a), rr = r0;
-                if (m == 6) { double q = N * u + ((int) ((z - z0) / 4.0) & 1) * 0.5; q -= Math.floor(q); rr = r0 - T6 * (1 - Math.abs(2 * q - 1)) * ramp; }
+                if (m == 6) { double q = N * u + ((int) ((z - z0 - 0.25) / p.band) & 1) * 0.5; q -= Math.floor(q); rr = r0 - T6 * (1 - Math.abs(2 * q - 1)) * ramp; }
                 else if (m == 7) z += A7 * ramp * (1 + Math.sin((N + 0.5) * 2 * Math.PI * f));
                 else if (m == 8) { double q = N * (u + 0.6 * z / H); q -= Math.floor(q); rr = r0 - D8 * (1 - Math.abs(2 * q - 1)) * ramp; }
                 else if (m == 9) { double fu = N * u, fv = (z - z0) / L9; fu -= Math.floor(fu); fv -= Math.floor(fv);

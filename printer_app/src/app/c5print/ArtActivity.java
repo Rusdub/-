@@ -508,7 +508,7 @@ public class ArtActivity extends Activity {
         b.shape = a.shape; b.height = a.height; b.diameter = a.diameter; b.slot = a.slot; b.mode = a.mode; b.k = a.k; b.calib = a.calib;
         b.amp = a.amp; b.cell = a.cell; b.layer = a.layer; b.width = a.width;
         b.mats = a.mats.clone(); b.cols = a.cols.clone(); b.custom = a.custom;
-        b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
+        b.band = a.shape == 14 ? 3.0 : 4.0; b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
         return b;
     }
 
@@ -587,8 +587,15 @@ public class ArtActivity extends Activity {
                 float Y = -z * cp + D * spt;
                 int sl = (int) r.p3[i * 4 + 3]; boolean bead = sl >= 10; sl %= 10;
                 int cc = col[Math.max(0, Math.min(3, sl))];
-                float k = 0.55f + 0.45f * Math.max(0, Math.min(1, -D / maxR));
-                if (pass == 0) k *= 0.6f;
+                int j = i + 1 < r.p3N ? i + 1 : i - 1;                                // нормаль нити: поперёк направления дорожки, наружу
+                float tx = r.p3[j * 4] - r.p3[i * 4], ty = r.p3[j * 4 + 1] - r.p3[i * 4 + 1];
+                float nx = ty, ny = -tx; if (nx * x + ny * y < 0) { nx = -nx; ny = -ny; }
+                float nl = (float) Math.hypot(nx, ny); if (nl < 1e-4f) { nx = x; ny = y; nl = (float) Math.hypot(x, y) + 1e-4f; }
+                nx /= nl; ny /= nl;
+                float nxc = nx * cyaw - ny * syaw, ndc = nx * syaw + ny * cyaw;     // в координатах экрана
+                float lam = Math.max(0, -0.45f * nxc - 0.8f * ndc);
+                float k = 0.3f + 0.85f * lam;
+                if (pass == 0) k *= 0.55f;
                 pt.setColor(0xFF000000 | ((int) (((cc >> 16) & 255) * k) << 16) | ((int) (((cc >> 8) & 255) * k) << 8) | (int) ((cc & 255) * k));
                 c.drawCircle(w / 2 + X * s, h / 2 + Y * s, bead ? rad * 2.4f : rad, pt);
             }
