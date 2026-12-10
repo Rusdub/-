@@ -1438,7 +1438,25 @@ public class MainActivity extends Activity {
                 "📂 Файл с телефона", (Runnable) this::pick,
                 "🖨 На принтере — запустить снова", (Runnable) this::storedFiles,
                 "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG),
-                "🧶 Плетёная ваза", (Runnable) this::wovenDialog);
+                "🎨 Художественная печать", (Runnable) this::artOpen);
+    }
+
+    private static final int ART = 21;
+
+    /** Плетение, бисер, капли, узоры — отдельный экран с живым предпросмотром и автонастройкой под размер. */
+    private void artOpen() {
+        String[] mats = new String[4], cols = new String[4];
+        boolean[] has = new boolean[4];
+        for (int i = 0; i < 4; i++) { mats[i] = prefs.getString("slotMat" + i, ""); cols[i] = prefs.getString("slotOv" + i, ""); }
+        for (Slot s0 : slots(last)) if (s0.id >= 1 && s0.id <= 4) {
+            int e = s0.id - 1;
+            has[e] = s0.has;
+            if (!s0.material.isEmpty()) mats[e] = Materials.NAMES[Materials.index(s0.material)];
+            if (s0.color.startsWith("#")) cols[e] = s0.color.length() > 7 ? s0.color.substring(0, 7) : s0.color;
+        }
+        if (last == null) for (int i = 0; i < 4; i++) has[i] = !cols[i].isEmpty();
+        startActivityForResult(new Intent(this, ArtActivity.class).putExtra(ArtActivity.EXTRA_MATS, mats).putExtra(ArtActivity.EXTRA_COLS, cols)
+                .putExtra(ArtActivity.EXTRA_HAS, has), ART);
     }
 
     /** «Плетёная» печать: форма, размер, слот, петля → G-code сразу (без нарезки) → обычное окно печати. */
@@ -3734,6 +3752,11 @@ public class MainActivity extends Activity {
         if (rq == PLATE && rc == RESULT_OK && data != null) {
             File f = new File(data.getStringExtra(PlateActivity.EXTRA_FILE));
             String name = data.getStringExtra(PlateActivity.EXTRA_NAME);
+            printDialog(f, name, SliceInfo.read(f, name), null);
+        }
+        if (rq == ART && rc == RESULT_OK && data != null) {
+            File f = new File(data.getStringExtra(ArtActivity.RES_FILE));
+            String name = data.getStringExtra(ArtActivity.RES_NAME);
             printDialog(f, name, SliceInfo.read(f, name), null);
         }
         if (rq == CATALOG && rc == RESULT_OK && data != null) {

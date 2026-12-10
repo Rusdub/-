@@ -26,6 +26,7 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public double k = 0;                            // размер капли/петли: 0 — авто по размеру изделия, иначе 0.8…1.4
         public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
         public static final double[] CAL = {0.8, 0.95, 1.1, 1.25};
         public int mode = 0;                            // 0 плетение, 1 бисер, 2 капли столбиками, 3 бисер узором
@@ -33,7 +34,22 @@ public class Woven {
         public String[] mats = {"PETG", "PETG", "PETG", "PETG"}, cols = {"#C8102E", "#FFFFFF", "#F4A7B9", "#7B2D8E"};
     }
 
-    public static class Result { public int seconds; public double grams, meters; public int turns, beads, changes; public double[] slotGrams = new double[4]; public String warn = ""; }
+    public static class Result {
+        public int seconds; public double grams, meters; public int turns, beads, changes; public double[] slotGrams = new double[4]; public String warn = "";
+        public double kUsed;
+        public float[] prev = new float[0]; public int prevN;          // предпросмотр сбоку: x, z, слот, 1 — капля / 0 — нить
+        void pt(double x, double y, double z, int slot, boolean bead) {
+            if (y > 128) return;                                       // только передняя половина
+            if (prevN * 4 + 4 > prev.length) { if (prevN > 60000) return; prev = java.util.Arrays.copyOf(prev, Math.max(4096, prev.length * 2)); }
+            prev[prevN * 4] = (float) x; prev[prevN * 4 + 1] = (float) z; prev[prevN * 4 + 2] = slot; prev[prevN * 4 + 3] = bead ? 1 : 0; prevN++;
+        }
+    }
+
+    /** Размер капли/петли под размер изделия: крупное — крупнее капля (прочнее и быстрее), мелкое — мельче. */
+    public static double autoK(Params p) {
+        double sz = Math.max(p.height, p.diameter);
+        return Math.max(1.0, Math.min(1.3, 1.0 + (sz - 60) / 360));
+    }
 
     static int nozzleT(String mat) { int mi = Materials.index(mat); return Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(mat) ? 10 : 0)); }
     static double density(String mat) { return "PLA".equals(mat) ? 1.24 : "TPU".equals(mat) ? 1.21 : "PETG".equals(mat) ? 1.27 : 1.05; }
@@ -72,6 +88,8 @@ public class Woven {
 
     public static Result make(JSONObject pack, Params p, File out) throws Exception {
         Result r = new Result();
+        double K = p.k > 0 ? p.k : autoK(p);
+        r.kUsed = K;
         double R = p.diameter / 2, H = p.height, h = p.layer, w = p.width;
         double area = w * h, fil = Math.PI * 0.875 * 0.875;
         double ePerMm = area / fil * 1.05;
@@ -79,7 +97,7 @@ public class Woven {
         int mi = Materials.index(p.mat);
         int nozzle = Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(p.mat) ? 10 : 0)), bed = Materials.BED[mi];
         double dens = "PLA".equals(p.mat) ? 1.24 : "TPU".equals(p.mat) ? 1.21 : "PETG".equals(p.mat) ? 1.27 : 1.05;
-        int N = (int) Math.max(8, Math.round(2 * Math.PI * R / p.cell));
+        int N = (int) Math.max(8, Math.round(2 * Math.PI * R / (p.cell * K)));
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
         int nz = (int) Math.ceil(H / 0.1) + 2;
         double[] prof = new double[nz];
@@ -123,7 +141,7 @@ public class Woven {
             }
         }
         double z0 = h * baseLayers;
-        if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r);
+        if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r, K);
         else {
         // --- стенка: одна спираль, волна с N + ½ периодами на оборот
         int turns = (int) Math.ceil((H - z0) / h);
@@ -139,11 +157,12 @@ public class Woven {
                 if (z > H) break;
                 double a = 2 * Math.PI * f;
                 double ramp = Math.min(1, Math.min(f / 1.5, (H - z) / (1.5 * h)));   // плавно с дна и к верхнему краю
-                double amp = p.calib ? p.amp * Params.CAL[Math.min(3, (int) (4 * (z - z0) / (H - z0)))] : p.amp;
+                double amp = K / 1.0 * (p.calib ? p.amp * Params.CAL[Math.min(3, (int) (4 * (z - z0) / (H - z0)))] : p.amp);
                 double rr = prof[Math.min(nz - 1, (int) (z / 0.1))] + amp * Math.max(0, ramp) * Math.sin((N + 0.5) * a);
                 double x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
                 if (firstW) { travel(body, st, pos, x, y, z); firstW = false; continue; }
                 extrude(body, st, pos, x, y, z, ePerMm, tn < 2 ? 15 : wallSpeed);
+                if ((k & 1) == 0) r.pt(x, y, z, p.slot, false);
             }
             if (tn == 2) body.append("M106 S255\n");
         }
@@ -178,12 +197,12 @@ public class Woven {
     }
 
     /** Бисер и капли: сопло стоит на месте и выдавливает каплю; ряды капель растут вверх. */
-    private static void beads(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r) throws Exception {
+    private static void beads(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K) throws Exception {
         boolean cols = p.mode == 2;
-        double hb = 1.6, pitch = 2.7, eB = 2.4, eCol = 4.2, rate = 100;      // ряд, шаг капель, пластик на каплю (мм нити), скорость выдавливания мм/мин
+        double hb = 1.6 * K, pitch = 2.7 * K, eB = 2.4 * K * K * K, eCol = 4.2 * K * K * K, rate = 100;      // ряд, шаг капель, пластик на каплю (мм нити), скорость выдавливания мм/мин
         int rows = (int) ((H - z0) / hb);
         double rc0 = prof[(int) Math.min(prof.length - 1, z0 / 0.1)] - 1.3;
-        int nCol = (int) Math.max(8, Math.floor(2 * Math.PI * rc0 / 6.0));     // столбики: через ~6 мм, число одно на всю высоту
+        int nCol = (int) Math.max(8, Math.floor(2 * Math.PI * rc0 / (6.0 * K)));     // столбики: через ~6 мм, число одно на всю высоту
         b.append("M106 S255\n");
         boolean extra = false;
         for (int row = 0; row < rows; row++) {
@@ -209,13 +228,14 @@ public class Woven {
                     if (col[i] != sl) continue;
                     double a = 2 * Math.PI * (i + off) / n;
                     double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
-                    double ee = e + (extra ? 0.3 : 0); extra = false;
-                    b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG1 Z%.3f F1500\nG1 E1.0 F1800\nG1 E%.3f F%d\nG4 P250\nG1 E-1.0 F2700\nG1 Z%.3f F1800\n",
+                    double ee = e + (extra ? 0.8 : 0); extra = false;
+                    b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG1 Z%.3f F1500\nG1 E1.0 F1800\nG1 E%.3f F%d\nG4 P450\nG1 E-1.0 F2700\nG1 Z%.3f F600\n",
                             zn + 1.2, x, y, zn, ee, (int) rate, zn + 1.2));
                     st[2] += Math.hypot(x - pos[0], y - pos[1]) / 120 + 2 * 1.2 / 25 + ee / (rate / 60) + 0.25 + 0.15;
                     st[1] += ee; st[5 + sl] += ee;
                     pos[0] = x; pos[1] = y; pos[2] = zn + 1.2;
                     r.beads++;
+                    r.pt(x, y, zn, sl, true);
                 }
             }
         }
@@ -250,11 +270,12 @@ public class Woven {
         Object pa = pack.getJSONObject("pa").opt(p.mats[to]);
         double a = 0.35 * k, px = 128 + purgeR * Math.cos(a), py = 128 + purgeR * Math.sin(a);   // каждый раз в новом месте — не копится горка
         px = Math.max(5, Math.min(251, px)); py = Math.max(5, Math.min(251, py));
-        b.append(String.format(Locale.ROOT, "G1 E-2.5 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
-                z + 3, nozzleT(p.mats[from]) - 40, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
-        b.append(String.format(Locale.ROOT, "G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E2.5 F300\nG4 P400\nG1 E-1.0 F2700\nG0 X%.3f Y%.3f F9000\n",
-                px, py, px + 6 * Math.cos(a + 1.57), py + 6 * Math.sin(a + 1.57)));
-        st[2] += 40; st[4] = to; st[1] += 6; st[5 + to] += 6;
+        b.append(String.format(Locale.ROOT, "G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
+                z + 3, nozzleT(p.mats[from]) - 70, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
+        double wx = 4 * Math.cos(a + 1.57), wy = 4 * Math.sin(a + 1.57);
+        b.append(String.format(Locale.ROOT, "G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500\n",
+                px, py, px + wx, py + wy, px - wx, py - wy, px + wx, py + wy, z + 4));
+        st[2] += 45; st[4] = to; st[1] += 6.5; st[5 + to] += 6.5;
     }
 
     private static void travel(StringBuilder b, double[] st, double[] pos, double x, double y, double z) {
