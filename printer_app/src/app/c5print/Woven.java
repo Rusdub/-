@@ -15,8 +15,8 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором"};
-    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)"};
+    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза"};
 
     public static class Params {
         public int shape = 0;
@@ -49,8 +49,25 @@ public class Woven {
             case 1: return 0.48 + 0.42 * Math.sin(Math.PI * (0.15 + 0.85 * t)) - 0.12 * t + 0.16 * Math.pow(t, 6);   // ваза с раскрытым горлом
             case 2: return Math.max(0.28, Math.sqrt(Math.max(0, 1 - Math.pow(1.9 * t - 0.95, 2))));
             case 3: return 0.45 + 0.55 * Math.sin(Math.PI / 2 * t);                                                  // чаша, расширяется вверх
+            case 5: {                                   // как «тканьё» на видео: нижний шар, перехват, верхний шар, горло
+                if (t < 0.46) { double s0 = t / 0.46; return 0.62 + 0.30 * Math.sin(Math.PI * s0) - 0.08 * (1 - s0); }
+                if (t < 0.9) { double s0 = (t - 0.46) / 0.44; return 0.62 + 0.38 * Math.sin(Math.PI * s0); }
+                return 0.62 - 0.04 * (t - 0.9) / 0.1;
+            }
             default: return 1;
         }
+    }
+
+    /** Подогнать размер так, чтобы печать уложилась в maxHours (меньше — пропорционально по высоте и ширине). */
+    public static Result makeFit(JSONObject pack, Params p, File out, double maxHours) throws Exception {
+        Result r = make(pack, p, out);
+        for (int it = 0; it < 5 && maxHours > 0 && r.seconds > maxHours * 3600; it++) {
+            double f = Math.max(0.6, Math.sqrt(maxHours * 3600 / r.seconds) * 0.98);
+            p.height = Math.round(p.height * f); p.diameter = Math.round(p.diameter * f);
+            r = make(pack, p, out);
+            r.warn = (r.warn.isEmpty() ? "" : r.warn + "\n") + "Уменьшил до " + (int) p.height + "×" + (int) p.diameter + " мм, чтобы уложиться в " + (int) maxHours + " ч.";
+        }
+        return r;
     }
 
     public static Result make(JSONObject pack, Params p, File out) throws Exception {
@@ -68,7 +85,7 @@ public class Woven {
         double[] prof = new double[nz];
         for (int i = 0; i < nz; i++) prof[i] = R * profile(p.shape, i * 0.1 / H);
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
-        if (p.slots == null || p.slots.length == 0 || p.mode != 3) p.slots = new int[]{p.slot};
+        if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
         double kk = (p.mode == 0 ? 1.1 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
         for (int i = 1; i < nz; i++) { double c = Math.max(prof[i - 1] - kk, Math.min(prof[i - 1] + kk, prof[i])); changed = Math.max(changed, Math.abs(c - prof[i])); prof[i] = c; }
         if (changed > 0.08 * R) r.warn = "Форма слишком пологая для такой высоты — сгладил наклон стенок до печатного. Чтобы было ближе к задуманному, сделайте выше.";
@@ -209,6 +226,13 @@ public class Woven {
     static int colour(Params p, int row, int rows, int i, int n) {
         int[] s = p.slots;
         if (s.length == 1) return s[0];
+        if (p.mode == 4) {                              // тканьё: полосы фона и пояса с цветными диагоналями
+            int band = row % 9;
+            if (row < 2 || row >= rows - 2 || band < 3) return s[0];
+            int m = s.length;
+            int k = Math.floorMod(i - row, 2 * (m - 1));          // диагонали по одной капле: цвет, фон, следующий цвет, фон…
+            return k % 2 == 1 ? s[0] : s[k / 2 + 1];
+        }
         if (row < 3 || row >= rows - 3) return s[s.length > 2 ? 2 : 1];
         if (row == 3 || row == rows - 4) return s[0];
         int P = 10, Q = 10;

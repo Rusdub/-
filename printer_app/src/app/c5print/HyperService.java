@@ -97,15 +97,39 @@ public class HyperService extends Service {
 
     private void grabLoopUntilEnd(String url, long every, File dir, ArrayList<Long> t, int hyper) {
         long noteAt = 0;
-        while (!stop) {
-            grabOnce(url, every, dir, t, true);
-            if (checkEnd()) return;
+        Cam2.Live live = url.startsWith("http") ? null : new Cam2.Live(url, every);
+        final long[] last = {0};
+        boolean tapped = live == null && CameraHub.tap(url, jpg -> {                // кадры из общего подключения (экран и запись вместе)
             long now = SystemClock.uptimeMillis();
-            if (now - noteAt > 30000) { noteAt = now; upd(t.size(), hyper); }
-        }
+            if (now - last[0] < every) return !stop;
+            last[0] = now;
+            try { Timelapse.save(dir, t.size(), jpg); synchronized (t) { t.add(now); } } catch (Exception ignored) { }
+            return !stop;
+        });
+        try {
+            while (!stop) {
+                if (live != null) shot(live, every, dir, t);
+                else if (!tapped) grabOnce(url, every, dir, t, true);
+                else try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+                if (checkEnd()) return;
+                long now = SystemClock.uptimeMillis();
+                if (now - noteAt > 30000) { noteAt = now; upd(t.size(), hyper); }
+            }
+        } finally { if (live != null) live.close(); else if (tapped) CameraHub.untap(); }
     }
 
-    private void grabLoop(String url, long every, File dir, ArrayList<Long> t) { while (!stop) grabOnce(url, every, dir, t, false); }
+    private void grabLoop(String url, long every, File dir, ArrayList<Long> t) {
+        if (url.startsWith("http")) { while (!stop) grabOnce(url, every, dir, t, false); return; }
+        try (Cam2.Live live = new Cam2.Live(url, every)) { while (!stop) shot(live, every, dir, t); }
+    }
+
+    private void shot(Cam2.Live live, long every, File dir, ArrayList<Long> t) {
+        long st = SystemClock.uptimeMillis();
+        byte[] jpg = live.get();
+        if (jpg != null) try { Timelapse.save(dir, t.size(), jpg); synchronized (t) { t.add(st); } } catch (Exception ignored) { }
+        long w = every - (SystemClock.uptimeMillis() - st);
+        if (w > 0) try { Thread.sleep(w); } catch (InterruptedException e) { stop = true; }
+    }
 
     /** Поток MJPEG (http) или кадры по одному (RTSP-камера); кадр — не чаще every. */
     private void grabOnce(String url, long every, File dir, ArrayList<Long> t, boolean main) {
@@ -131,25 +155,41 @@ public class HyperService extends Service {
     }
 
     /** Два видео в одно: кадр основной камеры сверху, ближайший по времени кадр второй — снизу. */
+    private static int[] dims(File[] f, int n) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        for (int i = 0; i < n; i++) { o.outWidth = 0; android.graphics.BitmapFactory.decodeFile(f[i].getPath(), o); if (o.outWidth > 0) return new int[]{o.outWidth, o.outHeight}; }
+        return null;
+    }
+
     private void stack(File dir, ArrayList<Long> t, File dir2, ArrayList<Long> t2) throws Exception {
         File[] a = dir.listFiles((d, n) -> n.endsWith(".jpg")), b = dir2.listFiles((d, n) -> n.endsWith(".jpg"));
         java.util.Arrays.sort(a); java.util.Arrays.sort(b);
         int na = Math.min(a.length, t.size()), nb = Math.min(b.length, t2.size());
-        int j = 0;
+        int j = 0, W = 0, h1 = 0, h2 = 0;
+        int[] da = dims(a, na), db = dims(b, nb);                  // размер кадра — один на всё видео, иначе кодер пишет битое видео
+        if (da == null) return;
+        W = Math.min(1280, da[0]) & ~15; h1 = (da[1] * W / da[0]) & ~7;
+        h2 = db == null ? h1 : (db[1] * W / db[0]) & ~7;
+        if (((h1 + h2) & 15) != 0) h2 -= (h1 + h2) & 15;
+        android.graphics.Bitmap lastBot = null, lastTop = null;
+        android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
         for (int i = 0; i < na; i++) {
             while (j + 1 < nb && Math.abs(t2.get(j + 1) - t.get(i)) <= Math.abs(t2.get(j) - t.get(i))) j++;
             android.graphics.Bitmap top = android.graphics.BitmapFactory.decodeFile(a[i].getPath()), bot = android.graphics.BitmapFactory.decodeFile(b[j].getPath());
-            if (top == null || bot == null) continue;
-            int W = top.getWidth() & ~15, h1 = top.getHeight() * W / top.getWidth(), h2 = (bot.getHeight() * W / bot.getWidth());
-            int H = (h1 + h2) & ~15;
-            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+            if (top == null) top = lastTop == null ? null : lastTop.copy(lastTop.getConfig(), false);
+            if (bot == null) bot = lastBot == null ? null : lastBot.copy(lastBot.getConfig(), false);
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(W, h1 + h2, android.graphics.Bitmap.Config.ARGB_8888);
             android.graphics.Canvas c = new android.graphics.Canvas(out);
-            android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
-            c.drawBitmap(top, null, new android.graphics.Rect(0, 0, W, h1), pt);
-            c.drawBitmap(bot, null, new android.graphics.Rect(0, h1, W, H), pt);
+            c.drawColor(0xFF000000);
+            if (top != null) c.drawBitmap(top, null, new android.graphics.Rect(0, 0, W, h1), pt);
+            if (bot != null) c.drawBitmap(bot, null, new android.graphics.Rect(0, h1, W, h1 + h2), pt);
             try (java.io.FileOutputStream fo = new java.io.FileOutputStream(a[i])) { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, fo); }
-            top.recycle(); bot.recycle(); out.recycle();
+            if (top != null) { if (lastTop != null) lastTop.recycle(); lastTop = top; }
+            if (bot != null) { if (lastBot != null && lastBot != bot) lastBot.recycle(); lastBot = bot; }
+            out.recycle();
         }
+        if (lastTop != null) lastTop.recycle(); if (lastBot != null) lastBot.recycle();
     }
 
     private volatile String endWhy;

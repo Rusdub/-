@@ -70,6 +70,64 @@ public final class Cam2 {
         return out.get();
     }
 
+    /** Постоянное подключение к RTSP-камере для гиперлапса: последний кадр всегда под рукой, без переподключения на каждый кадр. */
+    public static final class Live implements AutoCloseable {
+        private final String url; private final long every;
+        private volatile byte[] latest; private volatile long at, conv, started;
+        private HandlerThread ht; private MediaPlayer mp; private ImageReader reader;
+        public Live(String url, long every) { this.url = url; this.every = every; start(); }
+
+        private synchronized void start() {
+            stopIt();
+            started = System.currentTimeMillis();
+            ht = new HandlerThread("cam2live"); ht.start();
+            Handler h = new Handler(ht.getLooper());
+            reader = ImageReader.newInstance(1280, 720, PixelFormat.RGBA_8888, 2);
+            mp = new MediaPlayer();
+            try {
+                reader.setOnImageAvailableListener(r -> {
+                    try (Image img = r.acquireLatestImage()) {
+                        long now = System.currentTimeMillis();
+                        if (img == null || now - conv < every - 60) { if (img != null) at = now; return; }
+                        conv = now;
+                        Image.Plane p = img.getPlanes()[0];
+                        int w = img.getWidth(), hh = img.getHeight(), rs = p.getRowStride(), ps = p.getPixelStride();
+                        Bitmap bm = Bitmap.createBitmap(rs / ps, hh, Bitmap.Config.ARGB_8888);
+                        bm.copyPixelsFromBuffer(p.getBuffer());
+                        Bitmap crop = Bitmap.createBitmap(bm, 0, 0, w, hh);
+                        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                        crop.compress(Bitmap.CompressFormat.JPEG, 85, bo);
+                        bm.recycle(); if (crop != bm) crop.recycle();
+                        latest = bo.toByteArray(); at = now;
+                    } catch (Throwable ignored) { }
+                }, h);
+                mp.setSurface(reader.getSurface());
+                mp.setVolume(0f, 0f);
+                mp.setDataSource(url);
+                mp.setOnPreparedListener(MediaPlayer::start);
+                mp.setOnErrorListener((m, a, b) -> { at = 0; return true; });
+                MediaPlayer m0 = mp;
+                h.post(m0::prepareAsync);
+            } catch (Throwable ignored) { }
+        }
+
+        /** Свежий кадр или null; если кадров давно нет — переподключиться. */
+        public byte[] get() {
+            long now = System.currentTimeMillis();
+            if (now - Math.max(at, started) > 15000) { start(); return null; }
+            return now - at < 5000 ? latest : null;
+        }
+
+        private void stopIt() {
+            try { if (mp != null) mp.release(); } catch (Throwable ignored) { }
+            try { if (reader != null) reader.close(); } catch (Throwable ignored) { }
+            if (ht != null) ht.quitSafely();
+            mp = null; reader = null; ht = null;
+        }
+
+        @Override public synchronized void close() { stopIt(); }
+    }
+
     /** Живое видео с доп. камеры. Звук выключен, пока его не включат кнопкой. */
     public static final class View extends TextureView implements TextureView.SurfaceTextureListener {
         private MediaPlayer mp;

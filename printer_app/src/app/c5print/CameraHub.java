@@ -24,39 +24,62 @@ public final class CameraHub {
 
     private CameraHub() { }
 
+    private static volatile Sink tap;          // гиперлапс: берёт кадры из того же подключения, что и экран
+    private static String url;
+
     public static boolean streaming() { synchronized (LOCK) { return thread != null; } }
 
     /** Начать показ потока. */
-    public static void watch(final String url, Listener l) {
+    public static void watch(final String u, Listener l) {
+        synchronized (LOCK) { listener = l; if (thread != null && !u.equals(url)) stopLocked(); url = u; ensure(); }
+    }
+
+    /** Гиперлапс подключается к тому же потоку — у камеры принтера одно подключение, второе её роняет. */
+    public static boolean tap(String u, Sink s) {
         synchronized (LOCK) {
-            listener = l;
-            if (thread != null) return;
-            final Thread t = new Thread(() -> {
+            if (thread != null && !u.equals(url)) return false;          // экран смотрит другую камеру — гиперлапс подключится сам
+            tap = s; url = u; ensure(); return true;
+        }
+    }
+    public static void untap() { synchronized (LOCK) { tap = null; if (listener == null) stopLocked(); } }
+
+    private static void ensure() {
+        if (thread != null) return;
+        final String u = url;
+        final Thread t = new Thread(() -> {
+            while (true) {
                 try {
-                    read(url, 15000, jpeg -> {
+                    read(u, 15000, jpeg -> {
                         latest = jpeg; latestAt = System.currentTimeMillis();
                         Listener x = listener;
                         if (x != null) x.onFrame(jpeg);
-                        synchronized (LOCK) { return thread == Thread.currentThread(); }
+                        Sink k = tap;
+                        if (k != null && !k.frame(jpeg)) tap = null;
+                        synchronized (LOCK) { return thread == Thread.currentThread() && (listener != null || tap != null); }
                     });
                 } catch (Throwable e) {
                     Listener x = listener;
-                    boolean mine;
-                    synchronized (LOCK) { mine = thread == Thread.currentThread(); if (mine) thread = null; }
-                    if (mine && x != null) x.onError(e);
+                    if (x != null && isMine()) x.onError(e);
                 }
-            }, "camera");
-            thread = t;
-            t.start();
-        }
+                synchronized (LOCK) {
+                    if (thread != Thread.currentThread()) return;
+                    if (tap == null) { thread = null; return; }        // экран сам перезапустит; гиперлапс — переподключаемся сами
+                }
+                try { Thread.sleep(2000); } catch (InterruptedException ie) { synchronized (LOCK) { if (thread == Thread.currentThread()) thread = null; } return; }
+            }
+        }, "camera");
+        thread = t;
+        t.start();
     }
+
+    private static boolean isMine() { synchronized (LOCK) { return thread == Thread.currentThread(); } }
+
+    private static void stopLocked() { Thread t = thread; thread = null; if (t != null) t.interrupt(); }
 
     public static void unwatch() {
         synchronized (LOCK) {
             listener = null;
-            Thread t = thread;
-            thread = null;
-            if (t != null) t.interrupt();
+            if (tap == null) stopLocked();
         }
     }
 
