@@ -282,6 +282,7 @@ public class Woven {
         int turns = (int) ((H - z0 - 0.4) / h);
         r.turns = turns;
         b.append("M106 S255\n");
+        if (p.grid != null) { waveGrid(b, st, pos, p, prof, z0, H, pack, r, K, ePer, N, seg); return; }
         boolean first = true;
         for (int tn = 0; tn < turns; tn++) {
             b.append(";LAYER:").append(3 + tn).append('\n');
@@ -308,6 +309,39 @@ public class Woven {
                 if ((k & 1) == 0) r.pt(x, y, z, col, false);
             }
         }
+    }
+
+    /** Волна по своей модели без изменения формы: шаг витка по высоте сам уменьшается там, где стенка пологая
+     *  (плечи, ручки) — каждый виток сдвигается вбок не больше чем на 0.42 мм и ложится на предыдущий. */
+    private static void waveGrid(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K, double ePer, int N, int seg) throws Exception {
+        double w = 0.75, h0 = 1.0 * K, zb = z0, Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
+        boolean first = true; int tn = 0;
+        while (zb < H - 0.6) {
+            double s = 0;                                          // наибольший сдвиг стенки вбок на 1 мм высоты в этом витке
+            for (int d = 0; d < 360; d += 2) { double a = Math.toRadians(d);
+                for (double dz = -1; dz <= h0 + 1; dz += 1) s = Math.max(s, Math.abs(gr(p, zb + dz + 2, a) - gr(p, zb + dz - 2, a)) / 4); }   // по 4 мм: мелкий узор не в счёт
+            double h = Math.max(0.18, Math.min(h0, 0.42 / Math.max(1e-3, s))), q = h / h0;
+            b.append(";LAYER:").append(3 + tn).append('\n');
+            int col = p.bandSlot[p.bandSlot.length - 1];
+            for (int i = 0; i < p.bandTop.length; i++) if (zb + 0.5 * h < p.bandTop[i]) { col = p.bandSlot[i]; break; }
+            if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, zb + 0.4, pack, Rm + 14, r.changes++); first = true; }
+            b.append(q < 0.6 ? "M106 S255\n" : "");
+            double[] sl = new double[seg + 1]; double L = 0, px = 0, py = 0;
+            for (int k = 0; k <= seg; k++) { double a = 2 * Math.PI * k / seg, rq = gr(p, zb + 0.6, a), x = rq * Math.cos(a), y = rq * Math.sin(a); if (k > 0) L += Math.hypot(x - px, y - py); sl[k] = L; px = x; py = y; }
+            for (int k = 0; k <= seg; k++) {
+                double a = 2 * Math.PI * k / seg, ph = 2 * Math.PI * (tn + sl[k] / L);
+                double ramp = Math.min(1, Math.min(tn + (double) k / seg, (H - zb) / h0));
+                double Az = 0.32 * K * q * Math.max(0, ramp);
+                double z = zb + 0.4 + h * k / seg + Az * (1 + Math.sin((N + 0.5) * ph));
+                double rr = gr(p, z, a) - w / 2;
+                double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
+                if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
+                extrude(b, st, pos, x, y, z, ePer * Math.max(0.45, Math.sqrt(q)), tn < 1 ? 10 : q < 0.6 ? 10 : 18);
+                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+            }
+            zb += h; tn++;
+        }
+        r.turns = tn;
     }
 
     /** Полосы по виткам: края — цветом 2-го слота; через каждые ~10 витков фона — группа узких полос из остальных цветов. */
