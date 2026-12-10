@@ -2,7 +2,8 @@
 import numpy as np
 from scipy.ndimage import zoom
 from PIL import Image, ImageFilter
-d = np.load("/tmp/claude-0/-home-user--/ad066143-3e20-5ec4-8667-cc54b6dff996/scratchpad/biser_grid.npz")
+import sys
+d = np.load(sys.argv[1])
 G, T, Z, TH = d["G"], d["T"], d["Z"], d["TH"]; Zf, Zr = float(d["Zf"]), float(d["Zr"])
 up = 2
 T2 = zoom(T, (up, up), order=1); G2 = zoom(G, (up, up), order=1)
@@ -14,7 +15,8 @@ Nn = np.cross(du, dv); Nn /= np.linalg.norm(Nn, axis=-1, keepdims=True)
 lay = np.sin(2 * np.pi * ZZ / 0.2) * 0.35                       # валики слоёв
 Nn[..., 2] += lay; Nn /= np.linalg.norm(Nn, axis=-1, keepdims=True)
 C = np.zeros(P.shape); C[:] = [0x1F, 0x7A, 0x43]
-C[(T2 - G2) > 0.12] = [0xF2, 0xB0, 0x10]
+YM2 = zoom(d['YM'].astype(float), (up, up), order=0)[:T2.shape[0], :T2.shape[1]] > 0.5
+C[((T2 - G2) > 0.12) & YM2] = [0xF2, 0xB0, 0x10]
 C[ZZ < Zf] = [0xC6, 0x28, 0x28]; C[ZZ > Zr] = [0x6A, 0x2C, 0x91]; C /= 255
 pitch = np.radians(-12); cp, sp = np.cos(pitch), np.sin(pitch)
 L = np.array([-0.55, -0.75, 0.5]); L /= np.linalg.norm(L); V = np.array([0, -cp, -sp])
@@ -51,4 +53,4 @@ sh = np.exp(-(((xx - Wd / 2) / (80 * sc)) ** 2 + ((yy - floor_y - 10) / (9 * sc)
 out = np.where(mask[:, :, None], img, bg * (1 - 0.45 * sh[:, :, None]))
 im = Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(0.6))
 im = im.resize((im.width * 2 // 3, im.height * 2 // 3), Image.LANCZOS)
-im.save("vaza_biser_vyazanaya_realno.jpg", quality=92); print(im.size)
+im.save(sys.argv[2], quality=92); print(im.size)
