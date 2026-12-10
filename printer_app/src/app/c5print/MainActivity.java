@@ -1510,7 +1510,7 @@ public class MainActivity extends Activity {
                     try { p.height = Math.max(30, Math.min(220, Integer.parseInt(eh.getText().toString().trim()))); } catch (Exception ignored) { }
                     try { p.diameter = Math.max(30, Math.min(200, Integer.parseInt(ed.getText().toString().trim()))); } catch (Exception ignored) { }
                     p.calib = cal.isChecked();
-                    p.amp = new double[]{1.1, 1.6, 2.2}[loop[0]]; p.cell = new double[]{4.0, 5.5, 7.5}[loop[0]];
+                    p.amp = new double[]{1.8, 2.4, 3.2}[loop[0]]; p.cell = new double[]{6.0, 8.0, 11.0}[loop[0]];
                     java.util.List<Integer> used = new java.util.ArrayList<>();
                     used.add(p.slot);
                     for (Slot s0 : sl) if (s0.has && s0.id >= 1 && s0.id <= 4) {

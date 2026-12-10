@@ -23,9 +23,9 @@ public class Woven {
         public double height = 110, diameter = 90;       // мм
         public int slot = 0;                            // 0..3
         public String mat = "PETG", color = "#C8102E";
-        public double amp = 1.6;                        // размах волны, мм (в каждую сторону)
-        public double cell = 5.5;                       // длина одной «петли» по окружности, мм
-        public double layer = 0.32, width = 0.6;        // высота витка и ширина нити
+        public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
+        public double cell = 8.0;                       // длина одной «петли» по окружности, мм
+        public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
         public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
         public static final double[] CAL = {0.8, 0.95, 1.1, 1.25};
         public int mode = 0;                            // 0 плетение, 1 бисер, 2 капли столбиками, 3 бисер узором
@@ -171,12 +171,12 @@ public class Woven {
         boolean extra = false;
         for (int row = 0; row < rows; row++) {
             b.append(";LAYER:").append(3 + row).append('\n');
-            double zb = z0 + row * hb, zn = zb + 0.9;
+            double zb = z0 + row * hb, zn = zb + (row < 2 ? 0.7 : 0.9);    // нижние ряды — ниже и крупнее: держатся за дно
             double rr = prof[(int) Math.min(prof.length - 1, (zb + hb / 2) / 0.1)] - 1.3;
             boolean dense = !cols || row < 2 || row >= rows - 2;               // у капель низ и верх — сплошные кольца
             int n = dense ? (int) Math.max(8, Math.floor(2 * Math.PI * rr / pitch)) : nCol;
             double off = dense ? (row % 2) * 0.5 : 0;
-            double e = (dense ? eB : eCol) * (p.calib ? Params.CAL[Math.min(3, 4 * row / Math.max(1, rows))] : 1);
+            double e = (dense ? eB * 1.05 : eCol) * (p.calib ? Params.CAL[Math.min(3, 4 * row / Math.max(1, rows))] : 1) * (row < 2 ? 1.3 : 1);
             int[] col = new int[n];
             for (int i = 0; i < n; i++) col[i] = colour(p, row, rows, i, n);
             // сначала цвет, который уже в сопле, потом остальные — меньше смен головки
@@ -187,13 +187,13 @@ public class Woven {
                 boolean any = false;
                 for (int i = 0; i < n; i++) if (col[i] == sl) { any = true; break; }
                 if (!any) continue;
-                if (sl != (int) st[4]) { toolChange(b, st, p, (int) st[4], sl, zn, pack); r.changes++; extra = true; }
+                if (sl != (int) st[4]) { toolChange(b, st, p, (int) st[4], sl, zn, pack, rr + 12, r.changes); r.changes++; extra = true; }
                 for (int i = 0; i < n; i++) {
                     if (col[i] != sl) continue;
                     double a = 2 * Math.PI * (i + off) / n;
                     double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
-                    double ee = e + (extra ? 0.8 : 0); extra = false;
-                    b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nG0 X%.3f Y%.3f F7200\nG1 Z%.3f F1500\nG1 E0.6 F1500\nG1 E%.3f F%d\nG4 P250\nG1 E-0.6 F2400\nG1 Z%.3f F1500\n",
+                    double ee = e + (extra ? 0.3 : 0); extra = false;
+                    b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG1 Z%.3f F1500\nG1 E1.0 F1800\nG1 E%.3f F%d\nG4 P250\nG1 E-1.0 F2700\nG1 Z%.3f F1800\n",
                             zn + 1.2, x, y, zn, ee, (int) rate, zn + 1.2));
                     st[2] += Math.hypot(x - pos[0], y - pos[1]) / 120 + 2 * 1.2 / 25 + ee / (rate / 60) + 0.25 + 0.15;
                     st[1] += ee; st[5 + sl] += ee;
@@ -221,11 +221,16 @@ public class Woven {
         return s[0];
     }
 
-    private static void toolChange(StringBuilder b, double[] st, Params p, int from, int to, double z, JSONObject pack) throws Exception {
+    /** Смена головки: старую — втянуть и в ожидание; новую — догреть и прочистить сбоку от изделия (иначе первые капли пустые и с нитками). */
+    private static void toolChange(StringBuilder b, double[] st, Params p, int from, int to, double z, JSONObject pack, double purgeR, int k) throws Exception {
         Object pa = pack.getJSONObject("pa").opt(p.mats[to]);
-        b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
+        double a = 0.35 * k, px = 128 + purgeR * Math.cos(a), py = 128 + purgeR * Math.sin(a);   // каждый раз в новом месте — не копится горка
+        px = Math.max(5, Math.min(251, px)); py = Math.max(5, Math.min(251, py));
+        b.append(String.format(Locale.ROOT, "G1 E-2.5 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
                 z + 3, nozzleT(p.mats[from]) - 40, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
-        st[2] += 25; st[4] = to;
+        b.append(String.format(Locale.ROOT, "G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E2.5 F300\nG4 P400\nG1 E-1.0 F2700\nG0 X%.3f Y%.3f F9000\n",
+                px, py, px + 6 * Math.cos(a + 1.57), py + 6 * Math.sin(a + 1.57)));
+        st[2] += 40; st[4] = to; st[1] += 6; st[5 + to] += 6;
     }
 
     private static void travel(StringBuilder b, double[] st, double[] pos, double x, double y, double z) {
