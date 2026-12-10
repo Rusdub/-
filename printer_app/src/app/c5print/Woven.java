@@ -293,6 +293,7 @@ public class Woven {
                 double Az = 0.32 * K * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, 4 * tn / Math.max(1, turns))] : 1);
                 double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * a));
                 double rr = prof[(int) Math.min(prof.length - 1, z / 0.1)] - w / 2;
+                if (p.shape == 6 && p.slots.length >= 4) rr += relief((z - z0) / (H - z0), a / (2 * Math.PI));
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer, tn < 1 ? 10 : 18);
@@ -304,6 +305,26 @@ public class Woven {
     /** Полосы по виткам: края — цветом 2-го слота; через каждые ~10 витков фона — группа узких полос из остальных цветов. */
     static final double[] AMF_TOP = {0.05, 0.20, 0.215, 0.30, 0.315, 0.335, 0.35, 0.55, 0.565, 0.59, 0.605, 0.625, 0.64, 0.885, 0.91, 0.945, 1.01};
     static final int[]    AMF_COL = {3,    0,    1,     2,    1,     0,     1,    3,    1,     0,    1,     2,     1,    0,    3,     2,     1};
+    /** Выпуклый узор амфоры (мм наружу): ромбы с цветком спереди на синем поясе, зигзаг на зелёном. fz — доля высоты, u — доля оборота. */
+    static double relief(double fz, double u) {
+        double t;
+        if (fz > 0.375 && fz < 0.545) {                           // синий пояс: цепь ромбов, 8 по кругу, один — спереди
+            double v = (fz - 0.375) / 0.17, n = 8, q = (u - 0.75 + 0.5 / n) * n; q -= Math.floor(q);
+            double x = 2 * q - 1, y = 2 * v - 1, d = Math.abs(Math.abs(Math.abs(x) - Math.abs(y)) - 0.0);
+            t = d < 0.16 ? 1 : 0;
+            double uu = u - 0.75; uu -= Math.round(uu);
+            if (Math.abs(uu) < 0.5 / n && Math.abs(x) + Math.abs(y) < 0.75) {   // цветок в переднем ромбе
+                t = Math.abs(x) < 0.09 || Math.abs(y) < 0.09 || Math.abs(Math.abs(x) - Math.abs(y)) < 0.09 ? 1 : 0;
+                if (Math.abs(x) + Math.abs(y) > 0.95) t = 1;
+            } else if (Math.abs(x) + Math.abs(y) < 0.35) t = 1;         // точка в остальных ромбах
+            return 1.1 * t;
+        }
+        if (fz > 0.225 && fz < 0.29) {                            // зелёный пояс: зигзаг, 14 зубцов
+            double v = (fz - 0.225) / 0.065, q = u * 14; q -= Math.floor(q);
+            return Math.abs(Math.abs(2 * q - 1) - v) < 0.22 ? 1.1 : 0;
+        }
+        return 0;
+    }
     static int stripe(Params p, int tn, int turns) {
         int[] s = p.slots;
         if (s.length == 1) return s[0];
