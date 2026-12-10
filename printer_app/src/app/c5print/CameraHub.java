@@ -74,7 +74,7 @@ public final class CameraHub {
 
     private static boolean isMine() { synchronized (LOCK) { return thread == Thread.currentThread(); } }
 
-    private static void stopLocked() { Thread t = thread; thread = null; if (t != null) t.interrupt(); }
+    private static void stopLocked() { Thread t = thread; thread = null; if (t != null) { t.interrupt(); hangUp(); } }
 
     public static void unwatch() {
         synchronized (LOCK) {
@@ -93,6 +93,9 @@ public final class CameraHub {
             }
             return null;
         }
+        long now = System.currentTimeMillis();
+        if (!Relay.via(url) && printerCam(url) && (now - failAt < failPause || now - lastGrab < 20000)) return null;
+        lastGrab = now;
         final byte[][] out = {null};
         final int[] n = {0};
         try {
@@ -112,14 +115,44 @@ public final class CameraHub {
         }
     }
 
+    /** Камера принтера держит одного зрителя: прямое подключение у приложения всегда одно (показ, таймлапс, нейросеть — по очереди). */
+    private static final java.util.concurrent.Semaphore CONN = new java.util.concurrent.Semaphore(1, true);
+    private static volatile HttpURLConnection open;
+    private static volatile long failAt, failPause, lastGrab;
+
     private static void direct(String url, int readTimeoutMs, Sink sink) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (!printerCam(url)) { plain(url, readTimeoutMs, sink); return; }
+        boolean got;
+        try { got = CONN.tryAcquire(readTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException e) { throw new IOException("остановлено"); }
+        if (!got) throw new IOException("камера занята другим подключением приложения");
+        HttpURLConnection c = null;
         try {
+            c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(6000);
             c.setReadTimeout(readTimeoutMs);
+            c.setRequestProperty("Connection", "close");
+            c.setUseCaches(false);
+            open = c;
             parse(new BufferedInputStream(c.getInputStream(), 1 << 16), sink);
-        } finally { c.disconnect(); }
+            failPause = 0;
+        } catch (IOException e) {
+            failAt = System.currentTimeMillis(); failPause = Math.min(120000, Math.max(15000, failPause * 2));
+            throw e;
+        } finally {
+            if (open == c) open = null;
+            if (c != null) try { c.disconnect(); } catch (Throwable ignored) { }
+            CONN.release();
+        }
     }
+    /** Камера принтера (а не телефон-мост со своими адресами). */
+    static boolean printerCam(String url) { return !url.contains("/snapshot") && !url.contains("stream.mjpg") && !url.contains("k="); }
+    private static void plain(String url, int readTimeoutMs, Sink sink) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try { c.setConnectTimeout(6000); c.setReadTimeout(readTimeoutMs); parse(new BufferedInputStream(c.getInputStream(), 1 << 16), sink); }
+        finally { c.disconnect(); }
+    }
+    private static void hangUp() { HttpURLConnection c = open; if (c != null) new Thread(() -> { try { c.disconnect(); } catch (Throwable ignored) { } }).start(); }
 
     /** Разбор MJPEG: по Content-Length, а если его нет — по маркерам начала и конца JPEG. */
     public static void parse(InputStream in, Sink sink) throws IOException {
