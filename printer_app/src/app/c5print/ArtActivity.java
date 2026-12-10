@@ -67,6 +67,7 @@ public class ArtActivity extends Activity {
         p.mode = prefs.getInt("wvMode", 0); p.shape = prefs.getInt("wvShape", 0);
         p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90); p.slot = prefs.getInt("wvSlot", 0);
         p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12);
+        try { String cs = prefs.getString("wvCustom", ""); if (!cs.isEmpty()) { String[] a = cs.split(","); p.custom = new double[a.length]; for (int i = 0; i < a.length; i++) p.custom[i] = Double.parseDouble(a[i]); } } catch (Exception ignored) { p.custom = null; }
         try (InputStream in = getAssets().open("slicer/pack.json")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
@@ -95,8 +96,15 @@ public class ArtActivity extends Activity {
         box.addView(head("Техника"));
         box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> p.mode = v));
         box.addView(head("Форма"));
-        box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> p.shape = v));
-        box.addView(slider("Высота", 20, 220, (int) p.height, " мм", v -> p.height = v));
+        box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> {
+            p.shape = v;
+            if (v == 8) { pickPhoto(); return; }
+            if (Woven.ASPECT[v] > 0) setHeight(p.diameter * Woven.ASPECT[v]);       // пропорции как у образца
+        }));
+        box.addView(t("📷 По фото: снимите вазу сбоку на однотонном фоне (стена, лист бумаги) — приложение снимет силуэт.", 12, DIM, false));
+        LinearLayout hs = slider("Высота", 20, 220, (int) p.height, " мм", v -> p.height = v);
+        hBar = (SeekBar) hs.getChildAt(1);
+        box.addView(hs);
         box.addView(slider("Диаметр", 20, 200, (int) p.diameter, " мм", v -> p.diameter = v));
         box.addView(slider("Капля / петля (0 — авто по размеру)", 0, 60, p.k <= 0 ? 0 : (int) Math.round((p.k - 0.8) * 100) + 1,
                 "", v -> p.k = v == 0 ? 0 : 0.8 + (v - 1) / 100.0, v -> v == 0 ? "авто" : String.format(Locale.ROOT, "×%.2f", 0.8 + (v - 1) / 100.0)));
@@ -138,9 +146,54 @@ public class ArtActivity extends Activity {
         changed();
     }
 
+    private SeekBar hBar;
+    private static final int PICK = 1;
+
+    private void setHeight(double hgt) {
+        int v = (int) Math.max(20, Math.min(220, Math.round(hgt)));
+        p.height = v;
+        if (hBar != null) hBar.setProgress(v - 20);
+    }
+
+    private void pickPhoto() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(Intent.createChooser(i, "Фото вазы"), PICK);
+    }
+
+    @Override protected void onActivityResult(int rq, int rc, Intent data) {
+        super.onActivityResult(rq, rc, data);
+        if (rq != PICK || rc != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri u = data.getData();
+        info.setText("Снимаю силуэт с фото…");
+        work.execute(() -> {
+            double[] pr = null;
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = 1;
+                android.graphics.Bitmap bm0 = android.graphics.BitmapFactory.decodeStream(in, null, o);
+                if (bm0 != null) {
+                    float sc = Math.min(1f, 900f / Math.max(bm0.getWidth(), bm0.getHeight()));
+                    android.graphics.Bitmap bm = sc < 1 ? android.graphics.Bitmap.createScaledBitmap(bm0, Math.round(bm0.getWidth() * sc), Math.round(bm0.getHeight() * sc), true) : bm0;
+                    int w = bm.getWidth(), h = bm.getHeight();
+                    int[] px = new int[w * h];
+                    bm.getPixels(px, 0, w, 0, 0, w, h);
+                    pr = Woven.fromPixels(px, w, h);
+                }
+            } catch (Throwable ignored) { }
+            final double[] f = pr;
+            ui.post(() -> {
+                if (f == null) { info.setText("Не получилось снять силуэт: нужен однотонный фон и ваза целиком в кадре."); return; }
+                p.custom = java.util.Arrays.copyOfRange(f, 1, f.length);
+                setHeight(p.diameter * f[0]);
+                changed();
+            });
+        });
+    }
+
     private void save() {
         prefs.edit().putInt("wvMode", p.mode).putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter)
-                .putInt("wvSlot", p.slot).putFloat("wvK", (float) p.k).putInt("wvMax", maxH).apply();
+                .putInt("wvSlot", p.slot).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
+                .putString("wvCustom", p.custom == null ? "" : java.util.Arrays.toString(p.custom).replaceAll("[\\[\\] ]", "")).apply();
     }
 
     private void changed() {
@@ -164,7 +217,8 @@ public class ArtActivity extends Activity {
             String err = null; Woven.Result r = null;
             File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna"}[q.mode] + ".gcode");
             try {
-                if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
+                if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
+                else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
                 else r = Woven.makeFit(pack, q, f, mh);
             } catch (Throwable e) { err = "Не получилось: " + e.getMessage(); }
             final Woven.Result rr = r; final String er = err;
@@ -190,7 +244,7 @@ public class ArtActivity extends Activity {
         Woven.Params b = new Woven.Params();
         b.shape = a.shape; b.height = a.height; b.diameter = a.diameter; b.slot = a.slot; b.mode = a.mode; b.k = a.k; b.calib = a.calib;
         b.amp = a.amp; b.cell = a.cell; b.layer = a.layer; b.width = a.width;
-        b.mats = a.mats.clone(); b.cols = a.cols.clone();
+        b.mats = a.mats.clone(); b.cols = a.cols.clone(); b.custom = a.custom;
         return b;
     }
 

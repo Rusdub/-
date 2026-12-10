@@ -16,7 +16,67 @@ import org.json.JSONObject;
  */
 public class Woven {
     public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)"};
-    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок"};
+    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото"};
+    /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
+    public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0};
+    // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
+    static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
+            0.928, 0.945, 0.96, 0.975, 0.985, 0.992, 0.998, 0.999, 0.995, 0.986, 0.975, 0.958, 0.934, 0.906, 0.451, 0.42, 0.417, 0.421, 0.432,
+            0.451, 0.47, 0.49, 0.51, 0.525, 0.535};
+    // волчок с видео: узкий низ, конус к острому «экватору» на середине, конус к горлу
+    static final double[] VOLCHOK = {0.44, 0.42, 0.42, 0.43, 0.44, 0.45, 0.46, 0.47, 0.48, 0.49, 0.50, 0.50, 0.54, 0.61, 0.68, 0.75, 0.82, 0.89, 0.95, 0.99,
+            1.0, 1.0, 0.98, 0.94, 0.90, 0.86, 0.82, 0.78, 0.74, 0.70, 0.66, 0.62, 0.58, 0.54, 0.50, 0.46, 0.44, 0.43, 0.42, 0.42, 0.43};
+
+    static double table(double[] a, double t) {
+        double f = Math.max(0, Math.min(1, t)) * (a.length - 1);
+        int i = (int) Math.min(a.length - 2, Math.floor(f));
+        return a[i] + (a[i + 1] - a[i]) * (f - i);
+    }
+
+    /**
+     * Силуэт вазы по фото на однотонном фоне: фон — по углам; в каждой строке — сплошной участок через центр.
+     * Возвращает {высота/диаметр, 41 значение ширины снизу вверх} или null.
+     */
+    public static double[] fromPixels(int[] px, int w, int h) {
+        long br = 0, bg = 0, bb = 0; int n = 0;
+        for (int y = 0; y < 12; y++) for (int x = 0; x < 12; x++) for (int c : new int[]{px[y * w + x], px[y * w + w - 1 - x]}) { br += (c >> 16) & 255; bg += (c >> 8) & 255; bb += c & 255; n++; }
+        int R0 = (int) (br / n), G0 = (int) (bg / n), B0 = (int) (bb / n);
+        boolean[] m = new boolean[w * h];
+        long sx = 0, cnt = 0;
+        for (int i = 0; i < w * h; i++) {
+            int c = px[i];
+            int d = Math.abs(((c >> 16) & 255) - R0) + Math.abs(((c >> 8) & 255) - G0) + Math.abs((c & 255) - B0);
+            if (d > 90) { m[i] = true; sx += i % w; cnt++; }
+        }
+        if (cnt < 500) return null;
+        int cx = (int) (sx / cnt);
+        double[] wid = new double[h];
+        for (int y = 0; y < h; y++) {
+            int o = y * w;
+            int c = cx, gap = 0;
+            if (!m[o + c]) { int best = -1; for (int dx = 1; dx < w / 6 && best < 0; dx++) { if (c - dx >= 0 && m[o + c - dx]) best = c - dx; else if (c + dx < w && m[o + c + dx]) best = c + dx; } if (best < 0) continue; c = best; }
+            int l = c, r = c;
+            for (int x = c; x >= 0; x--) { if (m[o + x]) { l = x; gap = 0; } else if (++gap > 6) break; }
+            gap = 0;
+            for (int x = c; x < w; x++) { if (m[o + x]) { r = x; gap = 0; } else if (++gap > 6) break; }
+            wid[y] = r - l;
+        }
+        double[] med = new double[h];
+        for (int y = 0; y < h; y++) {                    // медиана по 15 строкам — убрать ручки, блики, тонкие линии
+            double[] win = new double[15]; int k = 0;
+            for (int d = -7; d <= 7; d++) win[k++] = wid[Math.max(0, Math.min(h - 1, y + d))];
+            java.util.Arrays.sort(win); med[y] = win[7];
+        }
+        double mx = 0; for (double v : med) mx = Math.max(mx, v);
+        int top = -1, bot = -1;
+        for (int y = 0; y < h; y++) if (med[y] > mx * 0.15) { if (top < 0) top = y; bot = y; }
+        if (top < 0 || bot - top < 20) return null;
+        top += 3; bot -= 3;
+        double[] out = new double[42];
+        out[0] = (bot - top) / mx;
+        for (int i = 0; i <= 40; i++) out[i + 1] = med[(int) Math.round(bot - (bot - top) * i / 40.0)] / mx;
+        return out;
+    }
 
     public static class Params {
         public int shape = 0;
@@ -26,6 +86,7 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public double[] custom;                         // своя форма (по фото): 41 точка ширины снизу вверх
         public double k = 0;                            // размер капли/петли: 0 — авто по размеру изделия, иначе 0.8…1.4
         public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
         public static final double[] CAL = {0.8, 0.95, 1.1, 1.25};
@@ -70,18 +131,8 @@ public class Woven {
                 if (t < 0.9) { double s0 = (t - 0.46) / 0.44; return 0.62 + 0.38 * Math.sin(Math.PI * s0); }
                 return 0.62 - 0.04 * (t - 0.9) / 0.1;
             }
-            case 6: {                                   // амфора: узкая ножка, широкое тело, плечи, узкое горло, раскрытый край
-                if (t < 0.06) return 0.52 + 0.05 * t / 0.06;
-                if (t < 0.72) { double s0 = (t - 0.06) / 0.66; return 0.57 + 0.43 * Math.sin(Math.PI * (0.18 + 0.82 * s0)) * (1 - 0.15 * s0); }
-                if (t < 0.9) return 0.48 - 0.06 * Math.sin(Math.PI * (t - 0.72) / 0.18 * 0.5);
-                return 0.42 + 0.14 * Math.pow((t - 0.9) / 0.1, 1.5);
-            }
-            case 7: {                                   // волчок: от узкого дна конусом к острому «экватору», выше — конусом к горлу
-                if (t < 0.12) return 0.5;
-                if (t < 0.58) return 0.5 + 0.5 * (t - 0.12) / 0.46;
-                if (t < 0.85) return 1.0 - 0.55 * (t - 0.58) / 0.27;
-                return 0.45;
-            }
+            case 6: return table(AMFORA, t);
+            case 7: return table(VOLCHOK, t);
             default: return 1;
         }
     }
@@ -113,12 +164,17 @@ public class Woven {
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
         int nz = (int) Math.ceil(H / 0.1) + 2;
         double[] prof = new double[nz];
-        for (int i = 0; i < nz; i++) prof[i] = R * profile(p.shape, i * 0.1 / H);
+        for (int i = 0; i < nz; i++) prof[i] = R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
-        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.0 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
-        for (int i = 1; i < nz; i++) { double c = Math.max(prof[i - 1] - kk, Math.min(prof[i - 1] + kk, prof[i])); changed = Math.max(changed, Math.abs(c - prof[i])); prof[i] = c; }
-        if (changed > 0.08 * R) r.warn = "Форма слишком пологая для такой высоты — сгладил наклон стенок до печатного. Чтобы было ближе к задуманному, сделайте выше.";
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
+        // только «срезаем» внутрь: расширение вверх — не круче предела (снизу вверх), сужение вверх — тоже (сверху вниз);
+        // так горло и края остаются на месте, а слишком плоские плечи начинаются чуть раньше
+        double[] orig = prof.clone();
+        for (int i = 1; i < nz; i++) prof[i] = Math.min(prof[i], prof[i - 1] + kk);
+        for (int i = nz - 2; i >= 0; i--) prof[i] = Math.min(prof[i], prof[i + 1] + kk);
+        for (int i = 0; i < nz; i++) changed = Math.max(changed, orig[i] - prof[i]);
+        if (changed > 0.08 * R) r.warn = "Где стенка слишком пологая (плечи, «экватор»), срезал её до печатного наклона — смотрите предпросмотр. Ближе к образцу — выше ваза или «🧵 Тканьё волной» (держит до 60°).";
 
         String pa = String.valueOf(pack.getJSONObject("pa").opt(p.mat) == null ? 0.03 : pack.getJSONObject("pa").get(p.mat));
         String start = pack.getString("start")
