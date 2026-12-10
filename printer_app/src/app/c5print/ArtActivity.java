@@ -45,6 +45,9 @@ public class ArtActivity extends Activity {
     private JSONObject pack;
     private SharedPreferences prefs;
     private boolean[] has = new boolean[4];
+    private Runnable colorRefresh;
+    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10; }
+    private boolean[] on = {true, true, true, true};   // какие слоты идут в изделие (полосы — в этом порядке снизу вверх)
     private int maxH = 12, gen = 0;
     private Woven.Result last;
     private File lastFile;
@@ -67,6 +70,7 @@ public class ArtActivity extends Activity {
         p.mode = prefs.getInt("wvMode", 0); p.shape = prefs.getInt("wvShape", 0);
         if (p.shape == 8 || p.shape == 13) p.shape = Woven.MODE_SHAPE[Math.min(p.mode, Woven.MODE_SHAPE.length - 1)];
         p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90); p.slot = prefs.getInt("wvSlot", 0);
+        { String os = prefs.getString("wvOn", "1111"); for (int i = 0; i < 4 && i < os.length(); i++) on[i] = os.charAt(i) == '1'; }
         p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12); p.strong = prefs.getInt("wvStrong", 1);
         try (InputStream in = getAssets().open("slicer/pack.json")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
@@ -278,7 +282,7 @@ public class ArtActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         box.addView(head("Техника"));
-        box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); }));
+        box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); if (colorRefresh != null) colorRefresh.run(); }));
         if (p.grid == null) {
             box.addView(head("Форма"));
             box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> {
@@ -305,22 +309,41 @@ public class ArtActivity extends Activity {
         box.addView(chips(new String[]{"Обычная", "Прочнее", "Максимум"}, 3, () -> p.strong, v -> p.strong = v));
         box.addView(t("Прочнее — сопло на 8° горячее, печать на 20 % медленнее, обдув слабее, нить на 12 % толще: витки свариваются крепче (по умолчанию).\nМаксимум — плюс гладкая внутренняя стенка за рельефом (звезда, рёбра, ромбы, рисунок): вдвое крепче, но вдвое дольше. Ажурные сетка и капли остаются лёгкими.", 12, DIM, false));
         box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
-        box.addView(head("Слот фона / основной цвет (для узоров и полос остальные заправленные слоты дают рисунок)"));
+        box.addView(head("Цвета"));
+        TextView hint = t("", 12, DIM, false); box.addView(hint);
         GridLayout gs = new GridLayout(this); gs.setColumnCount(4);
         Button[] sb = new Button[4];
+        TextView order = t("", 13, TXT, false);
+        Runnable paint = () -> {
+            boolean multi = multi(p.mode);
+            hint.setText(multi ? "Нажмите на слот — включить / выключить. Полосы идут снизу вверх по порядку включённых слотов: 1 → 2 → 3 → 4 → снова 1… Первый включённый — дно и основа."
+                    : "Этот вид печатается одним цветом — нажмите нужный слот.");
+            StringBuilder o = new StringBuilder();
+            for (int j = 0; j < 4; j++) {
+                boolean act = multi ? on[j] : j == p.slot;
+                sb[j].setAlpha(act ? 1f : 0.3f);
+                sb[j].setText((act ? "✓ " : "") + (j + 1) + "\n" + p.mats[j] + "\n" + colorName(p.cols[j]));
+                if (act) o.append(o.length() == 0 ? "" : " → ").append(colorName(p.cols[j]));
+            }
+            order.setText((multi ? "Снизу вверх: " : "Цвет: ") + o + (multi ? " → …" : ""));
+        };
         for (int i = 0; i < 4; i++) {
             final int k = i;
             sb[i] = new Button(this); sb[i].setAllCaps(false); sb[i].setTextSize(12);
-            sb[i].setText((i + 1) + "\n" + p.mats[i] + (has[i] ? "" : "\n(пусто?)"));
             int c = parse(p.cols[i]);
             GradientDrawable g = new GradientDrawable(); g.setColor(c); g.setCornerRadius(px(10));
             sb[i].setBackground(g); sb[i].setTextColor(((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) > 300 ? 0xFF202124 : 0xFFFFFFFF);
-            sb[i].setOnClickListener(v -> { p.slot = k; for (int j = 0; j < 4; j++) sb[j].setAlpha(j == k ? 1f : 0.4f); changed(); });
+            sb[i].setOnClickListener(v -> {
+                if (multi(p.mode)) { on[k] = !on[k]; if (!(on[0] || on[1] || on[2] || on[3])) on[k] = true; }
+                else p.slot = k;
+                paint.run(); changed();
+            });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(); lp.width = px(78); lp.setMargins(px(3), px(3), px(3), px(3));
             gs.addView(sb[i], lp);
         }
-        for (int j = 0; j < 4; j++) sb[j].setAlpha(j == p.slot ? 1f : 0.4f);
+        paint.run(); colorRefresh = paint;
         box.addView(gs);
+        box.addView(order);
         CheckBox cal = new CheckBox(this);
         cal.setText("Тест-калибровка: 4 пояса снизу вверх — капля/петля ×0.8, ×0.95, ×1.1, ×1.25");
         cal.setTextColor(TXT); cal.setChecked(p.calib);
@@ -457,7 +480,7 @@ public class ArtActivity extends Activity {
 
     private void save() {
         prefs.edit().putInt("wvMode", p.mode).putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter)
-                .putInt("wvSlot", p.slot).putInt("wvStrong", p.strong).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
+                .putInt("wvSlot", p.slot).putString("wvOn", (on[0] ? "1" : "0") + (on[1] ? "1" : "0") + (on[2] ? "1" : "0") + (on[3] ? "1" : "0")).putInt("wvStrong", p.strong).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
                 .putString("wvCustom", p.custom == null ? "" : java.util.Arrays.toString(p.custom).replaceAll("[\\[\\] ]", "")).apply();
     }
 
@@ -472,8 +495,9 @@ public class ArtActivity extends Activity {
         final int my = ++gen;
         final Woven.Params q = copy(p);
         java.util.List<Integer> used = new java.util.ArrayList<>();
-        used.add(q.slot);
-        for (int i = 0; i < 4; i++) if (i != q.slot && has[i]) used.add(i);
+        if (multi(q.mode)) { for (int i = 0; i < 4; i++) if (on[i]) used.add(i); }
+        if (used.isEmpty()) used.add(q.slot);
+        q.slot = used.get(0);
         q.slots = new int[used.size()];
         for (int i = 0; i < q.slots.length; i++) q.slots[i] = used.get(i);
         q.mat = q.mats[q.slot]; q.color = q.cols[q.slot];
@@ -519,6 +543,21 @@ public class ArtActivity extends Activity {
 
     // ------------------------------------------------------------------ UI-кусочки
     private int px(float v) { return Math.round(v * dp); }
+    /** Название цвета по-русски — чтобы было понятно, какой слот какой. */
+    static String colorName(String hex) {
+        int c = parse(hex); float[] hsv = new float[3]; Color.colorToHSV(c, hsv);
+        float hh = hsv[0], sa = hsv[1], v = hsv[2];
+        if (v < 0.18f) return "чёрный";
+        if (sa < 0.15f) return v > 0.85f ? "белый" : "серый";
+        if (hh < 15 || hh >= 340) return "красный";
+        if (hh < 40) return v < 0.6f ? "коричневый" : "оранжевый";
+        if (hh < 70) return "жёлтый";
+        if (hh < 165) return "зелёный";
+        if (hh < 200) return "бирюзовый";
+        if (hh < 255) return "синий";
+        if (hh < 300) return "фиолетовый";
+        return "розовый";
+    }
     private static int parse(String c) { try { return Color.parseColor(c); } catch (Exception e) { return 0xFF888888; } }
 
     private TextView t(String s, float sp, int color, boolean bold) {
