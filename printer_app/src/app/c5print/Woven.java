@@ -15,6 +15,7 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором"};
     public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр"};
 
     public static class Params {
@@ -25,9 +26,15 @@ public class Woven {
         public double amp = 1.6;                        // размах волны, мм (в каждую сторону)
         public double cell = 5.5;                       // длина одной «петли» по окружности, мм
         public double layer = 0.32, width = 0.6;        // высота витка и ширина нити
+        public int mode = 0;                            // 0 плетение, 1 бисер, 2 капли столбиками, 3 бисер узором
+        public int[] slots = {0};                       // для узора: какие слоты (первый — фон)
+        public String[] mats = {"PETG", "PETG", "PETG", "PETG"}, cols = {"#C8102E", "#FFFFFF", "#F4A7B9", "#7B2D8E"};
     }
 
-    public static class Result { public int seconds; public double grams, meters; public int turns; public String warn = ""; }
+    public static class Result { public int seconds; public double grams, meters; public int turns, beads, changes; public double[] slotGrams = new double[4]; public String warn = ""; }
+
+    static int nozzleT(String mat) { int mi = Materials.index(mat); return Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(mat) ? 10 : 0)); }
+    static double density(String mat) { return "PLA".equals(mat) ? 1.24 : "TPU".equals(mat) ? 1.21 : "PETG".equals(mat) ? 1.27 : 1.05; }
 
     /** Профиль: радиус (доля от максимального) на относительной высоте t ∈ [0,1]. */
     static double profile(int shape, double t) {
@@ -58,7 +65,9 @@ public class Woven {
         int nz = (int) Math.ceil(H / 0.1) + 2;
         double[] prof = new double[nz];
         for (int i = 0; i < nz; i++) prof[i] = R * profile(p.shape, i * 0.1 / H);
-        double kk = 1.1 * 0.1, changed = 0;
+        p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
+        if (p.slots == null || p.slots.length == 0 || p.mode != 3) p.slots = new int[]{p.slot};
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
         for (int i = 1; i < nz; i++) { double c = Math.max(prof[i - 1] - kk, Math.min(prof[i - 1] + kk, prof[i])); changed = Math.max(changed, Math.abs(c - prof[i])); prof[i] = c; }
         if (changed > 0.08 * R) r.warn = "Форма слишком пологая для такой высоты — сгладил наклон стенок до печатного. Чтобы было ближе к задуманному, сделайте выше.";
 
@@ -70,7 +79,9 @@ public class Woven {
                 .replace("{initial_extruder_nr}", String.valueOf(p.slot));
 
         StringBuilder body = new StringBuilder(1 << 20);
-        double[] st = {0, 0, 0, 0};                      // длина пути, длина пластика, время, последний F
+        double[] st = new double[9];                     // длина пути, длина пластика, время, последний F, слот, пластик по слотам
+        st[4] = p.slot;
+        for (int k = 1; k < p.slots.length; k++) body.append("M104 S").append(nozzleT(p.mats[p.slots[k]]) - 40).append(" T").append(p.slots[k]).append('\n');
         double[] pos = {cx, cy, 0};
         int layerNo = 0;
         // --- дно: 3 сплошных слоя концентрическими кругами
@@ -92,8 +103,10 @@ public class Woven {
                 }
             }
         }
-        // --- стенка: одна спираль, волна с N + ½ периодами на оборот
         double z0 = h * baseLayers;
+        if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r);
+        else {
+        // --- стенка: одна спираль, волна с N + ½ периодами на оборот
         int turns = (int) Math.ceil((H - z0) / h);
         r.turns = turns;
         int segPerTurn = (int) Math.max(120, (N + 0.5) * 14);
@@ -114,21 +127,25 @@ public class Woven {
             }
             if (tn == 2) body.append("M106 S255\n");
         }
+        }
         r.meters = st[1] / 1000;
-        r.grams = st[1] * fil / 1000 * dens;
+        r.grams = 0;
+        for (int e = 0; e < 4; e++) { r.slotGrams[e] = st[5 + e] * fil / 1000 * density(p.mats[e]); r.grams += r.slotGrams[e]; }
         r.seconds = (int) (st[2] + 240);
         int hh = r.seconds / 3600, mm = r.seconds % 3600 / 60, ss = r.seconds % 60;
 
         StringBuilder types = new StringBuilder(), cols = new StringBuilder(), gr = new StringBuilder();
         for (int e = 0; e < 4; e++) {
             if (e > 0) { types.append(';'); cols.append(';'); gr.append(','); }
-            types.append(e == p.slot ? p.mat : "PLA"); cols.append(e == p.slot ? p.color : "#FFFFFF");
-            gr.append(String.format(Locale.ROOT, "%.2f", e == p.slot ? r.grams : 0));
+            types.append(p.mats[e]); cols.append(p.cols[e]);
+            gr.append(String.format(Locale.ROOT, "%.2f", r.slotGrams[e]));
         }
         try (BufferedWriter o = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8), 1 << 16)) {
             o.write("; HEADER_BLOCK_START\n; generated by Pechat C5 — woven\n");
             o.write(String.format(Locale.ROOT, "; estimated printing time (normal mode) = %dh %dm %ds\n", hh, mm, ss));
-            o.write("; filament: " + (p.slot + 1) + "\n; total layer number: " + layerNo + "\n; HEADER_BLOCK_END\n");
+            StringBuilder ids = new StringBuilder();
+            for (int k = 0; k < p.slots.length; k++) { if (k > 0) ids.append(','); ids.append(p.slots[k] + 1); }
+            o.write("; filament: " + ids + "\n; total layer number: " + layerNo + "\n; HEADER_BLOCK_END\n");
             o.write(";C5MODE:slow\n");
             o.write(start); o.write('\n');
             o.write(body.toString());
@@ -138,6 +155,74 @@ public class Woven {
             o.write("; filament_type = " + types + "\n; filament_colour = " + cols + "\n; printer_model = Flashforge Creator 5 Pro\n");
         }
         return r;
+    }
+
+    /** Бисер и капли: сопло стоит на месте и выдавливает каплю; ряды капель растут вверх. */
+    private static void beads(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r) throws Exception {
+        boolean cols = p.mode == 2;
+        double hb = 1.6, pitch = 2.7, eB = 2.4, eCol = 4.2, rate = 100;      // ряд, шаг капель, пластик на каплю (мм нити), скорость выдавливания мм/мин
+        int rows = (int) ((H - z0) / hb);
+        double rc0 = prof[(int) Math.min(prof.length - 1, z0 / 0.1)] - 1.3;
+        int nCol = (int) Math.max(8, Math.floor(2 * Math.PI * rc0 / 6.0));     // столбики: через ~6 мм, число одно на всю высоту
+        b.append("M106 S255\n");
+        boolean extra = false;
+        for (int row = 0; row < rows; row++) {
+            b.append(";LAYER:").append(3 + row).append('\n');
+            double zb = z0 + row * hb, zn = zb + 0.9;
+            double rr = prof[(int) Math.min(prof.length - 1, (zb + hb / 2) / 0.1)] - 1.3;
+            boolean dense = !cols || row < 2 || row >= rows - 2;               // у капель низ и верх — сплошные кольца
+            int n = dense ? (int) Math.max(8, Math.floor(2 * Math.PI * rr / pitch)) : nCol;
+            double off = dense ? (row % 2) * 0.5 : 0;
+            double e = dense ? eB : eCol;
+            int[] col = new int[n];
+            for (int i = 0; i < n; i++) col[i] = colour(p, row, rows, i, n);
+            // сначала цвет, который уже в сопле, потом остальные — меньше смен головки
+            java.util.List<Integer> order = new java.util.ArrayList<>();
+            order.add((int) st[4]);
+            for (int s0 : p.slots) if (!order.contains(s0)) order.add(s0);
+            for (int sl : order) {
+                boolean any = false;
+                for (int i = 0; i < n; i++) if (col[i] == sl) { any = true; break; }
+                if (!any) continue;
+                if (sl != (int) st[4]) { toolChange(b, st, p, (int) st[4], sl, zn, pack); r.changes++; extra = true; }
+                for (int i = 0; i < n; i++) {
+                    if (col[i] != sl) continue;
+                    double a = 2 * Math.PI * (i + off) / n;
+                    double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
+                    double ee = e + (extra ? 0.8 : 0); extra = false;
+                    b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nG0 X%.3f Y%.3f F7200\nG1 Z%.3f F1500\nG1 E0.6 F1500\nG1 E%.3f F%d\nG4 P250\nG1 E-0.6 F2400\nG1 Z%.3f F1500\n",
+                            zn + 1.2, x, y, zn, ee, (int) rate, zn + 1.2));
+                    st[2] += Math.hypot(x - pos[0], y - pos[1]) / 120 + 2 * 1.2 / 25 + ee / (rate / 60) + 0.25 + 0.15;
+                    st[1] += ee; st[5 + sl] += ee;
+                    pos[0] = x; pos[1] = y; pos[2] = zn + 1.2;
+                    r.beads++;
+                }
+            }
+        }
+        r.turns = rows;
+    }
+
+    /** Цвет капли: один цвет; для узора — полосы-рамки снизу и сверху и ромбы посередине. */
+    static int colour(Params p, int row, int rows, int i, int n) {
+        int[] s = p.slots;
+        if (s.length == 1) return s[0];
+        if (row < 3 || row >= rows - 3) return s[s.length > 2 ? 2 : 1];
+        if (row == 3 || row == rows - 4) return s[0];
+        int P = 10, Q = 10;
+        int per = Math.max(1, Math.round((float) n / P)); P = Math.max(4, n / per);   // целое число ромбов по кругу
+        int u = Math.abs((i % P) - P / 2), v = Math.abs(((row - 4) % Q) - Q / 2);
+        int d = u + v;
+        if (d <= 1 && s.length > 3) return s[3];
+        if (d <= 2) return s[1];
+        if (d <= 4 && s.length > 2) return s[2];
+        return s[0];
+    }
+
+    private static void toolChange(StringBuilder b, double[] st, Params p, int from, int to, double z, JSONObject pack) throws Exception {
+        Object pa = pack.getJSONObject("pa").opt(p.mats[to]);
+        b.append(String.format(Locale.ROOT, "G1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
+                z + 3, nozzleT(p.mats[from]) - 40, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
+        st[2] += 25; st[4] = to;
     }
 
     private static void travel(StringBuilder b, double[] st, double[] pos, double x, double y, double z) {
@@ -154,7 +239,7 @@ public class Woven {
         b.append(String.format(Locale.ROOT, "G1 X%.3f Y%.3f Z%.3f E%.5f", x, y, z, e));
         if (st[3] != speed) { b.append(String.format(Locale.ROOT, " F%d", (int) (speed * 60))); st[3] = speed; }
         b.append('\n');
-        st[0] += d; st[1] += e; st[2] += d / speed;
+        st[0] += d; st[1] += e; st[2] += d / speed; st[5 + (int) st[4]] += e;
         pos[0] = x; pos[1] = y; pos[2] = z;
     }
 }
