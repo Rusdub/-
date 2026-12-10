@@ -15,10 +15,25 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)"};
-    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом"};
+    public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели"};
     /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
-    public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0};
+    /** Описание каждой техники для экрана «Виды печати»: что получается и как сопло это делает. */
+    public static final String[] INFO = {
+        "Нить идёт по кругу волной внутрь-наружу, соседние витки — в противофазе. Получаются петли как у корзины. Прочно.",
+        "Сопло останавливается и выдавливает каплю; ряды капель со сдвигом на полкапли — как бисер. Прочно, медленно.",
+        "Капли ставятся друг на друга столбиками — ажурная стенка. Красиво, но на большом размере хрупко.",
+        "Бисер, где цвет капли задаёт рисунок (ромбы, цветы) из 2–4 слотов.",
+        "Нить волной, цвет меняется по рядам — диагонали как в тканье «tejido».",
+        "Как на видео «tejido»: сплошная нить волной вверх-вниз, полосы цветов по виткам. Самая прочная из узорных. Подходит для своей модели.",
+        "Как у Rhino-вазы: сечение — звезда на ~80 зубцов, каждые 4 мм полоса повёрнута на ползубца, зубцы соседних полос сцепляются — вид плетения. Полосы цветов через 4 мм.",
+        "Сквозная ромбовая сетка: ряды идут волной вверх-вниз и касаются друг друга только в узлах — остаются ромбовые просветы. Лёгкая ажурная чаша.",
+        "Сечение-звезда с длинными рёбрами, рёбра закручиваются по высоте — как красная ёлка. Лучше на конусе.",
+        "Два масштаба рельефа: крупные дуги очерчивают выпуклые ромбы, по всей стенке — мелкие петли.",
+        "Непланарно: на каждом витке ~47 утолщений, сопло приподнимается и выдавливает больше — утолщения складываются в рельефные столбики.",
+        "Ваш рисунок (фото, картинка) выдавливается рельефом на стенке, как вязаная ёлка и зайцы: тёмное — выпуклое. Светится на просвет."};
+    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4};       // форма-образец для превью каждой техники
+    public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0};
     // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
     static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
             0.928, 0.945, 0.96, 0.975, 0.985, 0.992, 0.998, 0.999, 0.995, 0.986, 0.975, 0.958, 0.934, 0.906, 0.451, 0.42, 0.417, 0.421, 0.432,
@@ -86,8 +101,10 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public double gs = 1;                           // масштаб своей модели
         public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
         public double[] bandTop; public int[] bandSlot;   // пояса модели: верх пояса (мм) и слот
+        public float[][] pic;                           // «рисунок рельефом»: яркость 0..1 [строка снизу вверх][столбец]
         public double[] custom;                         // своя форма (по фото): 41 точка ширины снизу вверх
         public double k = 0;                            // размер капли/петли: 0 — авто по размеру изделия, иначе 0.8…1.4
         public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
@@ -101,8 +118,16 @@ public class Woven {
         public int seconds; public double grams, meters; public int turns, beads, changes; public double[] slotGrams = new double[4]; public String warn = "";
         public double kUsed;
         public float[] prev = new float[0]; public int prevN;          // предпросмотр сбоку: x, z, слот, 1 — капля / 0 — нить
+        public float[] p3 = new float[0]; public int p3N; private int skip = 1, cnt;   // объёмный предпросмотр: x, y, z, слот + 10·капля
         void pt(double x, double y, double z, int slot, boolean bead) {
-            if (y > 128) return;                                       // только передняя половина
+            if (cnt++ % skip == 0) {
+                if (p3N * 4 + 4 > p3.length) {
+                    if (p3N >= 90000) { for (int i = 0; i < p3N / 2; i++) System.arraycopy(p3, i * 8, p3, i * 4, 4); p3N /= 2; skip *= 2; }
+                    else p3 = java.util.Arrays.copyOf(p3, Math.max(4096, p3.length * 2));
+                }
+                if (p3N * 4 + 4 <= p3.length) { p3[p3N * 4] = (float) x; p3[p3N * 4 + 1] = (float) y; p3[p3N * 4 + 2] = (float) z; p3[p3N * 4 + 3] = slot + (bead ? 10 : 0); p3N++; }
+            }
+            if (y > 128) return;                                       // вид сбоку: только передняя половина
             if (prevN * 4 + 4 > prev.length) { if (prevN > 60000) return; prev = java.util.Arrays.copyOf(prev, Math.max(4096, prev.length * 2)); }
             prev[prevN * 4] = (float) x; prev[prevN * 4 + 1] = (float) z; prev[prevN * 4 + 2] = slot; prev[prevN * 4 + 3] = bead ? 1 : 0; prevN++;
         }
@@ -135,8 +160,20 @@ public class Woven {
             }
             case 6: return table(AMFORA, t);
             case 7: return table(VOLCHOK, t);
+            case 9: { double s0 = t * 3, f0 = s0 - Math.floor(Math.min(2.999, s0)); int tier = (int) Math.min(2, s0);   // три яруса, кверху меньше
+                return (0.42 + 0.58 * Math.pow(Math.sin(Math.PI * Math.min(0.97, Math.max(0.03, f0))), 0.6)) * (1 - 0.16 * tier); }
+            case 10: { if (t < 0.5) { double s0 = t / 0.5; return 0.3 + 0.7 * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * s0)), 0.45); }
+                double s0 = (t - 0.5) / 0.5; return 0.3 + 0.62 * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * s0)), 0.45); }
+            case 11: return Math.max(0.12, 1 - 0.86 * t);
             default: return 1;
         }
+    }
+
+    /** Сечение: у «квадрата» радиус меняется по углу (скруглённый квадрат), у остальных — круг. */
+    static double sec(Params p, double a) {
+        if (p.shape != 12 || p.grid != null) return 1;
+        double c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+        return 1 / Math.pow(Math.pow(c, 5) + Math.pow(s, 5), 0.2);
     }
 
     /** Подогнать размер так, чтобы печать уложилась в maxHours (меньше — пропорционально по высоте и ширине). */
@@ -155,7 +192,7 @@ public class Woven {
         Result r = new Result();
         double K = p.k > 0 ? p.k : autoK(p);
         r.kUsed = K;
-        if (p.grid != null) { float m = 0; for (float[] g : p.grid) for (float v : g) m = Math.max(m, v); p.diameter = 2 * m; }
+        if (p.grid != null) { float m = 0; for (float[] g : p.grid) for (float v : g) m = Math.max(m, v); p.diameter = 2 * m * p.gs; }
         double R = p.diameter / 2, H = p.height, h = p.layer, w = p.width;
         double area = w * h, fil = Math.PI * 0.875 * 0.875;
         double ePerMm = area / fil * 1.05;
@@ -167,11 +204,11 @@ public class Woven {
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
         int nz = (int) Math.ceil(H / 0.1) + 2;
         double[] prof = new double[nz];
-        if (p.grid != null) { H = p.height = p.grid.length * 0.5; nz = (int) Math.ceil(H / 0.1) + 2; prof = new double[nz]; }
+        if (p.grid != null) { H = p.height = p.grid.length * 0.5 * p.gs; nz = (int) Math.ceil(H / 0.1) + 2; prof = new double[nz]; }
         for (int i = 0; i < nz; i++) prof[i] = p.grid != null ? gmax(p, i * 0.1) : R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
-        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 || p.mode == 10 ? 0.6 : p.mode == 7 ? 0.8 : p.mode >= 6 ? 1.0 : 0.5) * 0.1, changed = 0;
         // только «срезаем» внутрь: расширение вверх — не круче предела (снизу вверх), сужение вверх — тоже (сверху вниз);
         // так горло и края остаются на месте, а слишком плоские плечи начинаются чуть раньше
         double[] orig = prof.clone();
@@ -205,7 +242,7 @@ public class Woven {
             for (double rr = r0 - w / 2; rr > w * 0.6; rr -= w * 0.95) {
                 int seg = Math.max(24, (int) (2 * Math.PI * rr / 1.2));
                 for (int k = 0; k <= seg; k++) {
-                    double a = 2 * Math.PI * k / seg, q = p.grid == null ? rr : rr / r0 * gr(p, 0, a);
+                    double a = 2 * Math.PI * k / seg, q = p.grid == null ? rr * sec(p, a) : rr / r0 * gr(p, 0, a);
                     double x = cx + q * Math.cos(a), y = cy + q * Math.sin(a);
                     if (first) { travel(body, st, pos, x, y, z); first = false; }
                     else extrude(body, st, pos, x, y, z, ePerMm * (L == 0 ? 1.15 : 1.0), sp);
@@ -214,6 +251,7 @@ public class Woven {
         }
         double z0 = h * baseLayers;
         if (p.mode == 5) wave(body, st, pos, p, prof, z0, H, pack, r, K, fil);
+        else if (p.mode >= 6) art(body, st, pos, p, prof, z0, H, pack, r, K, fil);
         else if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r, K);
         else {
         // --- стенка: одна спираль, волна с N + ½ периодами на оборот
@@ -301,7 +339,7 @@ public class Woven {
                 double ramp = Math.min(1, Math.min(f / 1.0, (turns - f) / 1.0));
                 double Az = 0.32 * K * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, 4 * tn / Math.max(1, turns))] : 1);
                 double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * ph));
-                double rr = (p.grid != null ? gr(p, z, a) : prof[(int) Math.min(prof.length - 1, z / 0.1)]) - w / 2;
+                double rr = (p.grid != null ? gr(p, z, a) : prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a)) - w / 2;
                 if (p.grid == null && p.shape == 6 && p.slots.length >= 4) rr += relief((z - z0) / (H - z0), a / (2 * Math.PI));
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
@@ -309,6 +347,118 @@ public class Woven {
                 if ((k & 1) == 0) r.pt(x, y, z, col, false);
             }
         }
+    }
+
+    /** Новые техники из «Кадры и способы печати»: одна непрерывная спираль, форма стенки задаётся полем по углу и высоте.
+     *  6 звезда 80 зубцов с поворотом полос через 4 мм; 7 ажурная сетка (ряды-волны касаются только в узлах);
+     *  8 рёбра с закруткой; 9 крупные дуги-ромбы + мелкие петли; 10 утолщения, которые складываются в столбики; 11 рисунок рельефом. */
+    private static void art(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K, double fil) throws Exception {
+        int m = p.mode;
+        double Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
+        double h = m == 6 ? 0.4 : m == 7 ? 3.0 * K : m == 8 ? 0.32 : m == 9 ? 0.36 : m == 10 ? 0.9 * K : 0.3;
+        double w = m == 7 || m == 10 ? 0.8 : m == 6 || m == 9 ? 0.75 : 0.6, lineH = m == 7 ? 0.45 : m == 10 ? 0.6 : h;
+        double ePer = w * lineH / fil * 1.05, sp = m == 7 ? 12 : m == 10 ? 14 : 24;
+        int N = m == 6 ? (int) Math.max(24, Math.round(2 * Math.PI * Rm / (3.9 * K)))
+              : m == 7 ? (int) Math.max(12, Math.round(2 * Math.PI * Rm / (6.5 * K)))
+              : m == 8 ? (int) Math.max(8, Math.round(2 * Math.PI * Rm / 14))
+              : m == 9 ? (int) Math.max(4, Math.round(2 * Math.PI * Rm / (22 * K)))
+              : m == 10 ? (int) Math.max(12, Math.round(2 * Math.PI * Rm / (4.2 * K))) : 1;
+        int Ns = (int) Math.round(2 * Math.PI * Rm / 2.4);             // мелкие петли (ромбы)
+        int seg = (int) Math.max(2 * Math.PI * Rm / 0.8, (N + 1) * (m == 9 || m == 11 ? 2 : 12));
+        if (m == 9) seg = Math.max(seg, (Ns + 1) * 8);
+        int turns = (int) ((H - z0 - 0.2) / h);
+        r.turns = turns;
+        b.append("M106 S255\n");
+        double A7 = (h - 0.45) / 2, T6 = 2.2 * K, D8 = Math.min(0.35 * Rm, 9 * K), A9 = 1.6 * K, L9 = 26 * K, A10 = 0.9 * K;
+        boolean first = true;
+        for (int tn = 0; tn < turns; tn++) {
+            b.append(";LAYER:").append(3 + tn).append('\n');
+            int col = m == 6 && p.slots.length > 1 ? p.slots[(int) ((tn * h) / 4.0) % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
+            if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, Rm + 14, r.changes++); first = true; }
+            for (int k = 0; k <= seg; k++) {
+                double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, u = (double) k / seg;
+                double ramp = Math.max(0, Math.min(1, Math.min(f, turns - f)));
+                double z = z0 + 0.25 + f * h, flow = 1, spd = tn < 1 ? 10 : sp;
+                double r0 = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a), rr = r0;
+                if (m == 6) { double q = N * u + ((int) ((z - z0) / 4.0) & 1) * 0.5; q -= Math.floor(q); rr = r0 - T6 * (1 - Math.abs(2 * q - 1)) * ramp; }
+                else if (m == 7) z += A7 * ramp * (1 + Math.sin((N + 0.5) * 2 * Math.PI * f));
+                else if (m == 8) { double q = N * (u + 0.6 * z / H); q -= Math.floor(q); rr = r0 - D8 * (1 - Math.abs(2 * q - 1)) * ramp; }
+                else if (m == 9) { double fu = N * u, fv = (z - z0) / L9; fu -= Math.floor(fu); fv -= Math.floor(fv);
+                    double e = Math.abs(2 * fu - 1) + Math.abs(2 * fv - 1), ridge = Math.max(0, 1 - Math.abs(e - 1) * 2.2);
+                    rr = r0 + ramp * (A9 * ridge + 0.35 * Math.sin((Ns + 0.5) * 2 * Math.PI * f)); }
+                else if (m == 10) { double bump = Math.pow(Math.max(0, Math.sin(N * a)), 3) * ramp; z += A10 * bump; rr = r0 + 0.8 * K * bump; flow = 1 + 2.2 * bump; spd = sp * (1 - 0.5 * bump); }
+                else if (m == 11 && p.pic != null) { int rows = p.pic.length, cols = p.pic[0].length;
+                    int ri = (int) Math.min(rows - 1, Math.max(0, (z - z0) / Math.max(1, H - z0) * rows));
+                    double uu = (u * 2) % 1.0; int ci = (int) Math.min(cols - 1, (1 - uu) * cols);   // рисунок дважды по кругу, читается снаружи
+                    rr = r0 + 1.2 * K * p.pic[ri][ci] * ramp; }
+                rr -= w / 2;
+                double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
+                if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
+                extrude(b, st, pos, x, y, z, ePer * flow, spd);
+                if ((k & 1) == 0) r.pt(x, y, z, col, false);
+            }
+        }
+    }
+
+    /** Модель (STL/3MF) → сетка радиусов для печати «по модели»: дыры заделаны, фактура модели сглажена,
+     *  выпуклый узор усилен до ~2 мм, нависания круче 80° чуть срезаны; пояса цветов — по частям модели. */
+    public static Object[] gridFromMeshes(java.util.List<MeshIO.Mesh> ms) {
+        float x0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y0 = x0, y1 = x1, zmin = x0, zmax = x1;
+        for (MeshIO.Mesh mm : ms) { float[] bb = mm.bounds(); x0 = Math.min(x0, bb[0]); y0 = Math.min(y0, bb[1]); zmin = Math.min(zmin, bb[2]); x1 = Math.max(x1, bb[3]); y1 = Math.max(y1, bb[4]); zmax = Math.max(zmax, bb[5]); }
+        float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        int nz = (int) ((zmax - zmin) / 0.5) + 1;
+        if (nz < 10 || nz > 1200) return null;
+        float[][] R = new float[nz][360];
+        java.util.List<double[]> parts = new java.util.ArrayList<>();
+        int idx = 0;
+        for (MeshIO.Mesh mm : ms) {
+            float pz0 = Float.MAX_VALUE, pz1 = -Float.MAX_VALUE;
+            float[] v = mm.v; int[] t = mm.t;
+            for (int i = 0; i + 2 < t.length; i += 3) {
+                int a = t[i] * 3, bq = t[i + 1] * 3, c = t[i + 2] * 3;
+                for (int s0 = 0; s0 < 4; s0++) {
+                    float px, py, pz;
+                    if (s0 < 3) { int o = s0 == 0 ? a : s0 == 1 ? bq : c; px = v[o]; py = v[o + 1]; pz = v[o + 2]; }
+                    else { px = (v[a] + v[bq] + v[c]) / 3; py = (v[a + 1] + v[bq + 1] + v[c + 1]) / 3; pz = (v[a + 2] + v[bq + 2] + v[c + 2]) / 3; }
+                    double dx = px - cx, dy = py - cy, rr = Math.hypot(dx, dy);
+                    int zi = (int) Math.min(nz - 1, Math.max(0, (pz - zmin) / 0.5)), di = ((int) Math.toDegrees(Math.atan2(dy, dx)) + 360) % 360;
+                    if (rr > R[zi][di]) R[zi][di] = (float) rr;
+                    pz0 = Math.min(pz0, pz); pz1 = Math.max(pz1, pz);
+                }
+            }
+            int slot = idx % 4;
+            if (mm.extOf != null && mm.extOf.get(mm.color) != null) slot = Math.max(0, Math.min(3, mm.extOf.get(mm.color) - 1));
+            parts.add(new double[]{pz0 - zmin, pz1 - zmin, slot});
+            idx++;
+        }
+        for (int it = 0; it < 4; it++)                                     // дыры: соседний максимум
+            for (int i = 0; i < nz; i++) for (int d = 0; d < 360; d++) if (R[i][d] < 3) {
+                float mx = 0; for (int di = -1; di <= 1; di++) for (int dd = -1; dd <= 1; dd++) { int ii = Math.max(0, Math.min(nz - 1, i + di)); mx = Math.max(mx, R[ii][(d + dd + 360) % 360]); }
+                R[i][d] = mx; }
+        float[][] M = new float[nz][360];                                  // фактура модели (мелкие валики) — максимум по 2 мм
+        for (int i = 0; i < nz; i++) for (int d = 0; d < 360; d++) { float mx = 0; for (int j = Math.max(0, i - 2); j <= Math.min(nz - 1, i + 1); j++) mx = Math.max(mx, R[j][d]); M[i][d] = mx; }
+        float[][] B = new float[nz][360]; float[] tmp = new float[21];       // плавная основа: медиана 21° × 6.5 мм
+        float[][] T1 = new float[nz][360];
+        for (int i = 0; i < nz; i++) for (int d = 0; d < 360; d++) { for (int k = 0; k < 21; k++) tmp[k] = M[i][(d + k - 10 + 360) % 360]; java.util.Arrays.sort(tmp); T1[i][d] = tmp[10]; }
+        float[] tz = new float[13];
+        for (int i = 0; i < nz; i++) for (int d = 0; d < 360; d++) { for (int k = 0; k < 13; k++) tz[k] = T1[Math.max(0, Math.min(nz - 1, i + k - 6))][d]; java.util.Arrays.sort(tz); B[i][d] = tz[6]; }
+        float[][] G = new float[nz][360];
+        for (int i = 0; i < nz; i++) for (int d = 0; d < 360; d++) {
+            float D = M[i][d] - B[i][d];
+            G[i][d] = D > 2.5f ? M[i][d] : B[i][d] + (D > 0.35f ? Math.min(2f, D * 1.8f) : 0);
+        }
+        float kk = 2.8f;
+        for (int i = 1; i < nz; i++) for (int d = 0; d < 360; d++) G[i][d] = Math.min(G[i][d], G[i - 1][d] + kk);
+        for (int i = nz - 2; i >= 0; i--) for (int d = 0; d < 360; d++) G[i][d] = Math.min(G[i][d], G[i + 1][d] + kk);
+        double[] top = null; int[] sl = null;
+        if (parts.size() > 1) {
+            parts.sort((pa, pb) -> Double.compare(pa[0], pb[0]));
+            boolean stacked = true;
+            for (int i = 1; i < parts.size(); i++) if (parts.get(i)[0] < parts.get(i - 1)[1] - 3) stacked = false;
+            if (stacked) { top = new double[parts.size()]; sl = new int[parts.size()];
+                for (int i = 0; i < top.length; i++) { top[i] = i == top.length - 1 ? 1e9 : parts.get(i)[1]; sl[i] = (int) parts.get(i)[2]; } }
+        }
+        return new Object[]{G, top, sl};
     }
 
     /** Волна по своей модели без изменения формы: шаг витка по высоте сам уменьшается там, где стенка пологая
@@ -322,8 +472,9 @@ public class Woven {
                 for (double dz = -1; dz <= h0 + 1; dz += 1) s = Math.max(s, Math.abs(gr(p, zb + dz + 2, a) - gr(p, zb + dz - 2, a)) / 4); }   // по 4 мм: мелкий узор не в счёт
             double h = Math.max(0.18, Math.min(h0, 0.42 / Math.max(1e-3, s))), q = h / h0;
             b.append(";LAYER:").append(3 + tn).append('\n');
-            int col = p.bandSlot[p.bandSlot.length - 1];
-            for (int i = 0; i < p.bandTop.length; i++) if (zb + 0.5 * h < p.bandTop[i]) { col = p.bandSlot[i]; break; }
+            int col;
+            if (p.bandTop == null) col = stripe(p, tn, (int) ((H - z0) / h0));
+            else { col = p.bandSlot[p.bandSlot.length - 1]; for (int i = 0; i < p.bandTop.length; i++) if (zb + 0.5 * h < p.bandTop[i] * p.gs) { col = p.bandSlot[i]; break; } }
             if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, zb + 0.4, pack, Rm + 14, r.changes++); first = true; }
             b.append(q < 0.6 ? "M106 S255\n" : "");
             double[] sl = new double[seg + 1]; double L = 0, px = 0, py = 0;
@@ -368,16 +519,16 @@ public class Woven {
         return 0;
     }
     static double gr(Params p, double z, double a) {
-        int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / 0.5));
+        int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / (0.5 * p.gs)));
         double d = Math.toDegrees(a) % 360; if (d < 0) d += 360;
         int i0 = (int) d; double t = d - i0; float[] g = p.grid[zi];
-        return g[i0 % 360] * (1 - t) + g[(i0 + 1) % 360] * t;
+        return (g[i0 % 360] * (1 - t) + g[(i0 + 1) % 360] * t) * p.gs;
     }
-    static double gmax(Params p, double z) { int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / 0.5)); float m = 0; for (float v : p.grid[zi]) m = Math.max(m, v); return m; }
+    static double gmax(Params p, double z) { int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / (0.5 * p.gs))); float m = 0; for (float v : p.grid[zi]) m = Math.max(m, v); return m * p.gs; }
     static int stripe(Params p, int tn, int turns) {
         int[] s = p.slots;
         if (s.length == 1) return s[0];
-        if (p.bandTop != null) { double zz = (tn + 0.5) / turns * p.height; for (int i = 0; i < p.bandTop.length; i++) if (zz < p.bandTop[i]) return p.bandSlot[i]; return p.bandSlot[p.bandSlot.length - 1]; }
+        if (p.bandTop != null) { double zz = (tn + 0.5) / turns * p.height; for (int i = 0; i < p.bandTop.length; i++) if (zz < p.bandTop[i] * p.gs) return p.bandSlot[i]; return p.bandSlot[p.bandSlot.length - 1]; }
         if (p.shape == 6 && s.length >= 4) {                      // Амфора: окрас как на фото (0 фон-красный, 1 жёлтый, 2 зелёный, 3 синий)
             double f = (tn + 0.5) / turns;
             for (int i = 0; i < AMF_TOP.length; i++) if (f < AMF_TOP[i]) return s[AMF_COL[i]];

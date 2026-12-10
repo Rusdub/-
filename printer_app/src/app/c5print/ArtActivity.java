@@ -65,24 +65,208 @@ public class ArtActivity extends Activity {
         if (cols != null) for (int i = 0; i < 4 && i < cols.length; i++) if (cols[i] != null && cols[i].startsWith("#")) p.cols[i] = cols[i];
         if (h != null) has = h;
         p.mode = prefs.getInt("wvMode", 0); p.shape = prefs.getInt("wvShape", 0);
+        if (p.shape == 8 || p.shape == 13) p.shape = Woven.MODE_SHAPE[Math.min(p.mode, Woven.MODE_SHAPE.length - 1)];
         p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90); p.slot = prefs.getInt("wvSlot", 0);
         p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12);
-        try { String cs = prefs.getString("wvCustom", ""); if (!cs.isEmpty()) { String[] a = cs.split(","); p.custom = new double[a.length]; for (int i = 0; i < a.length; i++) p.custom[i] = Double.parseDouble(a[i]); } } catch (Exception ignored) { p.custom = null; }
         try (InputStream in = getAssets().open("slicer/pack.json")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
             pack = new JSONObject(bo.toString("UTF-8"));
         } catch (Exception e) { finish(); return; }
+        showKinds();
+    }
 
+    // ------------------------------------------------------------------ экран 1: виды печати
+    private int screen = 0;
+    private final Woven.Result[] thumbs = new Woven.Result[Woven.MODES.length];
+    private final boolean[] thumbQ = new boolean[Woven.MODES.length];
+
+    private LinearLayout page(String title, String sub) {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
         root.setPadding(px(14), px(14), px(14), px(14));
-        TextView title = t("🎨 Художественная печать", 20, TXT, true);
-        root.addView(title);
-        root.addView(t("Без нарезчика: приложение само строит путь сопла и все настройки печати под выбранный размер.", 12.5f, DIM, false));
+        root.addView(t(title, 20, TXT, true));
+        if (sub != null) root.addView(t(sub, 12.5f, DIM, false));
+        return root;
+    }
+
+    private void showKinds() {
+        screen = 0;
+        LinearLayout root = page("🎨 Художественная печать", "Выберите вид печати. Приложение само строит путь сопла и все настройки, а форму подгоняет так, чтобы печаталось правильно.");
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this); sv.addView(box);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int i = 0; i < Woven.MODES.length; i++) {
+            final int m = i;
+            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
+            GradientDrawable d = new GradientDrawable(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
+            Thumb th = new Thumb(m);
+            card.addView(th, new LinearLayout.LayoutParams(px(96), px(112)));
+            LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
+            tx.addView(t(Woven.MODES[m], 15, TXT, true));
+            tx.addView(t(Woven.INFO[m], 12, DIM, false));
+            card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            card.setOnClickListener(v -> showKind(m));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8);
+            box.addView(card, lp);
+        }
+        setContentView(root);
+        makeThumbs();
+    }
+
+    private void makeThumbs() {
+        for (int i = 0; i < thumbs.length; i++) {
+            if (thumbs[i] != null || thumbQ[i]) continue;
+            thumbQ[i] = true;
+            final int m = i;
+            work.execute(() -> {
+                try {
+                    Woven.Params q = new Woven.Params();
+                    q.mode = m; q.shape = Woven.MODE_SHAPE[m]; q.diameter = 60; q.height = Math.max(40, 60 * Math.max(0.6, Woven.ASPECT[q.shape] > 0 ? Woven.ASPECT[q.shape] : 1.1));
+                    q.mats = p.mats.clone(); q.cols = p.cols.clone(); q.slot = 0; q.mat = q.mats[0]; q.color = q.cols[0];
+                    q.slots = m == 3 || m == 4 || m == 5 || m == 6 || m == 10 ? new int[]{0, 1, 2, 3} : new int[]{0};
+                    if (m == 11) q.pic = demoPic();
+                    Woven.Result r = Woven.make(pack, q, new File(getCacheDir(), "thumb.gcode"));
+                    thumbs[m] = r;
+                    ui.post(() -> { View v = getWindow().getDecorView(); v.invalidate(); invalidateAll(v); });
+                } catch (Throwable ignored) { }
+            });
+        }
+    }
+
+    private static void invalidateAll(View v) {
+        v.invalidate();
+        if (v instanceof android.view.ViewGroup) { android.view.ViewGroup g = (android.view.ViewGroup) v; for (int i = 0; i < g.getChildCount(); i++) invalidateAll(g.getChildAt(i)); }
+    }
+
+    /** Пример для «рисунка рельефом»: ёлка и снег. */
+    private static float[][] demoPic() {
+        float[][] a = new float[90][120];
+        for (int i = 0; i < 90; i++) for (int j = 0; j < 120; j++) {
+            double y = i / 90.0, x = Math.abs(j - 60) / 60.0;
+            boolean tree = y > 0.12 && y < 0.95 && x < 0.55 * (1 - (y - 0.12) / 0.83) * (0.75 + 0.25 * Math.abs(Math.sin(y * 18)));
+            a[i][j] = tree || (y > 0.06 && y < 0.12 && x < 0.07) || y < 0.05 ? 1 : 0;
+        }
+        return a;
+    }
+
+    // ------------------------------------------------------------------ экран 2: откуда взять форму
+    private void showKind(int m) {
+        screen = 1;
+        p.mode = m;
+        LinearLayout root = page(Woven.MODES[m], Woven.INFO[m]);
+        Thumb big = new Thumb(m);
+        root.addView(big, new LinearLayout.LayoutParams(-1, px(200)));
+        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this); sv.addView(box);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        box.addView(head("Создать"));
+        GridLayout src = new GridLayout(this); src.setColumnCount(2);
+        addBtn(src, m == 11 ? "🖼 Рисунок с фото" : "📷 По фото (силуэт)", 2, () -> pickPhoto());
+        addBtn(src, "📦 По модели (STL / 3MF)", 2, this::pickModel);
+        box.addView(src);
+        box.addView(t(m == 11 ? "Рисунок: тёмное на фото станет выпуклым. Лучше контрастная картинка." :
+                "Фото: ваза сбоку на однотонном фоне — приложение снимет силуэт. Модель: форма, пояса цветов и выпуклый узор берутся из файла; слишком пологие места приложение подправит для печати.", 12, DIM, false));
+        java.util.List<String[]> hist = history();
+        if (!hist.isEmpty()) {
+            box.addView(head("Уже печатал"));
+            GridLayout hg = new GridLayout(this); hg.setColumnCount(2);
+            for (String[] e : hist) addBtn(hg, e[0], 2, () -> { loadHist(e[1]); showEditor(); });
+            box.addView(hg);
+        }
+        box.addView(head("Готовые формы"));
+        GridLayout g = new GridLayout(this); g.setColumnCount(3);
+        for (int i = 0; i < Woven.SHAPES.length; i++) {
+            if (i == 8 || i == 13) continue;
+            final int sh = i;
+            addBtn(g, Woven.SHAPES[i], 3, () -> {
+                p.shape = sh; p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1;
+                if (Woven.ASPECT[sh] > 0) p.height = Math.max(20, Math.min(220, Math.round(p.diameter * Woven.ASPECT[sh])));
+                if (m == 11 && p.pic == null) p.pic = demoPic();
+                showEditor();
+            });
+        }
+        box.addView(g);
+        setContentView(root);
+        makeThumbs();
+    }
+
+    private void addBtn(GridLayout g, String s, int colsN, Runnable r) {
+        Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(12.5f); b.setTextColor(TXT);
+        GradientDrawable d = new GradientDrawable(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); b.setBackground(d);
+        b.setOnClickListener(v -> r.run());
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
+        g.addView(b, lp);
+    }
+
+    @Override public void onBackPressed() {
+        if (screen == 2) showKind(p.mode);
+        else if (screen == 1) showKinds();
+        else super.onBackPressed();
+    }
+
+    // ------------------------------------------------------------------ история («уже печатал»)
+    private java.util.List<String[]> history() {
+        java.util.List<String[]> l = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(prefs.getString("wvHist", "[]"));
+            for (int i = a.length() - 1; i >= 0; i--) { JSONObject o = a.getJSONObject(i); l.add(new String[]{o.optString("name"), o.toString()}); }
+        } catch (Exception ignored) { }
+        return l;
+    }
+
+    private void addHistory() {
+        try {
+            JSONObject o = new JSONObject();
+            String sh = p.grid != null ? "модель" : Woven.SHAPES[p.shape];
+            o.put("name", sh + " " + (int) p.height + "×" + (int) p.diameter + " · " + Woven.MODES[p.mode].replaceAll("^\\S+ ", ""));
+            o.put("mode", p.mode); o.put("shape", p.shape); o.put("h", p.height); o.put("d", p.diameter); o.put("k", p.k); o.put("slot", p.slot); o.put("gs", p.gs);
+            if (p.custom != null) o.put("custom", java.util.Arrays.toString(p.custom).replaceAll("[\\[\\] ]", ""));
+            if (gridFile != null) o.put("grid", gridFile);
+            org.json.JSONArray a = new org.json.JSONArray(prefs.getString("wvHist", "[]")), b = new org.json.JSONArray();
+            for (int i = Math.max(0, a.length() - 11); i < a.length(); i++) if (!a.getJSONObject(i).optString("name").equals(o.getString("name"))) b.put(a.get(i));
+            b.put(o);
+            prefs.edit().putString("wvHist", b.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private String gridFile;
+
+    private void loadHist(String js) {
+        try {
+            JSONObject o = new JSONObject(js);
+            p.mode = o.getInt("mode"); p.shape = o.getInt("shape"); p.height = o.getDouble("h"); p.diameter = o.getDouble("d"); p.k = o.optDouble("k", 0);
+            p.slot = o.optInt("slot", 0); p.gs = o.optDouble("gs", 1);
+            p.custom = null; p.grid = null; p.bandTop = null; p.bandSlot = null; gridFile = null;
+            if (o.has("custom")) { String[] a = o.getString("custom").split(","); p.custom = new double[a.length]; for (int i = 0; i < a.length; i++) p.custom[i] = Double.parseDouble(a[i]); }
+            if (o.has("grid")) loadGrid(o.getString("grid"));
+            if (p.mode == 11 && p.pic == null) p.pic = demoPic();
+        } catch (Exception ignored) { }
+    }
+
+    private void saveGrid(Object[] g) {
+        try {
+            File f = new File(getFilesDir(), "art_model_" + System.currentTimeMillis() + ".bin");
+            try (java.io.ObjectOutputStream o = new java.io.ObjectOutputStream(new java.io.FileOutputStream(f))) { o.writeObject(g[0]); o.writeObject(g[1]); o.writeObject(g[2]); }
+            gridFile = f.getPath();
+        } catch (Exception ignored) { }
+    }
+
+    private void loadGrid(String path) {
+        try (java.io.ObjectInputStream o = new java.io.ObjectInputStream(new java.io.FileInputStream(path))) {
+            p.grid = (float[][]) o.readObject(); p.bandTop = (double[]) o.readObject(); p.bandSlot = (int[]) o.readObject(); p.shape = 13; gridFile = path;
+        } catch (Exception ignored) { p.grid = null; }
+    }
+
+    // ------------------------------------------------------------------ экран 3: редактор
+    private void showEditor() {
+        screen = 2;
+        LinearLayout root = page(Woven.MODES[p.mode], null);
         preview = new Preview();
-        root.addView(preview, new LinearLayout.LayoutParams(-1, px(300)));
+        root.addView(preview, new LinearLayout.LayoutParams(-1, px(320)));
+        root.addView(t("Пальцем — повернуть, двумя пальцами — размер, двойной тап — вид спереди.", 11.5f, DIM, false));
         info = t("Считаю…", 13, TXT, false);
         info.setPadding(0, px(6), 0, px(6));
         root.addView(info);
@@ -94,22 +278,31 @@ public class ArtActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         box.addView(head("Техника"));
-        box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> p.mode = v));
-        box.addView(head("Форма"));
-        box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> {
-            p.shape = v;
-            if (v == 8) { pickPhoto(); return; }
-            if (Woven.ASPECT[v] > 0) setHeight(p.diameter * Woven.ASPECT[v]);       // пропорции как у образца
-        }));
-        box.addView(t("📷 По фото: снимите вазу сбоку на однотонном фоне (стена, лист бумаги) — приложение снимет силуэт.", 12, DIM, false));
-        LinearLayout hs = slider("Высота", 20, 220, (int) p.height, " мм", v -> p.height = v);
-        hBar = (SeekBar) hs.getChildAt(1);
-        box.addView(hs);
-        box.addView(slider("Диаметр", 20, 200, (int) p.diameter, " мм", v -> p.diameter = v));
+        box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); }));
+        if (p.grid == null) {
+            box.addView(head("Форма"));
+            box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> {
+                if (v == 13) { pickModel(); return; }
+                p.shape = v;
+                if (v == 8) { pickPhoto(); return; }
+                if (Woven.ASPECT[v] > 0) setHeight(p.diameter * Woven.ASPECT[v]);       // пропорции как у образца
+            }));
+            LinearLayout hs = slider("Высота", 20, 220, (int) p.height, " мм", v -> p.height = v);
+            hBar = (SeekBar) hs.getChildAt(1);
+            box.addView(hs);
+            LinearLayout ds = slider("Диаметр", 20, 200, (int) p.diameter, " мм", v -> p.diameter = v);
+            dBar = (SeekBar) ds.getChildAt(1);
+            box.addView(ds);
+        } else {
+            box.addView(head("Своя модель"));
+            box.addView(t("Форма, пояса цветов и выпуклый узор — из файла. Лучше всего печатается «🧵 Тканьё волной»: форма точь-в-точь, на пологих местах витки сами идут чаще. Другие техники берут из модели только силуэт.", 12, DIM, false));
+            box.addView(slider("Масштаб", 30, 150, (int) Math.round(p.gs * 100), " %", v -> p.gs = v / 100.0));
+            addBtn(newRow(box), "Убрать модель", 1, () -> { p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1; gridFile = null; p.shape = 1; showEditor(); });
+        }
         box.addView(slider("Капля / петля (0 — авто по размеру)", 0, 60, p.k <= 0 ? 0 : (int) Math.round((p.k - 0.8) * 100) + 1,
                 "", v -> p.k = v == 0 ? 0 : 0.8 + (v - 1) / 100.0, v -> v == 0 ? "авто" : String.format(Locale.ROOT, "×%.2f", 0.8 + (v - 1) / 100.0)));
         box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
-        box.addView(head("Слот фона / основной цвет (для узоров остальные заправленные слоты дают рисунок)"));
+        box.addView(head("Слот фона / основной цвет (для узоров и полос остальные заправленные слоты дают рисунок)"));
         GridLayout gs = new GridLayout(this); gs.setColumnCount(4);
         Button[] sb = new Button[4];
         for (int i = 0; i < 4; i++) {
@@ -127,16 +320,16 @@ public class ArtActivity extends Activity {
         box.addView(gs);
         CheckBox cal = new CheckBox(this);
         cal.setText("Тест-калибровка: 4 пояса снизу вверх — капля/петля ×0.8, ×0.95, ×1.1, ×1.25");
-        cal.setTextColor(TXT);
+        cal.setTextColor(TXT); cal.setChecked(p.calib);
         cal.setOnCheckedChangeListener((v, c) -> { p.calib = c; changed(); });
         box.addView(cal);
-        box.addView(t("Подсказки:\n• Плетение и бисер — прочные: нити и капли сплавлены по всей стенке.\n• Капли столбиками — ажурные, на большом размере хрупкие: держатся только столбиками.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• 🧵 Тканьё волной — как на видео «tejido»: сплошная нить волной вверх-вниз, полосы цветов по виткам. Самая прочная из узорных.\n• Узор и тканьё меняют головку по рядам; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
+        box.addView(t("Подсказки:\n• Плетение, бисер, тканьё — прочные. Капли столбиками и ажурная сетка — лёгкие, на большом размере хрупкие.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• Слишком пологие места (плечи, «экватор») приложение подправляет, чтобы нить не падала, — смотрите предпросмотр.\n• Узоры и полосы меняют головку; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
 
         go = new Button(this); go.setAllCaps(false); go.setText("▶ Печатать"); go.setTextSize(16); go.setTextColor(0xFFFFFFFF);
         GradientDrawable gg = new GradientDrawable(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
         go.setOnClickListener(v -> {
             if (lastFile == null || last == null) return;
-            save();
+            save(); addHistory();
             setResult(RESULT_OK, new Intent().putExtra(RES_FILE, lastFile.getPath()).putExtra(RES_NAME, lastFile.getName()));
             finish();
         });
@@ -146,8 +339,19 @@ public class ArtActivity extends Activity {
         changed();
     }
 
-    private SeekBar hBar;
-    private static final int PICK = 1;
+    private GridLayout newRow(LinearLayout box) { GridLayout g = new GridLayout(this); g.setColumnCount(1); box.addView(g); return g; }
+
+    /** Размер пальцами: оба размера меняются вместе (у своей модели — масштаб). */
+    private void scaleBy(double f) {
+        if (p.grid != null) { p.gs = Math.max(0.3, Math.min(1.5, p.gs * f)); changed(); return; }
+        setHeight(p.height * f);
+        p.diameter = Math.max(20, Math.min(200, Math.round(p.diameter * f)));
+        if (dBar != null) dBar.setProgress((int) p.diameter - 20);
+        changed();
+    }
+
+    private SeekBar hBar, dBar;
+    private static final int PICK = 1, MODEL = 2;
 
     private void setHeight(double hgt) {
         int v = (int) Math.max(20, Math.min(220, Math.round(hgt)));
@@ -157,14 +361,55 @@ public class ArtActivity extends Activity {
 
     private void pickPhoto() {
         Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
-        startActivityForResult(Intent.createChooser(i, "Фото вазы"), PICK);
+        startActivityForResult(Intent.createChooser(i, p.mode == 11 ? "Рисунок" : "Фото вазы"), PICK);
     }
+
+    private void pickModel() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(Intent.createChooser(i, "Модель STL / 3MF"), MODEL);
+    }
+
+    private void loadModel(android.net.Uri u) {
+        Toast("Читаю модель…");
+        work.execute(() -> {
+            String err = null; Object[] g = null;
+            try {
+                String name = "model.3mf";
+                try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
+                    if (c != null && c.moveToFirst()) { int ix = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME); if (ix >= 0) name = c.getString(ix); }
+                } catch (Exception ignored) { }
+                File f = new File(getCacheDir(), "art_in_" + name.replaceAll("[^\\w.]", "_"));
+                try (InputStream in = getContentResolver().openInputStream(u); java.io.FileOutputStream o = new java.io.FileOutputStream(f)) {
+                    byte[] buf = new byte[1 << 16]; int n; while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+                }
+                java.util.List<MeshIO.Mesh> ms = MeshIO.read(f, name);
+                f.delete();
+                g = Woven.gridFromMeshes(ms);
+                if (g == null) err = "Модель слишком низкая или слишком высокая (нужно 5–600 мм).";
+            } catch (Throwable e) { err = "Не получилось прочитать модель: " + e.getMessage(); }
+            final Object[] gg = g; final String er = err;
+            ui.post(() -> {
+                if (er != null) { Toast(er); return; }
+                saveGrid(gg);
+                p.grid = (float[][]) gg[0]; p.bandTop = (double[]) gg[1]; p.bandSlot = (int[]) gg[2]; p.shape = 13; p.gs = 1;
+                double hh = p.grid.length * 0.5;
+                if (hh > 230) p.gs = 230 / hh;
+                if (p.mode != 5) p.mode = 5;
+                showEditor();
+            });
+        });
+    }
+
+    private void Toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show(); if (info != null && screen == 2) info.setText(s); }
 
     @Override protected void onActivityResult(int rq, int rc, Intent data) {
         super.onActivityResult(rq, rc, data);
-        if (rq != PICK || rc != RESULT_OK || data == null || data.getData() == null) return;
+        if (rc != RESULT_OK || data == null || data.getData() == null) return;
         android.net.Uri u = data.getData();
-        info.setText("Снимаю силуэт с фото…");
+        if (rq == MODEL) { loadModel(u); return; }
+        if (rq != PICK) return;
+        final boolean asPic = p.mode == 11;
+        Toast(asPic ? "Готовлю рисунок…" : "Снимаю силуэт с фото…");
         work.execute(() -> {
             double[] pr = null;
             try (InputStream in = getContentResolver().openInputStream(u)) {
@@ -177,18 +422,35 @@ public class ArtActivity extends Activity {
                     int w = bm.getWidth(), h = bm.getHeight();
                     int[] px = new int[w * h];
                     bm.getPixels(px, 0, w, 0, 0, w, h);
-                    pr = Woven.fromPixels(px, w, h);
+                    if (asPic) {
+                        android.graphics.Bitmap sm = android.graphics.Bitmap.createScaledBitmap(bm, 160, Math.max(20, Math.round(160f * h / w)), true);
+                        int W = sm.getWidth(), Hh = sm.getHeight(); int[] q = new int[W * Hh]; sm.getPixels(q, 0, W, 0, 0, W, Hh);
+                        float mn = 1, mx = 0; float[] lum = new float[q.length];
+                        for (int i = 0; i < q.length; i++) { int c = q[i]; lum[i] = (0.3f * ((c >> 16) & 255) + 0.59f * ((c >> 8) & 255) + 0.11f * (c & 255)) / 255f; mn = Math.min(mn, lum[i]); mx = Math.max(mx, lum[i]); }
+                        float[][] pic = new float[Hh][W];
+                        for (int y = 0; y < Hh; y++) for (int x = 0; x < W; x++) { float v = 1 - (lum[y * W + x] - mn) / Math.max(0.05f, mx - mn); pic[Hh - 1 - y][x] = v > 0.5f ? 1 : v > 0.35f ? 0.5f : 0; }
+                        picRes = pic;
+                    } else pr = Woven.fromPixels(px, w, h);
                 }
             } catch (Throwable ignored) { }
             final double[] f = pr;
             ui.post(() -> {
-                if (f == null) { info.setText("Не получилось снять силуэт: нужен однотонный фон и ваза целиком в кадре."); return; }
+                if (asPic) {
+                    if (picRes == null) { Toast("Не получилось открыть картинку."); return; }
+                    p.pic = picRes; picRes = null;
+                    if (screen != 2) { if (p.shape == 8 || p.shape == 13) p.shape = 4; showEditor(); } else changed();
+                    return;
+                }
+                if (f == null) { Toast("Не получилось снять силуэт: нужен однотонный фон и ваза целиком в кадре."); return; }
                 p.custom = java.util.Arrays.copyOfRange(f, 1, f.length);
-                setHeight(p.diameter * f[0]);
-                changed();
+                p.shape = 8; p.grid = null; p.bandTop = null; p.bandSlot = null;
+                p.height = Math.max(20, Math.min(220, Math.round(p.diameter * f[0])));
+                if (screen != 2) showEditor(); else { setHeight(p.height); changed(); }
             });
         });
     }
+
+    private volatile float[][] picRes;
 
     private void save() {
         prefs.edit().putInt("wvMode", p.mode).putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter)
@@ -215,11 +477,12 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna"}[q.mode] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok"}[q.mode] + ".gcode");
             try {
                 if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
                 else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
-                else r = Woven.makeFit(pack, q, f, mh);
+                else if (q.shape == 13 && q.grid == null) err = "Выберите модель (STL / 3MF).";
+                else r = q.grid != null ? Woven.make(pack, q, f) : Woven.makeFit(pack, q, f, mh);
             } catch (Throwable e) { err = "Не получилось: " + e.getMessage(); }
             final Woven.Result rr = r; final String er = err;
             ui.post(() -> {
@@ -228,7 +491,7 @@ public class ArtActivity extends Activity {
                 last = rr; lastFile = f;
                 preview.set(rr, q);
                 StringBuilder s = new StringBuilder();
-                s.append(String.format(Locale.ROOT, "%d×%d мм · %s · %.0f г", (int) q.height, (int) q.diameter, hm(rr.seconds), rr.grams));
+                s.append(String.format(Locale.ROOT, "%d×%d мм · %s · %.0f г", (int) Math.round(q.height), (int) Math.round(q.diameter), hm(rr.seconds), rr.grams));
                 if (rr.beads > 0) s.append(" · капель ").append(rr.beads);
                 if (rr.changes > 0) s.append(" · смен головки ").append(rr.changes);
                 s.append(String.format(Locale.ROOT, "\nкапля/петля ×%.2f%s", rr.kUsed, p.k <= 0 ? " (авто)" : ""));
@@ -245,6 +508,7 @@ public class ArtActivity extends Activity {
         b.shape = a.shape; b.height = a.height; b.diameter = a.diameter; b.slot = a.slot; b.mode = a.mode; b.k = a.k; b.calib = a.calib;
         b.amp = a.amp; b.cell = a.cell; b.layer = a.layer; b.width = a.width;
         b.mats = a.mats.clone(); b.cols = a.cols.clone(); b.custom = a.custom;
+        b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
         return b;
     }
 
@@ -301,30 +565,90 @@ public class ArtActivity extends Activity {
         return l;
     }
 
-    /** Вид сбоку на то, что получится: капли — кружками в цвете слота, нить — точками. */
+    /** Объёмный вид результата из точек пути сопла в цветах слотов. */
+    private void draw3d(Canvas c, Woven.Result r, String[] cols, float yaw, float pitch, float w, float h, Paint pt, float dotScale) {
+        c.drawColor(0xFF0E0C17);
+        if (r == null || r.p3N == 0) return;
+        float minZ = 1e9f, maxZ = -1e9f, maxR = 1;
+        for (int i = 0; i < r.p3N; i++) { float z = r.p3[i * 4 + 2]; minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); maxR = Math.max(maxR, Math.abs(r.p3[i * 4] - 128)); maxR = Math.max(maxR, Math.abs(r.p3[i * 4 + 1] - 128)); }
+        float cy0 = (minZ + maxZ) / 2, cyaw = (float) Math.cos(yaw), syaw = (float) Math.sin(yaw), cp = (float) Math.cos(pitch), spt = (float) Math.sin(pitch);
+        float ext = Math.max(2 * maxR, (maxZ - minZ) * cp + 2 * maxR * Math.abs(spt));
+        float s = Math.min(w, h) * 0.9f / Math.max(1, ext);
+        s = Math.min((w * 0.92f) / (2 * maxR), (h * 0.92f) / Math.max(1, (maxZ - minZ) * cp + 2 * maxR * Math.abs(spt)));
+        int[] col = new int[4];
+        for (int i = 0; i < 4; i++) col[i] = parse(cols[i]);
+        float rad = Math.max(1f, s * 0.45f * dotScale);
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < r.p3N; i++) {
+                float x = r.p3[i * 4] - 128, y = r.p3[i * 4 + 1] - 128, z = r.p3[i * 4 + 2] - cy0;
+                float X = x * cyaw - y * syaw, D = x * syaw + y * cyaw;               // D > 0 — дальняя сторона
+                if ((pass == 0) != (D > 0)) continue;
+                float Y = -z * cp + D * spt;
+                int sl = (int) r.p3[i * 4 + 3]; boolean bead = sl >= 10; sl %= 10;
+                int cc = col[Math.max(0, Math.min(3, sl))];
+                float k = 0.55f + 0.45f * Math.max(0, Math.min(1, -D / maxR));
+                if (pass == 0) k *= 0.6f;
+                pt.setColor(0xFF000000 | ((int) (((cc >> 16) & 255) * k) << 16) | ((int) (((cc >> 8) & 255) * k) << 8) | (int) ((cc & 255) * k));
+                c.drawCircle(w / 2 + X * s, h / 2 + Y * s, bead ? rad * 2.4f : rad, pt);
+            }
+    }
+
+    /** Карточка вида печати: маленький объёмный образец, медленно вращается. */
+    private final class Thumb extends View {
+        private final int m; private final Paint pt = new Paint();
+        Thumb(int m) { super(ArtActivity.this); this.m = m; }
+        @Override protected void onDraw(Canvas c) {
+            Woven.Result r = thumbs[m];
+            if (r == null) { c.drawColor(0xFF0E0C17); pt.setColor(DIM); pt.setTextSize(px(11)); c.drawText("…", getWidth() / 2f, getHeight() / 2f, pt); return; }
+            draw3d(c, r, p.cols, (float) ((System.currentTimeMillis() % 20000) / 20000.0 * 2 * Math.PI), 0.35f, getWidth(), getHeight(), pt, 1.4f);
+            if (screen < 2) postInvalidateDelayed(120);
+        }
+    }
+
+    /** Предпросмотр в редакторе: пальцем крутить, щипком менять размер, двойной тап — спереди. */
     private final class Preview extends View {
         private Woven.Result r; private Woven.Params q;
-        private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pt = new Paint();
+        private float yaw = 0.0f, pitch = 0.3f, lx, ly; private double pinch0 = 0, scaleAcc = 1;
+        private long lastTap;
         Preview() { super(ArtActivity.this); }
         void set(Woven.Result r, Woven.Params q) { this.r = r; this.q = q; invalidate(); }
 
-        @Override protected void onDraw(Canvas c) {
-            c.drawColor(0xFF0E0C17);
-            if (r == null || r.prevN == 0) return;
-            float minX = 1e9f, maxX = -1e9f, maxZ = 1;
-            for (int i = 0; i < r.prevN; i++) { float x = r.prev[i * 4], z = r.prev[i * 4 + 1]; minX = Math.min(minX, x); maxX = Math.max(maxX, x); maxZ = Math.max(maxZ, z); }
-            float w = getWidth(), h = getHeight(), pad = px(10);
-            float s = Math.min((w - 2 * pad) / Math.max(1, maxX - minX), (h - 2 * pad) / maxZ);
-            float ox = (w - (maxX - minX) * s) / 2, oy = h - pad;
-            float rad = (float) Math.max(1.2f, 1.35 * r.kUsed * s * 0.9);
-            int[] col = new int[4];
-            for (int i = 0; i < 4; i++) col[i] = parse(q.cols[i]);
-            for (int i = 0; i < r.prevN; i++) {
-                float x = ox + (r.prev[i * 4] - minX) * s, y = oy - r.prev[i * 4 + 1] * s;
-                int sl = (int) r.prev[i * 4 + 2];
-                pt.setColor(col[Math.max(0, Math.min(3, sl))]);
-                c.drawCircle(x, y, r.prev[i * 4 + 3] > 0 ? rad : Math.max(1f, s * 0.35f), pt);
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    lx = e.getX(); ly = e.getY();
+                    if (System.currentTimeMillis() - lastTap < 300) { yaw = 0; pitch = 0.3f; invalidate(); }
+                    lastTap = System.currentTimeMillis();
+                    return true;
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                    if (e.getPointerCount() == 2) { pinch0 = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)); scaleAcc = 1; }
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (e.getPointerCount() >= 2 && pinch0 > 0) {
+                        double d = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+                        scaleAcc = d / pinch0;
+                        info.setText(String.format(Locale.ROOT, "Размер ×%.2f — отпустите, пересчитаю", scaleAcc));
+                    } else {
+                        yaw += (e.getX() - lx) / getWidth() * 3.5f;
+                        pitch = Math.max(-0.2f, Math.min(1.3f, pitch + (e.getY() - ly) / getHeight() * 2f));
+                        lx = e.getX(); ly = e.getY();
+                        invalidate();
+                    }
+                    return true;
+                case android.view.MotionEvent.ACTION_POINTER_UP:
+                    if (pinch0 > 0 && Math.abs(scaleAcc - 1) > 0.03) scaleBy(scaleAcc);
+                    pinch0 = 0; scaleAcc = 1;
+                    lx = e.getX(e.getActionIndex() == 0 ? 1 : 0); ly = e.getY(e.getActionIndex() == 0 ? 1 : 0);
+                    return true;
             }
+            return true;
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            if (q == null) { c.drawColor(0xFF0E0C17); return; }
+            draw3d(c, r, q.cols, yaw, pitch, getWidth(), getHeight(), pt, 1f);
         }
     }
 }
