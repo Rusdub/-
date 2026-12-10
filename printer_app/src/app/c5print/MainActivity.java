@@ -1437,7 +1437,93 @@ public class MainActivity extends Activity {
         menu(v, "Печать",
                 "📂 Файл с телефона", (Runnable) this::pick,
                 "🖨 На принтере — запустить снова", (Runnable) this::storedFiles,
-                "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+                "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG),
+                "🧶 Плетёная ваза", (Runnable) this::wovenDialog);
+    }
+
+    /** «Плетёная» печать: форма, размер, слот, петля → G-code сразу (без нарезки) → обычное окно печати. */
+    private void wovenDialog() {
+        Woven.Params p = new Woven.Params();
+        p.shape = prefs.getInt("wvShape", 0); p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90);
+        p.slot = prefs.getInt("wvSlot", 0);
+        final int[] loop = {prefs.getInt("wvLoop", 1)};
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(18), px(8), px(18), px(8));
+        TextView info = text("", 13, 0xFF5F6368, false);
+        java.util.function.Function<String[], android.widget.GridLayout> grid = names -> { android.widget.GridLayout g = new android.widget.GridLayout(this); g.setColumnCount(Math.min(3, names.length)); return g; };
+        l.addView(text("Форма", 14, 0xFF202124, true));
+        android.widget.GridLayout gs = grid.apply(Woven.SHAPES);
+        Button[] bs = new Button[Woven.SHAPES.length];
+        Button[] bl = new Button[3];
+        Button[] bt = new Button[4];
+        List<Slot> sl = slots(last);
+        Runnable upd = () -> {
+            for (int i = 0; i < bs.length; i++) bs[i].setAlpha(i == p.shape ? 1f : 0.45f);
+            for (int i = 0; i < 3; i++) bl[i].setAlpha(i == loop[0] ? 1f : 0.45f);
+            for (int i = 0; i < 4; i++) bt[i].setAlpha(i == p.slot ? 1f : 0.45f);
+        };
+        for (int i = 0; i < bs.length; i++) { final int k = i; bs[i] = new Button(this); bs[i].setText(Woven.SHAPES[i]); bs[i].setAllCaps(false); bs[i].setTextSize(12);
+            bs[i].setOnClickListener(v -> { p.shape = k; upd.run(); }); gs.addView(bs[i]); }
+        l.addView(gs);
+        l.addView(text("Высота и диаметр, мм", 14, 0xFF202124, true));
+        android.widget.EditText eh = new android.widget.EditText(this), ed = new android.widget.EditText(this);
+        eh.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); ed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        eh.setText(String.valueOf((int) p.height)); ed.setText(String.valueOf((int) p.diameter));
+        eh.setHint("высота"); ed.setHint("диаметр");
+        l.addView(row(eh, ed));
+        l.addView(text("Петля", 14, 0xFF202124, true));
+        android.widget.GridLayout gl = grid.apply(new String[3]);
+        String[] ln = {"мелкая", "средняя", "крупная"};
+        for (int i = 0; i < 3; i++) { final int k = i; bl[i] = new Button(this); bl[i].setText(ln[i]); bl[i].setAllCaps(false); bl[i].setTextSize(12);
+            bl[i].setOnClickListener(v -> { loop[0] = k; upd.run(); }); gl.addView(bl[i]); }
+        l.addView(gl);
+        l.addView(text("Слот с пластиком", 14, 0xFF202124, true));
+        android.widget.GridLayout gt = new android.widget.GridLayout(this); gt.setColumnCount(4);
+        for (int i = 0; i < 4; i++) {
+            final int k = i; String m = "", c = "";
+            for (Slot s0 : sl) if (s0.id == i + 1 && s0.has) { m = s0.material; c = s0.color; }
+            bt[i] = new Button(this); bt[i].setText((i + 1) + (m.isEmpty() ? "" : "\n" + m)); bt[i].setAllCaps(false); bt[i].setTextSize(12);
+            try { if (!c.isEmpty()) { int col = android.graphics.Color.parseColor(c); bt[i].setBackgroundColor(col); bt[i].setTextColor(((col >> 16) & 0xFF) + ((col >> 8) & 0xFF) > 300 ? 0xFF202124 : 0xFFFFFFFF); } } catch (Exception ignored) { }
+            bt[i].setOnClickListener(v -> { p.slot = k; upd.run(); }); gt.addView(bt[i]);
+        }
+        l.addView(gt);
+        info.setText("Стенка — одна нить, которая идёт волной; соседние витки перекрещиваются и держат друг друга. Печать медленная, без опор и без нарезки. Лучше всего — PETG или PLA одного цвета.");
+        info.setPadding(0, px(10), 0, 0);
+        l.addView(info);
+        upd.run();
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        new AlertDialog.Builder(this).setTitle("🧶 Плетёная ваза").setView(sv)
+                .setPositiveButton("Создать", (d, w) -> {
+                    try { p.height = Math.max(30, Math.min(220, Integer.parseInt(eh.getText().toString().trim()))); } catch (Exception ignored) { }
+                    try { p.diameter = Math.max(30, Math.min(200, Integer.parseInt(ed.getText().toString().trim()))); } catch (Exception ignored) { }
+                    p.amp = new double[]{1.1, 1.6, 2.2}[loop[0]]; p.cell = new double[]{4.0, 5.5, 7.5}[loop[0]];
+                    for (Slot s0 : sl) if (s0.id == p.slot + 1 && s0.has) {
+                        if (!s0.material.isEmpty()) p.mat = Materials.NAMES[Materials.index(s0.material)];
+                        if (s0.color.startsWith("#")) p.color = s0.color;
+                    }
+                    prefs.edit().putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter).putInt("wvSlot", p.slot).putInt("wvLoop", loop[0]).apply();
+                    toast("Строю плетение…");
+                    work.execute(() -> {
+                        try {
+                            JSONObject pack;
+                            try (InputStream in = getAssets().open("slicer/pack.json")) {
+                                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(); byte[] b = new byte[65536]; int n;
+                                while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                                pack = new JSONObject(bo.toString("UTF-8"));
+                            }
+                            String name = "woven_" + Woven.SHAPES[p.shape].split(" ")[0] + "_" + (int) p.height + ".gcode";
+                            File f = new File(getCacheDir(), SliceInfo.safeName(name));
+                            Woven.Result r = Woven.make(pack, p, f);
+                            ui.post(() -> {
+                                if (!r.warn.isEmpty()) toast(r.warn);
+                                printDialog(f, f.getName(), SliceInfo.read(f, f.getName()), null);
+                            });
+                        } catch (Throwable e) { ui.post(() -> toast("Не получилось: " + e.getMessage())); }
+                    });
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     private void plansMenu(View v) {
