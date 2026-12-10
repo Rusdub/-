@@ -29,16 +29,17 @@ public final class Theme {
 
     /** Пока оставлен один стиль — «Неон» (как на макете); палитра меняет только акцент. */
     public static final String[] IDS = {"neon"};
-    public static final String[] ACCENTS = {"Циан", "Маджента", "Лайм", "Янтарь", "Фиалка"};
-    public static final int[][] ACCENT_RGB = {{0xFF00E5FF, 0xFFFF3DCB}, {0xFFFF3DCB, 0xFF00E5FF}, {0xFF7CFF4F, 0xFF00E5FF}, {0xFFFFB238, 0xFFFF3D6E}, {0xFFB26BFF, 0xFF00E5FF}};
+    public static final String[] ACCENTS = {"Циан (HUD)", "Маджента", "Лайм", "Янтарь", "Фиалка"};
+    public static final int[][] ACCENT_RGB = {{0xFF00E5FF, 0xFF2E8BFF}, {0xFFFF3DCB, 0xFF00E5FF}, {0xFF7CFF4F, 0xFF00E5FF}, {0xFFFFB238, 0xFFFF3D6E}, {0xFFB26BFF, 0xFF00E5FF}};
 
     public static Theme get(String id) {
         Theme t;
         switch (id == null ? "" : id) {
             case "neon":
                 t = dark("neon", "Неон", "стекло и свечение");
-                t.bg = 0xFF1C1440; t.bg2 = 0xFF05060E; t.card = 0x14FFFFFF; t.stroke = 0x22FFFFFF; t.fg = 0xFFEAF2FF; t.dim = 0xFF8FB8FF;
-                t.accent = 0xFF00E5FF; t.accent2 = 0xFFFF3DCB; t.accentSoft = 0xFF00E5FF; t.btn = 0x1A00E5FF; t.btn2 = 0x14FFFFFF;
+                // HUD «Джарвис»: глубокий графитово-синий фон, циановые линии, без лишнего шума
+                t.bg = 0xFF0C1626; t.bg2 = 0xFF05090F; t.card = 0x0F7FD8FF; t.stroke = 0x3300E5FF; t.fg = 0xFFDDEBFA; t.dim = 0xFF7FA3C4;
+                t.accent = 0xFF00E5FF; t.accent2 = 0xFF2E8BFF; t.accentSoft = 0xFF00E5FF; t.btn = 0x1A00E5FF; t.btn2 = 0x14FFFFFF;
                 t.seg = 0x22000000; t.nav = 0xE6080A19; t.navOn = 0x2200E5FF; t.navOnFg = 0xFF00E5FF; t.track = 0x14FFFFFF;
                 t.camBg = 0xFF04050C; t.okBg = 0x3329E39B; t.warnBg = 0x40FFB238; t.badBg = 0x55FF3D6E; t.infoBg = 0x3300E5FF; t.warm = 0x30FF8A3D; t.cool = 0x3000A2FF; t.stroke2 = 0x40FFFFFF;
                 t.danger = 0x40FF5C8A; t.plan = 0x40B04CFF; t.catalog = 0x403DFFB2; t.remote = 0x4000A2FF; t.mono = true; t.radius = 24;
@@ -82,6 +83,7 @@ public final class Theme {
         Theme t = get("neon");
         int a = c.getSharedPreferences("printer", Context.MODE_PRIVATE).getInt("neonAccent", 0);
         if (a > 0 && a < ACCENT_RGB.length) { t.accent = t.accentSoft = t.navOnFg = ACCENT_RGB[a][0]; t.accent2 = ACCENT_RGB[a][1]; t.btn = (t.accent & 0x00FFFFFF) | 0x1A000000; t.navOn = (t.accent & 0x00FFFFFF) | 0x22000000; }
+        HudFrame.ACC = t.accent;
         return t;
     }
 

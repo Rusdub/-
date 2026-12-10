@@ -142,7 +142,7 @@ public class MainActivity extends Activity {
     }
 
     private GradientDrawable shape(int color, float radius) {
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(color); g.setCornerRadius(px(radius));
         return g;
     }
@@ -262,7 +262,7 @@ public class MainActivity extends Activity {
     private static final String[] NAV_ICO = {"home", "device", "control", "gear"};
 
     private android.graphics.drawable.Drawable navGlow() {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{NeonViews.alpha(T.accent, 0.22f), 0x00000000});
+        GradientDrawable g = new HudFrame(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{NeonViews.alpha(T.accent, 0.22f), 0x00000000});
         g.setCornerRadius(px(16));
         return g;
     }
@@ -271,7 +271,7 @@ public class MainActivity extends Activity {
     private LinearLayout ncard(String title, String icon) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x1CFFFFFF, 0x08FFFFFF});
+        GradientDrawable g = new HudFrame(GradientDrawable.Orientation.TL_BR, new int[]{0x1CFFFFFF, 0x08FFFFFF});
         g.setCornerRadius(px(22));
         g.setStroke(Math.max(1, px(1)), 0x26FFFFFF);
         l.setBackground(g);
@@ -304,7 +304,7 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(label); b.setAllCaps(false); b.setTextSize(14.5f); b.setTextColor(color);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(NeonViews.alpha(color, 0.08f));
         g.setStroke(px(1.5f), NeonViews.alpha(color, 0.85f));
         g.setCornerRadius(px(14));
@@ -327,7 +327,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF05060E);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0B0A22, T.bg2}));
+        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0A1424, T.bg2}));
         root.setFitsSystemWindows(true);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -347,11 +347,11 @@ public class MainActivity extends Activity {
 
         // нижняя панель: значки линиями
         LinearLayout nav = new LinearLayout(this);
-        GradientDrawable ng = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF20A0B1C, 0xFF05060E});
+        GradientDrawable ng = new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF20A0B1C, 0xFF05060E});
         nav.setBackground(ng);
         nav.setPadding(px(8), px(6), px(8), px(6));
         View line = new View(this);
-        line.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x0000E5FF, NeonViews.alpha(T.accent, 0.5f), NeonViews.alpha(T.accent2, 0.5f), 0x00FF3DCB}));
+        line.setBackground(new HudFrame(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0x0000E5FF, NeonViews.alpha(T.accent, 0.5f), NeonViews.alpha(T.accent2, 0.5f), 0x00FF3DCB}));
         root.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, px(1))));
         String[] labels = {"Главная", "Устройство", "Контроль", "Настройки"};
         for (int i = 0; i < NTAB; i++) {
@@ -515,7 +515,7 @@ public class MainActivity extends Activity {
     private ProgressBar themedBar(int h) {
         ProgressBar b = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         b.setMax(1000);
-        GradientDrawable fillD = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, T.accent2});
+        GradientDrawable fillD = new HudFrame(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, T.accent2});
         fillD.setCornerRadius(px(h));
         android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(fillD, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{shape(T.track, h), fill});
@@ -878,6 +878,14 @@ public class MainActivity extends Activity {
     private Button oPlanBtn;
 
     /** Неоновая карточка без заголовка, плотнее. */
+    /** Заголовок HUD-блока: «◤ КАМЕРА И МОСТ» — мелко, разрядкой, циановым. */
+    private TextView hudTitle(String s) {
+        TextView t = text("◤ " + s.toUpperCase(new Locale("ru")), 11.5f, NeonViews.alpha(T.accent, 0.85f), true);
+        t.setLetterSpacing(0.12f);
+        t.setPadding(px(2), 0, 0, px(8));
+        return t;
+    }
+
     private LinearLayout ocard() {
         LinearLayout l = ncard(null, null);
         l.setPadding(px(12), px(12), px(12), px(12));
@@ -909,7 +917,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(14), px(12), px(14), px(12));
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xF2121530, 0xF20A0B1C});
+        GradientDrawable g = new HudFrame(GradientDrawable.Orientation.TL_BR, new int[]{0xF2121530, 0xF20A0B1C});
         g.setCornerRadius(px(16));
         g.setStroke(px(1.2f), NeonViews.alpha(T.accent, 0.8f));
         l.setBackground(g);
@@ -1032,11 +1040,16 @@ public class MainActivity extends Activity {
 
         // камера + ход печати
         LinearLayout hero = ocard();
-        GradientDrawable hg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0x1CFFFFFF, 0x08FFFFFF});
+        GradientDrawable hg = new HudFrame(GradientDrawable.Orientation.TL_BR, new int[]{0x1CFFFFFF, 0x08FFFFFF});
         hg.setCornerRadius(px(22));
         hg.setStroke(px(1.2f), NeonViews.alpha(T.accent, v2 ? 0.25f : 0.6f));
         hero.setBackground(hg);
-        hero.addView(camBlock(v2 ? 250 : 220));
+        if (v2) {                                                  // HUD: камера — свой блок с заголовком, ход печати и крутилка — отдельно
+            LinearLayout camCard = ocard();
+            camCard.addView(hudTitle("Камера и мост"));
+            camCard.addView(camBlock(250));
+            pg.addView(camCard);
+        } else hero.addView(camBlock(220));
         camOverlay(v2);
         if (!v2) {
             LinearLayout fr = new LinearLayout(this);
@@ -1214,6 +1227,7 @@ public class MainActivity extends Activity {
             pg.addView(br, brp);
         } else {
             LinearLayout hc = ocard();                                // всё тепло в одной карточке: сопла-пробирки, стол, камера, нагрев под пластик
+            hc.addView(hudTitle("Филамент и терморежим"));
             hc.addView(nr, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout r = new LinearLayout(this);
             r.setPadding(0, px(12), 0, 0);
@@ -1266,6 +1280,7 @@ public class MainActivity extends Activity {
 
         // режим печати и помощники
         LinearLayout mc = ocard();
+        if (v2) mc.addView(hudTitle("Автоматизация"));
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(shape(0x26000000, 14));
         seg.setPadding(px(3), px(3), px(3), px(3));
@@ -1647,7 +1662,7 @@ public class MainActivity extends Activity {
                 : "Нарезка: " + (sr.isEmpty() ? "режим не записан в файле" : sr) + (sm.layerH.isEmpty() ? "" : " · слой " + sm.layerH + " мм"));
         oSpdLayer.setText(L == null ? "" : String.format(Locale.ROOT, "Слой %d: пик %.0f мм/с · пластик %.1f мм³/с", layer, L[1] * speed / 100.0, L[2] * speed / 100.0));
         if (oDial != null) {
-            oDial.mode = mi; oDial.auto = mi >= 3;
+            oDial.mode = mi; oDial.auto = mi >= 3; oDial.flow = L == null ? 0 : (float) (L[2] * speed / 100.0);
             oDial.set(paused ? 0 : v, speed, !paused && v > 0);
             oDial.lines(L == null ? (paused ? "⏸ пауза" : "") : String.format(Locale.ROOT, "пик %.0f мм/с", L[1] * speed / 100.0),
                     L == null ? "" : String.format(Locale.ROOT, "пластик %.1f мм³/с", L[2] * speed / 100.0),
@@ -1721,7 +1736,8 @@ public class MainActivity extends Activity {
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
         oFile.setText(file.isEmpty() ? (!has ? "—" : st.equals("ready") ? "Принтер свободен" : stateRu(d)) : file);
-        if (v2) oInfoL.setText(l2.isEmpty() ? l1 : l1 + "\n" + l2);
+        String pl = printing ? plasticLine(d) : "";
+        if (v2) oInfoL.setText((l2.isEmpty() ? l1 : l1 + "\n" + l2) + (pl.isEmpty() ? "" : "\n" + pl));
         else { oInfoL.setText(l1); oInfoR.setText(l2); }
         // камера: состояния
         if (oCamChip[0] != null) {
@@ -1773,12 +1789,12 @@ public class MainActivity extends Activity {
             String need = done ? "" : gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0fг", Math.max(0, gr[1] - gr[0])) : left >= 0 ? String.format(Locale.ROOT, "%.0fг", left) : "";
             if (done && badge.startsWith("слот")) { badge = "✓ готово"; bcol = DIM; }
             String mat = hs ? (s0.material.isEmpty() ? "?" : s0.material) : "пусто";
-            GradientDrawable cg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{active ? NeonViews.alpha(col, 0.14f) : 0x14FFFFFF, 0x08FFFFFF});
+            GradientDrawable cg = new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{active ? NeonViews.alpha(col, 0.14f) : 0x14FFFFFF, 0x08FFFFFF});
             cg.setCornerRadius(px(18));
             cg.setStroke(px(active ? 1.6f : 1), active ? NeonViews.alpha(v2 ? col : T.accent, 0.95f) : 0x26FFFFFF);
             oNoz[i].setBackground(cg);
             if (!v2) {
-                GradientDrawable dg = new GradientDrawable(); dg.setShape(GradientDrawable.OVAL); dg.setColor(col);
+                GradientDrawable dg = new HudFrame(); dg.setShape(GradientDrawable.OVAL); dg.setColor(col);
                 if (hs) dg.setStroke(px(1), 0x55FFFFFF);
                 oNozDot[i].setBackground(dg);
                 oNozT[i].setText(Math.round(cur) + "°");
@@ -2255,7 +2271,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(16), px(8), px(16), px(8));
         TextView how = text("", 13, 0xFF3C4043, false);
         how.setPadding(px(14), px(12), px(14), px(12));
-        GradientDrawable hb = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE8F0FE, 0xFFF3E8FD});
+        GradientDrawable hb = new HudFrame(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE8F0FE, 0xFFF3E8FD});
         hb.setCornerRadius(px(16));
         how.setBackground(hb);
         Runnable[] upd = new Runnable[1];
@@ -2301,7 +2317,7 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(px(14), px(10), px(14), px(12));
-        GradientDrawable bg = new GradientDrawable();
+        GradientDrawable bg = new HudFrame();
         bg.setCornerRadius(px(16));
         bg.setColor(0xFFF8F9FA);
         bg.setStroke(px(1), 0xFFE0E3E7);
@@ -2691,7 +2707,7 @@ public class MainActivity extends Activity {
             c.setOrientation(LinearLayout.VERTICAL);
             c.setGravity(Gravity.CENTER_HORIZONTAL);
             View dot = new View(this);
-            GradientDrawable g = new GradientDrawable();
+            GradientDrawable g = new HudFrame();
             g.setShape(GradientDrawable.OVAL);
             g.setColor(sl.has ? color(sl.color, 0xFF777777) : 0x00000000);
             g.setStroke(px(2), T.stroke2);
@@ -2761,6 +2777,19 @@ public class MainActivity extends Activity {
     }
 
     /** Граммы пластика слота: {напечатано, всего по файлу}; null — неизвестно. */
+    /** Пластик всей печати: сколько уже ушло и сколько ещё уйдёт (по всем слотам). */
+    private String plasticLine(JSONObject d) {
+        double used = 0, total = 0; boolean any = false;
+        for (Slot x : slots(d)) {
+            if (!x.has) continue;
+            double[] g = filamentGrams(d, x.id, x.material);
+            if (g == null) continue;
+            used += g[0]; total += g[1]; any = true;
+        }
+        if (!any || total < 0.5) return "";
+        return String.format(Locale.ROOT, "Пластик: потрачено %.0f г / осталось %.0f г (всего %.0f г)", used, Math.max(0, total - used), total);
+    }
+
     private double[] filamentGrams(JSONObject d, int slotId, String mat) {
         if (d == null || !busy(d)) return null;
         ToolTimeline t = SmartPrint.timeline(this, prefs, d.optString("printFileName", ""));
@@ -3013,7 +3042,7 @@ public class MainActivity extends Activity {
             final String hex = String.format("#%06X", Spectrum.SPOOL_RGB[k] & 0xFFFFFF), name = Spectrum.SPOOL_NAMES[k];
             TextView c = text(name, 12, (Spectrum.SPOOL_RGB[k] & 0xFF) + ((Spectrum.SPOOL_RGB[k] >> 8) & 0xFF) > 300 ? 0xFF202124 : 0xFFFFFFFF, true);
             c.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable(); g.setColor(Spectrum.SPOOL_RGB[k]); g.setCornerRadius(px(10)); g.setStroke(px(1), 0x33000000);
+            GradientDrawable g = new HudFrame(); g.setColor(Spectrum.SPOOL_RGB[k]); g.setCornerRadius(px(10)); g.setStroke(px(1), 0x33000000);
             c.setBackground(g);
             c.setOnClickListener(v -> { col[0] = hex; upd.run(); });
             android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
@@ -3949,7 +3978,7 @@ public class MainActivity extends Activity {
                 LinearLayout r = new LinearLayout(this);
                 r.setGravity(Gravity.CENTER_VERTICAL);
                 View dot = new View(this);
-                GradientDrawable g = new GradientDrawable();
+                GradientDrawable g = new HudFrame();
                 g.setShape(GradientDrawable.OVAL); g.setColor(color(t.color, 0xFF777777)); g.setStroke(px(1), T.stroke2);
                 dot.setBackground(g);
                 LinearLayout.LayoutParams dpn = new LinearLayout.LayoutParams(px(22), px(22));

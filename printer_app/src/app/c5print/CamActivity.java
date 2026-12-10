@@ -113,7 +113,7 @@ public class CamActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(px(10), px(10), px(10), px(10));
-        top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xAA000000, 0x00000000}));
+        top.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xAA000000, 0x00000000}));
         TextView back = chip("←  Назад", 0x55000000);
         back.setOnClickListener(v -> finish());
         top.addView(back);
@@ -134,7 +134,7 @@ public class CamActivity extends Activity {
         LinearLayout bot = new LinearLayout(this);
         bot.setOrientation(LinearLayout.VERTICAL);
         bot.setPadding(px(12), px(16), px(12), px(14));
-        bot.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xDD000000, 0x00000000}));
+        bot.setBackground(new HudFrame(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{0xDD000000, 0x00000000}));
         LinearLayout sr = new LinearLayout(this);
         sr.setGravity(Gravity.CENTER_VERTICAL);
         seek = new SeekBar(this);
@@ -213,7 +213,7 @@ public class CamActivity extends Activity {
     private TextView chip(String s, int bg) {
         TextView t = txt(s, 13, 0xFFFFFFFF);
         t.setPadding(px(12), px(7), px(12), px(7));
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(bg); g.setCornerRadius(px(14)); g.setStroke(px(1), 0x33FFFFFF);
         t.setBackground(g);
         return t;
@@ -229,7 +229,7 @@ public class CamActivity extends Activity {
     }
 
     private void setBg(TextView t, int fill, int stroke) {
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(fill); g.setCornerRadius(px(14)); g.setStroke(px(1), stroke);
         t.setBackground(g);
     }

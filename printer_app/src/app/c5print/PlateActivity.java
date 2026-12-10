@@ -50,7 +50,7 @@ public class PlateActivity extends Activity {
 
     private int px(float v) { return Math.round(v * dp); }
 
-    private GradientDrawable shape(int c, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(c); g.setCornerRadius(px(r)); return g; }
+    private GradientDrawable shape(int c, float r) { GradientDrawable g = new HudFrame(); g.setColor(c); g.setCornerRadius(px(r)); return g; }
 
     private TextView text(String s, float sp, int color, boolean bold) {
         TextView t = new TextView(this);
@@ -91,7 +91,7 @@ public class PlateActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
+        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
         root.setFitsSystemWindows(true);
         root.setPadding(px(14), px(8), px(14), px(14));
 

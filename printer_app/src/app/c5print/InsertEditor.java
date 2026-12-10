@@ -347,7 +347,7 @@ final class InsertEditor {
     }
 
     private void mark(TextView c, boolean on) {
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setCornerRadius(px(16));
         g.setColor(on ? ACC : 0xFFE8EAED);
         c.setBackground(g);
@@ -374,7 +374,7 @@ final class InsertEditor {
 
         @Override protected void onDraw(Canvas c) {
             layout();
-            GradientDrawable bg = new GradientDrawable();
+            GradientDrawable bg = new HudFrame();
             bg.setColor(0xFF10131F); bg.setCornerRadius(14 * dp); bg.setBounds(0, 0, getWidth(), getHeight()); bg.draw(c);
             if (sil == null && getWidth() > 0) {                      // силуэт сверху — один раз
                 sil = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
@@ -449,7 +449,7 @@ final class InsertEditor {
 
         @Override protected void onDraw(Canvas c) {
             layout();
-            GradientDrawable bg = new GradientDrawable();
+            GradientDrawable bg = new HudFrame();
             bg.setColor(0xFF10131F); bg.setCornerRadius(14 * dp); bg.setBounds(0, 0, getWidth(), getHeight()); bg.draw(c);
             if (sil == null && getWidth() > 0) {
                 sil = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);

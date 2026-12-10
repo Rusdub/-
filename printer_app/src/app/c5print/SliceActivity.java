@@ -111,7 +111,7 @@ public class SliceActivity extends Activity {
 
     private int px(float v) { return Math.round(v * dp); }
 
-    private GradientDrawable shape(int c, float r) { GradientDrawable g = new GradientDrawable(); g.setColor(c); g.setCornerRadius(px(r)); return g; }
+    private GradientDrawable shape(int c, float r) { GradientDrawable g = new HudFrame(); g.setColor(c); g.setCornerRadius(px(r)); return g; }
 
     private TextView text(String s, float sp, int color, boolean bold) {
         TextView t = new TextView(this);
@@ -188,7 +188,7 @@ public class SliceActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
+        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
         root.setFitsSystemWindows(true);
         root.setPadding(px(12), px(6), px(12), px(10));
 
@@ -335,7 +335,7 @@ public class SliceActivity extends Activity {
         goBtn = btn("✂ Нарезать", T.accent, v -> slice());
         goBtn.setTextSize(17);
         goBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        goBtn.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, blend(T.accent, T.accent2, 0.35f)}) {{ setCornerRadius(px(18)); }});
+        goBtn.setBackground(new HudFrame(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{T.accent, blend(T.accent, T.accent2, 0.35f)}) {{ setCornerRadius(px(18)); }});
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, px(56));
         gl.setMargins(0, px(8), 0, 0);
         root.addView(goBtn, gl);
@@ -1965,7 +1965,7 @@ public class SliceActivity extends Activity {
         iv.setScaleType(android.widget.ImageView.ScaleType.FIT_XY);
         iv.setPadding(px(9), px(9), px(9), px(9));
         if (ring) {
-            GradientDrawable g = new GradientDrawable();
+            GradientDrawable g = new HudFrame();
             g.setShape(GradientDrawable.OVAL);
             g.setColor((col & 0x00FFFFFF) | 0x1A000000);
             g.setStroke(Math.max(1, px(1.5f)), (col & 0x00FFFFFF) | 0xAA000000);

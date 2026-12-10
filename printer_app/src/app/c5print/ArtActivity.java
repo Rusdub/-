@@ -104,7 +104,7 @@ public class ArtActivity extends Activity {
         for (int i = 0; i < Woven.MODES.length; i++) {
             final int m = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
-            GradientDrawable d = new GradientDrawable(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
+            GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
             Thumb th = new Thumb(m);
             card.addView(th, new LinearLayout.LayoutParams(px(96), px(112)));
             LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
@@ -198,7 +198,7 @@ public class ArtActivity extends Activity {
 
     private void addBtn(GridLayout g, String s, int colsN, Runnable r) {
         Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(12.5f); b.setTextColor(TXT);
-        GradientDrawable d = new GradientDrawable(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); b.setBackground(d);
+        GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); b.setBackground(d);
         b.setOnClickListener(v -> r.run());
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
         lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
@@ -331,7 +331,7 @@ public class ArtActivity extends Activity {
             final int k = i;
             sb[i] = new Button(this); sb[i].setAllCaps(false); sb[i].setTextSize(12);
             int c = parse(p.cols[i]);
-            GradientDrawable g = new GradientDrawable(); g.setColor(c); g.setCornerRadius(px(10));
+            GradientDrawable g = new HudFrame(); g.setColor(c); g.setCornerRadius(px(10));
             sb[i].setBackground(g); sb[i].setTextColor(((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) > 300 ? 0xFF202124 : 0xFFFFFFFF);
             sb[i].setOnClickListener(v -> {
                 if (multi(p.mode)) { on[k] = !on[k]; if (!(on[0] || on[1] || on[2] || on[3])) on[k] = true; }
@@ -352,7 +352,7 @@ public class ArtActivity extends Activity {
         box.addView(t("Подсказки:\n• Плетение, бисер, тканьё — прочные. Капли столбиками и ажурная сетка — лёгкие, на большом размере хрупкие.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• Слишком пологие места (плечи, «экватор») приложение подправляет, чтобы нить не падала, — смотрите предпросмотр.\n• Узоры и полосы меняют головку; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
 
         go = new Button(this); go.setAllCaps(false); go.setText("▶ Печатать"); go.setTextSize(16); go.setTextColor(0xFFFFFFFF);
-        GradientDrawable gg = new GradientDrawable(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
+        GradientDrawable gg = new HudFrame(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
         go.setOnClickListener(v -> {
             if (lastFile == null || last == null) return;
             save(); addHistory();
@@ -579,7 +579,7 @@ public class ArtActivity extends Activity {
         for (int i = 0; i < names.length; i++) {
             final int k = i;
             bs[i] = new Button(this); bs[i].setText(names[i]); bs[i].setAllCaps(false); bs[i].setTextSize(12); bs[i].setTextColor(TXT);
-            GradientDrawable d = new GradientDrawable(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); bs[i].setBackground(d);
+            GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); bs[i].setBackground(d);
             bs[i].setOnClickListener(v -> { set.set(k); upd.run(); changed(); });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));

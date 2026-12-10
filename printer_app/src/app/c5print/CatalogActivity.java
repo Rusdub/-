@@ -135,7 +135,7 @@ public class CatalogActivity extends Activity {
     }
 
     private GradientDrawable shape(int color, float r) {
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(color); g.setCornerRadius(px(r));
         return g;
     }
@@ -274,7 +274,7 @@ public class CatalogActivity extends Activity {
         if (f != null) for (int i = 0; i < f.length(); i++) {
             JSONObject x = f.optJSONObject(i);
             View d = new View(this);
-            GradientDrawable g = new GradientDrawable();
+            GradientDrawable g = new HudFrame();
             g.setShape(GradientDrawable.OVAL);
             int col;
             try { col = Color.parseColor(x.optString("color", "#888888")); } catch (Exception e) { col = 0xFF888888; }

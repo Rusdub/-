@@ -366,7 +366,7 @@ public class SpectrumActivity extends Activity {
     }
 
     private GradientDrawable round(int color, int r, int stroke) {
-        GradientDrawable g = new GradientDrawable();
+        GradientDrawable g = new HudFrame();
         g.setColor(color); g.setCornerRadius(px(r)); g.setStroke(px(1), stroke);
         return g;
     }
