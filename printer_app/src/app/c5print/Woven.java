@@ -86,6 +86,8 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
+        public double[] bandTop; public int[] bandSlot;   // пояса модели: верх пояса (мм) и слот
         public double[] custom;                         // своя форма (по фото): 41 точка ширины снизу вверх
         public double k = 0;                            // размер капли/петли: 0 — авто по размеру изделия, иначе 0.8…1.4
         public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
@@ -153,6 +155,7 @@ public class Woven {
         Result r = new Result();
         double K = p.k > 0 ? p.k : autoK(p);
         r.kUsed = K;
+        if (p.grid != null) { float m = 0; for (float[] g : p.grid) for (float v : g) m = Math.max(m, v); p.diameter = 2 * m; }
         double R = p.diameter / 2, H = p.height, h = p.layer, w = p.width;
         double area = w * h, fil = Math.PI * 0.875 * 0.875;
         double ePerMm = area / fil * 1.05;
@@ -164,7 +167,8 @@ public class Woven {
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
         int nz = (int) Math.ceil(H / 0.1) + 2;
         double[] prof = new double[nz];
-        for (int i = 0; i < nz; i++) prof[i] = R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
+        if (p.grid != null) { H = p.height = p.grid.length * 0.5; nz = (int) Math.ceil(H / 0.1) + 2; prof = new double[nz]; }
+        for (int i = 0; i < nz; i++) prof[i] = p.grid != null ? gmax(p, i * 0.1) : R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
         double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 ? 0.6 : 0.5) * 0.1, changed = 0;
@@ -201,8 +205,8 @@ public class Woven {
             for (double rr = r0 - w / 2; rr > w * 0.6; rr -= w * 0.95) {
                 int seg = Math.max(24, (int) (2 * Math.PI * rr / 1.2));
                 for (int k = 0; k <= seg; k++) {
-                    double a = 2 * Math.PI * k / seg;
-                    double x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
+                    double a = 2 * Math.PI * k / seg, q = p.grid == null ? rr : rr / r0 * gr(p, 0, a);
+                    double x = cx + q * Math.cos(a), y = cy + q * Math.sin(a);
                     if (first) { travel(body, st, pos, x, y, z); first = false; }
                     else extrude(body, st, pos, x, y, z, ePerMm * (L == 0 ? 1.15 : 1.0), sp);
                 }
@@ -287,13 +291,17 @@ public class Woven {
                 toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, rr0 + 14, r.changes++);
                 first = true;
             }
+            double[] sl = new double[seg + 1];                     // доля длины витка (для овала волна равномерная)
+            if (p.grid != null) { double zz = z0 + tn * h + 0.6, L = 0, px = 0, py = 0;
+                for (int k = 0; k <= seg; k++) { double a = 2 * Math.PI * k / seg, q = gr(p, zz, a), x = q * Math.cos(a), y = q * Math.sin(a); if (k > 0) L += Math.hypot(x - px, y - py); sl[k] = L; px = x; py = y; }
+                for (int k = 0; k <= seg; k++) sl[k] /= L; }
             for (int k = 0; k <= seg; k++) {
-                double f = tn + (double) k / seg, a = 2 * Math.PI * f;
+                double f = tn + (double) k / seg, a = 2 * Math.PI * f, ph = p.grid != null ? 2 * Math.PI * (tn + sl[k]) : a;
                 double ramp = Math.min(1, Math.min(f / 1.0, (turns - f) / 1.0));
                 double Az = 0.32 * K * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, 4 * tn / Math.max(1, turns))] : 1);
-                double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * a));
-                double rr = prof[(int) Math.min(prof.length - 1, z / 0.1)] - w / 2;
-                if (p.shape == 6 && p.slots.length >= 4) rr += relief((z - z0) / (H - z0), a / (2 * Math.PI));
+                double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * ph));
+                double rr = (p.grid != null ? gr(p, z, a) : prof[(int) Math.min(prof.length - 1, z / 0.1)]) - w / 2;
+                if (p.grid == null && p.shape == 6 && p.slots.length >= 4) rr += relief((z - z0) / (H - z0), a / (2 * Math.PI));
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer, tn < 1 ? 10 : 18);
@@ -325,9 +333,17 @@ public class Woven {
         }
         return 0;
     }
+    static double gr(Params p, double z, double a) {
+        int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / 0.5));
+        double d = Math.toDegrees(a) % 360; if (d < 0) d += 360;
+        int i0 = (int) d; double t = d - i0; float[] g = p.grid[zi];
+        return g[i0 % 360] * (1 - t) + g[(i0 + 1) % 360] * t;
+    }
+    static double gmax(Params p, double z) { int zi = (int) Math.max(0, Math.min(p.grid.length - 1, z / 0.5)); float m = 0; for (float v : p.grid[zi]) m = Math.max(m, v); return m; }
     static int stripe(Params p, int tn, int turns) {
         int[] s = p.slots;
         if (s.length == 1) return s[0];
+        if (p.bandTop != null) { double zz = (tn + 0.5) / turns * p.height; for (int i = 0; i < p.bandTop.length; i++) if (zz < p.bandTop[i]) return p.bandSlot[i]; return p.bandSlot[p.bandSlot.length - 1]; }
         if (p.shape == 6 && s.length >= 4) {                      // Амфора: окрас как на фото (0 фон-красный, 1 жёлтый, 2 зелёный, 3 синий)
             double f = (tn + 0.5) / turns;
             for (int i = 0; i < AMF_TOP.length; i++) if (f < AMF_TOP[i]) return s[AMF_COL[i]];
