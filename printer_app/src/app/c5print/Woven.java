@@ -245,7 +245,7 @@ public class Woven {
                     double a = 2 * Math.PI * k / seg, q = p.grid == null ? rr * sec(p, a) : rr / r0 * gr(p, 0, a);
                     double x = cx + q * Math.cos(a), y = cy + q * Math.sin(a);
                     if (first) { travel(body, st, pos, x, y, z); first = false; }
-                    else extrude(body, st, pos, x, y, z, ePerMm * (L == 0 ? 1.15 : 1.0), sp);
+                    else { extrude(body, st, pos, x, y, z, ePerMm * (L == 0 ? 1.15 : 1.0), sp); if (L == baseLayers - 1 && k % 3 == 0) r.pt(x, y, z, p.slot, false); }
                 }
             }
         }

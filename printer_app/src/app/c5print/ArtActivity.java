@@ -577,7 +577,8 @@ public class ArtActivity extends Activity {
         s = Math.min((w * 0.92f) / (2 * maxR), (h * 0.92f) / Math.max(1, (maxZ - minZ) * cp + 2 * maxR * Math.abs(spt)));
         int[] col = new int[4];
         for (int i = 0; i < 4; i++) col[i] = parse(cols[i]);
-        float rad = Math.max(1f, s * 0.45f * dotScale);
+        double area = 2 * Math.PI * maxR * (maxZ - minZ) + Math.PI * maxR * maxR;   // стенка + дно: точки рисуем так, чтобы смыкались без щелей
+        float rad = (float) Math.max(1f, s * Math.max(0.45, 0.62 * Math.sqrt(area / Math.max(1, r.p3N))) * dotScale);
         for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < r.p3N; i++) {
                 float x = r.p3[i * 4] - 128, y = r.p3[i * 4 + 1] - 128, z = r.p3[i * 4 + 2] - cy0;
