@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 /**
  * Температура, поставленная вручную во время печати, держится до конца печати: файл после каждой смены сопла
- * снова ставит свою — приложение тут же возвращает вашу. Дежурный нагрев (сопло ждёт, ниже 170°) не трогается.
+ * снова ставит свою — приложение тут же возвращает вашу. Дежурный нагрев (сопло ждёт, ниже 220°) не трогается — ждущие сопла не текут.
  * 0–3 — сопла, 4 — стол, 5 — камера.
  */
 final class TempHold {
@@ -50,7 +50,7 @@ final class TempHold {
             int h = get(p, i);
             if (h <= 0 || ntt == null) continue;
             int tgt = (int) Math.round(ntt.optDouble(i, 0));
-            if (tgt >= 170 && Math.abs(tgt - h) >= 1 && now - sentAt[i] > 3000) { n[i] = h; sentAt[i] = now; send = true; }
+            if (tgt >= 220 && Math.abs(tgt - h) >= 1 && now - sentAt[i] > 3000) { n[i] = h; sentAt[i] = now; send = true; }
         }
         int hb = get(p, 4), tb = (int) Math.round(d.optDouble("platTargetTemp", 0));
         if (hb > 0 && tb > 0 && tb != hb && now - sentAt[4] > 3000) { bed = hb; sentAt[4] = now; send = true; }
