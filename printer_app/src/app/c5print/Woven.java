@@ -172,7 +172,8 @@ public class Woven {
     }
 
     static int HOT = 0; static double FLOW = 1, SPD = 1; static String FAN = "M106 S255\n";   // настройки прочности текущего расчёта
-    static int nozzleT(String mat) { int mi = Materials.index(mat); return Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(mat) ? 10 : 0)) + HOT; }
+    /** Сопло для художественной печати: петли и капли висят в воздухе — горячий PETG течёт и тянет нити, поэтому ниже обычного. */
+    static int nozzleT(String mat) { int mi = Materials.index(mat); return ("PETG".equals(mat) ? 232 : Math.max(200, Materials.NOZZLE[mi] - 10)) + HOT; }
     static double density(String mat) { return "PLA".equals(mat) ? 1.24 : "TPU".equals(mat) ? 1.21 : "PETG".equals(mat) ? 1.27 : 1.05; }
 
     /** Профиль: радиус (доля от максимального) на относительной высоте t ∈ [0,1]. */
@@ -238,8 +239,8 @@ public class Woven {
         double ePerMm = area / fil * 1.05;
         double cx = 128, cy = 128;
         int mi = Materials.index(p.mat);
-        HOT = p.strong > 0 ? 8 : 0; FLOW = p.strong > 0 ? 1.12 : 1; SPD = p.strong > 0 ? 0.8 : 1; FAN = p.strong > 0 ? "M106 S115\n" : "M106 S255\n";
-        int nozzle = Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(p.mat) ? 10 : 0)) + HOT, bed = Materials.BED[mi];
+        HOT = p.strong > 0 ? 4 : 0; FLOW = p.strong > 0 ? 1.05 : 1; SPD = p.strong > 0 ? 0.85 : 1; FAN = p.strong > 0 ? "M106 S170\n" : "M106 S255\n";
+        int nozzle = nozzleT(p.mat), bed = Materials.BED[mi];
         double dens = "PLA".equals(p.mat) ? 1.24 : "TPU".equals(p.mat) ? 1.21 : "PETG".equals(p.mat) ? 1.27 : 1.05;
         int N = (int) Math.max(8, Math.round(2 * Math.PI * R / (p.cell * K)));
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь

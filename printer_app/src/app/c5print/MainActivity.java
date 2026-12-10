@@ -859,6 +859,7 @@ public class MainActivity extends Activity {
     private long brPollAt; private org.json.JSONObject brSt;
     private LiveViews.Progress oBar;
     private LiveViews.Gauge oGauge;
+    private LiveViews.Dial oDial;
     private LinearLayout oSpdRow;
     private TextView oSpdMode, oSpdSlice, oSpdLayer;
     private boolean spdParsing;
@@ -1091,6 +1092,20 @@ public class MainActivity extends Activity {
         oSpdLayer.setPadding(0, px(3), 0, 0);
         sc.addView(oSpdMode); sc.addView(oSpdSlice); sc.addView(oSpdLayer);
         oSpdRow.addView(sc, new LinearLayout.LayoutParams(0, -2, 1));
+        if (v2) {                                                  // одна крутилка: скорость пальцем по кругу, режимы на кольце, остальное в центре
+            oSpdRow.removeAllViews();
+            oDial = new LiveViews.Dial(this, T.accent, T.accent2);
+            oDial.fg = FG; oDial.dim = NeonViews.alpha(FG, 0.6f);
+            oDial.on = new LiveViews.Dial.On() {
+                @Override public void pct(int pc) {
+                    prefs.edit().putString("speedMode", "normal").apply();
+                    send(c -> c.speed(pc), "Скорость " + pc + "%");
+                    renderModes(last);
+                }
+                @Override public void mode(int k) { setMode(k); }
+            };
+            oSpdRow.addView(oDial, new LinearLayout.LayoutParams(-1, -2));
+        }
         hero.addView(oSpdRow);
         oSpdRow.setVisibility(View.GONE);
         tip(oSpdRow, "Спидометр: средняя скорость печати текущего слоя по файлу (длина линий / время), умноженная на «скорость %» принтера. "
@@ -1174,7 +1189,7 @@ public class MainActivity extends Activity {
         }
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
         np.setMargins(0, 0, 0, px(12));
-        pg.addView(nr, np);
+        if (!v2) pg.addView(nr, np);
 
         // стол, воздух, пластик
         if (!v2) {
@@ -1198,8 +1213,10 @@ public class MainActivity extends Activity {
             brp.setMargins(0, 0, 0, px(12));
             pg.addView(br, brp);
         } else {
-            LinearLayout hc = ocard();
+            LinearLayout hc = ocard();                                // всё тепло в одной карточке: сопла-пробирки, стол, камера, нагрев под пластик
+            hc.addView(nr, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout r = new LinearLayout(this);
+            r.setPadding(0, px(12), 0, 0);
             LinearLayout a = new LinearLayout(this), b = new LinearLayout(this);
             a.setOrientation(LinearLayout.VERTICAL); b.setOrientation(LinearLayout.VERTICAL);
             oBed = text("", 14, 0xFFFF8A3D, true);
@@ -1225,9 +1242,9 @@ public class MainActivity extends Activity {
             mr.setPadding(0, px(12), 0, 0);
             for (int k = 0; k < 4; k++) {
                 final int mk = k;
-                oMatChip[k] = text(Materials.NAMES[k], 15, FG, true);
+                oMatChip[k] = text("♨ " + Materials.NAMES[k], 13, FG, true);
                 oMatChip[k].setGravity(Gravity.CENTER);
-                oMatChip[k].setPadding(0, px(10), 0, px(10));
+                oMatChip[k].setPadding(0, px(7), 0, px(7));
                 oMatChip[k].setOnClickListener(v -> preheat(mk));
                 tip(oMatChip[k], "Нагреть под " + Materials.NAMES[k] + ": сопло " + Materials.NOZZLE[mk] + "°, стол " + Materials.BED[mk] + "°.",
                         "❄ Остудить всё", (Runnable) () -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
@@ -1236,9 +1253,9 @@ public class MainActivity extends Activity {
                 mr.addView(oMatChip[k], mp);
             }
             hc.addView(mr);
-            TextView dry = text(DryService.on ? "🔥 Сушка идёт — посмотреть" : "🔥 Сушка пластика в принтере", 15, FG, true);
+            TextView dry = text(DryService.on ? "🔥 Сушка идёт — посмотреть" : "🔥 Сушка пластика", 13, FG, true);
             dry.setGravity(Gravity.CENTER);
-            dry.setPadding(0, px(11), 0, px(11));
+            dry.setPadding(0, px(8), 0, px(8));
             dry.setBackground(shape(0x26FF9A3C, 14));
             dry.setOnClickListener(v -> dryDialog());
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
@@ -1266,12 +1283,13 @@ public class MainActivity extends Activity {
             oMode[i] = b;
             seg.addView(b, new LinearLayout.LayoutParams(0, -2, i == 1 ? 1.5f : 1));
         }
-        mc.addView(seg);
+        if (v2) { LinearLayout.LayoutParams sg = new LinearLayout.LayoutParams(-1, -2); sg.setMargins(0, px(6), 0, 0); hero.addView(seg, hero.indexOfChild(oSpdRow) + 1, sg); }
+        else mc.addView(seg);
         oSpeedHint = text("", 12.5f, DIM, false);
         oSpeedHint.setGravity(v2 ? Gravity.CENTER : Gravity.START);
         oSpeedHint.setPadding(px(4), px(8), px(4), px(4));
         oSpeedHint.setVisibility(v2 ? View.VISIBLE : View.GONE);
-        mc.addView(oSpeedHint);
+        if (v2) hero.addView(oSpeedHint, hero.indexOfChild(seg) + 1); else mc.addView(oSpeedHint);
         oAiLast = text("", 12, T.accentSoft, false);
         oAiLast.setPadding(px(4), 0, px(4), px(4));
         mc.addView(oAiLast);
@@ -1628,6 +1646,13 @@ public class MainActivity extends Activity {
         oSpdSlice.setText(sm == null ? (lp.exists() ? "Читаю файл…" : "Файл не из приложения — мм/с неизвестны")
                 : "Нарезка: " + (sr.isEmpty() ? "режим не записан в файле" : sr) + (sm.layerH.isEmpty() ? "" : " · слой " + sm.layerH + " мм"));
         oSpdLayer.setText(L == null ? "" : String.format(Locale.ROOT, "Слой %d: пик %.0f мм/с · пластик %.1f мм³/с", layer, L[1] * speed / 100.0, L[2] * speed / 100.0));
+        if (oDial != null) {
+            oDial.mode = mi; oDial.auto = mi >= 3;
+            oDial.set(paused ? 0 : v, speed, !paused && v > 0);
+            oDial.lines(L == null ? (paused ? "⏸ пауза" : "") : String.format(Locale.ROOT, "пик %.0f мм/с", L[1] * speed / 100.0),
+                    L == null ? "" : String.format(Locale.ROOT, "пластик %.1f мм³/с", L[2] * speed / 100.0),
+                    sm == null ? "" : "Нарезка: " + (sr.isEmpty() ? "—" : sr) + (sm.layerH.isEmpty() ? "" : " · слой " + sm.layerH + " мм"));
+        }
     }
 
     private void renderOne(JSONObject dd) {
@@ -1673,13 +1698,13 @@ public class MainActivity extends Activity {
         String l1 = "", l2 = "";
         if (printing && sane(d) && (extruding || paused)) {
             int dur = (int) d.optDouble("printDuration", 0);
-            l1 = (v2 ? "Слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer") : "Слой " + d.optInt("printLayer") + "/" + d.optInt("targetPrintLayer")) + " • идёт " + SliceInfo.hms(dur);
+            l1 = v2 ? "Слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer") : "Слой " + d.optInt("printLayer") + "/" + d.optInt("targetPrintLayer") + " • идёт " + SliceInfo.hms(dur);
             if (p >= 0.02 && dur > 0) {
                 int left = (int) (dur * (1 - p) / p);
                 java.util.Calendar c = java.util.Calendar.getInstance();
                 c.add(java.util.Calendar.SECOND, left);
                 String at = String.format(Locale.ROOT, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
-                l2 = v2 ? "Осталось " + SliceInfo.hms(left) + " • закончит около " + at : "Осталось " + SliceInfo.hms(left) + " (" + at + ")";
+                l2 = v2 ? SliceInfo.hms(dur) + " прошло / " + SliceInfo.hms(left) + " осталось · готово ≈ " + at : "Осталось " + SliceInfo.hms(left) + " (" + at + ")";
             }
             int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
             if (speed != 100 && oGauge == null) l1 += " • скорость " + speed + "%";
@@ -1696,7 +1721,7 @@ public class MainActivity extends Activity {
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
         oFile.setText(file.isEmpty() ? (!has ? "—" : st.equals("ready") ? "Принтер свободен" : stateRu(d)) : file);
-        if (v2) oInfoL.setText(l2.isEmpty() ? l1 : l1 + " • " + l2);
+        if (v2) oInfoL.setText(l2.isEmpty() ? l1 : l1 + "\n" + l2);
         else { oInfoL.setText(l1); oInfoR.setText(l2); }
         // камера: состояния
         if (oCamChip[0] != null) {

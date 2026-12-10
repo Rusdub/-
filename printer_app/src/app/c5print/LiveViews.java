@@ -275,4 +275,122 @@ final class LiveViews {
             if (mv || live) tick();
         }
     }
+
+    /**
+     * Крутилка скорости: кольцо 30–200 %, пальцем по кругу — задать скорость (отпустили — отправили принтеру).
+     * Метки режимов на кольце (Тихий 60, Стандарт 100, Быстрый 130) — нажатие рядом выбирает режим.
+     * В центре — мм/с сейчас, процент и строки с остальным (слой, пластик, нарезка).
+     */
+    static final class Dial extends Anim {
+        interface On { void pct(int pct); void mode(int k); }
+        static final int MIN = 30, MAX = 200;
+        static final int[] MARK = {60, 100, 130};
+        static final String[] MARKN = {"Тихий", "Стандарт", "Быстрый"};
+        On on; int from, to, fg = 0xFFFFFFFF, dim = 0x99FFFFFF, mode = 1;
+        String mms = "—", line1 = "", line2 = "", line3 = "";
+        int pct = 100; boolean live, dragging, auto; int dragPct;
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final RectF r = new RectF();
+        Dial(Context c, int from, int to) { super(c); this.from = from; this.to = to; tp.setTextAlign(Paint.Align.CENTER); }
+        void set(float v, int pct, boolean live) {
+            this.live = live; mms = v < 0 ? "—" : String.valueOf(Math.round(v));
+            if (!dragging) { this.pct = pct; value(frac(pct)); }
+            invalidate();
+        }
+        void lines(String a, String b, String c) { line1 = a == null ? "" : a; line2 = b == null ? "" : b; line3 = c == null ? "" : c; invalidate(); }
+        static float frac(int pct) { return (Math.max(MIN, Math.min(MAX, pct)) - MIN) / (float) (MAX - MIN); }
+        private float cx, cy, rad;
+        @Override protected void onMeasure(int ws, int hs) { int w = MeasureSpec.getSize(ws); setMeasuredDimension(w, Math.round(w * 0.86f)); }
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            float dx = e.getX() - cx, dy = e.getY() - cy, d = (float) Math.hypot(dx, dy);
+            double a = Math.toDegrees(Math.atan2(dy, dx)); if (a < 0) a += 360;
+            double rel = a - 135; if (rel < 0) rel += 360;                    // 0…270 по кольцу
+            int p0 = (int) Math.round(MIN + (MAX - MIN) * Math.max(0, Math.min(270, rel)) / 270.0);
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    if (d < rad * 0.55f || d > rad * 1.25f || rel > 290) return false;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    dragging = true; dragPct = p0; invalidate(); return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    if (!dragging) return false;
+                    if (rel <= 270) dragPct = p0;
+                    for (int m : MARK) if (Math.abs(dragPct - m) <= 3) dragPct = m;   // примагничиваем к режимам
+                    invalidate(); return true;
+                case android.view.MotionEvent.ACTION_UP:
+                    if (!dragging) return false;
+                    dragging = false; pct = dragPct; value(frac(pct));
+                    if (on != null) {
+                        int mk = -1; for (int k = 0; k < MARK.length; k++) if (MARK[k] == pct) mk = k;
+                        if (mk >= 0) on.mode(mk); else on.pct(pct);
+                    }
+                    invalidate(); return true;
+                case android.view.MotionEvent.ACTION_CANCEL: dragging = false; invalidate(); return true;
+            }
+            return false;
+        }
+        @Override protected void onDraw(Canvas c) {
+            boolean mv = step();
+            float w = getWidth(), h = getHeight(), t = t();
+            rad = Math.min(w * 0.40f, h * 0.46f); cx = w / 2f; cy = rad + h * 0.06f;
+            float sw = rad * 0.11f;
+            r.set(cx - rad, cy - rad, cx + rad, cy + rad);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.ROUND); p.setShader(null);
+            p.setStrokeWidth(sw); p.setColor(0x22FFFFFF);
+            c.drawArc(r, 135, 270, false, p);
+            float sh = dragging ? frac(dragPct) : shown;
+            if (live && !dragging) sh = Math.max(0, Math.min(1, sh + (float) Math.sin(t * 9) * 0.004f));
+            if (sh > 0.002f) {
+                p.setShader(new android.graphics.SweepGradient(cx, cy, new int[]{to, from, 0xFFFF3D6E, to}, new float[]{0f, 0.375f, 0.75f, 1f}));
+                p.setShadowLayer(sw * 0.8f, 0, 0, alpha(from, 0.7f));
+                c.drawArc(r, 135, 270 * sh, false, p);
+                p.clearShadowLayer(); p.setShader(null);
+            }
+            // деления каждые 10 %
+            p.setStrokeWidth(Math.max(1, rad * 0.012f));
+            for (int k = MIN; k <= MAX; k += 10) {
+                double a = Math.toRadians(135 + 270.0 * frac(k));
+                boolean big = k % 50 == 0;
+                float r1 = rad - sw * 0.9f, r2 = rad - sw * (big ? 1.9f : 1.4f);
+                p.setColor(big ? dim : 0x44FFFFFF);
+                c.drawLine(cx + (float) Math.cos(a) * r1, cy + (float) Math.sin(a) * r1, cx + (float) Math.cos(a) * r2, cy + (float) Math.sin(a) * r2, p);
+            }
+            // метки режимов снаружи кольца
+            tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); tp.setTextSize(rad * 0.11f);
+            for (int k = 0; k < MARK.length; k++) {
+                double a = Math.toRadians(135 + 270.0 * frac(MARK[k]));
+                boolean act = !auto && mode == k;
+                float rr = rad + sw * 1.25f;
+                tp.setColor(act ? from : dim);
+                float tx = cx + (float) Math.cos(a) * rr, ty = cy + (float) Math.sin(a) * rr + rad * 0.04f;
+                c.drawText(MARKN[k], tx, ty, tp);
+                p.setStyle(Paint.Style.FILL); p.setColor(act ? from : dim);
+                c.drawCircle(cx + (float) Math.cos(a) * rad, cy + (float) Math.sin(a) * rad, sw * 0.22f, p);
+                p.setStyle(Paint.Style.STROKE);
+            }
+            // ручка
+            double a = Math.toRadians(135 + 270 * sh);
+            float kx = cx + (float) Math.cos(a) * rad, ky = cy + (float) Math.sin(a) * rad;
+            p.setStyle(Paint.Style.FILL); p.setColor(fg); p.setShadowLayer(sw, 0, 0, alpha(from, 0.9f));
+            c.drawCircle(kx, ky, sw * (dragging ? 0.95f : 0.7f), p);
+            p.clearShadowLayer(); p.setStyle(Paint.Style.STROKE);
+            // центр
+            tp.setColor(fg); tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            tp.setTextSize(rad * 0.36f); tp.setShadowLayer(rad * 0.12f, 0, 0, alpha(from, 0.8f));
+            c.drawText(mms, cx, cy - rad * 0.08f, tp);
+            tp.clearShadowLayer(); tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.12f); tp.setColor(dim);
+            c.drawText("мм/с", cx, cy + rad * 0.08f, tp);
+            tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD)); tp.setTextSize(rad * 0.17f);
+            tp.setColor(dragging ? 0xFFFFFFFF : from);
+            c.drawText((dragging ? dragPct : pct) + "%" + (auto && !dragging ? " · авто" : ""), cx, cy + rad * 0.30f, tp);
+            tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.105f); tp.setColor(dim);
+            if (dragging) c.drawText("отпустите — задам скорость", cx, cy + rad * 0.48f, tp);
+            else {
+                c.drawText(line1, cx, cy + rad * 0.47f, tp);
+                c.drawText(line2, cx, cy + rad * 0.62f, tp);
+            }
+            tp.setTextSize(rad * 0.10f);
+            if (!line3.isEmpty()) c.drawText(line3, cx, Math.min(h - rad * 0.04f, cy + rad * 1.02f), tp);
+            if (mv || live || dragging) tick();
+        }
+    }
 }
