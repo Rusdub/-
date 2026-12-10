@@ -302,9 +302,16 @@ public class Woven {
     }
 
     /** Полосы по виткам: края — цветом 2-го слота; через каждые ~10 витков фона — группа узких полос из остальных цветов. */
+    static final double[] AMF_TOP = {0.05, 0.20, 0.215, 0.30, 0.315, 0.335, 0.35, 0.55, 0.565, 0.59, 0.605, 0.625, 0.64, 0.885, 0.91, 0.945, 1.01};
+    static final int[]    AMF_COL = {3,    0,    1,     2,    1,     0,     1,    3,    1,     0,    1,     2,     1,    0,    3,     2,     1};
     static int stripe(Params p, int tn, int turns) {
         int[] s = p.slots;
         if (s.length == 1) return s[0];
+        if (p.shape == 6 && s.length >= 4) {                      // Амфора: окрас как на фото (0 фон-красный, 1 жёлтый, 2 зелёный, 3 синий)
+            double f = (tn + 0.5) / turns;
+            for (int i = 0; i < AMF_TOP.length; i++) if (f < AMF_TOP[i]) return s[AMF_COL[i]];
+            return s[1];
+        }
         int m = s.length - 1;
         if (tn < 2 || tn >= turns - 2) return s[1];
         int P = 2 * m + 9, q = (tn - 2) % P;
