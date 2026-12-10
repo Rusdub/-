@@ -26,6 +26,8 @@ public class Woven {
         public double amp = 1.6;                        // размах волны, мм (в каждую сторону)
         public double cell = 5.5;                       // длина одной «петли» по окружности, мм
         public double layer = 0.32, width = 0.6;        // высота витка и ширина нити
+        public boolean calib;                           // тест: 4 пояса по высоте с разной каплей / петлёй
+        public static final double[] CAL = {0.8, 0.95, 1.1, 1.25};
         public int mode = 0;                            // 0 плетение, 1 бисер, 2 капли столбиками, 3 бисер узором
         public int[] slots = {0};                       // для узора: какие слоты (первый — фон)
         public String[] mats = {"PETG", "PETG", "PETG", "PETG"}, cols = {"#C8102E", "#FFFFFF", "#F4A7B9", "#7B2D8E"};
@@ -120,7 +122,8 @@ public class Woven {
                 if (z > H) break;
                 double a = 2 * Math.PI * f;
                 double ramp = Math.min(1, Math.min(f / 1.5, (H - z) / (1.5 * h)));   // плавно с дна и к верхнему краю
-                double rr = prof[Math.min(nz - 1, (int) (z / 0.1))] + p.amp * Math.max(0, ramp) * Math.sin((N + 0.5) * a);
+                double amp = p.calib ? p.amp * Params.CAL[Math.min(3, (int) (4 * (z - z0) / (H - z0)))] : p.amp;
+                double rr = prof[Math.min(nz - 1, (int) (z / 0.1))] + amp * Math.max(0, ramp) * Math.sin((N + 0.5) * a);
                 double x = cx + rr * Math.cos(a), y = cy + rr * Math.sin(a);
                 if (firstW) { travel(body, st, pos, x, y, z); firstW = false; continue; }
                 extrude(body, st, pos, x, y, z, ePerMm, tn < 2 ? 15 : wallSpeed);
@@ -173,7 +176,7 @@ public class Woven {
             boolean dense = !cols || row < 2 || row >= rows - 2;               // у капель низ и верх — сплошные кольца
             int n = dense ? (int) Math.max(8, Math.floor(2 * Math.PI * rr / pitch)) : nCol;
             double off = dense ? (row % 2) * 0.5 : 0;
-            double e = dense ? eB : eCol;
+            double e = (dense ? eB : eCol) * (p.calib ? Params.CAL[Math.min(3, 4 * row / Math.max(1, rows))] : 1);
             int[] col = new int[n];
             for (int i = 0; i < n; i++) col[i] = colour(p, row, rows, i, n);
             // сначала цвет, который уже в сопле, потом остальные — меньше смен головки

@@ -1498,6 +1498,9 @@ public class MainActivity extends Activity {
         l.addView(gt);
         info.setText("🧶 Плетение: стенка — одна нить, которая идёт волной; соседние витки перекрещиваются и держат друг друга. Печать медленная, без опор и без нарезки. Лучше всего — PETG или PLA одного цвета.\n🔮 Бисер: сопло ставит капли рядами со сдвигом, как бисер.\n💧 Капли столбиками: капли стопками с просветами, снизу и сверху — сплошные кольца.\n🌸 Бисер узором: рамки и ромбы из всех заправленных слотов, головка меняется по рядам.");
         info.setPadding(0, px(10), 0, 0);
+        android.widget.CheckBox cal = new android.widget.CheckBox(this);
+        cal.setText("Тест-калибровка: 4 пояса снизу вверх — капля/петля ×0.8, ×0.95, ×1.1, ×1.25");
+        l.addView(cal);
         l.addView(info);
         upd.run();
         ScrollView sv = new ScrollView(this);
@@ -1506,6 +1509,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("Создать", (d, w) -> {
                     try { p.height = Math.max(30, Math.min(220, Integer.parseInt(eh.getText().toString().trim()))); } catch (Exception ignored) { }
                     try { p.diameter = Math.max(30, Math.min(200, Integer.parseInt(ed.getText().toString().trim()))); } catch (Exception ignored) { }
+                    p.calib = cal.isChecked();
                     p.amp = new double[]{1.1, 1.6, 2.2}[loop[0]]; p.cell = new double[]{4.0, 5.5, 7.5}[loop[0]];
                     java.util.List<Integer> used = new java.util.ArrayList<>();
                     used.add(p.slot);
