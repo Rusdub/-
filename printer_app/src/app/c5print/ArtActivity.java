@@ -67,7 +67,7 @@ public class ArtActivity extends Activity {
         p.mode = prefs.getInt("wvMode", 0); p.shape = prefs.getInt("wvShape", 0);
         if (p.shape == 8 || p.shape == 13) p.shape = Woven.MODE_SHAPE[Math.min(p.mode, Woven.MODE_SHAPE.length - 1)];
         p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90); p.slot = prefs.getInt("wvSlot", 0);
-        p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12);
+        p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12); p.strong = prefs.getInt("wvStrong", 1);
         try (InputStream in = getAssets().open("slicer/pack.json")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
@@ -301,6 +301,9 @@ public class ArtActivity extends Activity {
         }
         box.addView(slider("Капля / петля (0 — авто по размеру)", 0, 60, p.k <= 0 ? 0 : (int) Math.round((p.k - 0.8) * 100) + 1,
                 "", v -> p.k = v == 0 ? 0 : 0.8 + (v - 1) / 100.0, v -> v == 0 ? "авто" : String.format(Locale.ROOT, "×%.2f", 0.8 + (v - 1) / 100.0)));
+        box.addView(head("Прочность"));
+        box.addView(chips(new String[]{"Обычная", "Прочнее", "Максимум"}, 3, () -> p.strong, v -> p.strong = v));
+        box.addView(t("Прочнее — сопло на 8° горячее, печать на 20 % медленнее, обдув слабее, нить на 12 % толще: витки свариваются крепче (по умолчанию).\nМаксимум — плюс гладкая внутренняя стенка за рельефом (звезда, рёбра, ромбы, рисунок): вдвое крепче, но вдвое дольше. Ажурные сетка и капли остаются лёгкими.", 12, DIM, false));
         box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
         box.addView(head("Слот фона / основной цвет (для узоров и полос остальные заправленные слоты дают рисунок)"));
         GridLayout gs = new GridLayout(this); gs.setColumnCount(4);
@@ -454,7 +457,7 @@ public class ArtActivity extends Activity {
 
     private void save() {
         prefs.edit().putInt("wvMode", p.mode).putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter)
-                .putInt("wvSlot", p.slot).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
+                .putInt("wvSlot", p.slot).putInt("wvStrong", p.strong).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
                 .putString("wvCustom", p.custom == null ? "" : java.util.Arrays.toString(p.custom).replaceAll("[\\[\\] ]", "")).apply();
     }
 
@@ -508,7 +511,7 @@ public class ArtActivity extends Activity {
         b.shape = a.shape; b.height = a.height; b.diameter = a.diameter; b.slot = a.slot; b.mode = a.mode; b.k = a.k; b.calib = a.calib;
         b.amp = a.amp; b.cell = a.cell; b.layer = a.layer; b.width = a.width;
         b.mats = a.mats.clone(); b.cols = a.cols.clone(); b.custom = a.custom;
-        b.band = a.shape == 14 ? 3.0 : 4.0; b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
+        b.strong = a.strong; b.band = a.shape == 14 ? 3.0 : 4.0; b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
         return b;
     }
 

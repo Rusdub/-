@@ -101,6 +101,7 @@ public class Woven {
         public double amp = 2.4;                        // размах волны, мм (в каждую сторону)
         public double cell = 8.0;                       // длина одной «петли» по окружности, мм
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
+        public int strong = 1;                          // прочность: 0 обычная, 1 прочнее (горячее, медленнее, обдув слабее, нить толще), 2 + внутренняя гладкая стенка
         public double band = 4.0;                       // высота полосы у «звезды», мм
         public double gs = 1;                           // масштаб своей модели
         public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
@@ -140,7 +141,8 @@ public class Woven {
         return Math.max(1.0, Math.min(1.3, 1.0 + (sz - 60) / 360));
     }
 
-    static int nozzleT(String mat) { int mi = Materials.index(mat); return Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(mat) ? 10 : 0)); }
+    static int HOT = 0; static double FLOW = 1, SPD = 1; static String FAN = "M106 S255\n";   // настройки прочности текущего расчёта
+    static int nozzleT(String mat) { int mi = Materials.index(mat); return Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(mat) ? 10 : 0)) + HOT; }
     static double density(String mat) { return "PLA".equals(mat) ? 1.24 : "TPU".equals(mat) ? 1.21 : "PETG".equals(mat) ? 1.27 : 1.05; }
 
     /** Профиль: радиус (доля от максимального) на относительной высоте t ∈ [0,1]. */
@@ -206,7 +208,8 @@ public class Woven {
         double ePerMm = area / fil * 1.05;
         double cx = 128, cy = 128;
         int mi = Materials.index(p.mat);
-        int nozzle = Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(p.mat) ? 10 : 0)), bed = Materials.BED[mi];
+        HOT = p.strong > 0 ? 8 : 0; FLOW = p.strong > 0 ? 1.12 : 1; SPD = p.strong > 0 ? 0.8 : 1; FAN = p.strong > 0 ? "M106 S115\n" : "M106 S255\n";
+        int nozzle = Math.max(200, Materials.NOZZLE[mi] - ("PETG".equals(p.mat) ? 10 : 0)) + HOT, bed = Materials.BED[mi];
         double dens = "PLA".equals(p.mat) ? 1.24 : "TPU".equals(p.mat) ? 1.21 : "PETG".equals(p.mat) ? 1.27 : 1.05;
         int N = (int) Math.max(8, Math.round(2 * Math.PI * R / (p.cell * K)));
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
@@ -283,7 +286,7 @@ public class Woven {
                 extrude(body, st, pos, x, y, z, ePerMm, tn < 2 ? 15 : wallSpeed);
                 if ((k & 1) == 0) r.pt(x, y, z, p.slot, false);
             }
-            if (tn == 2) body.append("M106 S255\n");
+            if (tn == 2) body.append(FAN);
         }
         }
         r.meters = st[1] / 1000;
@@ -327,7 +330,7 @@ public class Woven {
         int seg = (int) ((N + 0.5) * 10);
         int turns = (int) ((H - z0 - 0.4) / h);
         r.turns = turns;
-        b.append("M106 S255\n");
+        b.append(FAN);
         if (p.grid != null) { waveGrid(b, st, pos, p, prof, z0, H, pack, r, K, ePer, N, seg); return; }
         boolean first = true;
         for (int tn = 0; tn < turns; tn++) {
@@ -376,7 +379,7 @@ public class Woven {
         if (m == 9) seg = Math.max(seg, (Ns + 1) * 8);
         int turns = (int) ((H - z0 - 0.2) / h);
         r.turns = turns;
-        b.append("M106 S255\n");
+        b.append(FAN);
         double A7 = (h - 0.45) / 2, T6 = 2.2 * K, D8 = Math.min(0.35 * Rm, 9 * K), A9 = 1.6 * K, L9 = 26 * K, A10 = 0.9 * K;
         boolean first = true;
         for (int tn = 0; tn < turns; tn++) {
@@ -406,6 +409,14 @@ public class Woven {
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
                 extrude(b, st, pos, x, y, z, ePer * flow, spd);
                 if ((k & 1) == 0) r.pt(x, y, z, col, false);
+            }
+            if (p.strong >= 2 && (m == 6 || m == 8 || m == 9 || m == 11) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
+                double dep = m == 6 ? T6 : m == 8 ? D8 : m == 9 ? 0.35 : 0;
+                for (int k = 0; k <= seg; k += 2) {
+                    double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, z = z0 + 0.25 + f * h;
+                    double rin = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a) - dep - w * 1.4;
+                    extrude(b, st, pos, 128 + rin * Math.cos(a), 128 + rin * Math.sin(a), z, ePer * (k == 0 ? 0.3 : 1), sp);
+                }
             }
         }
     }
@@ -486,7 +497,7 @@ public class Woven {
             if (p.bandTop == null) col = stripe(p, tn, (int) ((H - z0) / h0));
             else { col = p.bandSlot[p.bandSlot.length - 1]; for (int i = 0; i < p.bandTop.length; i++) if (zb + 0.5 * h < p.bandTop[i] * p.gs) { col = p.bandSlot[i]; break; } }
             if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, zb + 0.4, pack, Rm + 14, r.changes++); first = true; }
-            b.append(q < 0.6 ? "M106 S255\n" : "");
+            b.append(q < 0.6 ? "M106 S255\n" : FAN);
             double[] sl = new double[seg + 1]; double L = 0, px = 0, py = 0;
             for (int k = 0; k <= seg; k++) { double a = 2 * Math.PI * k / seg, rq = gr(p, zb + 0.6, a), x = rq * Math.cos(a), y = rq * Math.sin(a); if (k > 0) L += Math.hypot(x - px, y - py); sl[k] = L; px = x; py = y; }
             for (int k = 0; k <= seg; k++) {
@@ -558,7 +569,7 @@ public class Woven {
         int rows = (int) ((H - z0) / hb);
         double rc0 = prof[(int) Math.min(prof.length - 1, z0 / 0.1)] - 1.3;
         int nCol = (int) Math.max(8, Math.floor(2 * Math.PI * rc0 / (6.0 * K)));     // столбики: через ~6 мм, число одно на всю высоту
-        b.append("M106 S255\n");
+        b.append(FAN);
         boolean extra = false;
         for (int row = 0; row < rows; row++) {
             b.append(";LAYER:").append(3 + row).append('\n');
@@ -643,7 +654,7 @@ public class Woven {
     private static void extrude(StringBuilder b, double[] st, double[] pos, double x, double y, double z, double ePerMm, double speed) {
         double d = Math.sqrt((x - pos[0]) * (x - pos[0]) + (y - pos[1]) * (y - pos[1]) + (z - pos[2]) * (z - pos[2]));
         if (d < 1e-4) return;
-        double e = d * ePerMm;
+        double e = d * ePerMm * FLOW; speed *= SPD;
         b.append(String.format(Locale.ROOT, "G1 X%.3f Y%.3f Z%.3f E%.5f", x, y, z, e));
         if (st[3] != speed) { b.append(String.format(Locale.ROOT, " F%d", (int) (speed * 60))); st[3] = speed; }
         b.append('\n');
