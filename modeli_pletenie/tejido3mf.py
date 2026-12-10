@@ -3,7 +3,7 @@
 import numpy as np, zipfile, io, sys
 PROF=[(0,0.56),(0.05,0.62),(0.12,0.76),(0.2,0.87),(0.27,0.9),(0.34,0.82),(0.4,0.71),(0.45,0.65),(0.5,0.7),(0.57,0.85),(0.64,0.96),(0.7,1.0),(0.76,0.97),(0.83,0.86),(0.9,0.7),(0.95,0.62),(1.0,0.58)]
 H=float(sys.argv[1]); out=sys.argv[2]; ASP=1.74; Rmax=H/ASP/2
-BAND=4.0; WALL=1.6; T0=2.5; BASE=1.2; SEQ=[1,2,3,0,0]; NAMES=["Красный","Жёлтый","Зелёный","Синий"]
+BAND=4.0; WALL=float(sys.argv[3]) if len(sys.argv)>3 else 1.6; T0=float(sys.argv[4]) if len(sys.argv)>4 else 2.5; BASE=1.2; SEQ=[1,2,3,0,0]; NAMES=["Красный","Жёлтый","Зелёный","Синий"]
 N=int(round(2*np.pi*Rmax/4.5)); M=2*N
 tt=np.array([p[0] for p in PROF]); rr=np.array([p[1] for p in PROF])
 from scipy.interpolate import PchipInterpolator
