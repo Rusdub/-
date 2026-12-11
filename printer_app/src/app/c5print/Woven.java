@@ -363,33 +363,42 @@ public class Woven {
         r.turns = turns;
         b.append(FAN);
         if (p.grid != null) { waveGrid(b, st, pos, p, prof, z0, H, pack, r, K, ePer, N, seg); return; }
-        boolean first = true;
-        for (int tn = 0; tn < turns; tn++) {
+        // шаг витка — по наклону стенки: виток сдвигается вбок не больше чем на 0.42 мм (нить 0.75), иначе ложится мимо
+        // предыдущего и падает в воздух (амфора 24 см рассыпалась «гнездом» на 2 см: сдвиг был 0.86 мм за виток)
+        boolean first = true; double zb = z0, h0 = h; int tn = 0;
+        double relK = p.shape == 6 && p.slots.length >= 4 ? 1 : 0;
+        while (zb < H - 0.6) {
+            double s = 0;
+            for (double dz = -1; dz <= h0 + 1; dz += 0.5) {
+                double za = zb + dz;
+                s = Math.max(s, Math.abs(prof[pi(prof, za + 2)] - prof[pi(prof, za - 2)]) / 4);
+            }
+            double hh = Math.max(0.2, Math.min(h0, 0.42 / Math.max(1e-3, s))), q = hh / h0;
             b.append(";LAYER:").append(3 + tn).append('\n');
-            int col = stripe(p, tn, turns);
+            int col = stripe(p, (int) Math.min(turns - 1, Math.round((zb - z0) / h0)), turns);
             if (col != (int) st[4]) {
-                double a0 = 0, rr0 = prof[(int) Math.min(prof.length - 1, (z0 + tn * h) / 0.1)];
-                toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, rr0 + 14, r.changes++);
+                toolChange(b, st, p, (int) st[4], col, zb + 0.4, pack, prof[pi(prof, zb)] + 14, r.changes++);
                 first = true;
             }
-            double[] sl = new double[seg + 1];                     // доля длины витка (для овала волна равномерная)
-            if (p.grid != null) { double zz = z0 + tn * h + 0.6, L = 0, px = 0, py = 0;
-                for (int k = 0; k <= seg; k++) { double a = 2 * Math.PI * k / seg, q = gr(p, zz, a), x = q * Math.cos(a), y = q * Math.sin(a); if (k > 0) L += Math.hypot(x - px, y - py); sl[k] = L; px = x; py = y; }
-                for (int k = 0; k <= seg; k++) sl[k] /= L; }
+            b.append(q < 0.6 ? "M106 S255\n" : FAN);
             for (int k = 0; k <= seg; k++) {
-                double f = tn + (double) k / seg, a = 2 * Math.PI * f, ph = p.grid != null ? 2 * Math.PI * (tn + sl[k]) : a;
-                double ramp = Math.min(1, Math.min(f / 1.0, (turns - f) / 1.0));
-                double Az = 0.32 * K * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, 4 * tn / Math.max(1, turns))] : 1);
-                double z = z0 + 0.4 + f * h + Az * (1 + Math.sin((N + 0.5) * ph));
-                double rr = (p.grid != null ? gr(p, z, a) : prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a)) - w / 2;
-                if (p.grid == null && p.shape == 6 && p.slots.length >= 4) rr += relief((z - z0) / (H - z0), a / (2 * Math.PI));
+                double f = (double) k / seg, a = 2 * Math.PI * f;
+                double ramp = Math.min(1, Math.min(tn + f, (H - zb) / h0));
+                double Az = 0.32 * K * q * q * Math.max(0, ramp) * (p.calib ? Params.CAL[Math.min(3, (int) (4 * (zb - z0) / Math.max(1, H - z0)))] : 1);
+                double z = zb + 0.4 + f * hh + Az * (1 + Math.sin((N + 0.5) * 2 * Math.PI * (tn + f)));
+                double rr = prof[pi(prof, z)] * sec(p, a) - w / 2;
+                if (relK > 0) rr += relief((z - z0) / (H - z0), f);
                 double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
                 if (first) { travel(b, st, pos, x, y, z); b.append("G1 E1.2 F1800\n"); first = false; continue; }
-                extrude(b, st, pos, x, y, z, ePer, tn < 1 ? 10 : 18);
+                extrude(b, st, pos, x, y, z, ePer * Math.max(0.45, Math.sqrt(q)), tn < 1 || q < 0.6 ? 10 : 18);
                 r.pt(x, y, z, col, false);
             }
+            zb += hh; tn++;
         }
+        r.turns = tn;
     }
+
+    static int pi(double[] prof, double z) { return (int) Math.max(0, Math.min(prof.length - 1, z / 0.1)); }
 
     /** Новые техники из «Кадры и способы печати»: одна непрерывная спираль, форма стенки задаётся полем по углу и высоте.
      *  6 звезда 80 зубцов с поворотом полос через 4 мм; 7 ажурная сетка (ряды-волны касаются только в узлах);
@@ -562,11 +571,11 @@ public class Woven {
                 t = Math.abs(x) < 0.09 || Math.abs(y) < 0.09 || Math.abs(Math.abs(x) - Math.abs(y)) < 0.09 ? 1 : 0;
                 if (Math.abs(x) + Math.abs(y) > 0.95) t = 1;
             } else if (Math.abs(x) + Math.abs(y) < 0.35) t = 1;         // точка в остальных ромбах
-            return 1.1 * t;
+            return 0.4 * t;
         }
         if (fz > 0.225 && fz < 0.29) {                            // зелёный пояс: зигзаг, 14 зубцов
             double v = (fz - 0.225) / 0.065, q = u * 14; q -= Math.floor(q);
-            return Math.abs(Math.abs(2 * q - 1) - v) < 0.22 ? 1.1 : 0;
+            return Math.abs(Math.abs(2 * q - 1) - v) < 0.22 ? 0.4 : 0;
         }
         return 0;
     }
