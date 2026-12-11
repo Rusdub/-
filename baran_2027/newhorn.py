@@ -37,7 +37,7 @@ for sg in (1, -1):
     fc, zc = -4.0, 118.0
     off = 12 + sg * (13 + 10 * np.clip(t / 0.2, 0, 1) ** 0.8) - 12       # от макушки к боку головы
     P3 = HC + np.outer(fc + Rc * np.cos(ph), FD) + np.outer(off, SD) + np.outer(zc - HC[2] + Rc * np.sin(ph), UP)
-    rt = 6.2 - 3.9 * t
+    rt = 6.2 - 2.9 * t                       # кончик не тоньше ~3.3 — не ломается
     sl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P3, axis=0), axis=1))]
     for i in range(0, 900, 2):
         rib = 0.8 * np.abs(np.sin(sl[i] * np.pi / 3.6)) ** 0.6           # рёбра поперёк рога
@@ -46,5 +46,7 @@ for sg in (1, -1):
     for k in np.linspace(0, 1, 40):
         c = HC + FD * (3 - 2 * k) + SD * sg * (17 + 11 * k) + UP * (-7 - 2.5 * k)
         put(c, 4.2 - 1.8 * k, 6, only_empty=True)
+import scipy.ndimage as _nd
+_lab, _ = _nd.label(L > 0); _sz = np.bincount(_lab.ravel()); _sz[0] = 0; L[(_lab != np.argmax(_sz)) & (L > 0)] = 0   # без оторванных кусков
 np.savez_compressed('final_h.npz', L=L, origin=o, pitch=p)
 print('метки', np.bincount(L.ravel()))

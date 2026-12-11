@@ -116,19 +116,19 @@ big |= inb
 LB[m] = 1
 # золотые бусины вразброс (~12%)
 hsh = (np.sin(row * 12.9898 + col_ * 78.233 + np.round(X / 8) * 3.1) * 43758.5453) % 1
-LB[m & (hsh < 0.0)] = 2                        # тело — только белый жемчуг, как на образце
+LB[m & (hsh < 0.09)] = 2                       # золотые жемчужины вразброс, как на образце
 # орнамент пояса бусинами: ромбы считаются по центру бусины
 xc = 5.0
 crow = int(round((52.5 / p - RH / 2) / RH))
 dr = row - crow
 band = m & inband & (np.abs(dr) <= 4)
-cc8 = (col_ % 8) - 4 + (row % 2) * 0.5
-tri = np.abs(cc8) - 2                                   # зигзаг -2..2 по рядам
-gold = band & ((np.abs(dr - tri) < 0.6) | (np.abs(dr - tri + 1.5) < 0.6))   # двойной золотой зигзаг
-red = band & (np.abs(dr) == 4) & (np.abs(np.abs(cc8) - 2) > 1.4)                                  # красная над вершиной «V»
-grn = band & (dr == -4) & (np.abs(cc8) < 0.6)                     # зелёная под впадиной
-red |= band & (dr >= 0) & (dr <= 2) & (np.abs(np.abs(cc8) - 4) < 1.1) & ~((np.abs(dr - tri) < 0.6) | (np.abs(dr - tri + 1.5) < 0.6))                     # красная внутри ромба
-seam = m & inband & (np.abs(dr) == 6) & (col_ % 2 == 0)                       # шов-стежки: через одну бусину золотом
+cc4 = ((col_ + ((row % 2) + (crow % 2)) * 0.5) % 4) - 2               # период 4 бусины
+dia = band & (np.abs(2 * np.abs(cc4) + np.abs(dr) - 4) < 0.3)   # красные ромбы цепочкой «XOXO»
+dot = band & (dr == 0) & (np.abs(cc4) < 0.3)              # точка в центре ромба
+red = dia | dot
+gold = np.zeros_like(band); grn = np.zeros_like(band)
+seam = m & inband & (np.abs(dr) == 6) & (hsh < 0.25)     # редкое золото по краям пояса
+print("пояс", band.sum(), "красн", red.sum(), np.unique(cc4[band])[:9], np.unique(dr[band]))
 LB[band] = 1; LB[gold] = 2; LB[red] = 3; LB[grn] = 4; LB[seam] = 2
 LB[body & np.isin(LB, (3, 4)) & ~red & ~grn] = 1   # остатки старых меток на теле
 # черты лица золотом: нос (бусина), рот-улыбка, ободки глаз

@@ -5,15 +5,21 @@ import sys, io, zipfile, numpy as np, scipy.ndimage as nd, trimesh, manifold3d a
 from skimage.measure import marching_cubes
 from scipy.spatial import cKDTree
 
+import os
+FAST = os.environ.get('FAST') == '1'
 H = float(sys.argv[1]); OUT = sys.argv[2]
-d = np.load('final_p.npz'); L = d['L']; p = float(d['pitch']); o = d['origin']
+d = np.load('final_h.npz'); L = d['L']; p = float(d['pitch']); o = d['origin']
 w = np.load('whole.npz')['L']
 B = np.load('beads.npz')
+if H < 0:                                         # отрицательное = максимальная ширина по столу, мм
+    ij = np.argwhere(S0 := (L > 0).any(2)); ext = np.ptp(ij, 0).max() * p
+    H = -H / ext * 140.0 * 0.985; print('высота под ширину', round(H, 1))
 s = H / 140.0
 ZCUT, XLID = 72.0, 22.0
 GAP = 0.3
 S0 = L > 0
 pil = (L == 2) & (w == 0)
+pil[:, :, int(40 / p):] = False                  # опоры только под пузом, новые рога — не опоры
 S = S0 & ~pil
 # --- чаша для конфет под крышкой: сверху вниз сужается на 45°, стенка WALL мм
 WALL = 1.6 if H < 150 else 2.4
@@ -22,7 +28,8 @@ kc = int(ZCUT / p)
 I = np.arange(S.shape[0])[:, None]
 cav = np.zeros_like(S)
 cur = None
-for k in range(kc - 1, 0, -1):
+KFL = int((17.0 + 3.0) / p)                       # подставка и дно цельные, полость только в теле
+for k in range(kc - 1, KFL, -1):
     inner = nd.binary_erosion(S[:, :, k], iterations=wv)
     # вся полость тела: от проёма вниз расширяется не больше чем на 1 воксель за слой (свод 45° — печать без опор)
     cur = (inner & ((o[0] + I * p) > XLID + WALL / s)) if cur is None else (nd.binary_dilation(cur) & inner)
@@ -120,6 +127,7 @@ LB = B['LB'].copy()
 bodym = ~(B['face'] | B['horn'] | B['scarf'] | B['hoof'] | B['pillar'] | B['base'])
 LB[bodym] = 1
 LB[(LB < 1) | (LB > 4)] = 1
+if FAST: LB[(LB == 2) & (B['P'][:, 2] < 39)] = 1; bead_k[bead_k == 2] = 1
 trP = cKDTree(P140); trB = cKDTree(bead_c)
 def paint(m, lidpart):
     c = m.triangles_center
@@ -143,7 +151,13 @@ def paint(m, lidpart):
         inside = (m.face_normals[:, 2] < -0.9) & (np.abs(zz - (zc + GAP)) < 0.3)
         st[inside] = 1
     return st
+def clean(m):                                    # без висящих в воздухе крошек и бусин
+    c = m.split(only_watertight=False); big = max(c, key=lambda x: len(x.faces))
+    keep = [x for x in c if x is big or (x.bounds[0, 2] < m.bounds[0, 2] + 0.5 and abs(x.volume) > 1)]
+    print('убрано висящих кусков', len(c) - len(keep)); return trimesh.util.concatenate(keep)
+Mb, Ml = clean(Mb), clean(Ml)
 stB, stL = paint(Mb, False), paint(Ml, True)
+if FAST: stL[:] = 1; stB[stB == 4] = 3
 for nm, st in (('тело', stB), ('крышка', stL)):
     print(nm, 'треуг по цветам', np.bincount(st, minlength=5)[1:])
 # крышку кладём на стол рядом (плоской стороной вниз)
