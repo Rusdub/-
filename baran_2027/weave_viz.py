@@ -113,17 +113,21 @@ big |= inb
 LB[m] = 1
 # золотые бусины вразброс (~12%)
 hsh = (np.sin(row * 12.9898 + col_ * 78.233 + np.round(X / 8) * 3.1) * 43758.5453) % 1
-LB[m & (hsh < 0.12)] = 2
+LB[m & (hsh < 0.0)] = 2                        # тело — только белый жемчуг, как на образце
 # орнамент пояса бусинами: ромбы считаются по центру бусины
 xc = 5.0
 crow = int(round((52.5 / p - RH / 2) / RH))
 dr = row - crow
 band = m & inband & (np.abs(dr) <= 4)
 cc8 = (col_ % 8) - 4 + (row % 2) * 0.5
-dia = np.abs(cc8) + np.abs(dr)
-red = band & ((np.abs(dia - 3) < 0.6) | (dia < 0.6) | (np.abs(dr) == 4))
-LB[band] = 1; LB[red] = 3
-LB[body & np.isin(LB, (3, 4)) & ~red] = 1   # остатки старых меток на теле
+tri = np.abs(cc8) - 2                                   # зигзаг -2..2 по рядам
+gold = band & ((np.abs(dr - tri) < 0.6) | (np.abs(dr - tri + 1.5) < 0.6))   # двойной золотой зигзаг
+red = band & (dr == 4) & (np.abs(cc8) < 0.6)                                  # красная над вершиной «V»
+grn = band & (dr == -4) & (np.abs(np.abs(cc8) - 4) < 0.6)                     # зелёная под впадиной
+red |= band & (dr == 1) & (np.abs(np.abs(cc8) - 4) < 0.6)                     # красная внутри ромба
+seam = m & inband & (np.abs(dr) == 6) & (col_ % 2 == 0)                       # шов-стежки: через одну бусину золотом
+LB[band] = 1; LB[gold] = 2; LB[red] = 3; LB[grn] = 4; LB[seam] = 2
+LB[body & np.isin(LB, (3, 4)) & ~red & ~grn] = 1   # остатки старых меток на теле
 # черты лица золотом: нос (бусина), рот-улыбка, ободки глаз
 nose = np.array([-52.5, 23.0, 102.5]); fdir = FD; side = SD
 rel = P[:, :3] - nose; aa = rel @ side; bb = rel[:, 2]; ff = rel @ fdir
@@ -165,7 +169,7 @@ for q in ij[rng.choice(len(ij), 30, replace=False)]:
 eyeN = np.array([-0.891, 0.454, 0.15]); eyeN /= np.linalg.norm(eyeN)
 for e in EYES:
     u = rng.normal(size=(6000, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
-    cand.append((e + eyeN * 1.6 + u * 4.2, u, np.tile([0.98, 0.76, 0.12], (6000, 1))))
+    cand.append((e + eyeN * 1.6 + u * 4.2, u, np.tile([0.97, 0.96, 0.93], (6000, 1))))   # глаза белые — под покраску
 u = rng.normal(size=(5000, 3)); u /= np.linalg.norm(u, axis=1, keepdims=True)
 cand.append((nose + fdir * 1.5 + u * 3.2, u, np.tile([0.98, 0.76, 0.12], (5000, 1))))
 # бусины — настоящие шарики в центрах ячеек
