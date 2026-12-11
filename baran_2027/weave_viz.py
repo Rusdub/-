@@ -4,7 +4,7 @@ from skimage.measure import find_contours
 from PIL import Image, ImageDraw
 import sys
 
-d = np.load('final_p.npz'); L = d['L']; p = float(d['pitch']); o = d['origin']
+d = np.load('final_h.npz'); L = d['L']; p = float(d['pitch']); o = d['origin']
 s = L > 0
 L = L.copy()
 lb0, n0 = nd.label(s); sz0 = nd.sum(s, lb0, range(1, n0 + 1)); s = lb0 == (np.argmax(sz0) + 1); L[~s] = 0
@@ -64,25 +64,10 @@ print('точек', len(P))
 # --- зоны техник: тело/ноги/голова-шерсть — бусины; морда, шарф, рога — вязка; столбики — гладкие
 fa = (P[:, :3] - C0) @ SD; ft = P[:, :3] @ FD
 LB = LB.copy()
-LB[(LB == 1) & (Z > 88) & (Z < 122) & (fa < -9) & (ft > 30)] = 2     # внутренний завиток рога — золото
+ear = LB == 6; LB[ear] = 1                     # уши — белая гладкая вязка
 face = (Z > 90) & (Z < 116) & (fa > -8) & (fa < 30) & (ft > 38) & (LB != 2)
 horn = (LB == 2) & (Z > 86)
-# белые островки на рогах (корень, верх дальнего рога) и полоска между рогом и мордой — в золото рога
-from scipy.spatial import cKDTree as _KD0
-from scipy.sparse import coo_matrix as _coo
-from scipy.sparse.csgraph import connected_components as _cc
-_w = np.where((LB == 1) & (Z > 86))[0]
-_pr = _KD0(P[_w, :3]).query_pairs(0.9, output_type='ndarray')
-_n, _lab = _cc(_coo((np.ones(len(_pr)), (_pr[:, 0], _pr[:, 1])), shape=(len(_w), len(_w))), directed=False)
-_sz = np.bincount(_lab); _main = np.argmax(_sz)
-_isl = _w[_lab != _main]
-_dh, _ = _KD0(P[horn, :3]).query(P[_isl, :3])
-LB[_isl[_dh < 6]] = 2
-_dh2, _ = _KD0(P[horn, :3]).query(P[_w, :3]); _df, _ = _KD0(P[face, :3]).query(P[_w, :3])
-LB[_w[(_dh2 < 3.5) & (_df < 5.0)]] = 2                                    # щель рог—морда
-horn = (LB == 2) & (Z > 86)
-face = face & ~horn
-print('рогам вернул точек', int((_dh < 6).sum()), '+', int(((_dh2 < 3.5) & (_df < 5.0)).sum()))
+face = (face & ~horn) | ear
 zring = 88.0 + 0 * X
 ring = (np.abs(Z - zring) < 4.5) & (X < 6) & ~face & ~horn & (Z > 70)
 tail = np.isin(LB, (3, 4)) & (X < -40) & (Z < 90) & (Y > 0) & (Y < 29)
@@ -140,9 +125,9 @@ band = m & inband & (np.abs(dr) <= 4)
 cc8 = (col_ % 8) - 4 + (row % 2) * 0.5
 tri = np.abs(cc8) - 2                                   # зигзаг -2..2 по рядам
 gold = band & ((np.abs(dr - tri) < 0.6) | (np.abs(dr - tri + 1.5) < 0.6))   # двойной золотой зигзаг
-red = band & (dr == 4) & (np.abs(cc8) < 0.6)                                  # красная над вершиной «V»
-grn = band & (dr == -4) & (np.abs(np.abs(cc8) - 4) < 0.6)                     # зелёная под впадиной
-red |= band & (dr == 1) & (np.abs(np.abs(cc8) - 4) < 0.6)                     # красная внутри ромба
+red = band & (np.abs(dr) == 4) & (np.abs(np.abs(cc8) - 2) > 1.4)                                  # красная над вершиной «V»
+grn = band & (dr == -4) & (np.abs(cc8) < 0.6)                     # зелёная под впадиной
+red |= band & (dr >= 0) & (dr <= 2) & (np.abs(np.abs(cc8) - 4) < 1.1) & ~((np.abs(dr - tri) < 0.6) | (np.abs(dr - tri + 1.5) < 0.6))                     # красная внутри ромба
 seam = m & inband & (np.abs(dr) == 6) & (col_ % 2 == 0)                       # шов-стежки: через одну бусину золотом
 LB[band] = 1; LB[gold] = 2; LB[red] = 3; LB[grn] = 4; LB[seam] = 2
 LB[body & np.isin(LB, (3, 4)) & ~red & ~grn] = 1   # остатки старых меток на теле
