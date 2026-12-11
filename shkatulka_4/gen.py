@@ -66,7 +66,7 @@ def bowl_part(cx, cy):
 
 def lid_part(cx, cy):
     p = Part('крышка', cx, cy)
-    pr = PROF['lid'][:134]                             # без ушка (ушко над макушкой не печатается вверх дном)
+    pr = PROF['lid'][:138]                             # без ушка (ушко над макушкой не печатается вверх дном)
     n = len(pr)
     p.top_u = n - 1
     p.hm = p.top_u * S
@@ -111,6 +111,12 @@ def build_layers(p, cupL):
     layers = []
     ro_prev = None; ri_prev = None
     floor = 5                                           # дно / макушка: 5 сплошных слоёв (1.5 мм)
+    # основа тоже не круче печатного наклона (у макушки крышки купол пологий — чуть приподнимаем)
+    rbs = []
+    for L in range(nl):
+        v = p.rb((L + 1) * H)
+        if rbs: v = min(v, rbs[-1] + 0.4)
+        rbs.append(v)
     # шишки: высота по модели, но сверху и снизу скруглены одинаково (≤ G за слой) — круглые, без «полочек»
     G = 0.28
     # шишка выдавлена по нормали к стенке (как на модели), а не горизонтально: на наклонной крышке иначе «полочки»
@@ -129,7 +135,7 @@ def build_layers(p, cupL):
             rr = r0[i] + d * nrm[i][0]; zz = i * dz + d * nrm[i][1]
             L = int(round(zz / H - 1))
             if 0 <= L < nl:
-                v = rr - p.rb((L + 1) * H)
+                v = rr - rbs[L]
                 if v > B[L][t]: B[L][t] = v
     for L in range(1, nl):
         B[L] = [min(B[L][t], B[L - 1][t] + G) for t in range(NT)]
@@ -137,7 +143,7 @@ def build_layers(p, cupL):
         B[L] = [min(B[L][t], B[L + 1][t] + G) for t in range(NT)]
     for L in range(nl):
         z = (L + 1) * H
-        rb = p.rb(z)
+        rb = rbs[L]
         ro = [rb + B[L][t] for t in range(NT)]
         if ro_prev:                                     # наружу не круче печатного наклона
             ro = [min(ro[t], max(ro_prev[t] + UP_OUT, rb + TH + 0.01)) for t in range(NT)]   # первая красная нить — половиной на стенке
@@ -154,7 +160,7 @@ def build_layers(p, cupL):
         if ri_prev is not None and ri < ri_prev - UP_OUT:
             ri = ri_prev - UP_OUT
         solid = L < floor
-        if p.name == 'крышка' and p.top_u - z / S > 116: solid = True     # шейка под ушком — сплошная
+        if p.name == 'крышка' and p.top_u - z / S > 119: solid = True     # шейка под ушком — сплошная
         ri_prev = ri
         if p.name == 'крышка' and 1.2 <= p.hm - z <= 2.2: ri = p.lid_in - SNAP     # поясок защёлки
         layers.append(dict(z=z, rb=rb, ro=ro, ri=ri, solid=solid, L=L))
@@ -248,6 +254,8 @@ def main():
     LL = build_layers(lid, False)
     CL = collar_layers(bowl, LB[-1]['z'])
     nl = max(len(LB) + len(CL), len(LL))
+    ZT = float(os.environ.get('TEST_Z', '0'))             # проба: только низ чаши до этой высоты (мм), без крышки
+    if ZT > 0: LL = []; CL = []; nl = min(len(LB), int(ZT / H))
 
     g = []; st = dict(t=0.0, e=0.0, tool=Y, eY=0.0, eR=0.0, ch=0, x=128, y=128, z=0)
     epm = W * H / (math.pi * 0.875 ** 2) * 1.05
