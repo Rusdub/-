@@ -23,11 +23,12 @@ I = np.arange(S.shape[0])[:, None]
 cav = np.zeros_like(S)
 cur = None
 for k in range(kc - 1, 0, -1):
-    inner = nd.binary_erosion(S[:, :, k], iterations=wv) & ((o[0] + I * p) > XLID + WALL / s)
-    cur = inner if cur is None else (nd.binary_erosion(cur) & inner)
+    inner = nd.binary_erosion(S[:, :, k], iterations=wv)
+    # вся полость тела: от проёма вниз расширяется не больше чем на 1 воксель за слой (свод 45° — печать без опор)
+    cur = (inner & ((o[0] + I * p) > XLID + WALL / s)) if cur is None else (nd.binary_dilation(cur) & inner)
     if cur.sum() < 4: break
     cav[:, :, k] = cur
-print('чаша: слоёв', int(cav.any((0, 1)).sum()), 'объём см3 %.1f' % (cav.sum() * (p * s) ** 3 / 1000))
+print('полость: слоёв', int(cav.any((0, 1)).sum()), 'объём см3 %.1f' % (cav.sum() * (p * s) ** 3 / 1000))
 top = cav[:, :, kc - 1].copy()
 for k in range(kc, kc + 4): cav[:, :, k] = top          # чаша выходит сквозь плоскость реза — проём открыт
 S = S & ~cav
@@ -154,31 +155,41 @@ Mb.apply_translation((0, 0, -bb[0, 2]))
 allb = np.vstack([Mb.bounds, Ml.bounds]); sh = np.array([128, 128]) - (allb.min(0)[:2] + allb.max(0)[:2]) / 2
 for m in (Mb, Ml): m.apply_translation((sh[0], sh[1], 0))
 print('габарит на столе мм', np.round(np.ptp(np.vstack([Mb.bounds, Ml.bounds]), 0), 1), 'высота', round(Mb.bounds[1, 2], 1))
-CODE = {1: '4', 2: '8', 3: '0C', 4: '1C'}
-obj = io.StringIO()
-obj.write('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">\n <resources>\n')
-for k, (m, st) in enumerate(((Mb, stB), (Ml, stL))):
-    obj.write('  <object id="%d" type="model">\n<mesh>\n<vertices>\n' % (k + 1))
-    obj.write(''.join('<vertex x="%.3f" y="%.3f" z="%.3f"/>\n' % tuple(v) for v in m.vertices))
-    obj.write('</vertices>\n<triangles>\n')
-    obj.write(''.join('<triangle v1="%d" v2="%d" v3="%d" paint_color="%s"/>\n' % (f[0], f[1], f[2], CODE[int(t)]) for f, t in zip(m.faces, st)))
-    obj.write('</triangles>\n</mesh>\n  </object>\n')
-obj.write(' </resources>\n</model>\n')
-top = '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n <metadata name="Application">BambuStudio-02.08.01.55</metadata>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <metadata name="Title">Qoshqar 2027</metadata>\n <resources>\n'
-for k in range(2):
-    top += '  <object id="%d" type="model">\n   <components>\n    <component p:path="/3D/Objects/qoshqar.model" objectid="%d" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n   </components>\n  </object>\n' % (k + 3, k + 1)
-top += ' </resources>\n <build>\n  <item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/>\n  <item objectid="4" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/>\n </build>\n</model>\n'
-ms = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
-for k, nm in ((3, 'Баран тело'), (4, 'Крышка спины')):
-    ms += '  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="1"/>\n    <part id="%d" subtype="normal_part">\n      <metadata key="name" value="%s"/>\n      <metadata key="extruder" value="1"/>\n    </part>\n  </object>\n' % (k, nm, k - 2, nm)
-ms += '  <plate>\n    <metadata key="plater_id" value="1"/>\n' + ''.join('    <model_instance>\n      <metadata key="object_id" value="%d"/>\n      <metadata key="instance_id" value="0"/>\n    </model_instance>\n' % k for k in (3, 4)) + '  </plate>\n</config>\n'
-cols = ["#F4F1EA", "#E8B020", "#C62828", "#1F7A43"]
-with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED) as z:
-    z.writestr('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n</Types>\n')
-    z.writestr('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n')
-    z.writestr('3D/_rels/3dmodel.model.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/Objects/qoshqar.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n')
-    z.writestr('3D/3dmodel.model', top); z.writestr('3D/Objects/qoshqar.model', obj.getvalue())
-    z.writestr('Metadata/model_settings.config', ms)
-    z.writestr('Metadata/project_settings.config', '{\n "filament_colour": %s,\n "filament_type": ["PETG", "PETG", "PETG", "PETG"]\n}\n' % str(cols).replace("'", '"'))
+def write3mf(parts, OUT):
+    CODE = {1: '4', 2: '8', 3: '0C', 4: '1C'}
+    obj = io.StringIO()
+    obj.write('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">\n <resources>\n')
+    n_ = len(parts)
+    for k, (m, st, _) in enumerate(parts):
+        obj.write('  <object id="%d" type="model">\n<mesh>\n<vertices>\n' % (k + 1))
+        obj.write(''.join('<vertex x="%.3f" y="%.3f" z="%.3f"/>\n' % tuple(v) for v in m.vertices))
+        obj.write('</vertices>\n<triangles>\n')
+        obj.write(''.join('<triangle v1="%d" v2="%d" v3="%d" paint_color="%s"/>\n' % (f[0], f[1], f[2], CODE[int(t)]) for f, t in zip(m.faces, st)))
+        obj.write('</triangles>\n</mesh>\n  </object>\n')
+    obj.write(' </resources>\n</model>\n')
+    top = '<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p">\n <metadata name="Application">BambuStudio-02.08.01.55</metadata>\n <metadata name="BambuStudio:3mfVersion">1</metadata>\n <metadata name="Title">Qoshqar 2027</metadata>\n <resources>\n'
+    for k in range(n_):
+        top += '  <object id="%d" type="model">\n   <components>\n    <component p:path="/3D/Objects/qoshqar.model" objectid="%d" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>\n   </components>\n  </object>\n' % (k + 3, k + 1)
+    top += ' </resources>\n <build>\n' + ''.join('  <item objectid="%d" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/>\n' % (k + 3) for k in range(n_)) + ' </build>\n</model>\n'
+    ms = '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n'
+    for k, nm in ((k + 3, pp[2]) for k, pp in enumerate(parts)):
+        ms += '  <object id="%d">\n    <metadata key="name" value="%s"/>\n    <metadata key="extruder" value="1"/>\n    <part id="%d" subtype="normal_part">\n      <metadata key="name" value="%s"/>\n      <metadata key="extruder" value="1"/>\n    </part>\n  </object>\n' % (k, nm, k - 2, nm)
+    ms += '  <plate>\n    <metadata key="plater_id" value="1"/>\n' + ''.join('    <model_instance>\n      <metadata key="object_id" value="%d"/>\n      <metadata key="instance_id" value="0"/>\n    </model_instance>\n' % (k + 3) for k in range(n_)) + '  </plate>\n</config>\n'
+    cols = ["#F4F1EA", "#E8B020", "#C62828", "#1F7A43"]
+    with zipfile.ZipFile(OUT, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n</Types>\n')
+        z.writestr('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n')
+        z.writestr('3D/_rels/3dmodel.model.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n <Relationship Target="/3D/Objects/qoshqar.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n</Relationships>\n')
+        z.writestr('3D/3dmodel.model', top); z.writestr('3D/Objects/qoshqar.model', obj.getvalue())
+        z.writestr('Metadata/model_settings.config', ms)
+        z.writestr('Metadata/project_settings.config', '{\n "filament_colour": %s,\n "filament_type": ["PETG", "PETG", "PETG", "PETG"]\n}\n' % str(cols).replace("'", '"'))
+
+tot = np.ptp(np.vstack([Mb.bounds, Ml.bounds]), 0)
+if max(tot[:2]) <= 250: write3mf([(Mb, stB, 'Баран тело'), (Ml, stL, 'Крышка спины')], OUT)
+else:                                                        # 24 см: крышка вторым столом
+    for m in (Mb, Ml):
+        c = (m.bounds[0, :2] + m.bounds[1, :2]) / 2; m.apply_translation((128 - c[0], 128 - c[1], 0))
+    write3mf([(Mb, stB, 'Баран тело')], OUT); write3mf([(Ml, stL, 'Крышка спины')], OUT.replace('.3mf', '_kryshka.3mf'))
+    print('крышка — отдельным столом')
 np.savez_compressed(OUT + '.npz', VB=Mb.vertices, FB=Mb.faces, SB=stB, VL=Ml.vertices, FL=Ml.faces, SL=stL)
 print('готово', OUT)

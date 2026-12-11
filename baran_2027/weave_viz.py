@@ -67,9 +67,27 @@ LB = LB.copy()
 LB[(LB == 1) & (Z > 88) & (Z < 122) & (fa < -9) & (ft > 30)] = 2     # внутренний завиток рога — золото
 face = (Z > 90) & (Z < 116) & (fa > -8) & (fa < 30) & (ft > 38) & (LB != 2)
 horn = (LB == 2) & (Z > 86)
+# белые островки на рогах (корень, верх дальнего рога) и полоска между рогом и мордой — в золото рога
+from scipy.spatial import cKDTree as _KD0
+from scipy.sparse import coo_matrix as _coo
+from scipy.sparse.csgraph import connected_components as _cc
+_w = np.where((LB == 1) & (Z > 86))[0]
+_pr = _KD0(P[_w, :3]).query_pairs(0.9, output_type='ndarray')
+_n, _lab = _cc(_coo((np.ones(len(_pr)), (_pr[:, 0], _pr[:, 1])), shape=(len(_w), len(_w))), directed=False)
+_sz = np.bincount(_lab); _main = np.argmax(_sz)
+_isl = _w[_lab != _main]
+_dh, _ = _KD0(P[horn, :3]).query(P[_isl, :3])
+LB[_isl[_dh < 6]] = 2
+_dh2, _ = _KD0(P[horn, :3]).query(P[_w, :3]); _df, _ = _KD0(P[face, :3]).query(P[_w, :3])
+LB[_w[(_dh2 < 3.5) & (_df < 5.0)]] = 2                                    # щель рог—морда
+horn = (LB == 2) & (Z > 86)
+face = face & ~horn
+print('рогам вернул точек', int((_dh < 6).sum()), '+', int(((_dh2 < 3.5) & (_df < 5.0)).sum()))
 zring = 88.0 + 0 * X
 ring = (np.abs(Z - zring) < 4.5) & (X < 6) & ~face & ~horn & (Z > 70)
 tail = np.isin(LB, (3, 4)) & (X < -40) & (Z < 90) & (Y > 0) & (Y < 29)
+_ty = Y[tail & (Z > np.percentile(Z[tail], 70))]
+tail |= (X < -40) & (Z < 90) & (Z > Z[tail].max() - 4) & (Y > np.percentile(_ty, 3)) & (Y < np.percentile(_ty, 97)) & ~face & ~horn   # хвост — до самого кольца
 LB[ring | tail] = 3
 LB[(ring & ((np.floor(np.arctan2(Y - 3.0, X + 20.0) * 30.0 / 5.0) % 3) == 0)) | (tail & ((np.floor(Z / 5.0) % 3) == 0))] = 4
 hoof = (LB == 2) & (Z < 26)
@@ -183,7 +201,7 @@ bcol = C[ctrm]
 from scipy.spatial import cKDTree as _KD
 other = P[scarf | face | horn | hoof, :3]
 dd_o, _ = _KD(other).query(bc)
-ok = dd_o > 1.4
+ok = dd_o > 1.9
 bc, bcol = bc[ok], bcol[ok]
 tr_ = _KD(bc); pairs = tr_.query_pairs(2.3, output_type='ndarray')
 drop = np.zeros(len(bc), bool); drop[np.maximum(pairs[:, 0], pairs[:, 1])] = True
