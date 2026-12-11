@@ -21,7 +21,7 @@ S = DIAM / 2 / 96.0                # мм на единицу модели (на
 NOZ, BED = 232, 75
 UP_OUT = 0.42                      # насколько стенка может уйти наружу за слой (≈54°)
 UP_IN = 0.6                        # и внутрь
-TH = W / 2                         # с какой высоты шишки кладём красную нить (половина нити на стенке)
+TH = 0.6                           # с какой высоты шишки кладём красную нить (половина нити на стенке)
 CLR = 0.3                          # зазор воротник-крышка
 SNAP = 0.25                        # валик и поясок защёлки (радиально)
 FIRM = 1.8                         # высота плотного кольца-упора у края, мм
@@ -81,8 +81,8 @@ def lid_part(cx, cy):
         for (u0, u1) in ((48, 66), (67, 84), (85, 99), (100, 113)):     # 4 шишки в столбике
             if u0 - 1 <= u <= u1 + 1:
                 k = 1 - 0.25 * (u0 - 48) / 52                         # к макушке шишки уже
-                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 + 0.6, P * 0.27 * k)
-                if e > 0: best = max(best, 12.0 * e)
+                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 - 0.5, P * 0.27 * k)
+                if e > 0: best = max(best, 6.0 * e)
         # гирлянда: дуги между столбиками
         dg = (th) % P - P / 2                                          # середина дуги — между столбиками
         uc = 22 + 9 * (1 - (2 * dg / P) ** 2)                          # провисает вниз к краю
@@ -91,6 +91,10 @@ def lid_part(cx, cy):
         return best * S
     p.bump = bump
     return p
+
+
+def plen(c):
+    return sum(math.hypot(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]) for i in range(len(c) - 1))
 
 
 def fill_disc(r_out, r_in=0.0):
@@ -107,10 +111,34 @@ def build_layers(p, cupL):
     layers = []
     ro_prev = None; ri_prev = None
     floor = 5                                           # дно / макушка: 5 сплошных слоёв (1.5 мм)
+    # шишки: высота по модели, но сверху и снизу скруглены одинаково (≤ G за слой) — круглые, без «полочек»
+    G = 0.28
+    # шишка выдавлена по нормали к стенке (как на модели), а не горизонтально: на наклонной крышке иначе «полочки»
+    dz = 0.05; nf = int(p.hm / dz) + 1
+    r0 = [p.rb(i * dz) for i in range(nf)]
+    nrm = []
+    for i in range(nf):
+        sl = (r0[min(nf - 1, i + 1)] - r0[max(0, i - 1)]) / (2 * dz)
+        q = math.hypot(1, sl); nrm.append((1 / q, -sl / q))
+    B = [[0.0] * NT for _ in range(nl)]
+    for t in range(NT):
+        th = 2 * math.pi * t / NT
+        for i in range(nf):
+            d = p.bump(i * dz, th)
+            if d <= 0: continue
+            rr = r0[i] + d * nrm[i][0]; zz = i * dz + d * nrm[i][1]
+            L = int(round(zz / H - 1))
+            if 0 <= L < nl:
+                v = rr - p.rb((L + 1) * H)
+                if v > B[L][t]: B[L][t] = v
+    for L in range(1, nl):
+        B[L] = [min(B[L][t], B[L - 1][t] + G) for t in range(NT)]
+    for L in range(nl - 2, -1, -1):
+        B[L] = [min(B[L][t], B[L + 1][t] + G) for t in range(NT)]
     for L in range(nl):
         z = (L + 1) * H
         rb = p.rb(z)
-        ro = [rb + p.bump(z, 2 * math.pi * t / NT) for t in range(NT)]
+        ro = [rb + B[L][t] for t in range(NT)]
         if ro_prev:                                     # наружу не круче печатного наклона
             ro = [min(ro[t], max(ro_prev[t] + UP_OUT, rb + TH + 0.01)) for t in range(NT)]   # первая красная нить — половиной на стенке
         ro = [ro[t] if ro[t] - rb >= TH else rb for t in range(NT)]   # тоньше нити шишку не печатаем — опора следующему слою по факту
@@ -200,7 +228,13 @@ def rings_for(layer, p, collar=False):
                 pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
             fwd = not fwd; k += 1
             if k > 30: break
-        if len(pts) > 2: paths.append((RED, pts))
+        cur = []
+        for q in pts:                                   # переход между кольцами дальше 1.2 мм — переезд, не нить
+            if cur and math.hypot(q[0] - cur[-1][0], q[1] - cur[-1][1]) > 1.2:
+                if plen(cur) > 0.8: paths.append((RED, cur))
+                cur = []
+            cur.append(q)
+        if plen(cur) > 0.8: paths.append((RED, cur))     # точки короче 2 мм не ставим — только сопли
     return paths
 
 
