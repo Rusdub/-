@@ -181,8 +181,8 @@ public class Woven {
         t = Math.max(0, Math.min(1, t));
         switch (shape) {
             case 0: {                                   // как на видео: маленький шар снизу, большой сверху, перехват посередине
-                if (t < 0.42) { double s = t / 0.42; return 0.30 + 0.42 * Math.pow(Math.sin(Math.PI * s), 0.75); }
-                double s = (t - 0.42) / 0.58; return 0.30 + 0.70 * Math.pow(Math.sin(Math.PI * s), 0.7) - 0.06 * s;
+                if (t < 0.42) { double s = t / 0.42; return 0.30 + 0.42 * Math.pow(Math.max(0, Math.sin(Math.PI * s)), 0.75); }
+                double s = (t - 0.42) / 0.58; return 0.30 + 0.70 * Math.pow(Math.max(0, Math.sin(Math.PI * s)), 0.7) - 0.06 * s;
             }
             case 1: return 0.48 + 0.42 * Math.sin(Math.PI * (0.15 + 0.85 * t)) - 0.12 * t + 0.16 * Math.pow(t, 6);   // ваза с раскрытым горлом
             case 2: return Math.max(0.28, Math.sqrt(Math.max(0, 1 - Math.pow(1.9 * t - 0.95, 2))));
