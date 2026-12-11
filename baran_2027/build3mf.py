@@ -28,6 +28,8 @@ for k in range(kc - 1, 0, -1):
     if cur.sum() < 4: break
     cav[:, :, k] = cur
 print('чаша: слоёв', int(cav.any((0, 1)).sum()), 'объём см3 %.1f' % (cav.sum() * (p * s) ** 3 / 1000))
+top = cav[:, :, kc - 1].copy()
+for k in range(kc, kc + 4): cav[:, :, k] = top          # чаша выходит сквозь плоскость реза — проём открыт
 S = S & ~cav
 # --- поверхность
 V, F, _, _ = marching_cubes(np.pad(S, 1).astype(np.float32), 0.5)
