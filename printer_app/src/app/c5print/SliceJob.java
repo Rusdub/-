@@ -41,6 +41,8 @@ public final class SliceJob {
         public String seam = "back";    // шов: back | sharpest_corner | random | shortest
         public String tex = "none";     // поверхность снаружи на ощупь: none | random | ribs | triangles | wave | rings | dots | knurl
         public int texSize = 1;         // 0 мелко, 1 средне, 2 крупно
+        /** Узор по цвету: для головки 0…3 свой узор (null — как общий). Белое тело — бисер, шарф — вязка и т. п. */
+        public String[] texSlot = new String[4];
         /** Смена головки по высоте: {с высоты z, мм; головка 0…3 или −1 — как было}; до следующей метки. */
         public List<double[]> bands = new ArrayList<>();
         public boolean slowSmall;
@@ -246,18 +248,34 @@ public final class SliceJob {
 
     /** Глубина (± от контура) и шаг узора, мм, для мелко/средне/крупно. */
     static final double[] TEX_DEPTH = {0.2, 0.3, 0.4}, TEX_STEP = {1.2, 2.0, 3.0}, RND_DIST = {0.4, 0.6, 0.8};
+    /** Бисер, вязка, чешуя — крупнее: бусина 2,5–5 мм, выступ до 1,4 мм (узор только наружу: 0…2 × глубина). */
+    static final double[] BIG_DEPTH = {0.35, 0.5, 0.7}, BIG_STEP = {2.6, 3.6, 5.0};
+    static boolean big(String t) { return "beads".equals(t) || "knit".equals(t) || "scales".equals(t); }
+
+    /** Настройки узора для одной детали (головки): ключи движка. */
+    static List<String> texKeys(String t, int size) {
+        List<String> l = new ArrayList<>();
+        int k = Math.max(0, Math.min(2, size));
+        if (t == null || "none".equals(t)) { l.add("magic_fuzzy_skin_enabled=false"); return l; }
+        boolean rnd = "random".equals(t), b = big(t);
+        double depth = b ? BIG_DEPTH[k] : rnd ? TEX_DEPTH[k] * 0.8 : TEX_DEPTH[k], step = b ? BIG_STEP[k] : rnd ? RND_DIST[k] : TEX_STEP[k];
+        l.add("magic_fuzzy_skin_enabled=true"); l.add("magic_fuzzy_skin_outside_only=true"); l.add("magic_fuzzy_skin_pattern=" + t);
+        l.add("magic_fuzzy_skin_thickness=" + depth); l.add("magic_fuzzy_skin_point_dist=" + step); l.add("magic_fuzzy_skin_point_density=" + (1.0 / step));
+        return l;
+    }
 
     /** Узор только на внешней стенке снаружи модели (в отверстиях и внутри — гладко). */
     static void texture(JSONObject g, Options o) throws org.json.JSONException {
         g.put("magic_fuzzy_skin_pattern", o.tex == null || "none".equals(o.tex) ? "random" : o.tex);   // ключ нужен движку всегда
         if (o.tex == null || "none".equals(o.tex) || o.spiral) { g.put("magic_fuzzy_skin_enabled", false); return; }
         int k = Math.max(0, Math.min(2, o.texSize));
-        boolean rnd = "random".equals(o.tex);
+        boolean rnd = "random".equals(o.tex), b = big(o.tex);
         g.put("magic_fuzzy_skin_enabled", true);
         g.put("magic_fuzzy_skin_outside_only", true);
-        g.put("magic_fuzzy_skin_thickness", rnd ? TEX_DEPTH[k] * 0.8 : TEX_DEPTH[k]);
-        g.put("magic_fuzzy_skin_point_dist", rnd ? RND_DIST[k] : TEX_STEP[k]);
-        g.put("magic_fuzzy_skin_point_density", 1.0 / (rnd ? RND_DIST[k] : TEX_STEP[k]));
+        double st = b ? BIG_STEP[k] : rnd ? RND_DIST[k] : TEX_STEP[k];
+        g.put("magic_fuzzy_skin_thickness", b ? BIG_DEPTH[k] : rnd ? TEX_DEPTH[k] * 0.8 : TEX_DEPTH[k]);
+        g.put("magic_fuzzy_skin_point_dist", st);
+        g.put("magic_fuzzy_skin_point_density", 1.0 / st);
         g.put("speed_wall_0", Math.min(g.optDouble("speed_wall_0", 40), 30));   // много мелких поворотов — медленнее, ровнее рисунок
     }
 
@@ -499,6 +517,8 @@ public final class SliceJob {
             if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=" + (p.band ? 2 : 1)); }
             if (p.support) { cmd.add("-s"); cmd.add("support_mesh=true"); cmd.add("-s"); cmd.add("support_mesh_drop_down=true"); }
             if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }
+            String ts = o.texSlot == null || p.hole || p.support || o.spiral ? null : o.texSlot[Math.max(0, Math.min(3, p.extruder))];
+            if (ts != null) for (String kv : texKeys(ts, o.texSize)) { cmd.add("-s"); cmd.add(kv); }
         }
         File raw = new File(work, "raw.gcode");
         cmd.add("-o"); cmd.add(raw.getPath());

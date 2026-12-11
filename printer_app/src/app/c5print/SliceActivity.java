@@ -2852,6 +2852,7 @@ public class SliceActivity extends Activity {
         opt.fast = prefs.getBoolean("sl_fast", false);
         opt.tex = prefs.getString("sl_tex", "none");
         opt.texSize = prefs.getInt("sl_texs", 1);
+        for (int e = 0; e < 4; e++) opt.texSlot[e] = prefs.getString("sl_tex" + "s" + e, null);
         opt.support = prefs.getString("sl_support", "none");
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.fabric = prefs.getFloat("sl_fabric", 0f);
@@ -2867,7 +2868,8 @@ public class SliceActivity extends Activity {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
                 .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
                 .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
-                .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize).apply();
+                .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize)
+                .putString("sl_texs0", opt.texSlot[0]).putString("sl_texs1", opt.texSlot[1]).putString("sl_texs2", opt.texSlot[2]).putString("sl_texs3", opt.texSlot[3]).apply();
     }
 
     private int fabricIndex() { for (int i = 0; i < Fabric.THICK.length; i++) if (Math.abs(Fabric.THICK[i] - opt.fabric) < 1e-6) return i; return 0; }
@@ -2881,7 +2883,8 @@ public class SliceActivity extends Activity {
                 + (opt.spiral ? " · ваза" : "") + (!"std".equals(opt.shell) ? " · оболочка" : "")
                 + (opt.slowSmall ? " · 🐢 медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
                 + (opt.bands != null && !opt.bands.isEmpty() ? " · 🌈" : "")
-                + (!"none".equals(opt.tex) ? " · текстура" : "");
+                + (!"none".equals(opt.tex) ? " · текстура" : "")
+                + (opt.texSlot[0] != null || opt.texSlot[1] != null || opt.texSlot[2] != null || opt.texSlot[3] != null ? " · узор по цветам" : "");
         settingsLine.setText(s);
         if (goBtn != null) goBtn.setText(goLabel());
     }
@@ -3118,8 +3121,8 @@ public class SliceActivity extends Activity {
                 .setNegativeButton("Отмена", null).show();
     }
 
-    static final String[] TEXES = {"none", "random", "ribs", "triangles", "wave", "rings", "dots", "knurl"};
-    static final String[] TEX_NAMES = {"Гладко", "Шершаво", "Рёбра", "Зубчики", "Волна", "Кольца", "Массажёр", "Накатка"};
+    static final String[] TEXES = {"none", "random", "ribs", "triangles", "wave", "rings", "dots", "knurl", "beads", "knit", "scales"};
+    static final String[] TEX_NAMES = {"Гладко", "Шершаво", "Рёбра", "Зубчики", "Волна", "Кольца", "Массажёр", "Накатка", "Бисер", "Вязка", "Чешуя"};
     static final String[] TEX_SIZES = {"мелко", "средне", "крупно"};
     static final String[] TEX_HINT = {
             "Обычная гладкая стенка.",
@@ -3130,6 +3133,9 @@ public class SliceActivity extends Activity {
             "Горизонтальные кольца-бороздки поперёк высоты.",
             "Пупырышки в шахматку, как у массажёра — мягкие бугорки по всей стенке.",
             "Ромбы-накатка, как на ручке инструмента — хват во все стороны.",
+            "Бисер: круглые бусины рядами со сдвигом на полбусины, низ бусины под 45° — печатается без опор на любой модели (фигурки, баран).",
+            "Вязка: петли-«V» столбиками, как чулочная вязка — для шарфа, шапки, морды.",
+            "Чешуя, как у плафонов с видео: каждый слой волной, соседние слои в противофазе — мелкая плетёная сетка, свет играет.",
     };
 
     /** Плитки-примеры узора: настоящая нарезка цилиндра этим движком, отрисованная «как после печати». */
@@ -3235,6 +3241,25 @@ public class SliceActivity extends Activity {
         l.addView(texTiles(texHint));
         l.addView(chips(new String[]{"мелко", "средне", "крупно"}, opt.texSize, i -> opt.texSize = i));
         l.addView(texHint);
+        l.addView(text("Свой узор для цвета (например, белое тело — бисер, шарф — вязка):", 12.5f, 0xFF5F6368, false));
+        LinearLayout perSlot = new LinearLayout(this);
+        for (int e = 0; e < 4; e++) {
+            final int ee = e;
+            Button b = new Button(this);
+            b.setAllCaps(false);
+            Runnable lbl = () -> b.setText((ee + 1) + ": " + (opt.texSlot[ee] == null ? "общий" : TEX_NAMES[Math.max(0, indexOf(TEXES, opt.texSlot[ee]))]));
+            lbl.run();
+            if (slotHas[ee]) b.setTextColor(color(slotColor[ee], 0xFF202124));
+            b.setOnClickListener(v -> {
+                String[] items = new String[TEX_NAMES.length + 1];
+                items[0] = "как общий";
+                System.arraycopy(TEX_NAMES, 0, items, 1, TEX_NAMES.length);
+                new android.app.AlertDialog.Builder(this).setTitle("Узор для слота " + (ee + 1))
+                        .setItems(items, (d, w) -> { opt.texSlot[ee] = w == 0 ? null : TEXES[w - 1]; lbl.run(); saveOptions(); }).show();
+            });
+            perSlot.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        l.addView(perSlot);
         Switch slow = new Switch(this);
         slow.setText("🐢 Супер-медленно для мелких деталей — стенки 15 мм/с, мягкие ускорения, слой не быстрее 15 с; "
                 + "обдув и сопло под пластик: PLA 100 % и −5°, PETG 30–60 % и 230° (первый слой 240°, стол 80°), ABS/ASA 20–35 %, TPU 60–80 %; "
@@ -3368,7 +3393,7 @@ public class SliceActivity extends Activity {
                     Object[] o = v[i];
                     opt.layer = (String) o[0]; opt.infill = (int) o[1]; opt.pattern = (String) o[2]; opt.walls = (int) o[3]; opt.shell = (String) o[4];
                     opt.seam = (String) o[5]; opt.slowSmall = (boolean) o[6]; opt.fast = (boolean) o[7]; opt.support = (String) o[8]; opt.adhesion = (String) o[9];
-                    opt.tex = "none"; opt.spiral = false; opt.topBottom = 0;
+                    opt.tex = "none"; java.util.Arrays.fill(opt.texSlot, null); opt.spiral = false; opt.topBottom = 0;
                     saveOptions(); renderSettings(); changed();
                     toast(names[i] + " — настройки поставлены");
                 }).setNegativeButton("Отмена", null).show();

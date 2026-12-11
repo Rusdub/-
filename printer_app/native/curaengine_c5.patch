@@ -1,0 +1,142 @@
+diff --git a/src/FffPolygonGenerator.cpp b/src/FffPolygonGenerator.cpp
+index 68db1cf..c1ec0be 100644
+--- a/src/FffPolygonGenerator.cpp
++++ b/src/FffPolygonGenerator.cpp
+@@ -1081,6 +1081,25 @@ void FffPolygonGenerator::processFuzzyWalls(SliceMeshStorage& mesh)
+     unsigned int start_layer_nr
+         = (mesh.settings.get<EPlatformAdhesion>("adhesion_type") == EPlatformAdhesion::BRIM) ? 1 : 0; // don't make fuzzy skin on first layer if there's a brim
+ 
++    // Печать C5: узор на ощупь вместо случайной «шершавости» — рёбра, треугольники, волна, кольца, массажёр, накатка.
++    // Задаётся необязательной настройкой magic_fuzzy_skin_pattern; толщина — глубина узора, расстояние между точками — шаг узора.
++    int pattern_id = 0;
++    {
++        const Scene& scene_ = Application::getInstance().current_slice_->scene;
++        bool known = mesh.settings.has("magic_fuzzy_skin_pattern") || scene_.settings.has("magic_fuzzy_skin_pattern")
++                  || (scene_.current_mesh_group != scene_.mesh_groups.end() && scene_.current_mesh_group->settings.has("magic_fuzzy_skin_pattern"));
++        for (const ExtruderTrain& tr : scene_.extruders)
++            known = known || tr.settings_.has("magic_fuzzy_skin_pattern");
++        if (known)
++        {
++            const std::string pn = mesh.settings.get<std::string>("magic_fuzzy_skin_pattern");
++            const char* names[] = { "random", "ribs", "triangles", "wave", "rings", "dots", "knurl", "scales", "knit", "beads" };
++            for (int k = 0; k < 10; k++)
++                if (pn == names[k])
++                    pattern_id = k;
++        }
++    }
++
+     auto hole_area = Shape();
+     std::function<bool(const bool&, const ExtrusionJunction&)> accumulate_is_in_hole
+         = []([[maybe_unused]] const bool& prev_result, [[maybe_unused]] const ExtrusionJunction& junction)
+@@ -1122,6 +1141,97 @@ void FffPolygonGenerator::processFuzzyWalls(SliceMeshStorage& mesh)
+ 
+                     auto& result = result_lines.emplace_back(line.inset_idx_, line.is_odd_, line.is_closed_);
+ 
++                    if (pattern_id != 0 && line.size() >= 2)
++                    {
++                        const size_t n = line.size();
++                        const bool closed = line.is_closed_ && n > 2;
++                        double total = 0, area2 = 0;
++                        for (size_t i = 0; i + 1 < n; i++)
++                            total += vSize(line[i + 1].p_ - line[i].p_);
++                        if (closed)
++                            total += vSize(line[0].p_ - line[n - 1].p_);
++                        for (size_t i = 0; i < n; i++)
++                        {
++                            const Point2LL& a = line[i].p_;
++                            const Point2LL& b = line[(i + 1) % n].p_;
++                            area2 += double(a.X) * double(b.Y) - double(b.X) * double(a.Y);
++                        }
++                        const double base_period = std::max<double>(avg_dist_between_points, 400.0);
++                        double period = base_period;
++                        if (closed && total > 0)
++                            period = total / std::max(1.0, std::round(total / base_period)); // узор смыкается на шве без ступеньки
++                        const double step = std::max(period / 10.0, 100.0);
++                        const double amp = fuzziness;
++                        const double v = double(layer.printZ) / base_period;
++                        const double out_sign = area2 > 0 ? -1.0 : 1.0; // наружу от контура
++                        auto tri = [](double x) { return 4.0 * std::abs(x - std::floor(x + 0.5)) - 1.0; };
++                        auto disp = [&](double s_pos) -> double
++                        {
++                            const double u = s_pos / period;
++                            switch (pattern_id)
++                            {
++                            case 1: return std::clamp(3.0 * std::sin(2 * M_PI * u), -1.0, 1.0); // рёбра
++                            case 2: return tri(u); // треугольники (зубчики)
++                            case 3: return std::sin(2 * M_PI * u); // волна — круглые рёбра
++                            case 4: return std::sin(2 * M_PI * v); // кольца поперёк
++                            case 5: return std::cos(2 * M_PI * u) * std::cos(2 * M_PI * v); // массажёр — пупырышки в шахматку
++                            case 6: return 0.5 * (tri(u + v) + tri(u - v)); // накатка — ромбы
++                            case 7: return std::sin(2 * M_PI * u + M_PI * (layer_nr % 2)); // чешуя/сетка плафонов: соседние слои в противофазе
++                            case 8: // вязка: петля из двух наклонных долек, ряды петель друг над другом (V)
++                            {
++                                const double rows = v * 1.35, w = rows - std::floor(rows), x = u - std::floor(u);
++                                const double c1 = 0.27 + 0.12 * (w - 0.5), c2 = 0.73 - 0.12 * (w - 0.5);
++                                const double g = std::max(std::exp(-std::pow((x - c1) / 0.13, 2)), std::exp(-std::pow((x - c2) / 0.13, 2)));
++                                const double band = 1.0 - 0.35 * std::pow(2 * w - 1, 2);
++                                return 2.0 * g * band; // только наружу: 0…2
++                            }
++                            case 9: // бисер: бусины рядами со сдвигом на полбусины; низ бусины — конус 45°, печатается без опор
++                            {
++                                const double row = std::floor(v), w = v - row;
++                                double x = u + 0.5 * (int64_t(row) % 2);
++                                x = x - std::floor(x) - 0.5;
++                                const double zc = (w - 0.5) * base_period;               // от экватора бусины, мкм
++                                const double r = 0.5 * base_period * 0.92;
++                                const double xx = x * base_period;
++                                if (std::abs(xx) >= r) return 0.0;
++                                const double cap = std::sqrt(std::max(0.0, r * r - xx * xx - (zc > 0 ? zc * zc : 0.0)));
++                                const double h = zc < 0 ? std::sqrt(std::max(0.0, r * r - xx * xx)) + zc : cap; // ниже экватора 45°
++                                return 2.0 * std::max(0.0, h) / r;                        // только наружу: 0…2
++                            }
++                            default: return 0.0;
++                            }
++                        };
++                        double s_at = 0, next = 0;
++                        const size_t segs = closed ? n : n - 1;
++                        for (size_t i = 0; i < segs; i++)
++                        {
++                            const ExtrusionJunction& a = line[i];
++                            const ExtrusionJunction& b = line[(i + 1) % n];
++                            const Point2LL d = b.p_ - a.p_;
++                            const double len = vSize(d);
++                            if (len <= 0)
++                                continue;
++                            const double nx = -double(d.Y) / len * out_sign, ny = double(d.X) / len * out_sign; // turn90CCW, знак — наружу
++                            while (next < s_at + len)
++                            {
++                                const double t = (next - s_at) / len;
++                                const double o = amp * disp(next);
++                                const Point2LL pa(a.p_.X + coord_t(d.X * t + nx * o), a.p_.Y + coord_t(d.Y * t + ny * o));
++                                result.emplace_back(pa, a.w_ + (b.w_ - a.w_) * t, b.perimeter_index_);
++                                next += step;
++                            }
++                            s_at += len;
++                        }
++                        if (! closed)
++                        {
++                            const ExtrusionJunction& last = line.back();
++                            result.emplace_back(last.p_, last.w_, last.perimeter_index_);
++                        }
++                        while (result.size() < 3 && result.size() > 0)
++                            result.emplace_back(result.back().p_, result.back().w_, result.back().perimeter_index_);
++                        continue;
++                    }
++
+                     // generate points in between p0 and p1
+                     int64_t dist_left_over
+                         = (min_dist_between_points / 4) + rand() % (min_dist_between_points / 4); // the distance to be traversed on the line before making the first new point
+diff --git a/src/InsetOrderOptimizer.cpp b/src/InsetOrderOptimizer.cpp
+index 7c8723b..d844257 100644
+--- a/src/InsetOrderOptimizer.cpp
++++ b/src/InsetOrderOptimizer.cpp
+@@ -369,7 +369,8 @@ InsetOrderOptimizer::value_type InsetOrderOptimizer::getRegionOrder(const std::v
+         invariant_outer_parents.emplace(extrusion_line);
+     }
+ 
+-    const std::vector<const ExtrusionLine*> outer_walls = extrusion_lines | ranges::views::filter(&ExtrusionLine::is_outer_wall) | ranges::views::addressof | ranges::to_vector;
++    std::vector<const ExtrusionLine*> outer_walls;   // без range-v3 по указателю на метод — так собирается и под Windows (mingw)
++    for (const ExtrusionLine& l : extrusion_lines) { if (l.is_outer_wall()) outer_walls.push_back(&l); }
+ 
+     // find for each line the closest outer line, and store this in closest_outer_wall_line
+     std::unordered_map<const ExtrusionLine*, const ExtrusionLine*> closest_outer_wall_line;

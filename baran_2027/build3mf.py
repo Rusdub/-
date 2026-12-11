@@ -67,6 +67,8 @@ for i in order:
     if taken[i]: continue
     keep.append(i); taken[tr.query_ball_point(bc[i], 2.05 * Rb)] = True
 keep = np.array(keep); bc, bid = bc[keep], bid[keep]
+NOB = os.environ.get('NOBEADS') == '1'          # гладкое тело: бисер и вязку делает движок узором стенки
+if NOB: bc, bid = bc[:0], bid[:0]
 print('бусин', len(bc), 'диаметр мм %.1f' % (2 * Rb))
 ico = trimesh.creation.icosphere(2, 1.0)
 tear = trimesh.convex.convex_hull(np.vstack([ico.vertices, [[0, 0, -1.414]]]))
@@ -125,7 +127,7 @@ bead_c = np.vstack([bc] + [np.array([c]) for c, _, _ in extra]); bead_r = np.r_[
 bead_k = np.r_[bid, [k for _, _, k in extra]]
 LB = B['LB'].copy()
 bodym = ~(B['face'] | B['horn'] | B['scarf'] | B['hoof'] | B['pillar'] | B['base'])
-LB[bodym] = 1
+if not NOB: LB[bodym] = 1
 LB[(LB < 1) | (LB > 4)] = 1
 if FAST: LB[(LB == 2) & (B['P'][:, 2] < 39)] = 1; bead_k[bead_k == 2] = 1
 trP = cKDTree(P140); trB = cKDTree(bead_c)
