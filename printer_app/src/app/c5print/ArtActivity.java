@@ -106,9 +106,11 @@ public class ArtActivity extends Activity {
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
             GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
             Thumb th = new Thumb(m);
-            card.addView(th, new LinearLayout.LayoutParams(px(96), px(112)));
+            card.addView(th, new LinearLayout.LayoutParams(px(124), px(148)));
             LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
             tx.addView(t(Woven.MODES[m], 15, TXT, true));
+            boolean ok = m <= 3;                                            // напечатаны и проверены на принтере
+            tx.addView(t(ok ? "✓ проверено печатью" : "🧪 проба — сначала маленький образец", 11.5f, ok ? 0xFF7CFF4F : 0xFFFFB238, true));
             tx.addView(t(Woven.INFO[m], 12, DIM, false));
             card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
             card.setOnClickListener(v -> showKind(m));
@@ -607,27 +609,24 @@ public class ArtActivity extends Activity {
         return l;
     }
 
-    private final android.graphics.Bitmap[] surfBmp = new android.graphics.Bitmap[2];
-    /** Объёмный вид результата из точек пути сопла в цветах слотов. */
-    private void draw3d(Canvas c, Woven.Result r, String[] cols, float yaw, float pitch, float w, float h, Paint pt, float dotScale) {
+    /** Объёмный вид результата из точек пути сопла в цветах слотов. bmp — своя картинка у каждого окна: общая давала всем значкам одну и ту же модель. */
+    private void draw3d(Canvas c, Woven.Result r, String[] cols, float yaw, float pitch, float w, float h, Paint pt, float dotScale, android.graphics.Bitmap[] surfBmp) {
         c.drawColor(0xFF0E0C17);
         if (r == null) return;
         boolean small = dotScale > 1.2f;                                   // значок — грубее, редактор — подробно
         if (r.surf == null) r.surf = new WovenSurf[2];
         WovenSurf[] ss = (WovenSurf[]) r.surf;
         int si = small ? 0 : 1;
-        if (ss[si] == null) ss[si] = small ? WovenSurf.of(r, 110, 120) : WovenSurf.of(r, 420, 360);
-        if (ss[si] != null) {
-            int[] sc = new int[4];
-            for (int i = 0; i < 4; i++) sc[i] = parse(cols[i]);
-            int n = ss[si].project(yaw, pitch, w, h, sc);
+        if (ss[si] == null) ss[si] = small ? WovenSurf.of(r, 150, 170) : WovenSurf.of(r, 420, 360);
+        int n = ss[si] != null ? ss[si].project(yaw, pitch, w, h, new int[]{parse(cols[0]), parse(cols[1]), parse(cols[2]), parse(cols[3])}) : 0;
+        if (n > 0) {
             int bw = Math.max(1, (int) w), bh = Math.max(1, (int) h);         // программный холст: drawVertices с цветами работает на всех версиях
-            if (surfBmp[si] == null || surfBmp[si].getWidth() != bw || surfBmp[si].getHeight() != bh)
-                surfBmp[si] = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
-            Canvas bc = new Canvas(surfBmp[si]); bc.drawColor(0xFF0E0C17);
+            if (surfBmp[0] == null || surfBmp[0].getWidth() != bw || surfBmp[0].getHeight() != bh)
+                surfBmp[0] = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas bc = new Canvas(surfBmp[0]); bc.drawColor(0xFF0E0C17);
             Paint vp = new Paint(); vp.setAntiAlias(false);
             bc.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, ss[si].verts(), 0, null, 0, ss[si].colors(), 0, null, 0, 0, vp);
-            c.drawBitmap(surfBmp[si], 0, 0, null);
+            c.drawBitmap(surfBmp[0], 0, 0, null);
             return;
         }
         if (r.p3N == 0) return;
@@ -665,20 +664,20 @@ public class ArtActivity extends Activity {
 
     /** Карточка вида печати: маленький объёмный образец, медленно вращается. */
     private final class Thumb extends View {
-        private final int m; private final Paint pt = new Paint();
+        private final int m; private final Paint pt = new Paint(); private final android.graphics.Bitmap[] bmp = new android.graphics.Bitmap[1];
         Thumb(int m) { super(ArtActivity.this); this.m = m; }
         @Override protected void onDraw(Canvas c) {
             Woven.Result r = thumbs[m];
             if (r == null) { c.drawColor(0xFF0E0C17); pt.setColor(DIM); pt.setTextSize(px(11)); c.drawText("…", getWidth() / 2f, getHeight() / 2f, pt); return; }
-            draw3d(c, r, p.cols, (float) ((System.currentTimeMillis() % 20000) / 20000.0 * 2 * Math.PI), 0.35f, getWidth(), getHeight(), pt, 1.4f);
-            if (screen < 2) postInvalidateDelayed(120);
+            draw3d(c, r, p.cols, (float) ((System.currentTimeMillis() % 20000) / 20000.0 * 2 * Math.PI), 0.35f, getWidth(), getHeight(), pt, 1.4f, bmp);
+            if (screen < 2) postInvalidateDelayed(200);
         }
     }
 
     /** Предпросмотр в редакторе: пальцем крутить, щипком менять размер, двойной тап — спереди. */
     private final class Preview extends View {
         private Woven.Result r; private Woven.Params q;
-        private final Paint pt = new Paint();
+        private final Paint pt = new Paint(); private final android.graphics.Bitmap[] bmp = new android.graphics.Bitmap[1];
         private float yaw = 0.0f, pitch = 0.3f, lx, ly; private double pinch0 = 0, scaleAcc = 1;
         private long lastTap;
         Preview() { super(ArtActivity.this); }
@@ -718,7 +717,7 @@ public class ArtActivity extends Activity {
 
         @Override protected void onDraw(Canvas c) {
             if (q == null) { c.drawColor(0xFF0E0C17); return; }
-            draw3d(c, r, q.cols, yaw, pitch, getWidth(), getHeight(), pt, 1f);
+            draw3d(c, r, q.cols, yaw, pitch, getWidth(), getHeight(), pt, 1f, bmp);
         }
     }
 }
