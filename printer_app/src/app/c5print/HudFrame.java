@@ -16,7 +16,10 @@ import android.graphics.drawable.GradientDrawable;
  */
 public class HudFrame extends GradientDrawable {
     static int ACC = 0xFF00E5FF;                 // цвет скобок и обводки по умолчанию (акцент темы)
-    static boolean ON = true;
+    static boolean ON = true, PULSE;
+    static final int M1 = 0xFF3FA9F5, M2 = 0xFF1C69D4, M3 = 0xFFE4002B;   // BMW M: голубой, синий, красный
+    private final Runnable tick = this::invalidateSelf;
+    private final float phase = (float) Math.random() * 6.28f;
     private static final float DP = Resources.getSystem().getDisplayMetrics().density;
 
     private int fill, sw, sc;
@@ -70,9 +73,30 @@ public class HudFrame extends GradientDrawable {
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(stroke ? sw : DP); p.setColor(sCol);
             c.drawPath(path, p);
         }
+        float pulse = 1;
+        if (PULSE && big) {                                      // дыхание рамки: 0.35…1, у каждой своя фаза
+            double tt = android.os.SystemClock.uptimeMillis() / 1000.0;
+            pulse = 0.35f + 0.65f * (float) (0.5 + 0.5 * Math.sin(tt * 2.2 + phase));
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.2f * DP); p.setColor((ACC & 0x00FFFFFF) | ((int) (0x70 * pulse) << 24));
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL);                       // M-полосы у левого верхнего среза
+            float sx = l + ch + 14 * DP, sh = 3 * DP, sl = 18 * DP;
+            int[] mc = {M1, M2, M3};
+            for (int k = 0; k < 3; k++) {
+                p.setColor((mc[k] & 0x00FFFFFF) | ((int) (255 * (0.55f + 0.45f * pulse)) << 24));
+                c.drawRect(sx + k * (sl + 2 * DP), t - sh / 2 + 0.5f * DP, sx + k * (sl + 2 * DP) + sl, t + sh / 2 + 0.5f * DP, p);
+            }
+            // бегущий блик по верхней кромке
+            float run = (float) ((tt * 0.25 + phase / 6.28) % 1.0);
+            float bx = l + (r - l) * run;
+            p.setShader(new LinearGradient(bx - 40 * DP, 0, bx + 40 * DP, 0, new int[]{0, (ACC & 0x00FFFFFF) | 0xE0000000, 0}, null, Shader.TileMode.CLAMP));
+            c.drawRect(Math.max(l + ch, bx - 40 * DP), t - DP, Math.min(r, bx + 40 * DP), t + DP, p);
+            p.setShader(null);
+            unscheduleSelf(tick); scheduleSelf(tick, android.os.SystemClock.uptimeMillis() + 60);
+        }
         if (big && ch > 0) {                                      // скобки на срезах — «прицел» HUD
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * DP); p.setStrokeCap(Paint.Cap.SQUARE);
-            p.setColor((ACC & 0x00FFFFFF) | 0xC0000000);
+            p.setColor((ACC & 0x00FFFFFF) | ((int) (0xC0 * (PULSE ? 0.4f + 0.6f * pulse : 1)) << 24));
             float k = 10 * DP;
             c.drawLine(l, t + ch + k, l, t + ch, p); c.drawLine(l, t + ch, l + ch, t, p); c.drawLine(l + ch, t, l + ch + k, t, p);
             c.drawLine(r, bt - ch - k, r, bt - ch, p); c.drawLine(r, bt - ch, r - ch, bt, p); c.drawLine(r - ch, bt, r - ch - k, bt, p);

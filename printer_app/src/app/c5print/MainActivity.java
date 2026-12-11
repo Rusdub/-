@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
         sp = prefs;
         cleanupAfterUpdate();
         dp = getResources().getDisplayMetrics().density;
+        if (!prefs.getBoolean("bmwOnce", false)) prefs.edit().putBoolean("bmwOnce", true).putInt("neonAccent", 5).apply();   // попросили стиль BMW — включить один раз
         T = Theme.current(this);
         BG = T.bg; CARD = T.card; FG = T.fg; DIM = T.dim; ACCENT = T.accent;
         buildUi();
@@ -680,6 +681,7 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         title.setLetterSpacing(0.10f);
         title.setShadowLayer(px(9), 0, 0, NeonViews.alpha(T.accent, 0.55f));
+        if (T.bmw) { Roundel rd = new Roundel(this); hl.addView(rd, new LinearLayout.LayoutParams(px(64), px(64))); } else
         hl.addView(title);
         tvSub = text("", 12, DIM, false);
         tvSub.setTypeface(Typeface.MONOSPACE);
@@ -984,7 +986,14 @@ public class MainActivity extends Activity {
         title.setShadowLayer(px(12), 0, 0, NeonViews.alpha(T.accent, 0.85f));
         tip(title, "Главный экран — всё в одном окне. Удерживайте любой элемент, чтобы узнать, что он делает.",
                 v2 ? "Вид 1 — карточки" : "Вид 2 — пробирки", (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
-        hl.addView(title);
+        if (T.bmw) {                                                         // BMW M: вращающаяся эмблема вместо названия
+            Roundel rd = new Roundel(this);
+            tip(rd, "Главный экран — всё в одном окне. Удерживайте любой элемент, чтобы узнать, что он делает.",
+                    v2 ? "Вид 1 — карточки" : "Вид 2 — пробирки", (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(78), px(78));
+            rp.setMargins(0, 0, 0, px(4));
+            hl.addView(rd, rp);
+        } else hl.addView(title);
         LinearLayout subRow = new LinearLayout(this);
         subRow.setGravity(Gravity.CENTER_VERTICAL);
         oDot = text("●", 12, OK, true);

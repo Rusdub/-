@@ -9,7 +9,7 @@ public final class Theme {
     public int bg, bg2, card, stroke, fg, dim, accent, accent2, accentSoft, btn, btn2, seg, camBg, danger, dangerSoft,
             okBg, warnBg, badBg, infoBg, nav, navOn, navOnFg, plan, catalog, remote, warm, cool, stroke2, track;
     public float radius = 22;
-    public boolean light, ornament, serif, mono;
+    public boolean light, ornament, serif, mono, bmw;
 
     public Typeface head() { return serif ? Typeface.create(Typeface.SERIF, Typeface.BOLD) : Typeface.create("sans-serif-medium", Typeface.NORMAL); }
 
@@ -29,8 +29,8 @@ public final class Theme {
 
     /** Пока оставлен один стиль — «Неон» (как на макете); палитра меняет только акцент. */
     public static final String[] IDS = {"neon"};
-    public static final String[] ACCENTS = {"Циан (HUD)", "Маджента", "Лайм", "Янтарь", "Фиалка"};
-    public static final int[][] ACCENT_RGB = {{0xFF00E5FF, 0xFF2E8BFF}, {0xFFFF3DCB, 0xFF00E5FF}, {0xFF7CFF4F, 0xFF00E5FF}, {0xFFFFB238, 0xFFFF3D6E}, {0xFFB26BFF, 0xFF00E5FF}};
+    public static final String[] ACCENTS = {"Циан (HUD)", "Маджента", "Лайм", "Янтарь", "Фиалка", "BMW M"};
+    public static final int[][] ACCENT_RGB = {{0xFF00E5FF, 0xFF2E8BFF}, {0xFFFF3DCB, 0xFF00E5FF}, {0xFF7CFF4F, 0xFF00E5FF}, {0xFFFFB238, 0xFFFF3D6E}, {0xFFB26BFF, 0xFF00E5FF}, {0xFF3FA9F5, 0xFFE4002B}};
 
     public static Theme get(String id) {
         Theme t;
@@ -83,7 +83,12 @@ public final class Theme {
         Theme t = get("neon");
         int a = c.getSharedPreferences("printer", Context.MODE_PRIVATE).getInt("neonAccent", 0);
         if (a > 0 && a < ACCENT_RGB.length) { t.accent = t.accentSoft = t.navOnFg = ACCENT_RGB[a][0]; t.accent2 = ACCENT_RGB[a][1]; t.btn = (t.accent & 0x00FFFFFF) | 0x1A000000; t.navOn = (t.accent & 0x00FFFFFF) | 0x22000000; }
-        HudFrame.ACC = t.accent;
+        if (a == 5) {                                   // BMW M: карбон, M-синий, пульс рамок, трёхцветные полосы
+            t.bmw = true;
+            t.bg = 0xFF0A0C10; t.bg2 = 0xFF000000; t.card = 0x0DFFFFFF; t.stroke = 0x333FA9F5; t.fg = 0xFFEAF1F8; t.dim = 0xFF93A1B3;
+            t.accent2 = 0xFF1C69D4; t.danger = 0x40E4002B; t.badBg = 0x55E4002B;
+        }
+        HudFrame.ACC = t.accent; HudFrame.PULSE = t.bmw;
         return t;
     }
 
