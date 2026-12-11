@@ -151,6 +151,14 @@ public class FfClient {
         } catch (org.json.JSONException e) { throw new IOException(e); }
     }
 
+    /** Вентиляторы, проценты 0–100: cooling — обдув модели, chamber — вентилятор камеры; −200 — «не менять». */
+    public void fans(int cooling, int chamber) throws IOException {
+        try {
+            control("printerCtl_cmd", new JSONObject().put("zAxisCompensation", -200.0).put("speed", -200)
+                    .put("chamberFan", chamber).put("coolingFan", cooling));
+        } catch (org.json.JSONException e) { throw new IOException(e); }
+    }
+
     /** Файлы на принтере: имена + (если прошивка отдаёт) время, вес, инструменты. */
     public JSONObject gcodeList() throws IOException { return post("gcodeList", creds(), 15000); }
 

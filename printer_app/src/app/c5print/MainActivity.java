@@ -1275,6 +1275,34 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
             dlp.setMargins(0, px(10), 0, 0);
             hc.addView(dry, dlp);
+            String[] fl = {"🌀 Обдув модели", "🌬 Вентилятор камеры"};
+            for (int k = 0; k < 2; k++) {
+                final int fk = k;
+                LinearLayout fr = new LinearLayout(this);
+                fr.setOrientation(LinearLayout.HORIZONTAL);
+                fr.setGravity(Gravity.CENTER_VERTICAL);
+                fr.setPadding(0, px(k == 0 ? 10 : 2), 0, 0);
+                TextView ft = text(fl[k], 13, FG, false);
+                fr.addView(ft, new LinearLayout.LayoutParams(px(150), -2));
+                android.widget.SeekBar sb = new android.widget.SeekBar(this);
+                sb.setMax(20);                                            // шаг 5 %
+                oFanSb[k] = sb;
+                oFanTv[k] = text("—", 13, DIM, true);
+                oFanTv[k].setGravity(Gravity.END);
+                sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                    @Override public void onProgressChanged(android.widget.SeekBar b, int pr, boolean u) { if (u) oFanTv[fk].setText(pr * 5 + "%"); }
+                    @Override public void onStartTrackingTouch(android.widget.SeekBar b) { fanTouch[fk] = true; }
+                    @Override public void onStopTrackingTouch(android.widget.SeekBar b) {
+                        int pc = b.getProgress() * 5;
+                        fanSetAt[fk] = System.currentTimeMillis(); fanTouch[fk] = false;
+                        send(c -> c.fans(fk == 0 ? pc : -200, fk == 1 ? pc : -200), (fk == 0 ? "Обдув модели: " : "Вентилятор камеры: ") + pc + "%"
+                                + (fk == 0 ? ". Если в файле есть свои команды обдува, на следующем слое или смене сопла он может вернуть своё." : ""));
+                    }
+                });
+                fr.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+                fr.addView(oFanTv[k], new LinearLayout.LayoutParams(px(48), -2));
+                hc.addView(fr);
+            }
             pg.addView(hc);
         }
 
@@ -1818,6 +1846,17 @@ public class MainActivity extends Activity {
                 String spent = gr != null && gr[0] >= 0.5 ? String.format(Locale.ROOT, "ушло %.0f", gr[0]) : "";
                 oNozFoot[i].setText(done ? (spent.isEmpty() ? "в печати не нужен" : spent + " г · всё") : need.isEmpty() ? (hs ? "остаток? — удержите" : "") : gr != null ? (spent.isEmpty() ? "ещё " + need.replace("г", " г") : spent + " · ещё " + need.replace("г", " г")) : "ост. " + need.replace("г", " г"));
             }
+        }
+        // вентиляторы: что отдаёт принтер (ключи у прошивок разные)
+        for (int k = 0; k < 2 && oFanSb[k] != null; k++) {
+            if (fanTouch[k] || System.currentTimeMillis() - fanSetAt[k] < 8000) continue;
+            double v = -1;
+            for (String key : k == 0 ? new String[]{"coolingFanSpeed", "coolingFan", "fanSpeed", "coolingFanLeftSpeed"} : new String[]{"chamberFanSpeed", "chamberFan", "externalFanSpeed"})
+                if (has && d.has(key)) { v = d.optDouble(key, -1); break; }
+            if (v < 0) { if (fanSetAt[k] == 0) oFanTv[k].setText("—"); continue; }
+            if (v > 100) v = v / 2.55;                                     // прошивка в 0–255
+            oFanSb[k].setProgress((int) Math.round(v / 5));
+            oFanTv[k].setText(Math.round(v) + "%");
         }
         // стол и воздух
         float bt = has ? (float) d.optDouble("platTemp", 0) : 0, btg = has ? (float) d.optDouble("platTargetTemp", 0) : 0;
@@ -2618,6 +2657,10 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("costDur", du).apply();
     }
     private String costSeen = "";
+    private final android.widget.SeekBar[] oFanSb = new android.widget.SeekBar[2];
+    private final TextView[] oFanTv = new TextView[2];
+    private final boolean[] fanTouch = new boolean[2];
+    private final long[] fanSetAt = new long[2];
 
     /** Печать завершена — показать себестоимость модели (один раз). */
     private void costDone(JSONObject d) {
