@@ -285,7 +285,7 @@ final class LiveViews {
      */
     static final class Dial extends Anim {
         interface On { void pct(int pct); void mode(int k); }
-        static final int MIN = 30, MAX = 200;
+        static final int MIN = 10, MAX = 200;
         static final int[] MARK = {60, 100, 130};
         static final String[] MARKN = {"Тихий", "Стандартный", "Быстрый"};
         static final int GREEN = 0xFF2BE38B, YELLOW = 0xFFFFD23F, RED = 0xFFFF3D5A;
@@ -326,29 +326,24 @@ final class LiveViews {
             long now = android.os.SystemClock.uptimeMillis();
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN: {
-                    if (pending) {                                                 // ждём подтверждения: двойное нажатие на ручку
-                        float[] k = knob(dragPct);
-                        if (Math.hypot(e.getX() - k[0], e.getY() - k[1]) < rad * 0.28f) {
-                            if (now - lastTap < 450) { confirm(); lastTap = 0; }
-                            else lastTap = now;
-                            getParent().requestDisallowInterceptTouchEvent(true);
-                            invalidate(); return true;
-                        }
+                    if (d > rad * 1.35f) return false;
+                    if (!pending) {                                                // заблокировано: двойное нажатие — разблокировать
+                        if (now - lastTap < 500) { pending = true; pendAt = now; lastTap = 0; flashAt = now; }
+                        else lastTap = now;
+                        invalidate(); return true;
                     }
-                    if (d < rad * 0.62f || d > rad * 1.3f) return false;
-                    float[] k = knob(pending ? dragPct : pct);
-                    if (Math.hypot(e.getX() - k[0], e.getY() - k[1]) > rad * 0.35f) return false;   // крутить — только взяв ручку
+                    if (d < rad * 0.55f) { pendAt = now; return true; }
                     getParent().requestDisallowInterceptTouchEvent(true);
-                    dragging = true; pending = false; dragPct = pct; flashAt = now; invalidate(); return true;
+                    dragging = true; pendAt = now; dragPct = pctAt(e.getX(), e.getY()); invalidate(); return true;
                 }
                 case android.view.MotionEvent.ACTION_MOVE:
-                    if (!dragging) return pending;
-                    dragPct = pctAt(e.getX(), e.getY()); invalidate(); return true;
+                    if (!dragging) return true;
+                    pendAt = now; dragPct = pctAt(e.getX(), e.getY()); invalidate(); return true;
                 case android.view.MotionEvent.ACTION_UP:
                 case android.view.MotionEvent.ACTION_CANCEL:
-                    if (!dragging) return pending;
+                    if (!dragging) return true;
                     dragging = false;
-                    if (dragPct != pct) { pending = true; pendAt = now; lastTap = 0; }
+                    if (dragPct != pct) confirm(); else pending = false;
                     invalidate(); return true;
             }
             return false;
@@ -364,14 +359,14 @@ final class LiveViews {
         @Override protected void onDraw(Canvas c) {
             boolean mv = step();
             long now = android.os.SystemClock.uptimeMillis();
-            if (pending && now - pendAt > 3000) { pending = false; invalidate(); }       // не подтвердили — назад
+            if (pending && !dragging && now - pendAt > 5000) { pending = false; invalidate(); }   // не крутили — снова блок
             float w = getWidth(), h = getHeight(), t = still ? 0 : t();
             rad = Math.min(w * 0.34f, h * 0.38f); cx = w / 2f; cy = rad * 1.25f + h * 0.02f;
             float sw = rad * 0.10f;
             float inten = Math.max(0.15f, Math.min(1f, flow / 12f)) * (live ? 1 : 0.3f);
             float flash = still ? 0 : Math.max(0, 1 - (now - flashAt) / 600f);
-            int showPct = dragging || pending ? dragPct : pct;
-            float sh = dragging || pending ? frac(dragPct) : shown;
+            int showPct = dragging ? dragPct : pct;
+            float sh = dragging ? frac(dragPct) : shown;
             // внешние сегменты зон (тонкие, по краю)
             p.setStyle(Paint.Style.STROKE); p.setStrokeCap(Paint.Cap.BUTT); p.setShader(null);
             float ro = rad + sw * 1.15f;
@@ -435,7 +430,7 @@ final class LiveViews {
             c.drawCircle(kp[0], kp[1], sw * (dragging ? 0.95f : 0.72f), p);
             p.clearShadowLayer();
             if (pending) {                                                         // кольцо-таймер подтверждения
-                float left = Math.max(0, 1 - (now - pendAt) / 3000f);
+                float left = dragging ? 1 : Math.max(0, 1 - (now - pendAt) / 5000f);
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(Math.max(2, sw * 0.18f)); p.setColor(kc);
                 RectF kr = new RectF(kp[0] - sw * 1.5f, kp[1] - sw * 1.5f, kp[0] + sw * 1.5f, kp[1] + sw * 1.5f);
                 c.drawArc(kr, -90, 360 * left, false, p);
@@ -453,14 +448,15 @@ final class LiveViews {
             tp.setTypeface(Typeface.DEFAULT); tp.setTextSize(rad * 0.10f);
             float by = cy + rad * 1.08f;
             if (dragging) { tp.setColor(0xFFFFFFFF); c.drawText("крутите к нужной отметке", cx, by, tp); }
-            else if (pending) { tp.setColor(kc); c.drawText("нажмите на ручку 2 раза — задать " + dragPct + "%", cx, by, tp); }
+            else if (pending) { tp.setColor(kc); c.drawText("разблокировано — крутите к нужной скорости", cx, by, tp); }
+            else if (now - lastTap < 600) { tp.setColor(0xFFFFFFFF); c.drawText("ещё раз — разблокировать", cx, by, tp); }
             else {
                 tp.setColor(dim);
                 String a = line1 + (line1.isEmpty() || line2.isEmpty() ? "" : " · ") + line2;
                 c.drawText(a, cx, by, tp);
                 if (!line3.isEmpty()) c.drawText(line3, cx, by + rad * 0.14f, tp);
             }
-            if (mv || live || dragging || pending || flash > 0) tick();
+            if (mv || live || dragging || pending || flash > 0 || now - lastTap < 700) tick();
         }
     }
 }
