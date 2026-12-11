@@ -11,12 +11,13 @@ def add(arr, target, typ, ctype, mm=False):
     accs.append(a); return len(accs)-1
 for nm,(V,F,S) in (('Баран тело',(d['VB'],d['FB'],d['SB'])),('Крышка спины',(d['VL'],d['FL'],d['SL']))):
     Vy = np.c_[V[:,0], V[:,2], -V[:,1]].astype(np.float32)   # Z вверх → Y вверх
-    pa = add(Vy, 34962, "VEC3", 5126, True); prims=[]
-    for c in range(1,5):
-        f = F[S==c]
-        if len(f)==0: continue
-        prims.append({"attributes":{"POSITION":pa},"indices":add(f.astype(np.uint32).ravel(),34963,"SCALAR",5125),"material":c-1})
-        print(nm, names[c-1], len(f))
+    key = F.astype(np.int64)*4 + (S[:,None]-1)          # вершина × цвет: на границах цветов — копии
+    u, inv = np.unique(key.ravel(), return_inverse=True)
+    pa = add(Vy[u//4], 34962, "VEC3", 5126, True)
+    C = np.array([list(c)+[255] for c in cols], np.uint8)[u%4]
+    ca = add(C, 34962, "VEC4", 5121); accs[ca]["normalized"] = True
+    prims=[{"attributes":{"POSITION":pa,"COLOR_0":ca},"indices":add(inv.astype(np.uint32),34963,"SCALAR",5125)}]
+    print(nm, 'вершин', len(u), 'треуг', len(F), np.bincount(S,minlength=5)[1:])
     meshes.append({"name":nm,"primitives":prims}); nodes.append({"name":nm,"mesh":len(meshes)-1})
 mats=[{"name":n,"pbrMetallicRoughness":{"baseColorFactor":[r/255,g/255,b/255,1],"metallicFactor":0,"roughnessFactor":0.6}} for n,(r,g,b) in zip(names,cols)]
 j={"asset":{"version":"2.0","generator":"qoshqar"},"scene":0,"scenes":[{"nodes":list(range(len(nodes)))}],"nodes":nodes,"meshes":meshes,
