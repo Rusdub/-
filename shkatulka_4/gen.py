@@ -1,7 +1,8 @@
 """Шкатулка №4 (жёлтая с красными шишками) — G-код художественной печати.
 Путь сопла строится здесь, без слайсера: каждый слой — замкнутые кольца по форме модели.
 Жёлтая стенка 2 нити, шишки — сплошные красные выпуклости в той же стенке.
-Чаша стоит дном на столе, крышка — вверх дном (макушка на столе), печатаются вместе.
+Чаша и крышка стоят на столе правильной стороной (крышка — краем вниз), печатаются вместе.
+Под макушкой крышки — съёмная опора из колец (вынимается через низ), сверху — ушко с подпоркой в дырке.
 Защёлка: на чаше над ободом — воротник с валиком, в крышке у края — ответный поясок.
 Запуск: python3 gen.py [диаметр_мм] [выход.gcode]
 """
@@ -30,6 +31,13 @@ FIRM = 1.8                         # высота плотного кольца-
 def interp(a, i):
     i = max(0.0, min(len(a) - 1.001, i)); k = int(i); t = i - k
     return a[k] * (1 - t) + a[k + 1] * t
+
+
+def stitch(th, z, ncol):
+    """Вязка крючком: столбики стежков «V» рельефом ±0.3 мм."""
+    cu = (th * ncol / (2 * math.pi)) % 1.0; cv = (z / 2.1) % 1.0
+    d = abs(abs(cu - 0.5) * 2 - cv)
+    return 0.5 * max(0.0, 1 - d / 0.35) - 0.2
 
 
 def ell(dz, dth, a, b):
@@ -61,28 +69,42 @@ def bowl_part(cx, cy):
                 if e > 0: best = max(best, D * e)
         return best * S
     p.bump = bump
+
+    def pearl(z, th):                                 # ряды жёлтых жемчужин над и под рядами шишек
+        u = z / S
+        for u0 in (25, 50, 59, 91):
+            dz = (u - u0) * S
+            if abs(dz) < 1.1:
+                n = int(2 * math.pi * p.rb(z) / 2.6)
+                q = (th * n / (2 * math.pi)) % 1.0 - 0.5
+                e = 1 - (dz / 1.1) ** 2 - (q * 2.6 / 1.1) ** 2
+                if e > 0: return 0.9 * math.sqrt(e)
+        return 0.0
+    p.pearl = pearl
     return p
 
 
 def lid_part(cx, cy):
     p = Part('крышка', cx, cy)
-    pr = PROF['lid'][:138]                             # без ушка (ушко над макушкой не печатается вверх дном)
+    raw = PROF['lid'][:138]                            # купол и шейка; ушко строится отдельно
+    pr = [sum(raw[max(0, i - 5):i + 6]) / len(raw[max(0, i - 5):i + 6]) for i in range(len(raw))]   # сгладить шум снятия формы
+    pr[:3] = raw[:3]
     n = len(pr)
     p.top_u = n - 1
     p.hm = p.top_u * S
-    # печать вверх дном: высота печати z ↔ единица модели u = top_u - z/S
-    p.rb = lambda z: interp(pr, p.top_u - z / S) * S
+    p.rb = lambda z: interp(pr, z / S) * S
+    p.pearl = lambda z, th: 0.0
 
     def bump(z, th):
-        u = p.top_u - z / S
+        u = z / S
         P = 2 * math.pi / 12
         dth = (th + P / 2) % P - P / 2
         best = 0.0
         for (u0, u1) in ((48, 66), (67, 84), (85, 99), (100, 113)):     # 4 шишки в столбике
             if u0 - 1 <= u <= u1 + 1:
                 k = 1 - 0.25 * (u0 - 48) / 52                         # к макушке шишки уже
-                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 - 0.5, P * 0.27 * k)
-                if e > 0: best = max(best, 6.0 * e)
+                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 + 0.3, P * 0.27 * k)
+                if e > 0: best = max(best, 10.0 * e)
         # гирлянда: дуги между столбиками
         dg = (th) % P - P / 2                                          # середина дуги — между столбиками
         uc = 22 + 9 * (1 - (2 * dg / P) ** 2)                          # провисает вниз к краю
@@ -117,8 +139,14 @@ def build_layers(p, cupL):
         v = p.rb((L + 1) * H)
         if rbs: v = min(v, rbs[-1] + 0.4)
         rbs.append(v)
+    p.ncol = int(2 * math.pi * max(rbs) / 2.6)
+    if p.name == 'крышка':                              # где купол сходится круче ~53° — дальше сплошная крыша на опоре
+        p.roofL = nl
+        for L in range(1, nl - 6):
+            if (rbs[L] - rbs[L + 5]) / (5 * H) > 1.3 and L * H > 10: p.roofL = L; break
+        p.supR = rbs[p.roofL] - 2 * W - 1.5
     # шишки: высота по модели, но сверху и снизу скруглены одинаково (≤ G за слой) — круглые, без «полочек»
-    G = 0.28
+    G = 99.0
     # шишка выдавлена по нормали к стенке (как на модели), а не горизонтально: на наклонной крышке иначе «полочки»
     dz = 0.05; nf = int(p.hm / dz) + 1
     r0 = [p.rb(i * dz) for i in range(nf)]
@@ -155,15 +183,18 @@ def build_layers(p, cupL):
             if zr < 6.0: ri = min(rb - 2 * W, max(shoulder, rb - 2 * W - (6.0 - zr) / H * UP_OUT))   # стенка к краю утолщается внутрь
             if zr < FIRM: ri = shoulder
         if p.name == 'крышка':                          # у края крышки — ровная внутренняя стенка под воротник
-            d = p.hm - z
-            if d < 5.0: ri = min(ri, p.lid_in)
-        if ri_prev is not None and ri < ri_prev - UP_OUT:
+            if z < 5.0: ri = min(ri, p.lid_in)
+        solid = (L < floor and p.name == 'чаша') or (p.name == 'крышка' and p.roofL <= L < p.roofL + 5)   # крыша 1.5 мм, выше стенка лежит на ней
+        if p.name == 'крышка' and z / S > 119: solid = True                 # шейка под ушком — сплошная
+        if not solid and ri_prev is not None and ri < ri_prev - UP_OUT:
             ri = ri_prev - UP_OUT
-        solid = L < floor
-        if p.name == 'крышка' and p.top_u - z / S > 119: solid = True     # шейка под ушком — сплошная
         ri_prev = ri
-        if p.name == 'крышка' and 1.2 <= p.hm - z <= 2.2: ri = p.lid_in - SNAP     # поясок защёлки
-        layers.append(dict(z=z, rb=rb, ro=ro, ri=ri, solid=solid, L=L))
+        if p.name == 'крышка' and 1.2 <= z <= 2.2: ri = p.lid_in - SNAP      # поясок защёлки
+        sup = []
+        if p.name == 'крышка' and L < p.roofL - 1:           # съёмная опора под макушкой: кольца через 3.5 мм
+            r = 2.0
+            while r <= p.supR: sup.append(r); r += 4.5
+        layers.append(dict(z=z, rb=rb, ro=ro, ri=ri, solid=solid, L=L, sup=sup, ncol=p.ncol))
         ro_prev = ro
     return layers
 
@@ -182,10 +213,49 @@ def collar_layers(p, z0):
     return out
 
 
+def loop_layers(p, z0):
+    """Ушко: кольцо стоя (в плоскости XZ) толщиной 3.2 мм на шейке; в дырке — тонкая подпорка до 0.3 мм под верх."""
+    Ro, Ri, T = 3.8, 2.0, 3.2
+    zc = z0 + Ro - 0.9
+    out = []
+    z = z0 + H
+    while z <= zc + Ro - 0.15:
+        dz = z - zc
+        ao = math.sqrt(max(0.0, Ro * Ro - dz * dz))
+        iv = [(-ao, ao)]
+        if abs(dz) < Ri:
+            ai = math.sqrt(Ri * Ri - dz * dz); iv = [(-ao, -ai), (ai, ao)]
+        pil = abs(dz) < Ri - 0.45 and dz > -Ri + 0.3                    # подпорка в дырке
+        out.append(dict(z=z, loop=iv, T=T, pil=pil))
+        z += H
+    return out
+
+
+def loop_paths(layer, p):
+    paths = []
+    T = layer['T']
+    for (x0, x1) in layer['loop']:
+        if x1 - x0 < 0.5: continue
+        pts = []
+        x = x0 + W / 2; k = 0
+        if x1 - x0 < W * 1.5: x = (x0 + x1) / 2
+        while x <= x1 - W / 2 + 0.01 or not pts:
+            ys = (-T / 2 + W / 2, T / 2 - W / 2)
+            if k % 2: ys = ys[::-1]
+            pts += [(p.cx + x, p.cy + ys[0]), (p.cx + x, p.cy + ys[1])]
+            x += W * 0.95; k += 1
+            if x1 - x0 < W * 1.5: break
+        paths.append((Y, pts))
+    if layer['pil']:
+        paths.append((Y, [(p.cx, p.cy - T / 2 + W / 2), (p.cx, p.cy + T / 2 - W / 2)]))
+    return paths
+
+
 def rings_for(layer, p, collar=False):
     """Возвращает список (цвет, путь точек) для слоя части."""
     paths = []
     cx, cy = p.cx, p.cy
+    if 'loop' in layer: return loop_paths(layer, p)
     if collar:
         for r in (layer['ro'] - W / 2, layer['ri'] + W / 2):
             pts = [(cx + r * math.cos(2 * math.pi * t / 360), cy + r * math.sin(2 * math.pi * t / 360)) for t in range(361)]
@@ -199,17 +269,22 @@ def rings_for(layer, p, collar=False):
     # жёлтая стенка: сплошные кольца от основы внутрь (у края чаши — толще, упор для крышки)
     r = rb - W / 2
     # наружное кольцо — «вязка»: мелкая волна, соседние слои в противофазе (стежки кирпичиком, как крючком)
-    n = max(12, int(2 * math.pi * r / 3.2)); ph = math.pi * (layer.get('L', 0) % 2)
-    seg = n * 8
-    kn = [(cx + (r + 0.25 * math.sin(n * 2 * math.pi * t / seg + ph)) * math.cos(2 * math.pi * t / seg),
-           cy + (r + 0.25 * math.sin(n * 2 * math.pi * t / seg + ph)) * math.sin(2 * math.pi * t / seg)) for t in range(seg + 1)]
+    z = layer['z']; nc = layer['ncol']; seg = NT
+    kn = []
+    for t in range(seg + 1):
+        a = 2 * math.pi * t / seg
+        rr = r + stitch(a, z, nc) + p.pearl(z, a)
+        kn.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
     paths.append((Y, kn)); r -= W * 0.95
+    FAST = []
     while r >= ri + W / 2 - 0.05:
         paths.append((Y, circle(r))); r -= W * 0.95
     if r + W * 0.95 - (ri + W / 2) > 0.3: paths.append((Y, circle(ri + W / 2)))
     if layer['solid']:
         for r in fill_disc(ri):
             paths.append((Y, circle(r)))
+    for r in layer.get('sup', []):
+        paths.append((Y, circle(r)))
     # красные шишки: снаружи стенки, каждая — одним проходом «змейкой» по кольцам
     bump = [ro[t] - rb for t in range(NT)]
     t = 0
@@ -230,7 +305,7 @@ def rings_for(layer, p, collar=False):
             if not seg: break
             if not fwd: seg = seg[::-1]
             for q in seg:
-                a = 2 * math.pi * q / NT; rr = ro[q % NT] - off
+                a = 2 * math.pi * q / NT; rr = ro[q % NT] - off + (0.8 * stitch(a, layer['z'], layer['ncol'] * 2) if k == 0 else 0)
                 pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
             fwd = not fwd; k += 1
             if k > 30: break
@@ -247,12 +322,13 @@ def rings_for(layer, p, collar=False):
 def main():
     bowl = bowl_part(128 - 48, 128)
     lid = lid_part(128 + 48, 128)
-    lid_rim = lid.rb(lid.hm)
+    lid_rim = lid.rb(0.0)
     lid.lid_in = lid_rim - 2 * W
     bowl.lid_in = lid.lid_in
     LB = build_layers(bowl, True)
     LL = build_layers(lid, False)
     CL = collar_layers(bowl, LB[-1]['z'])
+    LL = LL + loop_layers(lid, LL[-1]['z'])
     nl = max(len(LB) + len(CL), len(LL))
     ZT = float(os.environ.get('TEST_Z', '0'))             # проба: только низ чаши до этой высоты (мм), без крышки
     if ZT > 0: LL = []; CL = []; nl = min(len(LB), int(ZT / H))
@@ -300,8 +376,9 @@ def main():
             if c != st['tool']: change(c, z)
             for pts in mine:
                 mv(pts[0][0], pts[0][1], z)
+                fast = c == Y and len(pts) != NT + 1 and L > 0          # всё, кроме наружной «вязки», — быстрее
                 for (x, y) in pts[1:]:
-                    ex(x, y, z, sp * (0.7 if c == RED else 1.0), 1.12 if L == 0 else 1.0)
+                    ex(x, y, z, sp * (0.7 if c == RED else 1.5 if fast else 1.0), 1.12 if L == 0 else 1.0)
                 g.append('G1 E-0.8 F2700'); g.append('G1 E0.8 F1800')
 
     t = int(st['t'] + 300)
@@ -319,7 +396,7 @@ def main():
         o.write('; filament_type = PETG;PETG;PETG;PETG\n; filament_colour = #F2C200;#FFFFFF;#1E8C3A;#C8102E\n; printer_model = Flashforge Creator 5 Pro\n')
     print('файл', OUT)
     print('время ≈ %dч %dмин, жёлтый %.1f г, красный %.1f г, смен цвета %d, слоёв %d' % (t // 3600, t % 3600 // 60, gy, gr, st['ch'], nl))
-    print('чаша: высота %.1f мм + воротник %.1f; крышка: высота %.1f мм; край крышки r=%.1f, воротник r=%.1f' % (bowl.hm, len(CL) * H, lid.hm, lid_rim, bowl.lid_in - CLR))
+    print('чаша: высота %.1f мм + воротник %.1f; крышка: высота %.1f мм + ушко; край крышки r=%.1f, воротник r=%.1f; крыша с %.1f мм, опора r≤%.1f' % (bowl.hm, len(CL) * H, lid.hm, lid_rim, bowl.lid_in - CLR, lid.roofL * H, lid.supR))
 
 
 if __name__ == '__main__':
