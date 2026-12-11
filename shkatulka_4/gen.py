@@ -296,7 +296,7 @@ def rings_for(layer, p, collar=False):
         pr_ = []
         for t in range(NT + 1):
             a = 2 * math.pi * t / NT
-            rr = rb + W / 2 - 0.2 + p.pearl(z, a) * 0.9
+            rr = rb + W / 2 - 0.45 + p.pearl(z, a) * 0.9
             pr_.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
         paths.append((WH, pr_))
     # красные шишки: снаружи стенки, каждая — одним проходом «змейкой» по кольцам
