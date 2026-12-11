@@ -177,7 +177,7 @@ public class WatchService extends Service {
                 boolean sane = p >= 0 && p <= 1 && !(p != 0 && Math.abs(p) < 1e-12);
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
 
-                if (act) { wasPrinting = true; idleSince = now; }
+                if (act) { wasPrinting = true; idleSince = now; int du = (int) d.optDouble("printDuration", 0); if (du > prefs.getInt("costDur", 0)) prefs.edit().putInt("costDur", du).apply(); }
                 TempHold.enforce(prefs, d, act, client());                       // ручные температуры — до конца печати
                 SmartPrint.step(this, prefs, d, act, client());                  // «Умный»: подогрев заранее, спячка, скорость по сменам
                 String cu = d.optString("cameraStreamUrl", "");
@@ -314,8 +314,10 @@ public class WatchService extends Service {
                         prefs.edit().putBoolean("superVerified", true).apply();            // продолжение допечаталось — можно доверять автоисправлению
                         alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);
                     }
+                    String cst = ok ? Cost.finish(prefs, file, Math.max(prefs.getInt("costDur", 0), (int) d.optDouble("printDuration", 0))) : null;
+                    if (cst != null) cst = cst.substring(cst.indexOf("Себестоимость")).split("\n")[0];
                     alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
-                            (file.isEmpty() ? "" : "«" + file + "». ") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : "") + queueNote(), false);
+                            (file.isEmpty() ? "" : "«" + file + "». ") + (cst != null ? cst + ". " : "") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : "") + queueNote(), false);
                     if (tlDir != null && tlCount >= 12) {
                         nm.notify(ID_WATCH, watchNote("Собираю таймлапс…", tlCount + " кадров", 0, false, false));
                         try {

@@ -1815,7 +1815,8 @@ public class MainActivity extends Activity {
                 int lum = (((col >> 16) & 255) * 3 + ((col >> 8) & 255) * 6 + (col & 255)) / 10;
                 oNozName[i].setTextColor(hs ? LiveViews.blend(col, 0xFFFFFFFF, lum < 90 ? 0.6f : 0.25f) : DIM);
                 oNozT[i].setText(Math.round(cur) + "°" + (tg > 0 ? "→" + Math.round(tg) + "°" : " выкл"));
-                oNozFoot[i].setText(done ? "в печати не нужен" : need.isEmpty() ? (hs ? "остаток? — удержите" : "") : (gr != null ? "ещё " : "ост. ") + need.replace("г", " г"));
+                String spent = gr != null && gr[0] >= 0.5 ? String.format(Locale.ROOT, "ушло %.0f", gr[0]) : "";
+                oNozFoot[i].setText(done ? (spent.isEmpty() ? "в печати не нужен" : spent + " г · всё") : need.isEmpty() ? (hs ? "остаток? — удержите" : "") : gr != null ? (spent.isEmpty() ? "ещё " + need.replace("г", " г") : spent + " · ещё " + need.replace("г", " г")) : "ост. " + need.replace("г", " г"));
             }
         }
         // стол и воздух
@@ -2593,6 +2594,40 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    /** Печать запущена не из приложения (или до обновления) — взять граммы из файла, чтобы в конце была себестоимость. */
+    private void costAdopt(JSONObject d) {
+        String file = d.optString("printFileName", "");
+        if (file.isEmpty() || file.equals(costSeen)) return;
+        try {
+            JSONObject o = new JSONObject(prefs.getString("costJob", "{}"));
+            String f = o.optString("file", "").toLowerCase(Locale.ROOT), g = file.toLowerCase(Locale.ROOT);
+            if (!f.isEmpty() && (f.startsWith(g) || g.startsWith(f))) { costSeen = file; return; }
+        } catch (Exception ignored) { }
+        List<String> m = new ArrayList<>(); List<Double> gr = new ArrayList<>();
+        for (Slot x : slots(d)) {
+            if (!x.has) continue;
+            double[] g = filamentGrams(d, x.id, x.material);
+            if (g != null && g[1] > 0.3) { m.add(x.material); gr.add(g[1]); }
+        }
+        if (m.isEmpty()) return;                                  // графика смен ещё нет — попробуем позже
+        costSeen = file;
+        double[] ga = new double[gr.size()]; for (int i = 0; i < ga.length; i++) ga[i] = gr.get(i);
+        double p = d.optDouble("printProgress", 0); int du = (int) d.optDouble("printDuration", 0);
+        int est = p > 0.02 ? (int) (du / p) : 0;
+        Cost.remember(prefs, file, m.toArray(new String[0]), ga, est);
+        prefs.edit().putInt("costDur", du).apply();
+    }
+    private String costSeen = "";
+
+    /** Печать завершена — показать себестоимость модели (один раз). */
+    private void costDone(JSONObject d) {
+        Cost.finish(prefs, d.optString("printFileName", ""), Math.max(prefs.getInt("costDur", 0), (int) d.optDouble("printDuration", 0)));
+        if (!prefs.getBoolean("costShow", false)) return;
+        prefs.edit().putBoolean("costShow", false).apply();
+        new AlertDialog.Builder(this).setTitle("Готово — себестоимость").setMessage(prefs.getString("costLast", ""))
+                .setPositiveButton("OK", null).setNeutralButton("Цены / история", (dd, w) -> Cost.edit(this, prefs, null)).show();
+    }
+
     /** Прошлый стол допечатан — спросить про следующий (печать только после подтверждения: стол должен быть пустым). */
     private void queueAsk(boolean force) {
         Object[] n = queueNext();
@@ -2660,6 +2695,8 @@ public class MainActivity extends Activity {
         if (qn != null) {
             tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
             tvFile.setOnClickListener(v -> queueAsk(true));
+            if (printing) { int du = (int) d.optDouble("printDuration", 0); if (du > prefs.getInt("costDur", 0)) prefs.edit().putInt("costDur", du).apply(); costAdopt(d); }
+            if (!printing && st.equals("completed")) costDone(d);
             if (!printing && (st.equals("completed") || st.equals("ready"))) queueAsk(false);
         }
 
@@ -3940,6 +3977,20 @@ public class MainActivity extends Activity {
         l.addView(text(name, 15, FG, true));
         String sum = "Время: " + SliceInfo.hms(seconds) + (grams > 0 ? String.format(Locale.ROOT, " · пластик: %.0f г", grams) : "");
         l.addView(text(sum, 14, DIM, false));
+        final String[] cMats = new String[Math.max(1, tools.size())]; final double[] cGr = new double[cMats.length];
+        if (tools.isEmpty()) { cMats[0] = "Другой"; cGr[0] = grams; }
+        else for (int i = 0; i < tools.size(); i++) { cMats[i] = tools.get(i).type; cGr[i] = tools.get(i).grams; }
+        if (!tools.isEmpty() && grams > 0) { double sg = 0; for (double g : cGr) sg += g; if (sg < 0.5) for (int i = 0; i < cGr.length; i++) cGr[i] = grams / cGr.length; }
+        final int cSec = seconds;
+        final TextView costTv = text("", 14, FG, false);
+        costTv.setPadding(0, px(10), 0, 0);
+        final Runnable costUpd = () -> {
+            double tg = 0; for (double g : cGr) tg += g;
+            costTv.setText(Cost.text(Cost.calc(prefs, cMats, cGr, cSec), tg, cSec) + "\n  ⚙ изменить цены / история");
+        };
+        costUpd.run();
+        costTv.setOnClickListener(v -> Cost.edit(this, prefs, costUpd));
+        l.addView(costTv);
         if (!isStored && si.plates > 1) {
             TextView w = text("В файле " + si.plates + " стола. По сети принтер напечатает только первый. Для остальных нужен отдельный файл.", 14, WARN, false);
             l.addView(w);
@@ -4104,6 +4155,7 @@ public class MainActivity extends Activity {
                     bedT = Math.max(bedT, TempFix.bed(s.material));
                 }
                 final String sendName = isStored ? name : SliceInfo.safeName(name);
+                Cost.remember(prefs, sendName, cMats, cGr, cSec);
                 if (f == null || want.isEmpty() || !fixT.isChecked()) { start(f, sendName, lev.isChecked() && !resume, flow.isChecked() && !resume, lapse.isChecked(), maps); return; }
                 final int fb = bedT;
                 final AlertDialog wt = new AlertDialog.Builder(this).setMessage("Исправляю температуры под заправленный пластик…").setCancelable(false).show();
