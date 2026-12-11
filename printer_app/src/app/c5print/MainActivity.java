@@ -328,7 +328,8 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF05060E);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0A1424, T.bg2}));
+        if (T.bmw) root.setBackground(new BmwBg(animOff()));
+        else root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0A1424, T.bg2}));
         root.setFitsSystemWindows(true);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -1354,7 +1355,7 @@ public class MainActivity extends Activity {
                 "🤖 Настроить ИИ-слежение", (Runnable) this::aiSettings);
         oTLapse = feat("film", "Таймлапс", v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
         tip(oTLapse, "Своё видео печати: кадр раз в несколько слоёв, ролик собирается в конце и сохраняется в галерею.");
-        if (!v2) {
+        if (!v2 || T.bmw) {
             LinearLayout fr = new LinearLayout(this);
             LinearLayout[] ts = {oTSmart, oTAgent, oTWatch, oTLapse};
             for (int i = 0; i < 4; i++) {
@@ -2666,6 +2667,10 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("costDur", du).apply();
     }
     private String costSeen = "";
+    private int kickKey = Integer.MIN_VALUE;
+    private boolean animOff() {
+        try { return android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0; } catch (Throwable e) { return false; }
+    }
     private final android.widget.SeekBar[] oFanSb = new android.widget.SeekBar[2];
     private final TextView[] oFanTv = new TextView[2];
     private final boolean[] fanTouch = new boolean[2];
@@ -2914,6 +2919,8 @@ public class MainActivity extends Activity {
         boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
         double p = d.optDouble("printProgress", 0);
         int dur = (int) d.optDouble("printDuration", 0);
+        int pk = (int) (p * 100) * 1000 + (int) d.optDouble("printSpeedAdjust", 100) + (paused ? 7 : 0) + (bad ? 13 : 0);
+        if (pk != kickKey) { if (kickKey != Integer.MIN_VALUE) HudFrame.kick(); kickKey = pk; }   // изменился процент, скорость, пауза — вспышка
         int from = bad ? 0xFFFF3D6E : paused ? 0xFFFFB238 : T.accent, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFE08A : T.accent2;
         String file = d.optString("printFileName", "");
         int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
@@ -3181,7 +3188,7 @@ public class MainActivity extends Activity {
         net.execute(() -> {
             try {
                 call.run(c);
-                ui.post(() -> { if (done != null) toast(done); poll(); });
+                ui.post(() -> { HudFrame.kick(); if (done != null) toast(done); poll(); });
             } catch (Throwable e) { ui.post(() -> toast(FfClient.explain(e))); }
         });
     }

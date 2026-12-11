@@ -34,9 +34,27 @@ final class Roundel extends View {
         // монета: полный оборот за 6 с, на лицевой стороне задерживается
         double ph = (t % 6.0) / 6.0, ang = ph < 0.55 ? 0 : (ph - 0.55) / 0.45 * Math.PI * 2;
         float sx = (float) Math.cos(ang);
-        // свечение
-        p.setShader(new RadialGradient(cx, cy, R * 1.0f, new int[]{0x553FA9F5, 0}, null, Shader.TileMode.CLAMP));
+        // синий неон: мигает (быстрое двойное мигание раз в ~2 с) + красные молнии по кругу
+        double bp = (t % 2.0);
+        float blink = still ? 1 : (bp < 0.08 || (bp > 0.18 && bp < 0.26)) ? 0.25f : 0.8f + 0.2f * (float) Math.sin(t * 6);
+        p.setShader(new RadialGradient(cx, cy, R, new int[]{((int) (0x90 * blink) << 24) | 0x2E8BFF, 0}, new float[]{0.6f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, R, p); p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(R * 0.10f); p.setColor(((int) (0x50 * blink) << 24) | 0x2E8BFF); c.drawCircle(cx, cy, R * 0.94f, p);
+        p.setStrokeWidth(R * 0.035f); p.setColor(((int) (0xFF * blink) << 24) | 0x8CC8FF); c.drawCircle(cx, cy, R * 0.94f, p);
+        p.setStyle(Paint.Style.FILL);
+        if (!still) {
+            long slot = (long) (t * 9);
+            float red = 0.5f + 0.5f * (float) Math.sin(t * 3.1);
+            for (int k = 0; k < 3; k++) {
+                if (HudFrame.hash(slot * 7 + k) > 0.35f + 0.4f * (1 - red)) continue;
+                double a0 = HudFrame.hash(slot * 3 + k) * Math.PI * 2, a1 = a0 + 0.5 + HudFrame.hash(slot * 5 + k) * 0.6;
+                float rr = R * (0.96f + 0.05f * k);
+                HudFrame.bolt(c, p, cx + (float) Math.cos(a0) * rr, cy + (float) Math.sin(a0) * rr, cx + (float) Math.cos(a1) * rr, cy + (float) Math.sin(a1) * rr,
+                        slot * 31 + k, R * 0.10f, 0xFFFF1E2E);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
         c.save();
         c.scale(Math.max(0.04f, Math.abs(sx)), 1, cx, cy);
         float Rr = R * 0.92f;
