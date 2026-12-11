@@ -10,19 +10,19 @@ import java.util.Locale;
 /** Себестоимость печати: пластик по цене за кг, электричество, износ, прочее. Цены — в настройках (prefs). */
 final class Cost {
     static final String[] MATS = {"PLA", "PETG", "ABS", "ASA", "TPU", "Другой"};
-    static final float[] DEF = {1400, 1500, 1500, 2200, 2600, 1700};
+    static final float[] DEF = {7000, 8000, 7500, 11000, 13000, 9000};
 
     static float price(SharedPreferences p, String mat) {
         String m = mat == null ? "" : mat.toUpperCase(Locale.ROOT);
-        for (int i = 0; i < MATS.length - 1; i++) if (m.contains(MATS[i])) return p.getFloat("price_" + MATS[i], DEF[i]);
-        return p.getFloat("price_Другой", DEF[MATS.length - 1]);
+        for (int i = 0; i < MATS.length - 1; i++) if (m.contains(MATS[i])) return p.getFloat("kzt_" + MATS[i], DEF[i]);
+        return p.getFloat("kzt_Другой", DEF[MATS.length - 1]);
     }
-    static float tariff(SharedPreferences p) { return p.getFloat("costKwh", 6.5f); }
+    static float tariff(SharedPreferences p) { return p.getFloat("kztKwh", 28f); }
     static float watts(SharedPreferences p) { return p.getFloat("costWatt", 300); }
-    static float wear(SharedPreferences p) { return p.getFloat("costWear", 5); }
-    static float extra(SharedPreferences p) { return p.getFloat("costExtra", 0); }
+    static float wear(SharedPreferences p) { return p.getFloat("kztWear", 25); }
+    static float extra(SharedPreferences p) { return p.getFloat("kztExtra", 0); }
 
-    /** {пластик, электричество, износ, прочее, итого} в рублях. mats/grams — по каждому пластику. */
+    /** {пластик, электричество, износ, прочее, итого} в тенге. mats/grams — по каждому пластику. */
     static double[] calc(SharedPreferences p, String[] mats, double[] grams, int seconds) {
         double pl = 0;
         for (int i = 0; i < mats.length; i++) pl += grams[i] * price(p, mats[i]) / 1000.0;
@@ -32,8 +32,8 @@ final class Cost {
     }
 
     static String text(double[] c, double gramsTotal, int seconds) {
-        return String.format(Locale.ROOT, "Себестоимость ≈ %.0f ₽\n  пластик %.0f г — %.0f ₽\n  электричество — %.1f ₽\n  износ (сопла, ремни, стол) — %.1f ₽%s\n  время %s",
-                c[4], gramsTotal, c[0], c[1], c[2], c[3] > 0.05 ? String.format(Locale.ROOT, "\n  прочее — %.0f ₽", c[3]) : "", SliceInfo.hms(seconds));
+        return String.format(Locale.ROOT, "Себестоимость ≈ %.0f ₸\n  пластик %.0f г — %.0f ₸\n  электричество — %.1f ₸\n  износ (сопла, ремни, стол) — %.1f ₸%s\n  время %s",
+                c[4], gramsTotal, c[0], c[1], c[2], c[3] > 0.05 ? String.format(Locale.ROOT, "\n  прочее — %.0f ₸", c[3]) : "", SliceInfo.hms(seconds));
     }
 
     /** Запомнить задание при отправке — чтобы в конце посчитать по факту. */
@@ -86,9 +86,9 @@ final class Cost {
                 JSONObject o = h.getJSONObject(i);
                 sum += o.optDouble("rub");
                 sb.append(df.format(new java.util.Date(o.optLong("at")))).append(" · ").append(o.optString("file"))
-                        .append(String.format(Locale.ROOT, "\n   %d ₽ · %d г · %s\n", o.optLong("rub"), o.optLong("g"), SliceInfo.hms(o.optInt("sec"))));
+                        .append(String.format(Locale.ROOT, "\n   %d ₸ · %d г · %s\n", o.optLong("rub"), o.optLong("g"), SliceInfo.hms(o.optInt("sec"))));
             }
-            return sb.append(String.format(Locale.ROOT, "\nВсего за список: %.0f ₽", sum)).toString();
+            return sb.append(String.format(Locale.ROOT, "\nВсего за список: %.0f ₸", sum)).toString();
         } catch (Exception e) { return ""; }
     }
 
@@ -99,12 +99,12 @@ final class Cost {
         int pad = (int) (20 * a.getResources().getDisplayMetrics().density);
         l.setPadding(pad, pad / 2, pad, 0);
         String[] keys = new String[MATS.length + 4]; String[] labels = new String[keys.length]; float[] vals = new float[keys.length];
-        for (int i = 0; i < MATS.length; i++) { keys[i] = "price_" + MATS[i]; labels[i] = MATS[i] + ", ₽ за 1 кг"; vals[i] = p.getFloat(keys[i], DEF[i]); }
+        for (int i = 0; i < MATS.length; i++) { keys[i] = "kzt_" + MATS[i]; labels[i] = MATS[i] + ", ₸ за 1 кг"; vals[i] = p.getFloat(keys[i], DEF[i]); }
         int k = MATS.length;
-        keys[k] = "costKwh"; labels[k] = "Электричество, ₽ за кВт·ч"; vals[k] = tariff(p);
+        keys[k] = "kztKwh"; labels[k] = "Электричество, ₸ за кВт·ч"; vals[k] = tariff(p);
         keys[k + 1] = "costWatt"; labels[k + 1] = "Принтер в среднем, Вт (с горячим столом ≈300)"; vals[k + 1] = watts(p);
-        keys[k + 2] = "costWear"; labels[k + 2] = "Износ, ₽ за час (сопла, ремни, лист)"; vals[k + 2] = wear(p);
-        keys[k + 3] = "costExtra"; labels[k + 3] = "Прочее на каждую печать, ₽ (клей, упаковка)"; vals[k + 3] = extra(p);
+        keys[k + 2] = "kztWear"; labels[k + 2] = "Износ, ₸ за час (сопла, ремни, лист)"; vals[k + 2] = wear(p);
+        keys[k + 3] = "kztExtra"; labels[k + 3] = "Прочее на каждую печать, ₸ (клей, упаковка)"; vals[k + 3] = extra(p);
         android.widget.EditText[] ed = new android.widget.EditText[keys.length];
         for (int i = 0; i < keys.length; i++) {
             android.widget.TextView t = new android.widget.TextView(a); t.setText(labels[i]); t.setPadding(0, pad / 3, 0, 0);
