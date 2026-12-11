@@ -11,8 +11,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BOX = int(sys.argv[1]) if len(sys.argv) > 1 else 2
 DIAM = float(sys.argv[2]) if len(sys.argv) > 2 else 85.0
 OUT = sys.argv[3] if len(sys.argv) > 3 else os.path.join(HERE, 'shkatulka%d_%dmm.gcode' % (BOX, DIAM))
-import numpy as np
-from scipy import ndimage as nd
 PACK = json.load(open(os.path.join(HERE, '..', 'printer_app', 'assets', 'slicer', 'pack.json')))
 GR = 2
 PU = 1
