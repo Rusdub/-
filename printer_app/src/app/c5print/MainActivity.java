@@ -3717,6 +3717,7 @@ public class MainActivity extends Activity {
             {
                 String[] br = t.contains("k=") ? PhoneBridge.parse(t) : null;
                 if (br != null) { connectBridge(br[0], br[1], PhoneBridge.parseSecret(t)); return; }
+                if (t.startsWith("ez_shareQr") || t.contains("ezviz") && t.contains("share")) { ezvizCode(t.replaceAll(".*name=([^&]*).*", "$1")); return; }
                 Rtsp.Qr q = Rtsp.parseQr(t);
                 if (!q.url.isEmpty()) { cam2Check(q.url); return; }
                 if (q.brand.equals("Ezviz") && !q.pass.isEmpty()) {
@@ -3730,6 +3731,29 @@ public class MainActivity extends Activity {
                         .setPositiveButton("Ввести", (d, w) -> cam2Settings()).show();
             }
         }
+    }
+
+    /** QR «Совместный доступ» EZVIZ — облачный, адреса в нём нет: нужен код проверки с наклейки камеры (он же пароль RTSP). */
+    private void ezvizCode(String name) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text("Это QR «Совместный доступ» EZVIZ" + (name.isEmpty() || name.equals("ez_shareQr") ? "" : " («" + name + "»)")
+                + " — он только для приложения EZVIZ, адреса камеры в нём нет.\n\n"
+                + "Подключу камеру напрямую по Wi-Fi:\n"
+                + "1. В EZVIZ: камера → ⚙ → Настройки → «Локальная сеть» / «RTSP» — включить.\n"
+                + "2. Введите код проверки — 6 заглавных букв на наклейке снизу камеры (Verification Code). "
+                + "Или нажмите «Снять QR» и снимите QR с самой наклейки — код возьму сам.", 13, 0xFF3C4043, false));
+        final EditText code = field(l, "Код с наклейки (6 букв)", prefs.getString("cam2Pass", ""), "ABCDEF");
+        new AlertDialog.Builder(this).setTitle("📹 EZVIZ — третья камера").setView(l)
+                .setPositiveButton("Найти камеру", (d, w) -> {
+                    String c = code.getText().toString().trim().toUpperCase(java.util.Locale.ROOT);
+                    if (c.isEmpty()) { toast("Нужен код с наклейки"); return; }
+                    prefs.edit().putString("cam2User", "admin").putString("cam2Pass", c).apply();
+                    cam2Find("admin", c);
+                })
+                .setNeutralButton("Снять QR", (d, w) -> startActivityForResult(new Intent(this, QrScanActivity.class), QR_SHOT))
+                .setNegativeButton("Отмена", null).show();
     }
 
     /** Найти камеру в домашней сети (порт 554) и подобрать адрес потока. */

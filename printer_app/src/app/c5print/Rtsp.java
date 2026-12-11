@@ -331,7 +331,7 @@ public final class Rtsp implements AutoCloseable {
 
     // ------------------------------------------------------------------ поиск камеры
     /** Частые адреса потоков у IP-камер (Hikvision/Ezviz, Tapo, Dahua/Imou, Reolink, ONVIF-общие). */
-    public static final String[] PATHS = {"/h264/ch1/main/av_stream", "/Streaming/Channels/101", "/stream1", "/cam/realmonitor?channel=1&subtype=0",
+    public static final String[] PATHS = {"/h264/ch1/main/av_stream", "/H.264", "/h264_stream", "/Streaming/Channels/101", "/stream1", "/cam/realmonitor?channel=1&subtype=0",
             "/h264Preview_01_main", "/live/ch00_0", "/onvif1", "/live", "/11", "/"};
 
     /** Попробовать адреса потока на камере; первый, где DESCRIBE отвечает 200, — рабочий. null — не нашли. */
