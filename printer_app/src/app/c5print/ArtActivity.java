@@ -101,6 +101,27 @@ public class ArtActivity extends Activity {
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
         ScrollView sv = new ScrollView(this); sv.addView(box);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        // узоры стенки на ЛЮБОЙ модели (фигурки, баран): обычная нарезка, узором идёт только наружная нить
+        String[][] anyM = {{"beads", "🔮 Бисер на любой модели", "Круглые бусины рядами со сдвигом, низ под 45° — без опор. Фигурки, баран, игрушки: ноги, голова, рога остаются. Модель режется как обычно, бусинами идёт только наружная нить — прочно."},
+                {"knit", "🧶 Вязка на любой модели", "Петли-«V» столбиками, как чулочная вязка: шарф, шапка, морда. Можно вместе с бисером — свой узор для каждого цвета."},
+                {"scales", "🐉 Чешуя (как плафоны с видео)", "Каждый слой волной, соседние слои в противофазе — мелкая плетёная сетка на любой форме, свет играет."}};
+        for (String[] am : anyM) {
+            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
+            GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            try (java.io.InputStream in = getAssets().open("tex/" + am[0] + ".jpg")) { iv.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in)); } catch (Exception ignored) { }
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            card.addView(iv, new LinearLayout.LayoutParams(px(124), px(110)));
+            LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
+            tx.addView(t(am[1], 15, TXT, true));
+            tx.addView(t("🆕 новое · 🧪 сначала маленький образец", 11.5f, 0xFFFFB238, true));
+            tx.addView(t(am[2], 12, DIM, false));
+            card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
+            card.setOnClickListener(v -> startActivity(new android.content.Intent(this, SliceActivity.class)
+                    .putExtra(SliceActivity.EXTRA_TEX, am[0]).putExtra(SliceActivity.EXTRA_MATS, p.mats.clone()).putExtra(SliceActivity.EXTRA_COLORS, p.cols.clone())));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8);
+            box.addView(card, lp);
+        }
         for (int i = 0; i < Woven.MODES.length; i++) {
             final int m = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));

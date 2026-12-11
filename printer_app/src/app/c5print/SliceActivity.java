@@ -54,6 +54,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * Готовый .gcode возвращается на главный экран, там обычное окно «Печатать».
  */
 public class SliceActivity extends Activity {
+    static final String EXTRA_TEX = "sliceTex";     // из «Художественной печати»: узор стенки на любой модели
     static final String EXTRA_FILE = "sliceFile", EXTRA_NAME = "sliceName", EXTRA_MATS = "sliceMats", EXTRA_COLORS = "sliceColors";
     static final String RES_FILE = "slicedFile", RES_NAME = "slicedName", RES_RESUME = "slicedResume";
     static final String RES_QUEUE = "slicedQueue", RES_QUEUE_NAMES = "slicedQueueNames";
@@ -385,6 +386,13 @@ public class SliceActivity extends Activity {
                 try { copy(new java.io.FileInputStream(src), dst); } catch (Throwable e) { ui.post(() -> toast("Не удалось прочитать файл: " + e.getMessage())); return; }
                 ui.post(() -> load(dst, getIntent().getStringExtra(EXTRA_NAME)));
             });
+        }
+        String tx = getIntent().getStringExtra(EXTRA_TEX);
+        if (tx != null) {
+            opt.tex = tx; saveOptions();
+            int k = Math.max(0, indexOf(TEXES, tx));
+            toast("Узор «" + TEX_NAMES[k] + "» включён для всей модели. Выберите модель. Свой узор для каждого цвета — ⚙ настройки → «Свой узор для цвета».");
+            if (f == null) addModel();
         }
     }
 
