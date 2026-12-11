@@ -16,34 +16,7 @@ import android.graphics.drawable.GradientDrawable;
  */
 public class HudFrame extends GradientDrawable {
     static int ACC = 0xFF00E5FF;                 // цвет скобок и обводки по умолчанию (акцент темы)
-    static boolean ON = true, PULSE;
-    static final int M1 = 0xFF3FA9F5, M2 = 0xFF1C69D4, M3 = 0xFFE4002B;   // BMW M: голубой, синий, красный
-    static volatile long KICK;
-    /** Вспышка всех рамок — при изменении параметров. */
-    static void kick() { KICK = android.os.SystemClock.uptimeMillis(); }
-    private static boolean red(int c) { return ((c >> 16) & 255) > 180 && ((c >> 8) & 255) < 120; }
-    private static int mixW(int c) { int r = ((c >> 16) & 255), g = ((c >> 8) & 255), b = c & 255; return 0xFF000000 | ((r + 255) / 2 << 16) | ((g + 255) / 2 << 8) | ((b + 255) / 2); }
-    static float hash(long n) { n = (n ^ 0x5DEECE66DL) * 0x9E3779B97F4A7C15L; n ^= n >>> 29; return ((n >>> 40) & 0xFFFFFF) / (float) 0x1000000; }
-    private static final Path BP = new Path();
-    /** Ломаная молния от (x0,y0) к (x1,y1): светящийся ореол + белая сердцевина. */
-    static void bolt(Canvas c, Paint p, float x0, float y0, float x1, float y1, long seed, float amp, int col) {
-        float dx = x1 - x0, dy = y1 - y0, len = (float) Math.hypot(dx, dy);
-        if (len < 2) return;
-        float nx = -dy / len, ny = dx / len;
-        int n = Math.max(4, (int) (len / (9 * DP)));
-        BP.reset(); BP.moveTo(x0, y0);
-        for (int i = 1; i < n; i++) {
-            float u = i / (float) n, o = (hash(seed * 101 + i) - 0.5f) * 2 * amp * (float) Math.sin(Math.PI * u);
-            BP.lineTo(x0 + dx * u + nx * o, y0 + dy * u + ny * o);
-        }
-        BP.lineTo(x1, y1);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeJoin(Paint.Join.MITER); p.setShader(null);
-        p.setStrokeWidth(6 * DP); p.setColor((col & 0x00FFFFFF) | 0x30000000); c.drawPath(BP, p);
-        p.setStrokeWidth(2.6f * DP); p.setColor((col & 0x00FFFFFF) | 0x90000000); c.drawPath(BP, p);
-        p.setStrokeWidth(1.1f * DP); p.setColor(0xF0FFFFFF); c.drawPath(BP, p);
-    }
-    private final Runnable tick = this::invalidateSelf;
-    private final float phase = (float) Math.random() * 6.28f;
+    static boolean ON = true;
     private static final float DP = Resources.getSystem().getDisplayMetrics().density;
 
     private int fill, sw, sc;
@@ -97,52 +70,9 @@ public class HudFrame extends GradientDrawable {
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(stroke ? sw : DP); p.setColor(sCol);
             c.drawPath(path, p);
         }
-        float pulse = 1;
-        if (PULSE && big) {                                      // неон: свечение дышит, по кромке бьют молнии; при изменении — вспышка
-            long now = android.os.SystemClock.uptimeMillis();
-            double tt = now / 1000.0;
-            float kick = Math.max(0, 1 - (now - KICK) / 600f);
-            pulse = 0.55f + 0.45f * (float) (0.5 + 0.5 * Math.sin(tt * 2.4 + phase));
-            pulse = Math.min(1.4f, pulse + kick);
-            int base = stroke && sc != 0 && red(sc) ? 0xFFFF2A3D : ACC;
-            int rgb = base & 0x00FFFFFF;
-            p.setStyle(Paint.Style.STROKE); p.setStrokeJoin(Paint.Join.ROUND);
-            float[] ws = {9, 5, 2.6f, 1.2f}; int[] al = {0x14, 0x2A, 0x60, 0xFF};
-            for (int k = 0; k < 4; k++) {
-                p.setStrokeWidth(ws[k] * DP);
-                p.setColor(k == 3 ? (0x00FFFFFF & mixW(base)) | ((int) Math.min(255, 200 * pulse) << 24) : rgb | ((int) Math.min(255, al[k] * pulse) << 24));
-                c.drawPath(path, p);
-            }
-            // молния: в случайные моменты (у каждой рамки свои), при «вспышке» — сразу на двух кромках
-            long slot = (long) Math.floor(tt * 1.1 + phase);
-            float inSlot = (float) (tt * 1.1 + phase - slot);
-            boolean strike = hash(slot * 31 + (long) (phase * 1000)) < 0.22f && inSlot < 0.16f;
-            if (strike || kick > 0.3f) {
-                int n = kick > 0.3f ? 2 : 1;
-                for (int e = 0; e < n; e++) {
-                    int edge = (int) (hash(slot * 7 + e * 13 + (long) (phase * 100)) * 4);
-                    float u0 = hash(slot * 3 + e) * 0.5f, u1 = u0 + 0.25f + hash(slot * 5 + e) * 0.25f;
-                    float x0, y0, x1, y1;
-                    switch (edge) {
-                        case 0: x0 = l + (r - l) * u0; x1 = l + (r - l) * u1; y0 = y1 = t; break;
-                        case 1: x0 = x1 = r; y0 = t + (bt - t) * u0; y1 = t + (bt - t) * u1; break;
-                        case 2: x0 = l + (r - l) * u0; x1 = l + (r - l) * u1; y0 = y1 = bt; break;
-                        default: x0 = x1 = l; y0 = t + (bt - t) * u0; y1 = t + (bt - t) * u1;
-                    }
-                    bolt(c, p, x0, y0, x1, y1, slot * 17 + e + (long) (now / 70), 7 * DP, base);
-                }
-            }
-            unscheduleSelf(tick); scheduleSelf(tick, now + 50);
-        }
-        if (PULSE && !big && stroke && sw > 0) {               // мелкие кнопки — ровное неоновое свечение
-            int base = red(sc) ? 0xFFFF2A3D : (sc >>> 24) > 0x60 ? sc : ACC;
-            p.setStyle(Paint.Style.STROKE); p.setStrokeJoin(Paint.Join.ROUND);
-            p.setStrokeWidth(5 * DP); p.setColor((base & 0x00FFFFFF) | 0x22000000); c.drawPath(path, p);
-            p.setStrokeWidth(2.2f * DP); p.setColor((base & 0x00FFFFFF) | 0x55000000); c.drawPath(path, p);
-        }
-        if (big && ch > 0 && !PULSE) {                                      // скобки на срезах — «прицел» HUD
+        if (big && ch > 0) {                                      // скобки на срезах — «прицел» HUD
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.6f * DP); p.setStrokeCap(Paint.Cap.SQUARE);
-            p.setColor((ACC & 0x00FFFFFF) | ((int) (0xC0 * (PULSE ? 0.4f + 0.6f * pulse : 1)) << 24));
+            p.setColor((ACC & 0x00FFFFFF) | 0xC0000000);
             float k = 10 * DP;
             c.drawLine(l, t + ch + k, l, t + ch, p); c.drawLine(l, t + ch, l + ch, t, p); c.drawLine(l + ch, t, l + ch + k, t, p);
             c.drawLine(r, bt - ch - k, r, bt - ch, p); c.drawLine(r, bt - ch, r - ch, bt, p); c.drawLine(r - ch, bt, r - ch - k, bt, p);

@@ -78,7 +78,6 @@ public class MainActivity extends Activity {
         sp = prefs;
         cleanupAfterUpdate();
         dp = getResources().getDisplayMetrics().density;
-        if (!prefs.getBoolean("bmwOnce", false)) prefs.edit().putBoolean("bmwOnce", true).putInt("neonAccent", 5).apply();   // попросили стиль BMW — включить один раз
         T = Theme.current(this);
         BG = T.bg; CARD = T.card; FG = T.fg; DIM = T.dim; ACCENT = T.accent;
         buildUi();
@@ -130,7 +129,7 @@ public class MainActivity extends Activity {
         }
         if (prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; ui.removeCallbacks(camRetry); ui.postDelayed(camRetry, 350); }   // камера — сразу при открытии
     }
-    @Override protected void onPause() { super.onPause(); resumed = false; ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; SettingsBackup.save(this); ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
 
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
@@ -328,8 +327,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(0xFF05060E);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        if (T.bmw) root.setBackground(new BmwBg(animOff()));
-        else root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0A1424, T.bg2}));
+        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, 0xFF0A1424, T.bg2}));
         root.setFitsSystemWindows(true);
         android.widget.FrameLayout content = new android.widget.FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -682,7 +680,6 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         title.setLetterSpacing(0.10f);
         title.setShadowLayer(px(9), 0, 0, NeonViews.alpha(T.accent, 0.55f));
-        if (T.bmw) { Roundel rd = new Roundel(this); hl.addView(rd, new LinearLayout.LayoutParams(px(64), px(64))); } else
         hl.addView(title);
         tvSub = text("", 12, DIM, false);
         tvSub.setTypeface(Typeface.MONOSPACE);
@@ -987,14 +984,7 @@ public class MainActivity extends Activity {
         title.setShadowLayer(px(12), 0, 0, NeonViews.alpha(T.accent, 0.85f));
         tip(title, "Главный экран — всё в одном окне. Удерживайте любой элемент, чтобы узнать, что он делает.",
                 v2 ? "Вид 1 — карточки" : "Вид 2 — пробирки", (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
-        if (T.bmw) {                                                         // BMW M: вращающаяся эмблема вместо названия
-            Roundel rd = new Roundel(this);
-            tip(rd, "Главный экран — всё в одном окне. Удерживайте любой элемент, чтобы узнать, что он делает.",
-                    v2 ? "Вид 1 — карточки" : "Вид 2 — пробирки", (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(px(78), px(78));
-            rp.setMargins(0, 0, 0, px(4));
-            hl.addView(rd, rp);
-        } else hl.addView(title);
+        hl.addView(title);
         LinearLayout subRow = new LinearLayout(this);
         subRow.setGravity(Gravity.CENTER_VERTICAL);
         oDot = text("●", 12, OK, true);
@@ -1355,7 +1345,7 @@ public class MainActivity extends Activity {
                 "🤖 Настроить ИИ-слежение", (Runnable) this::aiSettings);
         oTLapse = feat("film", "Таймлапс", v -> { prefs.edit().putBoolean("lapse2", !prefs.getBoolean("lapse2", true)).apply(); renderExtras(); });
         tip(oTLapse, "Своё видео печати: кадр раз в несколько слоёв, ролик собирается в конце и сохраняется в галерею.");
-        if (!v2 || T.bmw) {
+        if (!v2) {
             LinearLayout fr = new LinearLayout(this);
             LinearLayout[] ts = {oTSmart, oTAgent, oTWatch, oTLapse};
             for (int i = 0; i < 4; i++) {
@@ -2530,14 +2520,20 @@ public class MainActivity extends Activity {
         EditText sn = field(l, "Серийный номер", prefs.getString("sn", Defaults.SERIAL), "SN…");
         EditText code = field(l, "Код доступа (на экране принтера, режим LAN)", prefs.getString("code", ""), "8 символов");
         l.addView(text("Код вводится точно как на экране: большие и маленькие буквы различаются.", 12, DIM, false));
+        l.addView(text("Настройки сами сохраняются копией в «Загрузки» (" + SettingsBackup.NAME + "). После переустановки нажмите «Восстановить» и выберите этот файл — вернутся принтер, код, мост, Telegram и остальное.", 12, DIM, false));
         new AlertDialog.Builder(this).setTitle("Принтер").setView(l)
                 .setPositiveButton("Сохранить", (d, w) -> {
                     prefs.edit().putString("ip", ip.getText().toString().trim())
                             .putString("sn", sn.getText().toString().trim())
                             .putString("code", code.getText().toString().trim()).apply();
+                    SettingsBackup.save(this);
                     last = null;
                     render(null, null);
                     poll();
+                })
+                .setNeutralButton("📂 Восстановить", (d, w) -> {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                    try { startActivityForResult(pick, RESTORE); } catch (Exception e) { toast("Нет приложения для выбора файла"); }
                 })
                 .setNegativeButton("Отмена", null).show();
     }
@@ -2667,10 +2663,7 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("costDur", du).apply();
     }
     private String costSeen = "";
-    private int kickKey = Integer.MIN_VALUE;
-    private boolean animOff() {
-        try { return android.provider.Settings.Global.getFloat(getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0; } catch (Throwable e) { return false; }
-    }
+    private static final int RESTORE = 7311;
     private final android.widget.SeekBar[] oFanSb = new android.widget.SeekBar[2];
     private final TextView[] oFanTv = new TextView[2];
     private final boolean[] fanTouch = new boolean[2];
@@ -2919,8 +2912,6 @@ public class MainActivity extends Activity {
         boolean extruding = st.equals("printing") && d.optDouble("printDuration", 0) > 0;
         double p = d.optDouble("printProgress", 0);
         int dur = (int) d.optDouble("printDuration", 0);
-        int pk = (int) (p * 100) * 1000 + (int) d.optDouble("printSpeedAdjust", 100) + (paused ? 7 : 0) + (bad ? 13 : 0);
-        if (pk != kickKey) { if (kickKey != Integer.MIN_VALUE) HudFrame.kick(); kickKey = pk; }   // изменился процент, скорость, пауза — вспышка
         int from = bad ? 0xFFFF3D6E : paused ? 0xFFFFB238 : T.accent, to = bad ? 0xFFFF8A80 : paused ? 0xFFFFE08A : T.accent2;
         String file = d.optString("printFileName", "");
         int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
@@ -3188,7 +3179,7 @@ public class MainActivity extends Activity {
         net.execute(() -> {
             try {
                 call.run(c);
-                ui.post(() -> { HudFrame.kick(); if (done != null) toast(done); poll(); });
+                ui.post(() -> { if (done != null) toast(done); poll(); });
             } catch (Throwable e) { ui.post(() -> toast(FfClient.explain(e))); }
         });
     }
@@ -3845,6 +3836,15 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int rq, int rc, Intent data) {
         super.onActivityResult(rq, rc, data);
+        if (rq == RESTORE) {
+            if (rc != RESULT_OK || data == null || data.getData() == null) return;
+            try {
+                int k = SettingsBackup.restore(this, data.getData());
+                toast("Настройки восстановлены (" + k + "). Перезапускаю…");
+                ui.postDelayed(this::recreate, 600);
+            } catch (Exception e) { toast("Не получилось: " + e.getMessage()); }
+            return;
+        }
         if (rq == PICK && rc == RESULT_OK && data != null && data.getData() != null) {
             Uri u = data.getData();
             if (displayName(u).toLowerCase(Locale.ROOT).endsWith(".zip")) zipOpen(u, false);
