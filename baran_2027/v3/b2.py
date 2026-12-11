@@ -40,8 +40,7 @@ legs = [(22, 16), (22, -16), (-25, 16), (-25, -16)]
 for lx, ly in legs:
     rr = np.hypot(X - lx, Y - ly)
     L[(rr <= 8.4 + 0.12 * np.clip(30 - Z, 0, 10)) & (Z >= 12) & (Z <= 42)] = 1
-    L[(rr <= 9.8) & (Z >= 15) & (Z <= 22.5)] = 1
-    L[(rr <= 9.2) & (np.abs(Z - 22.8) < 0.4)] = 0                          # граница копытца
+    L[(rr <= 9.6 - 0.12 * np.clip(Z - 17, 0, 9)) & (Z >= 15) & (Z <= 26)] = 1
     L[(np.abs(Y - ly) < 0.5) & (X > lx + 3) & (rr <= 9.3) & (Z > 17) & (Z < 22.3)] = 0   # разрез копытца
 # ---------- тело-бочка
 bc, ba = np.array([-4, 0, 62.]), np.array([41, 34, 30.])
@@ -61,25 +60,28 @@ for q in blue(bc, ba, 1400, lambda p: ((p[:, 2] < BAND[0] - 1) | (p[:, 2] > BAND
     put(q, 3.6 + rng.random() * 0.9, 1)
 # ---------- шея и голова: «парик» из шерсти + большая гладкая мордочка
 L[ell((26, 0, 93), (17, 21, 15))] = 1
+TH_ = 0.38; PV = np.array([24., 0.])                                         # голова повёрнута к зрителю (как на образце)
+Xr = PV[0] + (X - PV[0]) * np.cos(TH_) + Y * np.sin(TH_); Yr = -(X - PV[0]) * np.sin(TH_) + Y * np.cos(TH_)
+def rotg(c): c = np.asarray(c, float); return np.array([PV[0] + (c[0] - PV[0]) * np.cos(TH_) - c[1] * np.sin(TH_), (c[0] - PV[0]) * np.sin(TH_) + c[1] * np.cos(TH_), c[2]])
+def putH(c, r, lab, empty=False, mask=None): put(rotg(c), r, lab, empty, mask)
+def ellH(c, a): return ((Xr - c[0]) / a[0]) ** 2 + ((Yr - c[1]) / a[1]) ** 2 + ((Z - c[2]) / a[2]) ** 2 <= 1
 hc = np.array([27, 0, 119.]); ha = np.array([21, 25, 24.])
-L[ell(hc, ha)] = 1
-for q in blue(hc, ha, 420, lambda p: (p[:, 0] < hc[0] + 8) | (p[:, 2] > 128), 4.6):
-    put(q, 3.4 + rng.random() * 0.7, 1)
-L[ell((42, 0, 108), (17, 15.5, 20))] = 1                                   # лицо
-L[ell((52, 0, 99), (12.5, 11.5, 11))] = 1                                     # мордочка
-L[(Z > 86) & (Z < 100) & (((X - 44) / 15) ** 2 + (Y / 15) ** 2 <= ((Z - 78) / 22) ** 2)] = 1   # подбородок — конус к груди (45°)
-for k in np.linspace(-1, 1, 15): put((61.6 - 2.4 * k * k, 5 * k, 94 + 1.8 * k * k), 0.6, 0)     # улыбка
+L[ellH(hc, ha)] = 1
+for q in blue(hc, ha, 420, lambda p: (p[:, 0] < hc[0] + 4) | (p[:, 2] > 127), 4.6):
+    putH(q, 3.4 + rng.random() * 0.7, 1)
+u_ = np.array([0.93, 0, -0.37]); c_ = np.array([38, 0, 108.])
+dd = np.stack([Xr - c_[0], Yr - c_[1], Z - c_[2]], -1); al = dd @ u_; per = dd - al[..., None] * u_
+w_ = 17 - 5.5 * np.clip((al + 4) / 20, 0, 1)                                    # к носу уже
+L[(al / 19) ** 2 + (per[..., 1] / w_) ** 2 + ((per[..., 0] * u_[2] - per[..., 2] * u_[0]) / 16) ** 2 <= 1] = 1
+L[(Z > 84) & (Z < 98) & (((Xr - 44) / 13) ** 2 + (Yr / 12) ** 2 <= ((Z - 76) / 22) ** 2)] = 1   # подбородок к груди (45°)
+for k in np.linspace(-1, 1, 13): putH((55.6 - 1.6 * k * k, 3.0 * k, 95.5 + 1.3 * k * k), 0.5, 0)    # улыбка
 for s in (1, -1):
-    for k in np.linspace(0, 1, 4): put((62.8 - k, 2.4 * s, 101 - 2.0 * k), 0.5, 0)          # ноздря-шов
-    put((51, 10.2 * s, 112), 4.2, 5)                                     # глаз — белая бусина под покраску
+    for k in np.linspace(0, 1, 4): putH((58.3 - 0.8 * k, 2.3 * s, 100.2 - 1.8 * k), 0.5, 0)          # ноздря-шов
+    putH((45.5, 11.8 * s, 113.5), 3.7, 5)                                     # глаз — белая бусина под покраску
     # ухо: в сторону и чуть вверх (печать без поддержки)
-    c = np.array([34, 20 * s, 113.]); d = np.stack([X - c[0], Y - c[1], Z - c[2]], -1)
-    t_ = 0.55 * s; yy = d[..., 1] * np.cos(t_) + d[..., 2] * np.sin(t_); zz = -d[..., 1] * np.sin(t_) + d[..., 2] * np.cos(t_)
-    L[((d[..., 0] / 7) ** 2 + ((yy - 9 * s) / 12) ** 2 + (zz / 4.2) ** 2 <= 1) & (L == 0)] = 1
-# шов-стежки на голове (как заплатка на образце)
-for k in np.linspace(0, 1, 30):
-    q = hc + ha * np.array([0.35 - 0.5 * k, 0.55, 0.75 - 0.2 * k]) * 1.02
-    put(q, 0.6, 0)
+    c = np.array([33, 21 * s, 114.]); d = np.stack([Xr - c[0], Yr - c[1], Z - c[2]], -1)
+    t_ = 0.35 * s; yy = d[..., 1] * np.cos(t_) + d[..., 2] * np.sin(t_); zz = -d[..., 1] * np.sin(t_) + d[..., 2] * np.cos(t_)
+    L[((d[..., 0] / 6) ** 2 + ((yy - 7 * s) / 9) ** 2 + (zz / 3.2) ** 2 <= 1) & (L == 0)] = 1
 HEAD0 = L > 0
 # ---------- рога: крупный завиток в вертикальной плоскости, глубокие рёбра; внутренняя сторона плоская (печать плашмя)
 for s in (1, -1):
@@ -89,15 +91,13 @@ for s in (1, -1):
     cx, cz = 21, 115
     px = cx + Rc * np.cos(phi); pz = cz + Rc * np.sin(phi)
     py = s * (14 + 18 * np.clip(t / 0.22, 0, 1) ** 0.7)
+    ar = s * 0.65; qx, qy = px - cx, py - s * 30                          # завиток развёрнут вперёд-наружу
+    px, py = cx + qx * np.cos(ar) - qy * np.sin(ar), s * 30 + qx * np.sin(ar) + qy * np.cos(ar)
     rt = 9.0 - 4.8 * t
     sl_ = np.r_[0, np.cumsum(np.sqrt(np.diff(px) ** 2 + np.diff(py) ** 2 + np.diff(pz) ** 2))]
     for i in range(0, 700, 2):
         rib = 0.9 * np.abs(np.sin(sl_[i] * np.pi / 4.2)) ** 0.5
-        put((px[i], py[i], pz[i]), rt[i] - 1.0 + rib, 2, mask=HORN)
-    flat = (s * Y < 27) & HORN & (np.abs(Y) > 12)                         # срез с внутренней стороны завитка (плоскость к голове)
-    cut_ = flat & (s * Y > 0) & (L == 2)
-    L[cut_] = np.where(HEAD0[cut_], 1, 0)
-    HORN[flat & (s * Y > 0)] = False
+        putH((px[i], py[i], pz[i]), rt[i] - 1.0 + rib, 2, mask=HORN)
 # ---------- пояс: швы-стежки сверху/снизу, жемчужный зигзаг, золотой зигзаг, красные и зелёные бусины
 for z in BAND:
     for k in range(300):
@@ -105,28 +105,27 @@ for z in BAND:
         put(p, 0.7, 0)
         if k % 4 == 0:
             for dz in (-1.8, -0.9, 0.9, 1.8): put(on_body(th, z + dz, 0.2), 0.45, 0)
-TH0, TH1, NP = 0.30, np.pi - 0.35, 9                                       # от груди назад; NP ромбов на сторону
+TH0, TH1, NP = 0.10, np.pi - 0.35, 9                                       # от груди назад; NP ромбов на сторону
 for s in (1, -1):
     L_arc = TH1 - TH0
-    for k in range(600):                                                   # двойной зигзаг: жемчуг сверху, золото параллельно ниже
-        f = k / 599; th = s * (TH0 + f * L_arc); tri = np.abs((f * NP) % 1 * 2 - 1)
-        if k % 6 == 0: put(on_body(th, 59 + 15 * tri, 1.3), 2.15, 1)
-        if k % 6 == 3: put(on_body(th, 55 + 15 * tri, 1.3), 2.15, 2)
+    for k in range(900):                                                   # двойной зигзаг: жемчуг сверху, золото параллельно ниже
+        f = k / 899; th = s * (TH0 + f * L_arc); tri = np.abs((f * NP) % 1 * 2 - 1)
+        if k % 9 == 0: put(on_body(th, 60 + 14 * tri, 1.2), 2.0, 1)
+        if k % 9 == 4: put(on_body(th, 55.5 + 14 * tri, 1.2), 2.0, 2)
     for k in range(NP):
         f = (k + 0.5) / NP; th = s * (TH0 + f * L_arc)
         put(on_body(th, 73.5, 1.4), 2.5, 3)                                # красная — в верхней «V»
-        put(on_body(th, 62, 1.4), 2.3, 2)                                  # золото в центре ромба
     for k in range(NP + 1):
         th = s * (TH0 + k / NP * L_arc)
         put(on_body(th, 66.5, 1.4), 2.5, 3 if k % 2 else 4)               # в нижнем ромбе — красная/зелёная
         put(on_body(th, 53, 1.4), 2.3, 4)                                  # зелёные внизу
 # ---------- шарф: толстое вязаное кольцо + длинный хвост на груди
-ax = np.array([0.42, 0, 0.91]); ax /= np.linalg.norm(ax); sc = np.array([28, 0, 90.])
+ax = np.array([0.33, 0, 0.94]); ax /= np.linalg.norm(ax); sc = np.array([25, 0, 86.])
 d = np.stack([X - sc[0], Y - sc[1], Z - sc[2]], -1); h = d @ ax; rr = np.linalg.norm(d - h[..., None] * ax, axis=-1)
 phi = np.arctan2(Y, X - sc[0])
 u = phi * 30 / np.pi; v = h / 2.2
 knit = 0.9 * np.abs(np.sin(np.pi * (u + 0.5 * np.abs((v % 2) - 1))))       # «косички» V
-ring = ((rr - 22) / 7.8) ** 2 + (h / 7.5) ** 2 <= 1 + 0.14 * knit
+ring = ((rr - 19.5) / 7.4) ** 2 + (h / 7.2) ** 2 <= 1 + 0.14 * knit
 seg = (phi + np.pi) / (2 * np.pi) * 12
 stripe = np.where((seg % 3) < 2, 3, 4)
 L[ring] = stripe[ring]
@@ -138,7 +137,7 @@ xs_ = bc[0] + ba[0] * 1.05 * np.clip(1 - np.abs(Y / (ba[1] * 1.06)) ** EX - np.a
 xs_ = np.maximum(xs_, 0)
 uu = (Y + 31) / 2.3; vv = Z / 2.4
 kt = 0.8 * np.abs(np.sin(np.pi * (uu + 0.5 * np.abs((vv % 2) - 1))))
-tail = (Z >= 44) & (Z <= 88) & (Y > -30) & (Y < -10) & (X > xs_ - 1.5) & (X < xs_ + 4.5 + kt) & (xs_ > 5)
+tail = (Z >= 44) & (Z <= 82) & (Y > -30) & (Y < -10) & (X > xs_ - 1.5) & (X < xs_ + 4.5 + kt) & (xs_ > 5)
 tl = np.where((np.floor((88 - Z) / 6.5) % 3) == 2, 4, 3)
 L[tail] = tl[tail]
 np.savez_compressed('ram3.npz', L=L, H=HORN, o=np.array([X0, Y0, Z0]), p=P)
