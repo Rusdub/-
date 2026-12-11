@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
 
     private void buildSettings(LinearLayout pg) {
         pg.addView(title("Настройки", null));
-        bTheme = gtile("🎨", "Подсветка", Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))], T.btn, v -> pickTheme());
+        bTheme = gtile("🎨", "Подсветка", Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)))], T.btn, v -> pickTheme());
         bPrinter = gtile("🔌", "Принтер", prefs.getString("ip", Defaults.IP), T.btn, v -> settings());
         pg.addView(hrow(10, bTheme, bPrinter));
         bBridge = gtile("🌍", "Telegram", "", T.remote, v -> bridgeSettings());
@@ -841,7 +841,7 @@ public class MainActivity extends Activity {
 
     /** Оставлен один стиль — «Неон»; палитра меняет цвет подсветки. */
     private void pickTheme() {
-        int cur = Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)));
+        int cur = Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)));
         new AlertDialog.Builder(this).setTitle("Цвет подсветки").setSingleChoiceItems(Theme.ACCENTS, cur, (d, w) -> {
             prefs.edit().putInt("neonAccent", w).putString("theme", "neon").apply();
             d.dismiss();
@@ -1649,7 +1649,7 @@ public class MainActivity extends Activity {
         boolean v2 = oneVar == 2;
         menu(v, "Настройки",
                 "🔌 Принтер: " + prefs.getString("ip", Defaults.IP), (Runnable) this::settings,
-                "🎨 Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))], (Runnable) this::pickTheme,
+                "🎨 Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)))], (Runnable) this::pickTheme,
                 "🌍 Telegram", (Runnable) this::bridgeSettings,
                 "💻 Ноутбук-мост", (Runnable) this::deskSettings,
                 "📱 Телефон-мост" + (PhoneBridge.on(this) ? ": подключён" : ""), (Runnable) this::phoneBridgeSettings,
@@ -1723,7 +1723,7 @@ public class MainActivity extends Activity {
             if (oChipPhone != null) oChipPhone.setText(!PhoneBridge.on(this) ? "○ Телефон-мост: нет" : (brSt == null ? "○ Телефон-мост: нет связи" : "● Телефон-мост: звук " + brSt.optString("sound", "норма") + " · 🔋" + brSt.optInt("battery") + "%")
                     + (Relay.link != null && Relay.away ? (Relay.link.ready() ? " · 🌍 вне дома, через мост" : " · 🌍 подключаюсь через интернет…") : ""));
             oChipDesk.setText((prefs.getString("deskIp", "").isEmpty() ? "○ " : "● ") + "Ноутбук-мост: " + (prefs.getString("deskIp", "").isEmpty() ? "не подключён" : prefs.getString("deskName", "подключён")));
-            oChipTheme.setText("● Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 0)))]);
+            oChipTheme.setText("● Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)))]);
             oChipTheme.setTextColor(T.accent);
         }
         // ход печати

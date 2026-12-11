@@ -81,7 +81,7 @@ public final class Theme {
 
     public static Theme current(Context c) {
         Theme t = get("neon");
-        int a = c.getSharedPreferences("printer", Context.MODE_PRIVATE).getInt("neonAccent", 0);
+        int a = c.getSharedPreferences("printer", Context.MODE_PRIVATE).getInt("neonAccent", 2);
         if (a > 0 && a < ACCENT_RGB.length) { t.accent = t.accentSoft = t.navOnFg = ACCENT_RGB[a][0]; t.accent2 = ACCENT_RGB[a][1]; t.btn = (t.accent & 0x00FFFFFF) | 0x1A000000; t.navOn = (t.accent & 0x00FFFFFF) | 0x22000000; }
         HudFrame.ACC = t.accent;
         return t;
