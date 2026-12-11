@@ -14,7 +14,7 @@ OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'shkatulka4_%dmm.
 PACK = json.load(open(os.path.join(HERE, '..', 'printer_app', 'assets', 'slicer', 'pack.json')))
 PROF = json.load(open(os.path.join(HERE, 'profil.json')))
 
-Y, RED = 0, 3                      # слоты: 1 жёлтый, 4 красный
+Y, WH, RED = 0, 1, 3               # слоты: 1 жёлтый, 2 белый (жемчуг), 4 красный
 H = 0.3                            # слой
 W = 0.9                            # ширина нити
 NT = 720                           # точек на круг
@@ -80,6 +80,11 @@ def bowl_part(cx, cy):
                 e = 1 - (dz / 1.1) ** 2 - (q * 2.6 / 1.1) ** 2
                 if e > 0: return 0.9 * math.sqrt(e)
         return 0.0
+
+    def prow(z):                                      # в каком слое идёт нитка жемчуга
+        u = z / S
+        return any(abs((u - u0) * S) < 1.0 for u0 in (25, 50, 59, 91))
+    p.prow = prow
     p.pearl = pearl
     return p
 
@@ -94,16 +99,17 @@ def lid_part(cx, cy):
     p.hm = p.top_u * S
     p.rb = lambda z: interp(pr, z / S) * S
     p.pearl = lambda z, th: 0.0
+    p.prow = lambda z: False
 
     def bump(z, th):
         u = z / S
-        P = 2 * math.pi / 12
+        P = 2 * math.pi / 18                                           # 18 столбиков, как на фото
         dth = (th + P / 2) % P - P / 2
         best = 0.0
         for (u0, u1) in ((48, 66), (67, 84), (85, 99), (100, 113)):     # 4 шишки в столбике
             if u0 - 1 <= u <= u1 + 1:
                 k = 1 - 0.25 * (u0 - 48) / 52                         # к макушке шишки уже
-                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 + 0.3, P * 0.27 * k)
+                e = ell(u - (u0 + u1) / 2, dth, (u1 - u0) / 2 + 0.3, P * 0.36 * k)
                 if e > 0: best = max(best, 10.0 * e)
         # гирлянда: дуги между столбиками
         dg = (th) % P - P / 2                                          # середина дуги — между столбиками
@@ -273,7 +279,8 @@ def rings_for(layer, p, collar=False):
     kn = []
     for t in range(seg + 1):
         a = 2 * math.pi * t / seg
-        rr = r + stitch(a, z, nc) + p.pearl(z, a)
+        smooth = (p.name == 'крышка' and z < 3.6) or (p.name == 'чаша' and z > p.hm - 4.0)   # гладкие ободки, как на фото
+        rr = r + (0.0 if smooth else stitch(a, z, nc))
         kn.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
     paths.append((Y, kn)); r -= W * 0.95
     FAST = []
@@ -285,6 +292,13 @@ def rings_for(layer, p, collar=False):
             paths.append((Y, circle(r)))
     for r in layer.get('sup', []):
         paths.append((Y, circle(r)))
+    if p.prow(z):                                      # нитка жемчуга: белое кольцо с бусинами снаружи жёлтого
+        pr_ = []
+        for t in range(NT + 1):
+            a = 2 * math.pi * t / NT
+            rr = rb + W / 2 - 0.2 + p.pearl(z, a) * 0.9
+            pr_.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+        paths.append((WH, pr_))
     # красные шишки: снаружи стенки, каждая — одним проходом «змейкой» по кольцам
     bump = [ro[t] - rb for t in range(NT)]
     t = 0
@@ -333,7 +347,7 @@ def main():
     ZT = float(os.environ.get('TEST_Z', '0'))             # проба: только низ чаши до этой высоты (мм), без крышки
     if ZT > 0: LL = []; CL = []; nl = min(len(LB), int(ZT / H))
 
-    g = []; st = dict(t=0.0, e=0.0, tool=Y, eY=0.0, eR=0.0, ch=0, x=128, y=128, z=0)
+    g = []; st = dict(t=0.0, e=0.0, tool=Y, e0=0.0, e1=0.0, e2=0.0, e3=0.0, ch=0, x=128, y=128, z=0)
     epm = W * H / (math.pi * 0.875 ** 2) * 1.05
 
     def mv(x, y, z, f=9000):
@@ -345,7 +359,7 @@ def main():
         if d < 1e-3: return
         e = d * epm * k
         g.append('G1 X%.3f Y%.3f E%.5f F%d' % (x, y, e, sp * 60))
-        st['t'] += d / sp; st['e'] += e; st['eY' if st['tool'] == Y else 'eR'] += e; st['x'], st['y'] = x, y
+        st['t'] += d / sp; st['e'] += e; st['e%d' % st['tool']] += e; st['x'], st['y'] = x, y
 
     pa = PACK['pa']['PETG']
     def change(to, z):
@@ -355,7 +369,7 @@ def main():
         if 40 < py < 216: py = 8 if py < 128 else 248          # капля прочистки — у края стола, подальше от изделий
         g.append('G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s' % (z + 3, NOZ - 45, fr, to, NOZ, to, pa))
         g.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500' % (px, py, min(250, px + 4), py, max(6, px - 4), py, z + 3))
-        st['t'] += 35; st['tool'] = to; st['ch'] += 1; st['e'] += 6.5; st['eY' if to == Y else 'eR'] += 6.5
+        st['t'] += 35; st['tool'] = to; st['ch'] += 1; st['e'] += 6.5; st['e%d' % to] += 6.5
         st['x'], st['y'] = px, py
         g.append('G1 E1.4 F1800')
 
@@ -369,7 +383,7 @@ def main():
         elif L - len(LB) < len(CL): jobs += rings_for(CL[L - len(LB)], bowl, collar=True)
         if L < len(LL): jobs += rings_for(LL[L], lid)
         if not jobs: continue
-        order = [st['tool']] + [c for c in (Y, RED) if c != st['tool']]
+        order = [st['tool']] + [c for c in (Y, WH, RED) if c != st['tool']]
         for c in order:
             mine = [pt for col, pt in jobs if col == c]
             if not mine: continue
@@ -383,19 +397,19 @@ def main():
 
     t = int(st['t'] + 300)
     dens = 1.27; fil = math.pi * 0.875 ** 2
-    gy = st['eY'] * fil / 1000 * dens; gr = st['eR'] * fil / 1000 * dens
+    gy = st['e0'] * fil / 1000 * dens; gr = st['e3'] * fil / 1000 * dens; gw = st['e1'] * fil / 1000 * dens
     start = (PACK['start'].replace('{pa}', str(pa)).replace('{material_bed_temperature_layer_0}', str(BED))
              .replace('{material_print_temperature_layer_0, initial_extruder_nr}', str(NOZ)).replace('{initial_extruder_nr}', str(Y)))
     with open(OUT, 'w') as o:
         o.write('; HEADER_BLOCK_START\n; generated by Pechat C5 — shkatulka 4 art\n')
         o.write('; estimated printing time (normal mode) = %dh %dm %ds\n' % (t // 3600, t % 3600 // 60, t % 60))
-        o.write('; filament: 1,4\n; total layer number: %d\n; HEADER_BLOCK_END\n;C5MODE:slow\n' % nl)
-        o.write('M104 S%d T%d\n' % (NOZ - 45, RED))
+        o.write('; filament: 1,2,4\n; total layer number: %d\n; HEADER_BLOCK_END\n;C5MODE:slow\n' % nl)
+        o.write('M104 S%d T%d\nM104 S%d T%d\n' % (NOZ - 45, RED, NOZ - 45, WH))
         o.write(start + '\n' + '\n'.join(g) + '\n' + PACK['end'] + '\n')
-        o.write('; filament used [g] = %.2f,0.00,0.00,%.2f\n; total filament used [g] = %.2f\n' % (gy, gr, gy + gr))
+        o.write('; filament used [g] = %.2f,%.2f,0.00,%.2f\n; total filament used [g] = %.2f\n' % (gy, gw, gr, gy + gw + gr))
         o.write('; filament_type = PETG;PETG;PETG;PETG\n; filament_colour = #F2C200;#FFFFFF;#1E8C3A;#C8102E\n; printer_model = Flashforge Creator 5 Pro\n')
     print('файл', OUT)
-    print('время ≈ %dч %dмин, жёлтый %.1f г, красный %.1f г, смен цвета %d, слоёв %d' % (t // 3600, t % 3600 // 60, gy, gr, st['ch'], nl))
+    print('время ≈ %dч %dмин, жёлтый %.1f г, белый %.1f г, красный %.1f г, смен цвета %d, слоёв %d' % (t // 3600, t % 3600 // 60, gy, gw, gr, st['ch'], nl))
     print('чаша: высота %.1f мм + воротник %.1f; крышка: высота %.1f мм + ушко; край крышки r=%.1f, воротник r=%.1f; крыша с %.1f мм, опора r≤%.1f' % (bowl.hm, len(CL) * H, lid.hm, lid_rim, bowl.lid_in - CLR, lid.roofL * H, lid.supR))
 
 
