@@ -285,7 +285,7 @@ final class LiveViews {
      */
     static final class Dial extends Anim {
         interface On { void pct(int pct); void mode(int k); }
-        static final int MIN = 10, MAX = 200;
+        static final int MIN = 50, MAX = 200;   // ниже 50% прошивка не даёт
         static final int[] MARK = {60, 100, 130};
         static final String[] MARKN = {"Тихий", "Стандартный", "Быстрый"};
         static final int GREEN = 0xFF2BE38B, YELLOW = 0xFFFFD23F, RED = 0xFFFF3D5A;
