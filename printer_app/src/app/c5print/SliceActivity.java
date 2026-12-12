@@ -3455,13 +3455,14 @@ public class SliceActivity extends Activity {
                     for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
                     rs = Supports.find(placed, 50);
                 } catch (Throwable e) { rs = new ArrayList<>(); }
-                int crit = 0, mid = 0;
-                for (Supports.Region r : rs) { if (r.level == 2) crit++; else if (r.level == 1) mid++; }
-                final List<Supports.Region> regions = rs; final int c = crit, m = mid;
+                int crit = 0, mid = 0, air = 0;
+                for (Supports.Region r : rs) { if (r.level == 2) crit++; else if (r.level == 1) mid++; if (r.air) air++; }
+                final List<Supports.Region> regions = rs; final int c = crit, m = mid, ai = air;
                 ui.post(() -> {
+                    if (ai > 0) toast("✈ По воздуху (мостом, без опор): мест " + ai);
                     if (c + m == 0) { noSupWarned = true; runSlice(engine); noSupWarned = false; return; }
                     new AlertDialog.Builder(this).setTitle(c > 0 ? "⚠ Тут обязательно нужны опоры" : "Опоры желательны")
-                            .setMessage((c > 0 ? "Критичных мест: " + c + " — без опоры там пойдёт в воздух. " : "") + (m > 0 ? "Средних: " + m + "." : ""))
+                            .setMessage((c > 0 ? "Критичных мест: " + c + " — мостом по воздуху их не перекрыть (висят или пролёт больше " + (int) Supports.AIR_SPAN + " мм). " : "") + (m > 0 ? "Средних: " + m + ". " : "") + (ai > 0 ? "Ещё " + ai + " мест напечатаю по воздуху сам." : ""))
                             .setPositiveButton("Выбрать опоры", (d, w) -> showSupports(engine, placed, regions))
                             .setNegativeButton("Печатать без", (d, w) -> { noSupWarned = true; runSlice(engine); noSupWarned = false; }).show();
                 });

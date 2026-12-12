@@ -192,6 +192,7 @@ public final class SliceJob {
             g.put("support_top_distance", 0.2); g.put("support_bottom_distance", 0.2); g.put("support_xy_distance", 0.8);
             g.put("support_interface_enable", false); g.put("support_wall_count", 0);
         }
+        if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
         if (o.fast && !o.slowSmall) fastGlobal(g, used.length > 1, petgUsed(o, used));
@@ -283,6 +284,24 @@ public final class SliceJob {
      * Быстро для мелких многоцветных моделей. Время топпера уходит не на пластик, а на ожидание остывания слоя (каждый слой
      * растягивался до 10 с) и на башню очистки. Здесь: заполнение 10 % и внутренние стенки на полной скорости, башня меньше. Наружная стенка — с той же скоростью, что и обычно.
      */
+    /** Печать по воздуху (мосты): нить через пустоту одним прямым ходом — медленно, обдув 100 %, пластика чуть меньше,
+     *  чтобы натягивалась струной и сразу застывала; второй и третий слой поверх — тоже осторожно. Работает и когда опоры
+     *  забыли или модель нарисована без них: всё, что перекрывается мостом, ляжет по воздуху. PETG тянется хуже PLA — медленнее. */
+    static void airBridges(JSONObject g, Options o, int[] used) throws org.json.JSONException {
+        boolean petg = petgUsed(o, used);
+        g.put("bridge_settings_enabled", true);
+        g.put("bridge_wall_min_length", 2);                  // стенка над пустотой длиннее 2 мм — уже мост
+        g.put("bridge_skin_support_threshold", 50);          // верх, под которым опоры меньше половины — мост
+        g.put("bridge_wall_speed", petg ? 12 : 18); g.put("bridge_skin_speed", petg ? 12 : 18);
+        g.put("bridge_wall_material_flow", 85); g.put("bridge_skin_material_flow", petg ? 85 : 80);
+        g.put("bridge_skin_density", 100); g.put("bridge_fan_speed", 100);
+        g.put("bridge_wall_coast", 100);
+        g.put("bridge_sparse_infill_max_density", 0);
+        g.put("bridge_enable_more_layers", true);
+        g.put("bridge_skin_speed_2", petg ? 18 : 25); g.put("bridge_skin_material_flow_2", 95); g.put("bridge_skin_density_2", 100); g.put("bridge_fan_speed_2", 100);
+        g.put("bridge_skin_speed_3", petg ? 25 : 35); g.put("bridge_skin_material_flow_3", 100); g.put("bridge_skin_density_3", 100); g.put("bridge_fan_speed_3", 80);
+    }
+
     static boolean petgUsed(Options o, int[] used) { for (int e : used) if ("PETG".equals(o.mats[e])) return true; return false; }
 
     /** PETG: башню очистки НЕ уменьшаем — с 12 мм³ подтёк после стоянки летел на деталь паутиной и каплями. */
