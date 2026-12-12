@@ -123,7 +123,15 @@ public class ArtActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8);
             box.addView(card, lp);
         }
-        for (int i = 0; i < Woven.MODES.length; i++) {
+        if (!prefs.getBoolean("artSeed", false))                          // уже напечатано до учёта: звёздное плетение (ваза и чаша)
+            prefs.edit().putBoolean("artSeed", true).putInt("artOk6", Math.max(2, prefs.getInt("artOk6", 0))).apply();
+        Integer[] order = new Integer[Woven.MODES.length];
+        for (int i = 0; i < order.length; i++) order[i] = i;
+        java.util.Arrays.sort(order, (x, y) -> {                         // сверху — чаще всего допечатанные
+            int c = Integer.compare(ArtLog.ok(prefs, y), ArtLog.ok(prefs, x));
+            return c != 0 ? c : Integer.compare(ArtLog.ok(prefs, y) + ArtLog.bad(prefs, y), ArtLog.ok(prefs, x) + ArtLog.bad(prefs, x));
+        });
+        for (int i : order) {
             if (HIDDEN_MODE(i)) continue;
             final int m = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
@@ -132,8 +140,7 @@ public class ArtActivity extends Activity {
             card.addView(th, new LinearLayout.LayoutParams(px(124), px(148)));
             LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
             tx.addView(t(Woven.MODES[m], 15, TXT, true));
-            boolean ok = m <= 3;                                            // напечатаны и проверены на принтере
-            tx.addView(t(ok ? "✓ проверено печатью" : "🧪 проба — сначала маленький образец", 11.5f, ok ? 0xFF7CFF4F : 0xFFFFB238, true));
+            tx.addView(statusLine(m));
             tx.addView(t(Woven.INFO[m], 12, DIM, false));
             card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
             card.setOnClickListener(v -> showKind(m));
@@ -181,10 +188,28 @@ public class ArtActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ экран 2: откуда взять форму
+    /** Строка учёта: ✓ допечатано (зелёным), ✗ не допечатано (красным); ни разу — оранжевым «проба». */
+    private LinearLayout statusLine(int m) {
+        LinearLayout r = new LinearLayout(this); r.setOrientation(LinearLayout.HORIZONTAL);
+        int ok = ArtLog.ok(prefs, m), bad = ArtLog.bad(prefs, m);
+        if (ok + bad == 0) { r.addView(t("🧪 ещё не печатали — сначала маленький образец", 11.5f, 0xFFFFB238, true)); return r; }
+        if (ok > 0) r.addView(t("✓ допечатано: " + ok + "   ", 12, 0xFF7CFF4F, true));
+        if (bad > 0) r.addView(t("✗ не допечатано: " + bad, 12, 0xFFFF4A4A, true));
+        return r;
+    }
+
     private void showKind(int m) {
         screen = 1;
         p.mode = m;
         LinearLayout root = page(Woven.MODES[m], Woven.INFO[m]);
+        root.addView(statusLine(m));
+        org.json.JSONArray hh = ArtLog.hist(prefs, m);
+        for (int i = hh.length() - 1; i >= Math.max(0, hh.length() - 8); i--) {      // последние печати этим видом
+            org.json.JSONObject o = hh.optJSONObject(i); if (o == null) continue;
+            boolean ok = o.optBoolean("ok");
+            root.addView(t((ok ? "✓ " : "✗ ") + o.optString("n") + "  · " + new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(o.optLong("t"))),
+                    11.5f, ok ? 0xFF7CFF4F : 0xFFFF4A4A, false));
+        }
         Thumb big = new Thumb(m);
         root.addView(big, new LinearLayout.LayoutParams(-1, px(200)));
         LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);

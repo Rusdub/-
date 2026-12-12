@@ -314,6 +314,7 @@ public class WatchService extends Service {
                         prefs.edit().putBoolean("superVerified", true).apply();            // продолжение допечаталось — можно доверять автоисправлению
                         alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);
                     }
+                    ArtLog.finished(prefs, file, ok);
                     String cst = ok ? Cost.finish(prefs, file, Math.max(prefs.getInt("costDur", 0), (int) d.optDouble("printDuration", 0))) : null;
                     if (cst != null) cst = cst.substring(cst.indexOf("Себестоимость")).split("\n")[0];
                     alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",

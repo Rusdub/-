@@ -2741,6 +2741,9 @@ public class MainActivity extends Activity {
             final JSONObject fd = d; final boolean act = printing; final FfClient fc = client();
             net.execute(() -> TempHold.enforce(prefs, fd, act, fc));
         }
+        if (printing) artWasPrinting = true;
+        else if (artWasPrinting && (st.equals("completed") || st.startsWith("cancel") || st.equals("error") || st.equals("ready"))) {
+            artWasPrinting = false; ArtLog.finished(prefs, d.optString("printFileName", ""), st.equals("completed")); }
         Object[] qn = queueNext();
         if (qn != null) {
             tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
@@ -4332,6 +4335,7 @@ public class MainActivity extends Activity {
     }
 
     /** Загрузка (без запуска) → проверка, что файл на принтере → запуск с привязкой катушек. */
+    private boolean artWasPrinting;
     private void start(File f, String name, boolean lev, boolean flow, boolean lapse, JSONArray maps) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -4351,6 +4355,7 @@ public class MainActivity extends Activity {
                         byte[] b = new byte[65536]; int n;
                         while ((n = in.read(b)) > 0) os.write(b, 0, n);
                         prefs.edit().putString("lastPrintName", name).apply();
+                        ArtLog.started(prefs, name, f);                                  // вид художественной печати — для галочек
                     } catch (Exception ignored) { }
                     String dip = prefs.getString("deskIp", "");                      // и ноутбуку-мосту — для супер-паузы и агента
                     if (!dip.isEmpty()) { File lpf = lp; net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), lpf, name); } catch (Throwable ignored) { } }); }
