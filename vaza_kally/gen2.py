@@ -6,18 +6,21 @@ import math, sys
 H, W, FIL = 0.4, 0.75, 1.75
 EMM = W * H / (math.pi * (FIL / 2) ** 2)
 TOP = 240.0
-R0 = 35.0                       # радиус рукава (Ø70) и ножки
+R0 = 25.0                       # радиус рукава (Ø50) и ножки
 GAP = 0.6                       # полузазор между половинками
-TW = math.radians(170)
+TW = math.radians(175)
 BX, BY = 128.0, 128.0
 PITCH, DEPTH, BAND = 4.3, 2.4, 4.0
 
 def ss(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
 
 def params(z):
-    rh = 42.0 * ss((z - 15) / 130) + 8.0 * ss((z - 160) / 80)                  # рукава расходятся, у горла ещё шире
-    r = R0 - 4.0 * math.sin(math.pi * ss((z - 60) / 130)) + 9.0 * ss((z - 180) / 60)   # лёгкая талия, раструб
-    t = max(0.0, min(1.0, (z - 50) / 175)); e = 0.1                           # виток ровный, мягкие концы: вынос стенки за слой ≤ 0,45 мм (≈48°)
+    # как на фото: из общей ножки рукава расходятся (окно ~40 % высоты), сходятся на перекрёсте (~60 %),
+    # потом расходятся к горлам; поворот на 175° идёт между окном и горлами
+    h = z / TOP
+    rh = 34.0 * ss((h - 0.05) / 0.30) - 6.0 * math.exp(-((h - 0.62) / 0.10) ** 2) + 6.0 * ss((h - 0.70) / 0.30)
+    r = R0 - 2.0 * math.sin(math.pi * ss((h - 0.25) / 0.55)) + 11.0 * ss((h - 0.74) / 0.26)
+    t = max(0.0, min(1.0, (h - 0.33) / 0.55)); e = 0.12          # мягкие концы витка
     f = t * t / (2 * e * (1 - e)) if t < e else (1 - (1 - t) ** 2 / (2 * e * (1 - e)) if t > 1 - e else (t - e / 2) / (1 - e))
     ang = TW * f
     return r, rh, ang
@@ -36,7 +39,7 @@ def contour(z, sign, M=720):
     a = ang + (0 if sign > 0 else math.pi)
     nx, ny = math.cos(a), math.sin(a)
     cx, cy = rh * nx, rh * ny                       # центр круга (от оси вазы)
-    o = max(rh, 16.0)                               # точка-полюс внутри сечения
+    o = max(rh, 0.45 * R0)                          # точка-полюс внутри сечения
     px, py = o * nx, o * ny
     pts = []
     for i in range(M):
@@ -50,7 +53,7 @@ def ztop(nx, ny, x, y, px, py):
     # косой срез горла: снаружи (от другого рукава) выше, внутри ниже — как у каллы
     dx, dy = x - px, y - py; d = math.hypot(dx, dy) or 1
     c = (dx * nx + dy * ny) / d                    # +1 — наружная сторона
-    return TOP - 13.0 * (1 - c)                    # 240 снаружи … 214 внутри
+    return TOP - 12.0 * (1 - c)                    # 240 снаружи … 216 внутри
 
 HEAD = open(__file__.replace('gen2.py', 'gen.py')).read().split('HEAD = """')[1].split('"""')[0]
 TAIL = open(__file__.replace('gen2.py', 'gen.py')).read().split('TAIL = """')[1].split('"""')[0]
