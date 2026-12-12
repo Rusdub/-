@@ -107,7 +107,10 @@ public class HyperService extends Service {
             return !stop;
         });
         try {
+            long linkAt = 0;
             while (!stop) {
+                long n0 = SystemClock.uptimeMillis();
+                if (n0 - linkAt > 10000) { linkAt = n0; try { PhoneBridge.link(getApplicationContext()); } catch (Throwable ignored) { } }   // ушли из дома — сразу поднимаем мост, даже если слежение выключено
                 if (live != null) shot(live, every, dir, t);
                 else if (!tapped) grabOnce(url, every, dir, t, true);
                 else try { Thread.sleep(1000); } catch (InterruptedException e) { return; }

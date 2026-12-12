@@ -110,7 +110,9 @@ public final class CameraHub {
         if (Relay.via(url)) { Relay.link.stream(url, sink); return; }
         try { direct(url, readTimeoutMs, sink); }
         catch (IOException e) {
-            if (Relay.connectFail(e) && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
+            // ушли из дома: Wi-Fi пропал посреди потока (обрыв, а не «нет подключения») — продолжаем через мост
+            if ((Relay.connectFail(e) || Relay.away || e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException)
+                    && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
             throw e;
         }
     }
