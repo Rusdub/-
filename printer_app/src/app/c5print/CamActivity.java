@@ -188,11 +188,13 @@ public class CamActivity extends Activity {
         bRec.setOnClickListener(v -> { if (HyperService.running) { HyperService.stop(this); Toast.makeText(this, "Гиперлапс останавливается и собирается — придёт уведомление", Toast.LENGTH_LONG).show(); } else if (rec) stopRec(); else startRec(); });
         TextView bSave = btn("💾 буфер");
         bSave.setOnClickListener(v -> saveBuffer());
+        TextView bVid = btn("🎬 Видео");
+        bVid.setOnClickListener(v -> startActivity(new android.content.Intent(this, VideosActivity.class)));
         for (TextView t : new TextView[]{bLive, bSpeed, bFps}) r2.addView(t, lp());
         bot.addView(r2);
         LinearLayout r3 = new LinearLayout(this);
         r3.setGravity(Gravity.CENTER);
-        for (TextView t : new TextView[]{bRec, bSlow, bHyper, bSave}) r3.addView(t, lp());
+        for (TextView t : new TextView[]{bRec, bSlow, bHyper, bSave, bVid}) r3.addView(t, lp());
         bot.addView(r3);
         if (bridge) bot.addView(bridgePanel(), 0);
         root.addView(bot, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -565,8 +567,13 @@ public class CamActivity extends Activity {
                 int n = Math.min(fr.length, tMs.length);
                 long[] pts = new long[n];
                 for (int i = 0; i < n; i++) pts[i] = Math.round((tMs[i] - tMs[0]) * 1000.0 * k);
-                android.net.Uri u = Timelapse.encode(app, java.util.Arrays.copyOf(fr, n), pts, 30, title);
-                msg = u == null ? "Видео не собралось: мало кадров" : "Видео сохранено: Галерея → Movies/PechatC5";
+                android.net.Uri u;
+                try { u = Timelapse.encode(app, java.util.Arrays.copyOf(fr, n), pts, 30, title); }
+                catch (Throwable e) {
+                    File kept = Timelapse.keepFailed(app, dir, pts, title);
+                    throw new java.io.IOException(e.getMessage() + (kept != null ? ". Кадры сохранены — «🎬 Видео» → «Собрать снова»" : ""));
+                }
+                msg = u == null ? "Видео не собралось: мало кадров" : "Видео сохранено: «🎬 Видео» на экране камеры (и Галерея → Movies/PechatC5)";
             } catch (Throwable e) { msg = "Видео не собралось: " + e.getMessage(); }
             deleteDir(dir);
             final String m = msg;

@@ -232,9 +232,62 @@ final class Timelapse {
         }
     }
 
+    /** Своя папка записей приложения: сюда попадает каждое видео (галерея — копия). */
+    static File recDir(Context ctx) {
+        File base = ctx.getExternalFilesDir(null);
+        File d = new File(base != null ? base : ctx.getFilesDir(), "Записи");
+        d.mkdirs();
+        return d;
+    }
+
+    /** Видео не собралось — кадры не теряем: переносим в папку записей, там их можно собрать снова. */
+    static File keepFailed(Context ctx, File frames, long[] ptsUs, String title) {
+        try {
+            File d = new File(recDir(ctx), "_кадры " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.ROOT).format(new java.util.Date()));
+            d.mkdirs();
+            File[] fr = frames.listFiles((x, n) -> n.endsWith(".jpg"));
+            if (fr == null || fr.length < 2) return null;
+            java.util.Arrays.sort(fr);
+            int n = Math.min(fr.length, ptsUs.length);
+            StringBuilder sb = new StringBuilder(title).append('\n');
+            for (int i = 0; i < n; i++) {
+                File to = new File(d, fr[i].getName());
+                if (!fr[i].renameTo(to)) try (InputStream in = new FileInputStream(fr[i]); OutputStream os = new FileOutputStream(to)) {
+                    byte[] b = new byte[65536]; int k; while ((k = in.read(b)) > 0) os.write(b, 0, k);
+                }
+                sb.append(ptsUs[i]).append('\n');
+            }
+            try (OutputStream os = new FileOutputStream(new File(d, "pts.txt"))) { os.write(sb.toString().getBytes("UTF-8")); }
+            return d;
+        } catch (Throwable e) { return null; }
+    }
+
+    /** Собрать снова кадры, сохранённые keepFailed. */
+    static Uri retry(Context ctx, File d) throws Exception {
+        java.util.List<String> lines = java.nio.file.Files.readAllLines(new File(d, "pts.txt").toPath(), java.nio.charset.StandardCharsets.UTF_8);
+        File[] fr = d.listFiles((x, n) -> n.endsWith(".jpg"));
+        java.util.Arrays.sort(fr);
+        int n = Math.min(fr.length, lines.size() - 1);
+        long[] pts = new long[n];
+        for (int i = 0; i < n; i++) pts[i] = Long.parseLong(lines.get(i + 1).trim());
+        Uri u = encode(ctx, java.util.Arrays.copyOf(fr, n), pts, 30, lines.get(0));
+        if (u != null) { for (File f : d.listFiles()) f.delete(); d.delete(); }
+        return u;
+    }
+
     private static Uri publish(Context ctx, File mp4, String title) throws Exception {
-        String name = "Печать " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm", java.util.Locale.ROOT).format(new java.util.Date())
+        String name = "Печать " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.ROOT).format(new java.util.Date())
                 + (title.isEmpty() ? "" : " " + title.replaceAll("[^A-Za-z0-9А-Яа-я._ -]", "_")) + ".mp4";
+        File own = new File(recDir(ctx), name);                       // сначала — в свою папку: она есть всегда
+        try (InputStream in = new FileInputStream(mp4); OutputStream os = new FileOutputStream(own)) {
+            byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) os.write(b, 0, n);
+        }
+        try { Uri g = gallery(ctx, mp4, name); if (g != null) { mp4.delete(); return g; } } catch (Throwable ignored) { }
+        mp4.delete();
+        return Uri.fromFile(own);
+    }
+
+    private static Uri gallery(Context ctx, File mp4, String name) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
@@ -254,14 +307,6 @@ final class Timelapse {
             mp4.delete();
             return u;
         }
-        File dir = ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
-        File dst = new File(dir, name);
-        try (InputStream in = new FileInputStream(mp4); OutputStream os = new FileOutputStream(dst)) {
-            byte[] b = new byte[65536];
-            int n;
-            while ((n = in.read(b)) > 0) os.write(b, 0, n);
-        }
-        mp4.delete();
-        return Uri.fromFile(dst);
+        return null;                                                   // старые Android: видео и так в своей папке
     }
 }

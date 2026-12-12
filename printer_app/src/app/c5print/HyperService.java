@@ -230,8 +230,13 @@ public class HyperService extends Service {
             int n = Math.min(fr.length, t.size());
             long[] pts = new long[n];
             for (int i = 0; i < n; i++) pts[i] = Math.round((t.get(i) - t.get(0)) * 1000.0 / hyper);
-            android.net.Uri u = n < 2 ? null : Timelapse.encode(getApplicationContext(), java.util.Arrays.copyOf(fr, n), pts, 30, "гиперлапс " + hyper + "x");
-            msg = u == null ? "Видео не собралось: мало кадров" : "Сохранено: Галерея → Movies/PechatC5 (" + why + ")";
+            android.net.Uri u;
+            try { u = n < 2 ? null : Timelapse.encode(getApplicationContext(), java.util.Arrays.copyOf(fr, n), pts, 30, "гиперлапс " + hyper + "x"); }
+            catch (Throwable e) {
+                File kept = Timelapse.keepFailed(getApplicationContext(), dir, pts, "гиперлапс " + hyper + "x");
+                throw new java.io.IOException(e.getMessage() + (kept != null ? ". Кадры сохранены — Камера → «🎬 Видео» → «Собрать снова»" : ""));
+            }
+            msg = u == null ? "Видео не собралось: мало кадров" : "Сохранено: Камера → «🎬 Видео» (" + why + ")";
         } catch (Throwable e) { msg = "Видео не собралось: " + e.getMessage(); }
         File[] all = dir.listFiles();
         if (all != null) for (File f : all) f.delete();
