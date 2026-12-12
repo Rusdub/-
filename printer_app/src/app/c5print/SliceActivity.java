@@ -85,6 +85,7 @@ public class SliceActivity extends Activity {
     static final String[] SEAMS = {"back", "sharpest_corner", "random", "shortest"};
     static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг", "молния (макеты: только под верхом)"};
     static final String[] SUPPORTS = {"none", "pick", "tree", "normal"}, SUPPORT_NAMES = {"нет", "выбрать места", "деревом", "обычные"};
+    private int supSlot = -2;                          // опоры: -2 — сам подберу другой пластик, -1 — тем же, 0..3 — головка
     private MeshIO.Mesh pickedSupport;                 // опоры, выбранные человеком перед нарезкой
     private boolean supportPicked;
     static final String[] ADHESIONS = {"skirt", "brim", "none"}, ADHESION_NAMES = {"юбка", "кайма", "ничего"};
@@ -3538,6 +3539,29 @@ public class SliceActivity extends Activity {
             row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         l.addView(row);
+        // опора другим пластиком: PLA к PETG (и наоборот) не прилипает — снимается рукой, низ модели гладкий
+        int mExt = 0;
+        for (Item it : items) if (!it.plan.groups.isEmpty()) { mExt = it.plan.groups.get(0).ext; break; }
+        final String mMat = opt.mats[mExt];
+        int best = -1;
+        for (int e = 0; e < 4; e++) if (slotHas[e] && !opt.mats[e].equals(mMat) && (best < 0 || ("PLA".equals(opt.mats[e]) || "PETG".equals(opt.mats[e])))) best = e;
+        if (supSlot == -2) supSlot = best;
+        l.addView(text("Чем печатать опоры", 14, 0xFF202124, true));
+        android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        android.widget.RadioButton same = new android.widget.RadioButton(this);
+        same.setText("Тем же пластиком (" + mMat + ") — с зазором, снимать труднее"); same.setId(100);
+        rg.addView(same);
+        for (int e = 0; e < 4; e++) {
+            if (!slotHas[e] || opt.mats[e].equals(mMat)) continue;
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setText("Головка " + (e + 1) + " · " + opt.mats[e] + " — к " + mMat + " не прилипнет, снимается рукой" + (e == best ? " (советую)" : ""));
+            rb.setId(101 + e);
+            rg.addView(rb);
+        }
+        rg.check(supSlot >= 0 ? 101 + supSlot : 100);
+        rg.setOnCheckedChangeListener((gr, id) -> supSlot = id == 100 ? -1 : id - 101);
+        l.addView(rg);
+        if (best < 0) l.addView(text("Совет: заправьте " + ("PLA".equals(mMat) ? "PETG" : "PLA") + " в свободную головку — опора из него к " + mMat + " не прилипнет и снимется рукой, а низ будет гладким.", 12, 0xFF5F6368, false));
         double low = 0;                                            // критичное место у самого низа — проще утопить модель в стол
         for (Supports.Region r : rs) if (r.level == 2 && r.z1 < 4) low = Math.max(low, r.z1);
         final double sinkBy = Math.ceil((low + 0.05) * 10) / 10;
@@ -3660,7 +3684,12 @@ public class SliceActivity extends Activity {
         new Thread(() -> {
             try {
                 parts.addAll(Item.partsFor(snapshot));
-                if (supMesh != null && !parts.isEmpty()) { SliceJob.Part sp = new SliceJob.Part(supMesh, parts.get(0).extruder); sp.support = true; parts.add(sp); }
+                opt.supOther = false; opt.supExt = -1;
+                if (supMesh != null && !parts.isEmpty()) {
+                    int se = parts.get(0).extruder;
+                    if (supSlot >= 0 && supSlot < 4 && slotHas[supSlot] && !opt.mats[supSlot].equals(opt.mats[se])) { se = supSlot; opt.supOther = true; }
+                    SliceJob.Part sp = new SliceJob.Part(supMesh, se); sp.support = true; parts.add(sp); opt.supExt = se;
+                }
                 opt.pauses = Item.pausesFor(snapshot, prefs.getInt("insPauseSec", 180));
                 File sceneDir = new File(getFilesDir(), "scene");
                 long tris = 0;

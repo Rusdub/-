@@ -35,6 +35,8 @@ public final class SliceJob {
         public boolean noTower;
         public double towerSize = 30, towerVol = 0;   // башня очистки: сторона, мм; мин. объём на слой (0 — по пластику). Мелким фигуркам — меньше
         public boolean supportParts;
+        public boolean supOther;
+        public int supExt = -1;                              // головка опор (-1 — как у модели)                             // опоры другим пластиком (не прилипают — вплотную, без зазора)
         public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
         public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
@@ -191,6 +193,15 @@ public final class SliceJob {
             g.put("support_pattern", "zigzag"); g.put("support_infill_rate", 12); g.put("support_line_distance", 3.3);
             g.put("support_top_distance", 0.2); g.put("support_bottom_distance", 0.2); g.put("support_xy_distance", 0.8);
             g.put("support_interface_enable", false); g.put("support_wall_count", 0);
+            if (o.supExt >= 0) for (String k : new String[]{"support_extruder_nr", "support_infill_extruder_nr", "support_extruder_nr_layer_0",
+                    "support_interface_extruder_nr", "support_roof_extruder_nr", "support_bottom_extruder_nr"}) g.put(k, o.supExt);   // опоры этой головкой
+            if (o.supOther) {                                  // опора другим пластиком (PLA↔PETG не свариваются): вплотную, гладкий низ, снимается рукой
+                g.put("support_top_distance", 0); g.put("support_bottom_distance", 0); g.put("support_xy_distance", 0.4);
+                g.put("support_z_distance", 0);
+                g.put("support_interface_enable", true); g.put("support_roof_enable", true); g.put("support_bottom_enable", false);
+                g.put("support_roof_density", 100); g.put("support_roof_pattern", "lines"); g.put("support_roof_height", 0.8);
+                g.put("support_interface_height", 0.8); g.put("support_infill_rate", 15);
+            }
         }
         if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
         shell(g, o, Double.parseDouble(L));
