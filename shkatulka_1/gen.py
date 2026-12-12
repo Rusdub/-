@@ -391,11 +391,11 @@ def main():
     pa = PACK['pa']['PETG']
     def change(to, z):
         fr = st['tool']; a = 0.6 * st['ch']
-        px = 128 + 118 * math.cos(a); py = 128 + 118 * math.sin(a)
-        px = max(6, min(250, px)); py = max(6, min(250, py))
-        if 40 < py < 216: py = 8 if py < 128 else 248          # капля прочистки — у края стола, подальше от изделий
+        # мусор внутрь: прочистка над серединой чаши (там пусто) — капли и нитки падают на её дно, снаружи чисто
+        px = 80 + 4 * math.cos(a); py = 128 + 4 * math.sin(a)
+        wx, wy = 3 * math.cos(a + 1.57), 3 * math.sin(a + 1.57)
         g.append('G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s' % (z + 3, NOZ - 45, fr, to, NOZ, to, pa))
-        g.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500' % (px, py, min(250, px + 4), py, max(6, px - 4), py, z + 3))
+        g.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500' % (px, py, px + wx, py + wy, px - wx, py - wy, z + 3))
         st['t'] += 35; st['tool'] = to; st['ch'] += 1; st['e'] += 6.5; st['e%d' % to] += 6.5
         st['x'], st['y'] = px, py
         g.append('G1 E1.4 F1800')
