@@ -40,7 +40,7 @@ def ring_pts(ring, step=0.3):
     pts = np.array([ring.interpolate(L * i / n).coords[0] for i in range(n)])
     return pts, L
 
-def star_loop(ring, z, band):
+def star_loop(ring, z, band, outer=None):
     """кончики зубцов на поверхности модели, впадины внутрь на DEPTH; начало отсчёта — самая правая точка (стабильно по слоям)"""
     pts, L = ring_pts(ring)
     i0 = int(np.argmax(pts[:, 0])); pts = np.roll(pts, -i0, axis=0)
@@ -49,7 +49,14 @@ def star_loop(ring, z, band):
     tg /= np.linalg.norm(tg, axis=1)[:, None] + 1e-9
     nin = np.stack([-tg[:, 1], tg[:, 0]], 1)          # для CCW внутрь — влево
     u = np.arange(n) / n * N + ph; q = u - np.floor(u)
-    d = DEPTH * (1 - np.abs(2 * q - 1)) + W / 2
+    d = DEPTH * (1 - np.abs(2 * q - 1))
+    if outer is not None:                              # срезанный край горла: зубцы только снаружи, изнутри — гладко
+        hull = outer.convex_hull.exterior
+        from shapely.geometry import Point
+        on = np.array([hull.distance(Point(x, y)) < 0.5 for x, y in pts], float)
+        on = np.convolve(np.r_[on[-6:], on, on[:6]], np.ones(13) / 13, 'same')[6:-6]   # плавный переход у концов
+        d = d * on
+    d = d + W / 2
     out = pts + nin * d[:, None]
     return np.vstack([out, out[:1]])
 
@@ -73,6 +80,9 @@ def build(mesh, slot):
             parts = list(poly.geoms) if hasattr(poly, 'geoms') else [poly]
             for p in parts:
                 if p.area < 1: continue
+                if z > FLOOR and not p.interiors and p.area / max(1e-3, p.length) < 2.2:   # срезанный край горла — тоже звездой
+                    draw(o, star_loop(p.exterior, z, band, outer=p), z, f, k)
+                    continue
                 if z <= FLOOR or not p.interiors and not hollow:     # дно и сплошные места — кольцами внутрь
                     d = W / 2
                     while True:
