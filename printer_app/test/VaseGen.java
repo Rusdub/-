@@ -7,7 +7,7 @@ public class VaseGen {
     public static void main(String[] a) throws Exception {
         JSONObject pack = new JSONObject(new String(Files.readAllBytes(new File("../assets/slicer/pack.json").toPath()), "UTF-8"));
         Woven.Params p = new Woven.Params();
-        p.mode = Integer.parseInt(a[1]); p.shape = Integer.parseInt(a[4]); p.diameter = Double.parseDouble(a[3]); p.height = Double.parseDouble(a[5]);
+        p.mode = Integer.parseInt(a[1]); p.shape = Integer.parseInt(a[4]); p.diameter = Double.parseDouble(a[3]); p.height = Double.parseDouble(a[5]); if (a.length > 6) p.starBeads = Integer.parseInt(a[6]);
         String[] s = a[2].split(","); p.slots = new int[s.length]; for (int i = 0; i < s.length; i++) p.slots[i] = Integer.parseInt(s[i]);
         p.slot = p.slots[0];
         p.cols = new String[]{"#F5C81E", "#D21E28", "#1E963C", "#7832AA"}; p.color = p.cols[p.slot];
