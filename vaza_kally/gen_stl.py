@@ -98,7 +98,8 @@ def build(mesh, slot):
                         for l in ls: draw(o, l, z, f, k)
                         d += W * 0.92
                     continue
-                for h in p.interiors:                          # гладкая внутренняя стенка
+                inner = len(p.interiors) >= 2 or z > 0.75 * top   # гладко внутри: низ, середина (рукава слиты), горловины
+                for h in (p.interiors if inner else []):       # гладкая внутренняя стенка
                     hl = Polygon(h).buffer(W / 2, join_style=1)
                     draw(o, np.array(hl.exterior.coords), z, f, k)
                 ext = Polygon(p.exterior).buffer(ROUND, join_style=1).buffer(-ROUND, join_style=1)   # стыки рукавов — скруглены, без острых углов
