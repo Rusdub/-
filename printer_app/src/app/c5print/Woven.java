@@ -281,7 +281,7 @@ public class Woven {
         int baseLayers = 3;
         for (int L = 0; L < baseLayers; L++) {
             double z = h * (L + 1) + (L == 0 ? -0.04 : 0);
-            body.append(";LAYER:").append(layerNo++).append('\n');
+            body.append(";LAYER:").append(layerNo++).append('\n');body.append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             if (L == 1) body.append("M106 S").append("PETG".equals(p.mat) ? 120 : 200).append('\n');
             double sp = L == 0 ? 20 : 35;
             boolean first = true;
@@ -307,7 +307,7 @@ public class Woven {
         double wallSpeed = "PETG".equals(p.mat) ? 22 : 28;
         boolean firstW = true;
         for (int tn = 0; tn < turns; tn++) {
-            body.append(";LAYER:").append(layerNo++).append('\n');
+            body.append(";LAYER:").append(layerNo++).append('\n');body.append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             for (int k = 0; k < segPerTurn; k++) {
                 double f = tn + (double) k / segPerTurn;               // сколько оборотов пройдено
                 double z = z0 + f * h;
@@ -378,7 +378,7 @@ public class Woven {
                 s = Math.max(s, Math.abs(prof[pi(prof, za + 2)] - prof[pi(prof, za - 2)]) / 4);
             }
             double hh = Math.max(0.2, Math.min(h0, 0.42 / Math.max(1e-3, s))), q = hh / h0;
-            b.append(";LAYER:").append(3 + tn).append('\n');
+            b.append(";LAYER:").append(3 + tn).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             int col = stripe(p, (int) Math.min(turns - 1, Math.round((zb - z0) / h0)), turns);
             if (col != (int) st[4]) {
                 toolChange(b, st, p, (int) st[4], col, zb + 0.4, pack, prof[pi(prof, zb)] + 14, r.changes++);
@@ -429,7 +429,7 @@ public class Woven {
         double A7 = (h - 0.45) / 2, T6 = 2.2 * K, D8 = Math.min(0.35 * Rm, 9 * K), A9 = 1.6 * K, L9 = 26 * K, A10 = 0.9 * K;
         boolean first = true;
         for (int tn = 0; tn < turns; tn++) {
-            b.append(";LAYER:").append(3 + tn).append('\n');
+            b.append(";LAYER:").append(3 + tn).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             int bandNo = (int) ((tn * h) / p.band);
             int col = m == 6 && p.shape == 14 && p.slots.length >= 4 ? p.slots[UFO_BANDS[(int) Math.min(UFO_BANDS.length - 1, (long) bandNo * UFO_BANDS.length / Math.max(1, (int) Math.ceil((H - z0) / p.band)))]]
                     : m == 6 && p.slots.length > 1 ? p.slots[bandNo % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
@@ -483,7 +483,7 @@ public class Woven {
         b.append(FAN);
         for (int L = 0; L < layers; L++) {
             double z = z0 + (L + 1) * h, zin = z - z0;
-            b.append(";LAYER:").append(3 + L).append('\n');
+            b.append(";LAYER:").append(3 + L).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             int band = (int) ((zin - 1e-6) / p.band);
             int col = p.slots.length > 1 ? p.slots[band % p.slots.length] : p.slots[0];
             if (col != (int) st[4]) toolChange(b, st, p, (int) st[4], col, z, pack, Rm + 14, r.changes++);
@@ -585,7 +585,7 @@ public class Woven {
             for (int d = 0; d < 360; d += 2) { double a = Math.toRadians(d);
                 for (double dz = -1; dz <= h0 + 1; dz += 1) s = Math.max(s, Math.abs(gr(p, zb + dz + 2, a) - gr(p, zb + dz - 2, a)) / 4); }   // по 4 мм: мелкий узор не в счёт
             double h = Math.max(0.18, Math.min(h0, 0.42 / Math.max(1e-3, s))), q = h / h0;
-            b.append(";LAYER:").append(3 + tn).append('\n');
+            b.append(";LAYER:").append(3 + tn).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             int col;
             if (p.bandTop == null) col = stripe(p, tn, (int) ((H - z0) / h0));
             else { col = p.bandSlot[p.bandSlot.length - 1]; for (int i = 0; i < p.bandTop.length; i++) if (zb + 0.5 * h < p.bandTop[i] * p.gs) { col = p.bandSlot[i]; break; } }
@@ -665,7 +665,7 @@ public class Woven {
         b.append(FAN);
         boolean extra = false;
         for (int row = 0; row < rows; row++) {
-            b.append(";LAYER:").append(3 + row).append('\n');
+            b.append(";LAYER:").append(3 + row).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             double zb = z0 + row * hb, zn = zb + (row < 2 ? 0.7 : 0.9);    // нижние ряды — ниже и крупнее: держатся за дно
             double rr = prof[(int) Math.min(prof.length - 1, (zb + hb / 2) / 0.1)] - 1.3;
             boolean dense = !cols || row < 2 || row >= rows - 2;               // у капель низ и верх — сплошные кольца

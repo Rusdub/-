@@ -92,6 +92,11 @@ public final class ToolTimeline {
                     if (sv >= 170 && k >= 0 && k < 4) t.temp[k] = (int) Math.round(sv);
                 } else if (l.startsWith(";TIME:")) {
                     try { totalCura = Double.parseDouble(l.substring(6).trim()); } catch (NumberFormatException ignored) { }
+                } else if (l.startsWith("; estimated printing time") && totalCura <= 0) {   // наши художественные файлы: «= 1h 13m 42s»
+                    java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(\\d+)\\s*([dhms])").matcher(l.substring(l.indexOf('=') + 1));
+                    double sec = 0;
+                    while (mt.find()) { double v = Double.parseDouble(mt.group(1)); char u = mt.group(2).charAt(0); sec += u == 'd' ? v * 86400 : u == 'h' ? v * 3600 : u == 'm' ? v * 60 : v; }
+                    if (sec > 0) totalCura = sec;
                 } else if (l.startsWith(";TIME_ELAPSED:")) {
                     try { sO.add(here); sT.add(Float.parseFloat(l.substring(14).trim())); } catch (NumberFormatException ignored) { }
                 } else if (l.startsWith("M73 ") && l.contains(" R")) {                       // Orca/Bambu: осталось минут
