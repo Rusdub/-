@@ -534,7 +534,7 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk"}[Math.min(q.mode, 12)] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli"}[Math.min(q.mode, 13)] + ".gcode");
             try {
                 if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
                 else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
