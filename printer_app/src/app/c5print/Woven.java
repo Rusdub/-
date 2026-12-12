@@ -103,6 +103,7 @@ public class Woven {
         public double layer = 0.4, width = 0.7;        // высота витка и ширина нити
         public int strong = 1;                          // прочность: 0 обычная, 1 прочнее (горячее, медленнее, обдув слабее, нить толще), 2 + внутренняя гладкая стенка
         public double band = 4.0;                       // высота полосы у «звезды», мм
+        public boolean purgeIn = true;                  // прочистка при смене цвета внутрь изделия (в пустоту), а не на край стола
         public int starBeads = 0;                       // звезда: бусины цветом полосы на кончиках зубцов (0 нет, 1 через зубец, 2 на каждом)
         public double gs = 1;                           // масштаб своей модели
         public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
@@ -681,13 +682,14 @@ public class Woven {
     private static void toolChange(StringBuilder b, double[] st, Params p, int from, int to, double z, JSONObject pack, double purgeR, int k) throws Exception {
         Object pa = pack.getJSONObject("pa").opt(p.mats[to]);
         double a = 0.35 * k;                                              // каждый раз в новом месте — не копится горка
-        for (int t = 0; t < 64 && (Math.abs(purgeR * Math.cos(a)) > 121 || Math.abs(purgeR * Math.sin(a)) > 121); t++) a += 0.1;   // широкое изделие — капаем в углах стола
+        if (p.purgeIn) purgeR = Math.max(0, purgeR - 14) * 0.3;              // внутрь: у центра, где пусто; нити и капли падают на дно изнутри
+        else for (int t = 0; t < 64 && (Math.abs(purgeR * Math.cos(a)) > 121 || Math.abs(purgeR * Math.sin(a)) > 121); t++) a += 0.1;   // широкое изделие — капаем в углах стола
         purgeR = Math.min(purgeR, 170);
         double px = Math.max(6, Math.min(250, 128 + purgeR * Math.cos(a))), py = Math.max(6, Math.min(250, 128 + purgeR * Math.sin(a)));
         px = Math.max(5, Math.min(251, px)); py = Math.max(5, Math.min(251, py));
         b.append(String.format(Locale.ROOT, "G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
                 z + 3, nozzleT(p.mats[from]) - 70, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
-        double wx = 4 * Math.cos(a + 1.57), wy = 4 * Math.sin(a + 1.57);
+        double wl = p.purgeIn ? Math.min(4, purgeR * 0.5 + 1.5) : 4, wx = wl * Math.cos(a + 1.57), wy = wl * Math.sin(a + 1.57);
         b.append(String.format(Locale.ROOT, "G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500\n",
                 px, py, px + wx, py + wy, px - wx, py - wy, px + wx, py + wy, z + 4));
         st[2] += 45; st[4] = to; st[1] += 6.5; st[5 + to] += 6.5;
