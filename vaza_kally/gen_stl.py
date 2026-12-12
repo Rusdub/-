@@ -12,6 +12,7 @@ from gen3 import Out, HEAD, TAIL, EMM, FIL, BX, BY
 H, W = 0.3, 0.75
 PITCH, DEPTH, BAND = 4.0, 2.2, 4.0
 FLOOR = 1.2                                   # сплошное дно, мм
+SYM = True                                    # горла одинаковые (в STL одно горло ниже другого)
 ROUND = 6.0                                   # радиус скругления стыка рукавов, мм
 
 def polys(mesh, z):
@@ -32,6 +33,11 @@ def polys(mesh, z):
         p = ext
         for h in holes: p = p.difference(h)
         res.append((p.buffer(0), len(holes) > 0))
+    if SYM and res:                               # оба рукава одинаковые: слой + он же, повёрнутый на 180° вокруг оси ножки
+        from shapely import affinity
+        U = unary_union([p for p, _ in res]); U = unary_union([U, affinity.rotate(U, 180, origin=(0, 0))]).buffer(0)
+        gs = list(U.geoms) if hasattr(U, 'geoms') else [U]
+        res = [(g, len(g.interiors) > 0) for g in gs if g.area > 1]
     return res
 
 def ring_pts(ring, step=0.3):
@@ -105,7 +111,9 @@ def build(mesh, slot):
 if __name__ == "__main__":
     src = sys.argv[1]; S = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     mesh = trimesh.load(src)
-    c = (mesh.bounds[0] + mesh.bounds[1]) / 2; mesh.apply_translation([-c[0], -c[1], -mesh.bounds[0][2]])
+    mesh.apply_translation([0, 0, -mesh.bounds[0][2]])
+    f0 = unary_union([p for p, _ in polys(mesh, 1.0)]).centroid          # ось — центр ножки (вокруг неё рукава симметричны)
+    mesh.apply_translation([-f0.x, -f0.y, 0])
     o = build(mesh, S)
     t = int(o.t + 180); g = o.e * math.pi * (FIL / 2) ** 2 / 1000 * 1.27
     gs = ["0.00"] * 4; gs[S] = "%.2f" % g
