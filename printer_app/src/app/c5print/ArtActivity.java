@@ -46,7 +46,7 @@ public class ArtActivity extends Activity {
     private SharedPreferences prefs;
     private boolean[] has = new boolean[4];
     private Runnable colorRefresh;
-    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10; }
+    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12; }
     private boolean[] on = {true, true, true, true};   // какие слоты идут в изделие (полосы — в этом порядке снизу вверх)
     private int maxH = 12, gen = 0;
     private Woven.Result last;
@@ -71,7 +71,7 @@ public class ArtActivity extends Activity {
         if (p.shape == 8 || p.shape == 13) p.shape = Woven.MODE_SHAPE[Math.min(p.mode, Woven.MODE_SHAPE.length - 1)];
         p.height = prefs.getInt("wvH", 110); p.diameter = prefs.getInt("wvD", 90); p.slot = prefs.getInt("wvSlot", 0);
         { String os = prefs.getString("wvOn", "1111"); for (int i = 0; i < 4 && i < os.length(); i++) on[i] = os.charAt(i) == '1'; }
-        p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12); p.strong = prefs.getInt("wvStrong", 1); p.purgeIn = prefs.getBoolean("wvPurgeIn", true); p.starBeads = prefs.getInt("wvBeads", 0);
+        p.k = prefs.getFloat("wvK", 0); maxH = prefs.getInt("wvMax", 12); p.strong = prefs.getInt("wvStrong", 1); p.purgeIn = prefs.getBoolean("wvPurgeIn", true); p.starBeads = prefs.getInt("wvBeads", 0); p.smoothIn = prefs.getBoolean("wvSmoothIn", false);
         try (InputStream in = getAssets().open("slicer/pack.json")) {
             ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
@@ -334,8 +334,10 @@ public class ArtActivity extends Activity {
         box.addView(head("Мусор при смене цвета"));
         box.addView(chips(new String[]{"Внутрь изделия", "На край стола"}, 2, () -> p.purgeIn ? 0 : 1, v -> p.purgeIn = v == 0));
         box.addView(t("Внутрь — прочистка сопла над серединой, в пустоте изделия: капли и нитки падают на дно изнутри, снаружи чисто. На край стола — как раньше.", 12, DIM, false));
-        box.addView(head("Бусины на зубцах (звёздное плетение)"));
-        box.addView(chips(new String[]{"Нет", "Через зубец", "На каждом"}, 3, () -> p.starBeads, v -> p.starBeads = v));
+        box.addView(head("Звезда (обе): по желанию"));
+        box.addView(chips(new String[]{"Внутри как есть", "Гладко внутри"}, 2, () -> p.smoothIn ? 1 : 0, v -> p.smoothIn = v == 1));
+        box.addView(chips(new String[]{"Без бусин", "Бусины через зубец", "Бусины на каждом"}, 3, () -> p.starBeads, v -> p.starBeads = v));
+        box.addView(t("Гладко внутри — сплошная ровная стенка изнутри на каждом витке: внутри чисто, изделие в разы крепче, печать дольше. Бусины — цветом полосы, без лишних смен.", 12, DIM, false));
         box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
         box.addView(head("Цвета"));
         TextView hint = t("", 12, DIM, false); box.addView(hint);
@@ -508,7 +510,7 @@ public class ArtActivity extends Activity {
 
     private void save() {
         prefs.edit().putInt("wvMode", p.mode).putInt("wvShape", p.shape).putInt("wvH", (int) p.height).putInt("wvD", (int) p.diameter)
-                .putInt("wvSlot", p.slot).putString("wvOn", (on[0] ? "1" : "0") + (on[1] ? "1" : "0") + (on[2] ? "1" : "0") + (on[3] ? "1" : "0")).putInt("wvStrong", p.strong).putBoolean("wvPurgeIn", p.purgeIn).putInt("wvBeads", p.starBeads).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
+                .putInt("wvSlot", p.slot).putString("wvOn", (on[0] ? "1" : "0") + (on[1] ? "1" : "0") + (on[2] ? "1" : "0") + (on[3] ? "1" : "0")).putInt("wvStrong", p.strong).putBoolean("wvPurgeIn", p.purgeIn).putInt("wvBeads", p.starBeads).putBoolean("wvSmoothIn", p.smoothIn).putFloat("wvK", (float) p.k).putInt("wvMax", maxH)
                 .putString("wvCustom", p.custom == null ? "" : java.util.Arrays.toString(p.custom).replaceAll("[\\[\\] ]", "")).apply();
     }
 
@@ -563,7 +565,7 @@ public class ArtActivity extends Activity {
         b.shape = a.shape; b.height = a.height; b.diameter = a.diameter; b.slot = a.slot; b.mode = a.mode; b.k = a.k; b.calib = a.calib;
         b.amp = a.amp; b.cell = a.cell; b.layer = a.layer; b.width = a.width;
         b.mats = a.mats.clone(); b.cols = a.cols.clone(); b.custom = a.custom;
-        b.strong = a.strong; b.purgeIn = a.purgeIn; b.starBeads = a.starBeads; b.band = a.shape == 14 ? 3.0 : 4.0; b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
+        b.strong = a.strong; b.purgeIn = a.purgeIn; b.starBeads = a.starBeads; b.smoothIn = a.smoothIn; b.band = a.shape == 14 ? 3.0 : 4.0; b.grid = a.grid; b.bandTop = a.bandTop; b.bandSlot = a.bandSlot; b.gs = a.gs; b.pic = a.pic;
         return b;
     }
 

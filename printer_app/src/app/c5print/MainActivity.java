@@ -1619,7 +1619,7 @@ public class MainActivity extends Activity {
                                 while ((n = in.read(b)) > 0) bo.write(b, 0, n);
                                 pack = new JSONObject(bo.toString("UTF-8"));
                             }
-                            String name = new String[]{"woven_", "biser_", "kapli_", "uzor_", "tkanyo_"}[p.mode] + Woven.SHAPES[p.shape].split(" ")[0] + "_" + (int) p.height + ".gcode";
+                            String name = (p.mode < 5 ? new String[]{"woven_", "biser_", "kapli_", "uzor_", "tkanyo_"}[p.mode] : "art" + p.mode + "_") + Woven.SHAPES[p.shape].split(" ")[0] + "_" + (int) p.height + ".gcode";
                             File f = new File(getCacheDir(), SliceInfo.safeName(name));
                             Woven.Result r = Woven.makeFit(pack, p, f, maxH);
                             ui.post(() -> {

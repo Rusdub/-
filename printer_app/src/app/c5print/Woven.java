@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🌈 Тканьё (диагонали)", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом", "⭐ Звезда плоскими слоями"};
     public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели", "НЛО (как на видео)"};
     /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
     /** Описание каждой техники для экрана «Виды печати»: что получается и как сопло это делает. */
@@ -31,8 +31,9 @@ public class Woven {
         "Сечение-звезда с длинными рёбрами, рёбра закручиваются по высоте — как красная ёлка. Лучше на конусе.",
         "Два масштаба рельефа: крупные дуги очерчивают выпуклые ромбы, по всей стенке — мелкие петли.",
         "Непланарно: на каждом витке ~47 утолщений, сопло приподнимается и выдавливает больше — утолщения складываются в рельефные столбики.",
-        "Ваш рисунок (фото, картинка) выдавливается рельефом на стенке, как вязаная ёлка и зайцы: тёмное — выпуклое. Светится на просвет."};
-    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4};       // форма-образец для превью каждой техники
+        "Ваш рисунок (фото, картинка) выдавливается рельефом на стенке, как вязаная ёлка и зайцы: тёмное — выпуклое. Светится на просвет.",
+        "Звёздное плетение ровными плоскими слоями 0,3 мм: зубцы чёткие, как шестерёнка, полосы цвета через 4 мм со сдвигом. По желанию — бусины на зубцах и гладкая стенка изнутри (в разы крепче, внутри ровно)."};
+    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4, 6};       // форма-образец для превью каждой техники
     public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0, 0.8};
     // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
     static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
@@ -104,6 +105,7 @@ public class Woven {
         public int strong = 1;                          // прочность: 0 обычная, 1 прочнее (горячее, медленнее, обдув слабее, нить толще), 2 + внутренняя гладкая стенка
         public double band = 4.0;                       // высота полосы у «звезды», мм
         public boolean purgeIn = true;                  // прочистка при смене цвета внутрь изделия (в пустоту), а не на край стола
+        public boolean smoothIn = false;                // звезда: гладкая стенка изнутри на каждом витке (крепче, внутри ровно)
         public int starBeads = 0;                       // звезда: бусины цветом полосы на кончиках зубцов (0 нет, 1 через зубец, 2 на каждом)
         public double gs = 1;                           // масштаб своей модели
         public float[][] grid;                          // своя модель: радиус [z через 0.5 мм][градус], мм
@@ -252,7 +254,7 @@ public class Woven {
         for (int i = 0; i < nz; i++) prof[i] = p.grid != null ? gmax(p, i * 0.1) : R * (p.shape == 8 && p.custom != null ? table(p.custom, i * 0.1 / H) : profile(p.shape, i * 0.1 / H));
         p.mats[p.slot] = p.mat; p.cols[p.slot] = p.color;
         if (p.slots == null || p.slots.length == 0 || p.mode < 3) p.slots = new int[]{p.slot};
-        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 || p.mode == 10 ? 0.6 : p.mode == 7 ? 0.8 : p.mode == 6 ? 1.4 : p.mode >= 6 ? 1.0 : 0.5) * 0.1, changed = 0;
+        double kk = (p.mode == 0 ? 1.1 : p.mode == 5 ? 1.7 : p.mode == 2 || p.mode == 10 ? 0.6 : p.mode == 7 ? 0.8 : p.mode == 6 || p.mode == 12 ? 1.4 : p.mode >= 6 ? 1.0 : 0.5) * 0.1, changed = 0;
         // только «срезаем» внутрь: расширение вверх — не круче предела (снизу вверх), сужение вверх — тоже (сверху вниз);
         // так горло и края остаются на месте, а слишком плоские плечи начинаются чуть раньше
         double[] orig = prof.clone();
@@ -406,7 +408,9 @@ public class Woven {
      *  6 звезда 80 зубцов с поворотом полос через 4 мм; 7 ажурная сетка (ряды-волны касаются только в узлах);
      *  8 рёбра с закруткой; 9 крупные дуги-ромбы + мелкие петли; 10 утолщения, которые складываются в столбики; 11 рисунок рельефом. */
     private static void art(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K, double fil) throws Exception {
-        int m = p.mode;
+        int m = p.mode; final boolean smoothIn = m == 6 && p.smoothIn;   // звезда: по желанию гладкая сплошная стенка изнутри
+        final int beadsK = m == 6 ? p.starBeads : 0;
+        if (m == 12) { planarStar(b, st, pos, p, prof, z0, H, pack, r, K, fil); return; }
         double Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
         double h = m == 6 ? 0.4 : m == 7 ? 3.0 * K : m == 8 ? 0.32 : m == 9 ? 0.36 : m == 10 ? 0.9 * K : 0.3;
         double w = m == 7 || m == 10 ? 0.8 : m == 6 || m == 9 ? 0.75 : 0.6, lineH = m == 7 ? 0.45 : m == 10 ? 0.6 : h;
@@ -436,9 +440,9 @@ public class Woven {
                 double z = z0 + 0.25 + f * h, flow = 1, spd = tn < 1 ? 10 : sp;
                 double r0 = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a), rr = r0;
                 if (m == 6) { double qq = N * u + ((int) ((z - z0 - 0.25) / p.band) & 1) * 0.5, q = qq - Math.floor(qq); rr = r0 - T6 * (1 - Math.abs(2 * q - 1)) * ramp;
-                    if (p.starBeads > 0) {   // бусина: кончик зубца в середине полосы плавно выходит наружу, тот же цвет — без лишних смен
+                    if (beadsK > 0) {   // бусина: кончик зубца в середине полосы плавно выходит наружу, тот же цвет — без лишних смен
                         int tip = (int) Math.round(qq); double dq = Math.abs(qq - tip), zb = (z - z0 - 0.25) % p.band - p.band / 2, hz = 0.5 * p.band;
-                        if ((p.starBeads == 2 || (tip & 1) == 0) && dq < 0.3 && Math.abs(zb) < hz && tn >= 2) {
+                        if ((beadsK == 2 || (tip & 1) == 0) && dq < 0.3 && Math.abs(zb) < hz && tn >= 2) {
                             double wq = Math.cos(dq / 0.3 * Math.PI / 2), wv = Math.cos(zb / hz * Math.PI / 2), bb = wq * wq * wv * wv * ramp;
                             rr += 2.0 * K * bb; flow = 1 + 1.5 * bb; spd = sp * (1 - 0.4 * bb); } } }
                 else if (m == 7) z += A7 * ramp * (1 + Math.sin((N + 0.5) * 2 * Math.PI * f));
@@ -457,13 +461,55 @@ public class Woven {
                 extrude(b, st, pos, x, y, z, ePer * flow, spd);
                 r.pt(x, y, z, col, false);
             }
-            if (p.strong >= 2 && (m == 6 || m == 8 || m == 9 || m == 11) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
+            if ((p.strong >= 2 || smoothIn) && (m == 6 || m == 8 || m == 9 || m == 11) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
                 double dep = m == 6 ? T6 : m == 8 ? D8 : m == 9 ? 0.35 : 0;
                 for (int k = 0; k <= seg; k += 2) {
                     double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, z = z0 + 0.25 + f * h;
                     double rin = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a) - dep - w * 1.4;
                     extrude(b, st, pos, 128 + rin * Math.cos(a), 128 + rin * Math.sin(a), z, ePer * (k == 0 ? 0.3 : 1), sp);
                 }
+            }
+        }
+    }
+
+    /** 12: звезда плоскими слоями (как проба «звезда + бусины»): каждый слой — замкнутый круг-звезда на своей высоте,
+     *  полосы через p.band со сдвигом на пол-зубца (поворот в 2 слоя); по желанию гладкое кольцо изнутри и бусины на кончиках. */
+    private static void planarStar(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double z0, double H, JSONObject pack, Result r, double K, double fil) throws Exception {
+        double Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
+        double h = 0.3, w = 0.75, ePer = w * h / fil * 1.05, sp = 24, T = 2.2 * K;
+        int N = 2 * (int) Math.max(12, Math.round(Math.PI * Rm / (3.9 * K))), SEGT = 10, seg = N * SEGT;
+        int layers = (int) ((H - z0 - 0.2) / h);
+        r.turns = layers;
+        b.append(FAN);
+        for (int L = 0; L < layers; L++) {
+            double z = z0 + (L + 1) * h, zin = z - z0;
+            b.append(";LAYER:").append(3 + L).append('\n');
+            int band = (int) ((zin - 1e-6) / p.band);
+            int col = p.slots.length > 1 ? p.slots[band % p.slots.length] : p.slots[0];
+            if (col != (int) st[4]) toolChange(b, st, p, (int) st[4], col, z, pack, Rm + 14, r.changes++);
+            double ph = 0.5 * (band & 1);
+            if (band > 0 && zin - band * p.band < h * 0.99) ph = 0.25;          // поворот полосы в 2 слоя — кончик меньше висит
+            double spd = L < 1 ? 10 : sp;
+            if (p.smoothIn && L >= 1) {                                          // гладкое кольцо изнутри — держит зубцы
+                for (int k = 0; k <= 360; k++) {
+                    double a = 2 * Math.PI * k / 360, rin = prof[pi(prof, z)] * sec(p, a) - T - w * 1.4;
+                    double x = 128 + rin * Math.cos(a), y = 128 + rin * Math.sin(a);
+                    if (k == 0) travel(b, st, pos, x, y, z); else extrude(b, st, pos, x, y, z, ePer, spd * 1.4);
+                }
+            }
+            for (int k = 0; k <= seg; k++) {
+                double u = (double) k / seg, a = 2 * Math.PI * u, qq = N * u + ph, f = qq - Math.floor(qq);
+                double r0 = prof[pi(prof, z)] * sec(p, a), rr = r0 - w / 2 - T * (1 - Math.abs(2 * f - 1)), flow = 1, s2 = spd;
+                if (p.starBeads > 0 && L >= 3) {
+                    int tip = (int) Math.round(qq); double dq = Math.abs(qq - tip), zb = (zin - band * p.band) - p.band / 2, hz = 0.5 * p.band;
+                    if ((p.starBeads == 2 || ((tip + band) & 1) == 0) && dq < 0.3 && Math.abs(zb) < hz) {
+                        double wq = Math.cos(dq / 0.3 * Math.PI / 2), wv = Math.cos(zb / hz * Math.PI / 2), bb = wq * wq * wv * wv;
+                        rr += 2.0 * K * bb; flow = 1 + 1.5 * bb; s2 = spd * (1 - 0.4 * bb); }
+                }
+                double x = 128 + rr * Math.cos(a), y = 128 + rr * Math.sin(a);
+                if (k == 0) { travel(b, st, pos, x, y, z); continue; }
+                extrude(b, st, pos, x, y, z, ePer * flow, s2);
+                r.pt(x, y, z, col, false);
             }
         }
     }
