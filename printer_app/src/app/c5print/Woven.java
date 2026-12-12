@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🔮 Бисер с диагоналями", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом", "⭐ Звезда плоскими слоями", "🌀 Петли-пружинка"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🔮 Бисер с диагоналями", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом", "⭐ Звезда плоскими слоями", "🌀 Петли-пружинка", "🧶 Вязка (V-петли)"};
     public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели", "НЛО (как на видео)"};
     /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
     /** Описание каждой техники для экрана «Виды печати»: что получается и как сопло это делает. */
@@ -33,8 +33,9 @@ public class Woven {
         "Непланарно: на каждом витке ~47 утолщений, сопло приподнимается и выдавливает больше — утолщения складываются в рельефные столбики.",
         "Ваш рисунок (фото, картинка) выдавливается рельефом на стенке, как вязаная ёлка и зайцы: тёмное — выпуклое. Светится на просвет.",
         "Звёздное плетение ровными плоскими слоями 0,3 мм: зубцы чёткие, как шестерёнка, полосы цвета через 4 мм со сдвигом. По желанию — бусины на зубцах и гладкая стенка изнутри (в разы крепче, внутри ровно).",
-        "Непланарно, как на видео: сопло идёт по кругу и на каждом шаге поднимается и отходит назад — нить ложится стоячими петлями-пружинками, ряды петель опираются друг на друга. Изнутри гладкая стенка держит форму."};
-    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4, 6, 4};       // форма-образец для превью каждой техники
+        "Непланарно, как на видео: сопло идёт по кругу и на каждом шаге поднимается и отходит назад — нить ложится стоячими петлями-пружинками, ряды петель опираются друг на друга. Изнутри гладкая стенка держит форму.",
+        "Как вязаное спицами: снаружи столбики петель «V», одна непрерывная нить спиралью, изнутри гладкая стенка — крепко. Полосы цветов через выбранную высоту."};
+    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4, 6, 4, 1};       // форма-образец для превью каждой техники
     public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0, 0.8};
     // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
     static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
@@ -413,7 +414,7 @@ public class Woven {
         final int beadsK = m == 6 ? p.starBeads : 0;
         if (m == 12) { planarStar(b, st, pos, p, prof, z0, H, pack, r, K, fil); return; }
         double Rm = 0; for (double v : prof) Rm = Math.max(Rm, v);
-        double h = m == 13 ? 1.0 : m == 6 ? 0.4 : m == 7 ? 3.0 * K : m == 8 ? 0.32 : m == 9 ? 0.36 : m == 10 ? 0.9 * K : 0.3;
+        double h = m == 14 ? 0.3 : m == 13 ? 1.0 : m == 6 ? 0.4 : m == 7 ? 3.0 * K : m == 8 ? 0.32 : m == 9 ? 0.36 : m == 10 ? 0.9 * K : 0.3;
         double w = m == 13 ? 0.7 : m == 7 || m == 10 ? 0.8 : m == 6 || m == 9 ? 0.75 : 0.6, lineH = m == 7 ? 0.45 : m == 10 ? 0.6 : h;
         if (m == 13) lineH = 0.5;
         double ePer = w * lineH / fil * 1.05, sp = m == 13 ? 9 : m == 7 ? 12 : m == 10 ? 14 : 24;
@@ -422,9 +423,10 @@ public class Woven {
               : m == 8 ? (int) Math.max(8, Math.round(2 * Math.PI * Rm / 14))
               : m == 9 ? (int) Math.max(4, Math.round(2 * Math.PI * Rm / (22 * K)))
               : m == 10 ? (int) Math.max(12, Math.round(2 * Math.PI * Rm / (4.2 * K)))
-              : m == 13 ? (int) Math.max(24, Math.round(2 * Math.PI * Rm / 2.4)) : 1;
+              : m == 13 ? (int) Math.max(24, Math.round(2 * Math.PI * Rm / 2.4))
+              : m == 14 ? (int) Math.max(16, Math.round(2 * Math.PI * Rm / (4.5 * K))) : 1;
         int Ns = (int) Math.round(2 * Math.PI * Rm / 2.4);             // мелкие петли (ромбы)
-        int seg = (int) Math.max(2 * Math.PI * Rm / 0.8, (N + 1) * (m == 9 || m == 11 ? 2 : m == 13 ? 16 : 12));
+        int seg = (int) Math.max(2 * Math.PI * Rm / 0.8, (N + 1) * (m == 9 || m == 11 ? 2 : m == 13 || m == 14 ? 16 : 12));
         if (m == 9) seg = Math.max(seg, (Ns + 1) * 8);
         int turns = (int) ((H - z0 - 0.2) / h);
         r.turns = turns;
@@ -435,7 +437,7 @@ public class Woven {
             b.append(";LAYER:").append(3 + tn).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
             int bandNo = (int) ((tn * h) / p.band);
             int col = m == 6 && p.shape == 14 && p.slots.length >= 4 ? p.slots[UFO_BANDS[(int) Math.min(UFO_BANDS.length - 1, (long) bandNo * UFO_BANDS.length / Math.max(1, (int) Math.ceil((H - z0) / p.band)))]]
-                    : m == 6 && p.slots.length > 1 ? p.slots[bandNo % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
+                    : (m == 6 || m == 14) && p.slots.length > 1 ? p.slots[bandNo % p.slots.length] : m == 10 ? stripe(p, (int) (tn * h), (int) (turns * h)) : p.slots[0];
             if (col != (int) st[4]) { toolChange(b, st, p, (int) st[4], col, z0 + tn * h + 0.4, pack, Rm + 14, r.changes++); first = true; }
             for (int k = 0; k <= seg; k++) {
                 double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, u = (double) k / seg;
@@ -454,6 +456,10 @@ public class Woven {
                     double e = Math.abs(2 * fu - 1) + Math.abs(2 * fv - 1), ridge = Math.max(0, 1 - Math.abs(e - 1) * 2.2);
                     rr = r0 + ramp * (A9 * ridge + 0.35 * Math.sin((Ns + 0.5) * 2 * Math.PI * f)); }
                 else if (m == 10) { double bump = Math.pow(Math.max(0, Math.sin(N * a)), 3) * ramp; z += A10 * bump; rr = r0 + 0.8 * K * bump; flow = 1 + 2.2 * bump; spd = sp * (1 - 0.5 * bump); }
+                else if (m == 14) {   // вязка: столбики петель «V» (две косые дорожки, сходящиеся книзу), ряды петель по 3 мм
+                    double cu = N * u - Math.floor(N * u), cv = (z - z0) / (3.0 * K); cv -= Math.floor(cv);
+                    double d = Math.abs(Math.abs(cu - 0.5) * 2 - cv);
+                    rr = r0 + ramp * K * (0.9 * Math.max(0, 1 - d / 0.3) - 0.3); spd = tn < 1 ? 10 : 20; }
                 else if (m == 13) {   // петля-пружинка: шаг по кругу, подъём и откат назад (циклоида) — нить ложится стоячей петлёй
                     double sL = 2 * Math.PI * N * u, back = 1.05 * Math.sin(sL) * ramp;
                     a -= back / Math.max(5, r0);
@@ -469,8 +475,8 @@ public class Woven {
                 extrude(b, st, pos, x, y, z, ePer * flow, spd);
                 r.pt(x, y, z, col, false);
             }
-            if ((p.strong >= 2 || smoothIn || m == 13) && (m == 6 || m == 8 || m == 9 || m == 11 || m == 13) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
-                double dep = m == 6 ? T6 : m == 8 ? D8 : m == 9 ? 0.35 : m == 13 ? 0.3 : 0;
+            if ((p.strong >= 2 || smoothIn || m == 13 || m == 14) && (m == 6 || m == 8 || m == 9 || m == 11 || m == 13 || m == 14) && tn >= 1 && tn < turns - 1) {   // внутренняя гладкая стенка: держит рельеф изнутри
+                double dep = m == 6 ? T6 : m == 8 ? D8 : m == 9 ? 0.35 : m == 13 || m == 14 ? 0.3 : 0;
                 for (int pass = 0; pass < (m == 13 ? 2 : 1); pass++)
                 for (int k = 0; k <= seg; k += 2) {
                     double f = tn + (double) k / seg, a = 2 * Math.PI * k / seg, z = z0 + 0.25 + f * h - (m == 13 ? 0.5 - 0.5 * pass : 0);

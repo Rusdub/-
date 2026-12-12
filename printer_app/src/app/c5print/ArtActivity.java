@@ -46,7 +46,8 @@ public class ArtActivity extends Activity {
     private SharedPreferences prefs;
     private boolean[] has = new boolean[4];
     private Runnable colorRefresh;
-    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12; }
+    static boolean HIDDEN_MODE(int m) { return m == 4; }          // дубль «Бисер узором»
+    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 || m == 14; }
     private boolean[] on = {true, true, true, true};   // какие слоты идут в изделие (полосы — в этом порядке снизу вверх)
     private int maxH = 12, gen = 0;
     private Woven.Result last;
@@ -105,7 +106,7 @@ public class ArtActivity extends Activity {
         String[][] anyM = {{"beads", "🔮 Бисер на любой модели", "Круглые бусины рядами со сдвигом, низ под 45° — без опор. Фигурки, баран, игрушки: ноги, голова, рога остаются. Модель режется как обычно, бусинами идёт только наружная нить — прочно."},
                 {"knit", "🧶 Вязка на любой модели", "Петли-«V» столбиками, как чулочная вязка: шарф, шапка, морда. Можно вместе с бисером — свой узор для каждого цвета."},
                 {"scales", "🐉 Чешуя (как плафоны с видео)", "Каждый слой волной, соседние слои в противофазе — мелкая плетёная сетка на любой форме, свет играет."}};
-        for (String[] am : anyM) {
+        for (String[] am : new String[0][]) {   // карточки «на любой модели» — это обычная нарезка, убраны
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
             GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
             android.widget.ImageView iv = new android.widget.ImageView(this);
@@ -123,6 +124,7 @@ public class ArtActivity extends Activity {
             box.addView(card, lp);
         }
         for (int i = 0; i < Woven.MODES.length; i++) {
+            if (HIDDEN_MODE(i)) continue;
             final int m = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
             GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
@@ -152,7 +154,7 @@ public class ArtActivity extends Activity {
                     Woven.Params q = new Woven.Params();
                     q.mode = m; q.shape = Woven.MODE_SHAPE[m]; q.diameter = 60; q.height = Math.max(40, 60 * Math.max(0.6, Woven.ASPECT[q.shape] > 0 ? Woven.ASPECT[q.shape] : 1.1));
                     q.mats = p.mats.clone(); q.cols = p.cols.clone(); q.slot = 0; q.mat = q.mats[0]; q.color = q.cols[0];
-                    q.slots = m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 ? new int[]{0, 1, 2, 3} : new int[]{0};
+                    q.slots = m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 || m == 14 ? new int[]{0, 1, 2, 3} : new int[]{0};
                     if (m == 11) q.pic = demoPic();
                     Woven.Result r = Woven.make(pack, q, new File(getCacheDir(), "thumb.gcode"));
                     thumbs[m] = r;
@@ -205,7 +207,7 @@ public class ArtActivity extends Activity {
         box.addView(head("Готовые формы"));
         GridLayout g = new GridLayout(this); g.setColumnCount(3);
         for (int i = 0; i < Woven.SHAPES.length; i++) {
-            if (i == 8 || i == 13) continue;
+            if (i == 8 || i == 9 || i == 13) continue;   // 9 — плафон: не годится
             final int sh = i;
             addBtn(g, Woven.SHAPES[i], 3, () -> {
                 p.shape = sh; p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1;
@@ -305,10 +307,10 @@ public class ArtActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         box.addView(head("Техника"));
-        box.addView(chips(Woven.MODES, 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); if (colorRefresh != null) colorRefresh.run(); }));
+        box.addView(chips(hide(Woven.MODES, 4), 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); if (colorRefresh != null) colorRefresh.run(); }));
         if (p.grid == null) {
             box.addView(head("Форма"));
-            box.addView(chips(Woven.SHAPES, 3, () -> p.shape, v -> {
+            box.addView(chips(hide(Woven.SHAPES, 9), 3, () -> p.shape, v -> {
                 if (v == 13) { pickModel(); return; }
                 p.shape = v;
                 if (v == 8) { pickPhoto(); return; }
@@ -534,7 +536,7 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli"}[Math.min(q.mode, 13)] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli", "vyazka"}[Math.min(q.mode, 14)] + ".gcode");
             try {
                 if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
                 else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
@@ -602,15 +604,17 @@ public class ArtActivity extends Activity {
     interface IntSet { void set(int v); }
     interface Fmt { String f(int v); }
 
+    private static String[] hide(String[] a, int i) { String[] b = a.clone(); b[i] = null; return b; }
     private GridLayout chips(String[] names, int colsN, IntGet get, IntSet set) {
         GridLayout g = new GridLayout(this); g.setColumnCount(colsN);
         Button[] bs = new Button[names.length];
         Runnable upd = () -> { for (int i = 0; i < bs.length; i++) { bs[i].setAlpha(i == get.get() ? 1f : 0.45f); } };
         for (int i = 0; i < names.length; i++) {
             final int k = i;
-            bs[i] = new Button(this); bs[i].setText(names[i]); bs[i].setAllCaps(false); bs[i].setTextSize(12); bs[i].setTextColor(TXT);
+            bs[i] = new Button(this); bs[i].setText(names[i] == null ? "" : names[i]); bs[i].setAllCaps(false); bs[i].setTextSize(12); bs[i].setTextColor(TXT);
             GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); bs[i].setBackground(d);
             bs[i].setOnClickListener(v -> { set.set(k); upd.run(); changed(); });
+            if (names[i] == null) continue;
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
             g.addView(bs[i], lp);
