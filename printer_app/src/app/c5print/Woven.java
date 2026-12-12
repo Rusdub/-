@@ -436,10 +436,10 @@ public class Woven {
                 double r0 = prof[(int) Math.min(prof.length - 1, z / 0.1)] * sec(p, a), rr = r0;
                 if (m == 6) { double qq = N * u + ((int) ((z - z0 - 0.25) / p.band) & 1) * 0.5, q = qq - Math.floor(qq); rr = r0 - T6 * (1 - Math.abs(2 * q - 1)) * ramp;
                     if (p.starBeads > 0) {   // бусина: кончик зубца в середине полосы плавно выходит наружу, тот же цвет — без лишних смен
-                        int tip = (int) Math.round(qq); double dq = Math.abs(qq - tip), zb = (z - z0 - 0.25) % p.band - p.band / 2, hz = 0.42 * p.band;
+                        int tip = (int) Math.round(qq); double dq = Math.abs(qq - tip), zb = (z - z0 - 0.25) % p.band - p.band / 2, hz = 0.5 * p.band;
                         if ((p.starBeads == 2 || (tip & 1) == 0) && dq < 0.3 && Math.abs(zb) < hz && tn >= 2) {
                             double wq = Math.cos(dq / 0.3 * Math.PI / 2), wv = Math.cos(zb / hz * Math.PI / 2), bb = wq * wq * wv * wv * ramp;
-                            rr += 1.3 * K * bb; flow = 1 + 1.0 * bb; spd = sp * (1 - 0.4 * bb); } } }
+                            rr += 2.0 * K * bb; flow = 1 + 1.5 * bb; spd = sp * (1 - 0.4 * bb); } } }
                 else if (m == 7) z += A7 * ramp * (1 + Math.sin((N + 0.5) * 2 * Math.PI * f));
                 else if (m == 8) { double q = N * (u + 0.6 * z / H); q -= Math.floor(q); rr = r0 - D8 * (1 - Math.abs(2 * q - 1)) * ramp; }
                 else if (m == 9) { double fu = N * u, fv = (z - z0) / L9; fu -= Math.floor(fu); fv -= Math.floor(fv);
