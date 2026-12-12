@@ -1,0 +1,104 @@
+"""Ваза по вашей STL (форма не меняется): режем модель плоскими слоями 0,3 мм и каждый слой печатаем
+«звездой»: наружная поверхность модели — кончики зубцов (шаг 4 мм, глубина 2,2 мм внутрь стенки, полосы через 4 мм
+со сдвигом на пол-зуба), внутренняя поверхность — гладкая сплошная нить. Дно и места без полости — сплошные кольца.
+Запуск: python3 gen_stl.py модель.stl [слот]"""
+import math, sys
+import numpy as np, trimesh
+from shapely.geometry import Polygon, LinearRing
+from shapely.ops import unary_union
+sys.path.insert(0, __file__.rsplit('/', 1)[0])
+from gen3 import Out, HEAD, TAIL, EMM, FIL, BX, BY
+
+H, W = 0.3, 0.75
+PITCH, DEPTH, BAND = 4.0, 2.2, 4.0
+FLOOR = 1.2                                   # сплошное дно, мм
+
+def polys(mesh, z):
+    s = mesh.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
+    if s is None: return []
+    loops = [Polygon(d[:, :2]).buffer(0) for d in s.discrete if len(d) > 3]
+    loops = [l for l in loops if l.area > 2]
+    loops.sort(key=lambda p: -p.area)
+    out = []                                  # чётность вложенности: внешний контур — тело, внутри — полость
+    for l in loops:
+        depth = sum(1 for o in loops if o is not l and o.area > l.area and o.contains(l.representative_point()))
+        if depth % 2 == 0: out.append([l, []])
+        else:
+            for o in out:
+                if o[0].contains(l.representative_point()): o[1].append(l); break
+    res = []
+    for ext, holes in out:
+        p = ext
+        for h in holes: p = p.difference(h)
+        res.append((p.buffer(0), len(holes) > 0))
+    return res
+
+def ring_pts(ring, step=0.3):
+    ring = LinearRing(ring.coords)
+    if not ring.is_ccw: ring = LinearRing(list(ring.coords)[::-1])
+    L = ring.length; n = max(12, int(L / step))
+    pts = np.array([ring.interpolate(L * i / n).coords[0] for i in range(n)])
+    return pts, L
+
+def star_loop(ring, z, band):
+    """кончики зубцов на поверхности модели, впадины внутрь на DEPTH; начало отсчёта — самая правая точка (стабильно по слоям)"""
+    pts, L = ring_pts(ring)
+    i0 = int(np.argmax(pts[:, 0])); pts = np.roll(pts, -i0, axis=0)
+    n = len(pts); N = max(8, round(L / PITCH)); ph = 0.5 * (band % 2)
+    nxt = np.roll(pts, -1, 0); prv = np.roll(pts, 1, 0); tg = nxt - prv
+    tg /= np.linalg.norm(tg, axis=1)[:, None] + 1e-9
+    nin = np.stack([-tg[:, 1], tg[:, 0]], 1)          # для CCW внутрь — влево
+    u = np.arange(n) / n * N + ph; q = u - np.floor(u)
+    d = DEPTH * (1 - np.abs(2 * q - 1)) + W / 2
+    out = pts + nin * d[:, None]
+    return np.vstack([out, out[:1]])
+
+def offset_loops(poly, d):
+    g = poly.buffer(-d, join_style=1)
+    if g.is_empty: return []
+    gs = list(g.geoms) if hasattr(g, 'geoms') else [g]
+    return [np.array(x.exterior.coords) for x in gs if x.area > 0.5] + [np.array(i.coords) for x in gs for i in x.interiors]
+
+def draw(o, pts, z, f, k=1.0):
+    o.mv(BX + pts[0][0], BY + pts[0][1], z)
+    for x, y in pts[1:]: o.ex(BX + x, BY + y, z, f, k)
+
+def build(mesh, slot):
+    o = Out(); o.b.append("M104 S236 T%d" % slot)
+    top = mesh.bounds[1][2]; z = H; L = 0
+    while z <= top - 0.05:
+        o.layer(z); band = int(z // BAND)
+        f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
+        for poly, hollow in polys(mesh, z - H / 2):
+            parts = list(poly.geoms) if hasattr(poly, 'geoms') else [poly]
+            for p in parts:
+                if p.area < 1: continue
+                if z <= FLOOR or not p.interiors and not hollow:     # дно и сплошные места — кольцами внутрь
+                    d = W / 2
+                    while True:
+                        ls = offset_loops(p, d)
+                        if not ls: break
+                        for l in ls: draw(o, l, z, f, k)
+                        d += W * 0.92
+                    continue
+                for h in p.interiors:                          # гладкая внутренняя стенка
+                    hl = Polygon(h).buffer(W / 2, join_style=1)
+                    draw(o, np.array(hl.exterior.coords), z, f, k)
+                draw(o, star_loop(p.exterior, z, band), z, f, k)   # звезда снаружи
+        if L == 1: o.b.append("M106 S170")
+        z = round(z + H, 3); L += 1
+    return o
+
+if __name__ == "__main__":
+    src = sys.argv[1]; S = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    mesh = trimesh.load(src)
+    c = (mesh.bounds[0] + mesh.bounds[1]) / 2; mesh.apply_translation([-c[0], -c[1], -mesh.bounds[0][2]])
+    o = build(mesh, S)
+    t = int(o.t + 180); g = o.e * math.pi * (FIL / 2) ** 2 / 1000 * 1.27
+    gs = ["0.00"] * 4; gs[S] = "%.2f" % g
+    out = "vaza_iz_stl_zvezda.gcode"
+    with open(out, "w") as fh:
+        fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot=S + 1, t=S))
+        fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=S, g=",".join(gs), gt=g))
+    import pickle; pickle.dump(o.pts, open("/tmp/claude-0/-home-user--/ad066143-3e20-5ec4-8667-cc54b6dff996/scratchpad/stl_pts.pkl", "wb"))
+    print("%s: %d ч %d мин, %.1f г, слоёв %d" % (out, t // 3600, t % 3600 // 60, g, o.L))
