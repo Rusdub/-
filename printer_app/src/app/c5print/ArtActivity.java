@@ -152,7 +152,7 @@ public class ArtActivity extends Activity {
                     Woven.Params q = new Woven.Params();
                     q.mode = m; q.shape = Woven.MODE_SHAPE[m]; q.diameter = 60; q.height = Math.max(40, 60 * Math.max(0.6, Woven.ASPECT[q.shape] > 0 ? Woven.ASPECT[q.shape] : 1.1));
                     q.mats = p.mats.clone(); q.cols = p.cols.clone(); q.slot = 0; q.mat = q.mats[0]; q.color = q.cols[0];
-                    q.slots = m == 3 || m == 4 || m == 5 || m == 6 || m == 10 ? new int[]{0, 1, 2, 3} : new int[]{0};
+                    q.slots = m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 ? new int[]{0, 1, 2, 3} : new int[]{0};
                     if (m == 11) q.pic = demoPic();
                     Woven.Result r = Woven.make(pack, q, new File(getCacheDir(), "thumb.gcode"));
                     thumbs[m] = r;
@@ -534,7 +534,7 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok"}[q.mode] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk"}[Math.min(q.mode, 12)] + ".gcode");
             try {
                 if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
                 else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
