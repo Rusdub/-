@@ -3332,7 +3332,70 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Остановить печать?")
                 .setMessage("Печать отменится полностью.")
                 .setPositiveButton("Остановить", (d, w) -> send(c -> c.job("cancel"), "Команда «стоп» отправлена"))
+                .setNeutralButton("🏁 Закончить с ободом", (d, w) -> finishRim())
                 .setNegativeButton("Не останавливать", null).show();
+    }
+
+    /** «Закончить с ободом»: остановить и сразу допечатать сверху гладкий крепкий обод (4 слоя) тем же цветом. */
+    private void finishRim() {
+        JSONObject d = last;
+        if (d == null || !busy(d)) { toast("Сейчас ничего не печатается"); return; }
+        final int reported = d.optInt("printLayer", 0);
+        final double progress = d.optDouble("printProgress", 0);
+        final String fn = d.optString("printFileName", "");
+        File lp0 = new File(getFilesDir(), "lastprint.gcode");
+        if (!lp0.exists() || !fn.equals(prefs.getString("lastPrintName", ""))) lp0 = new File(new File(getFilesDir(), "sliced"), fn);
+        final File lp = lp0;
+        if (!lp.exists()) {
+            new AlertDialog.Builder(this).setTitle("Обод для этой печати недоступен")
+                    .setMessage("Файл «" + fn + "» отправлен не с этого телефона — не знаю форму края. Печать не останавливаю.")
+                    .setPositiveButton("Понятно", null).show();
+            return;
+        }
+        final File rim = new File(getFilesDir(), "obod.gcode");
+        final String rimName = SliceInfo.safeName(fn.replaceAll("(_obod)?\\.gcode(\\.3mf)?$", "") + "_obod.gcode");
+        work.execute(() -> {
+            try {
+                List<Double> zs = Resume.layerZ(lp);
+                boolean est = reported < 1;
+                int layer = est ? Resume.layerAt(lp, progress) + 1 : reported;
+                if (layer < 3) { ui.post(() -> toast("Печать только началась — обод ставить не на что")); return; }
+                double z = zs.get(Math.min(layer, zs.size()) - 1);
+                double sec = Resume.rim(lp, rim, z, 4);
+                ui.post(() -> new AlertDialog.Builder(this).setTitle("🏁 Закончить с ободом")
+                        .setMessage(String.format(Locale.ROOT, "Остановлю на слое %s%d из %d (%.1f мм) и сразу допечатаю сверху гладкий обод: 4 слоя, "
+                                + "кольца от внутренней стороны стенки до середины зубцов, тем же цветом. Около %d мин вместе с нагревом.\n\n"
+                                + "Деталь не трогайте. Если принтер после остановки попросит подтверждение на экране — нажмите его, обод запустится сам.",
+                                est ? "≈" : "", layer, zs.size(), z, Math.max(1, Math.round(sec / 60))))
+                        .setPositiveButton("Остановить и сделать обод", (dd, w) -> rimRun(rim, rimName))
+                        .setNegativeButton("Отмена", null).show());
+            } catch (Throwable e) { ui.post(() -> toast("Обод не построить: " + e.getMessage())); }
+        });
+    }
+
+    private void rimRun(File rim, String rimName) {
+        final FfClient c = client();
+        toast("Останавливаю печать — потом сразу обод");
+        net.execute(() -> {
+            try { c.job("cancel"); } catch (Throwable e) { ui.post(() -> toast("Стоп не дошёл: " + FfClient.explain(e))); return; }
+            long until = System.currentTimeMillis() + 180_000;
+            boolean ready = false;
+            while (System.currentTimeMillis() < until && !ready) {
+                try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
+                try { ready = c.detail().optString("status", "").toLowerCase(Locale.ROOT).equals("ready"); } catch (Throwable ignored) { }
+            }
+            JSONArray maps = null;
+            try { maps = new JSONArray(prefs.getString("printMaps", "[]")); } catch (Throwable ignored) { }
+            final JSONArray m = maps;
+            final boolean ok = ready;
+            ui.post(() -> {
+                if (ok) start(rim, rimName, false, false, false, m);
+                else new AlertDialog.Builder(this).setTitle("Принтер ещё не готов")
+                        .setMessage("Печать остановлена, но принтер не перешёл в «готов». Подтвердите остановку на его экране и нажмите «Допечатать обод». Деталь не снимайте.")
+                        .setPositiveButton("Допечатать обод", (d, w) -> start(rim, rimName, false, false, false, m))
+                        .setNegativeButton("Без обода", null).show();
+            });
+        });
     }
 
     private void toggleLight() {
