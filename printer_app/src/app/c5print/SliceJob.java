@@ -303,8 +303,8 @@ public final class SliceJob {
         g.put("bridge_settings_enabled", true);
         g.put("bridge_wall_min_length", 2);                  // стенка над пустотой длиннее 2 мм — уже мост
         g.put("bridge_skin_support_threshold", 50);          // верх, под которым опоры меньше половины — мост
-        g.put("bridge_wall_speed", petg ? 12 : 18); g.put("bridge_skin_speed", petg ? 12 : 18);
-        g.put("bridge_wall_material_flow", 85); g.put("bridge_skin_material_flow", petg ? 85 : 80);
+        g.put("bridge_wall_speed", petg ? 8 : 12); g.put("bridge_skin_speed", petg ? 12 : 18);   // стенка по краю моста — одна нить, ей медленнее (тест 40 мм: край провис)
+        g.put("bridge_wall_material_flow", 75); g.put("bridge_skin_material_flow", petg ? 85 : 80);
         g.put("bridge_skin_density", 100); g.put("bridge_fan_speed", 100);
         g.put("bridge_wall_coast", 100);
         g.put("bridge_sparse_infill_max_density", 0);
@@ -344,7 +344,7 @@ public final class SliceJob {
                 {"speed_wall_0_roofing", 15}, {"speed_wall_x_roofing", 25}, {"speed_roofing", 20}, {"speed_topbottom", 20},
                 {"speed_layer_0", 15}, {"speed_print_layer_0", 15}, {"speed_support", 30}, {"speed_support_infill", 30},
                 {"speed_support_interface", 20}, {"speed_support_roof", 20}, {"speed_support_bottom", 20}, {"speed_prime_tower", 40},
-                {"skirt_brim_speed", 20}, {"bridge_wall_speed", 15}, {"bridge_skin_speed", 15}, {"speed_travel", 200}, {"speed_slowdown_layers", 3},
+                {"skirt_brim_speed", 20}, {"speed_travel", 200}, {"speed_slowdown_layers", 3},
                 {"acceleration_print", 1500}, {"acceleration_infill", 2000}, {"acceleration_wall", 1000}, {"acceleration_wall_0", 800},
                 {"acceleration_wall_x", 1200}, {"acceleration_wall_0_roofing", 800}, {"acceleration_wall_x_roofing", 1200},
                 {"acceleration_roofing", 1000}, {"acceleration_topbottom", 1000}, {"acceleration_travel", 3000}, {"acceleration_prime_tower", 2000},
