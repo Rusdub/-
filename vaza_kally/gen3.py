@@ -34,15 +34,18 @@ def contour(z, sign, M=720):
         dx, dy = px - cx, py - cy; b = dx * ux + dy * uy; c = dx * dx + dy * dy - r * r
         t = -b + math.sqrt(max(0.0, b * b - c)); onplane = False
         nu = nx * ux + ny * uy
-        if nu < -1e-9:
+        w = 0.0
+        if nu < -1e-9:                                         # стык с соседним рукавом — со скруглёнными углами (без острых рёбер)
             tp = (GAP - (nx * px + ny * py)) / nu
-            if tp < t: t = tp; onplane = True
-        pts.append((px + t * ux, py + t * uy, f, max(0.5, t), onplane))
+            m = min(t, tp); ea, eb = math.exp(-(t - m) / FIL_R), math.exp(-(tp - m) / FIL_R)
+            t = m - FIL_R * math.log(ea + eb); w = eb / (ea + eb)
+        pts.append((px + t * ux, py + t * uy, f, max(0.5, t), w))
     return (px, py), (nx, ny), pts
 
+FIL_R = 3.0                                          # радиус скругления стыка, мм
 def ztop(nx, ny, f):
     c = math.cos(f) * nx + math.sin(f) * ny          # +1 — наружу от другого рукава
-    return TOP - 12.0 * (1 - c)
+    return TOP - 30.0 * ((1 - c) / 2) ** 1.6           # косой срез каллы: носик снаружи, плавная ложбинка к стыку
 
 HEAD = open(__file__.replace('gen3.py', 'gen.py')).read().split('HEAD = """')[1].split('"""')[0]
 TAIL = open(__file__.replace('gen3.py', 'gen.py')).read().split('TAIL = """')[1].split('"""')[0]
@@ -73,11 +76,12 @@ def loops(z, sign, band):
     for i, (x, y, f, t, onp) in enumerate(pts + [pts[0]]):
         s_ = L[i] if i < len(L) else per
         u = (s_ / per * N + phase) % 1.0
-        d = 0.0 if onp else DEPTH * (1 - abs(2 * u - 1))
-        ok = z <= ztop(nx, ny, f)
-        tt = t - d
+        d = DEPTH * (1 - abs(2 * u - 1)) * (1 - onp)          # на стыке зубцы плавно сходят на нет
+        zt = ztop(nx, ny, f); ok = z <= zt
+        lip = 1.8 * ss((z - zt + 9.0) / 9.0)                    # край горла чуть отогнут наружу, как у каллы
+        tt = t - d + lip
         outer.append((px + tt * math.cos(f), py + tt * math.sin(f), ok))
-        ti = t - (0.0 if onp else DEPTH) - W * 0.95
+        ti = t - DEPTH * (1 - onp) - W * 0.95 + lip
         inner.append((px + ti * math.cos(f), py + ti * math.sin(f), ok and ti > 1.0))
     return outer, inner
 
