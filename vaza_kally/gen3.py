@@ -28,17 +28,28 @@ def contour(z, sign, M=720):
     nx, ny = math.cos(a), math.sin(a)
     cx, cy = rh * nx, rh * ny
     o = max(rh, 0.45 * r); px, py = o * nx, o * ny
+    KU = 12.0 * (1 - ss((z / TOP - 0.55) / 0.30))     # сила слияния: где трубы сходятся — плавная «шейка», где разошлись — нет
     pts = []
     for i in range(M):
         f = 2 * math.pi * i / M; ux, uy = math.cos(f), math.sin(f)
-        dx, dy = px - cx, py - cy; b = dx * ux + dy * uy; c = dx * dx + dy * dy - r * r
-        t = -b + math.sqrt(max(0.0, b * b - c)); onplane = False
+        # контур — плавное слияние двух труб (без канавки на стыке), каждый рукав берёт свою половину до перегородки
+        def fld(t):
+            X, Y = px + t * ux, py + t * uy
+            da = math.hypot(X - cx, Y - cy) - r; db = math.hypot(X + cx, Y + cy) - r
+            hh = max(KU - abs(da - db), 0.0) / KU if KU > 0 else 0.0
+            return min(da, db) - hh * hh * KU / 4
+        lo = 0.0
+        while fld(lo + 1.0) < 0 and lo < 4 * r + 2 * rh: lo += 1.0
+        hi = lo + 1.0
+        for _ in range(14):
+            mid = (lo + hi) / 2
+            if fld(mid) < 0: lo = mid
+            else: hi = mid
+        t = lo; w = 0.0
         nu = nx * ux + ny * uy
-        w = 0.0
-        if nu < -1e-9:                                         # стык с соседним рукавом — со скруглёнными углами (без острых рёбер)
+        if nu < -1e-9:
             tp = (GAP - (nx * px + ny * py)) / nu
-            m = min(t, tp); ea, eb = math.exp(-(t - m) / FIL_R), math.exp(-(tp - m) / FIL_R)
-            t = m - FIL_R * math.log(ea + eb); w = eb / (ea + eb)
+            if tp < t: t = tp; w = 1.0
         pts.append((px + t * ux, py + t * uy, f, max(0.5, t), w))
     return (px, py), (nx, ny), pts
 
