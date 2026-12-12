@@ -77,13 +77,33 @@ def draw(o, pts, z, f, k=1.0):
     o.mv(BX + pts[0][0], BY + pts[0][1], z)
     for x, y in pts[1:]: o.ex(BX + x, BY + y, z, f, k)
 
+COLS = [0, 1, 2, 3]          # слоты: жёлтый, фиолетовый, зелёный, красный
+CBLOCK = 8.0                  # цвет меняется каждые 8 мм (2 полосы звезды)
+
+def change(o, fr, to, z, hx, hy, n):
+    """смена цвета, мусор внутрь трубы (над пустотой рукава)"""
+    a = 1.3 * n; px = hx + 2 * math.cos(a); py = hy + 2 * math.sin(a)
+    o.b.append('G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S191 T%d\nT%d\nM109 S236 T%d' % (z + 3, fr, to, to))
+    o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, px + 3, py, px - 3, py))
+    o.b.append('G1 E1.4 F1800')
+    o.t += 40; o.x, o.y, o.z = px, py, z + 3
+
 def build(mesh, slot):
-    o = Out(); o.b.append("M104 S236 T%d" % slot)
+    o = Out(); o.b.append("M104 S236 T%d" % COLS[0]); o.tool = COLS[0]; o.ch = 0; o.et = [0.0] * 4
     top = mesh.bounds[1][2]; z = H; L = 0
     while z <= top - 0.05:
         o.layer(z); band = int(z // BAND)
         f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
-        for poly, hollow in polys(mesh, z - H / 2):
+        PL = polys(mesh, z - H / 2)
+        want = COLS[int(max(0.0, z - FLOOR) // CBLOCK) % len(COLS)] if z > FLOOR else COLS[0]
+        if want != o.tool:
+            hs = [Polygon(h) for p, _ in PL for q in (p.geoms if hasattr(p, 'geoms') else [p]) for h in q.interiors]
+            if hs:
+                c = max(hs, key=lambda g: g.area).centroid
+                o.et[o.tool] += o.e - o.e0 if hasattr(o, 'e0') else o.e
+                o.e0 = o.e
+                change(o, o.tool, want, z, c.x + BX, c.y + BY, o.ch); o.tool = want; o.ch += 1
+        for poly, hollow in PL:
             parts = list(poly.geoms) if hasattr(poly, 'geoms') else [poly]
             for p in parts:
                 if p.area < 1: continue
@@ -116,11 +136,13 @@ if __name__ == "__main__":
     f0 = unary_union([p for p, _ in polys(mesh, 1.0)]).centroid          # ось — центр ножки (вокруг неё рукава симметричны)
     mesh.apply_translation([-f0.x, -f0.y, 0])
     o = build(mesh, S)
-    t = int(o.t + 180); g = o.e * math.pi * (FIL / 2) ** 2 / 1000 * 1.27
-    gs = ["0.00"] * 4; gs[S] = "%.2f" % g
+    o.et[o.tool] += o.e - getattr(o, 'e0', 0.0)
+    t = int(o.t + 180); k = math.pi * (FIL / 2) ** 2 / 1000 * 1.27
+    g = (o.e + 6.5 * o.ch) * k
+    gs = ["%.2f" % (e * k) for e in o.et]
     out = "vaza_iz_stl_zvezda.gcode"
     with open(out, "w") as fh:
-        fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot=S + 1, t=S))
-        fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=S, g=",".join(gs), gt=g))
+        fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=COLS[0]))
+        fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=",".join(gs), gt=g))
     import pickle; pickle.dump(o.pts, open("/tmp/claude-0/-home-user--/ad066143-3e20-5ec4-8667-cc54b6dff996/scratchpad/stl_pts.pkl", "wb"))
-    print("%s: %d ч %d мин, %.1f г, слоёв %d" % (out, t // 3600, t % 3600 // 60, g, o.L))
+    print("%s: %d ч %d мин, %.1f г, слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, o.L, o.ch))
