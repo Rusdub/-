@@ -12,6 +12,7 @@ from gen3 import Out, HEAD, TAIL, EMM, FIL, BX, BY
 H, W = 0.3, 0.75
 PITCH, DEPTH, BAND = 4.0, 2.2, 4.0
 FLOOR = 1.2                                   # сплошное дно, мм
+ROUND = 6.0                                   # радиус скругления стыка рукавов, мм
 
 def polys(mesh, z):
     s = mesh.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
@@ -94,7 +95,9 @@ def build(mesh, slot):
                 for h in p.interiors:                          # гладкая внутренняя стенка
                     hl = Polygon(h).buffer(W / 2, join_style=1)
                     draw(o, np.array(hl.exterior.coords), z, f, k)
-                draw(o, star_loop(p.exterior, z, band), z, f, k)   # звезда снаружи
+                ext = Polygon(p.exterior).buffer(ROUND, join_style=1).buffer(-ROUND, join_style=1)   # стыки рукавов — скруглены, без острых углов
+                if hasattr(ext, 'geoms'): ext = max(ext.geoms, key=lambda g: g.area)
+                draw(o, star_loop(ext.exterior, z, band), z, f, k)   # звезда снаружи
         if L == 1: o.b.append("M106 S170")
         z = round(z + H, 3); L += 1
     return o
