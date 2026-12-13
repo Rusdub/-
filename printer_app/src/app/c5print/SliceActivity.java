@@ -3805,7 +3805,7 @@ public class SliceActivity extends Activity {
     String sceneKey() {
         StringBuilder b = new StringBuilder();
         b.append(opt.fabric).append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
-                .append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
+                .append(opt.tpuCase).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
                     .append(Arrays.toString(it.pre)).append(it.cavKeyNow());
