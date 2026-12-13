@@ -109,11 +109,14 @@ final class Timelapse {
      */
     static Uri encode(Context ctx, File[] frames, long[] ptsUs, int outFps, String title) throws Exception {
         if (frames == null || frames.length < 2) return null;
-        Bitmap first = BitmapFactory.decodeFile(frames[0].getPath());
+        Bitmap first = null;
+        for (int q = 0; q < Math.min(frames.length, 50) && first == null; q++) first = BitmapFactory.decodeFile(frames[q].getPath());   // первый целый кадр
         if (first == null) return null;
-        int w = first.getWidth() / 16 * 16, h = first.getHeight() / 16 * 16;
+        int fw = first.getWidth(), fh = first.getHeight();
         first.recycle();
-        if (w < 160 || h < 120) return null;
+        if (fw < 160 || fh < 120) return null;
+        int[] wh = fitSize(fw, fh);                                   // размер, который кодер телефона точно примет (склейка двух камер бывает 1280×1440)
+        int w = wh[0], h = wh[1];
         long total = ptsUs[frames.length - 1] + 1_000_000L / outFps;
         int nOut = (int) Math.max(2, total * outFps / 1_000_000L);
         MediaFormat fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
@@ -177,12 +180,33 @@ final class Timelapse {
         return publish(ctx, out, title);
     }
 
+    /** Кадр любого размера → ровно w×h (кадры с разных камер/моста бывают разного размера). Битый кадр — остаётся прошлый. */
     private static void load(File f, int[] dst, int w, int h) {
-        Bitmap bm = BitmapFactory.decodeFile(f.getPath());
+        Bitmap bm;
+        try { bm = BitmapFactory.decodeFile(f.getPath()); } catch (Throwable e) { return; }
         if (bm == null) return;
-        if (bm.getWidth() < w || bm.getHeight() < h) { Bitmap s = Bitmap.createScaledBitmap(bm, Math.max(w, bm.getWidth()), Math.max(h, bm.getHeight()), true); bm.recycle(); bm = s; }
-        bm.getPixels(dst, 0, w, (bm.getWidth() - w) / 2, (bm.getHeight() - h) / 2, w, h);
+        if (bm.getWidth() != w || bm.getHeight() != h) { Bitmap s = Bitmap.createScaledBitmap(bm, w, h, true); if (s != bm) bm.recycle(); bm = s; }
+        bm.getPixels(dst, 0, w, 0, 0, w, h);
         bm.recycle();
+    }
+
+    /** Подбор размера под возможности кодера H.264 этого телефона: уменьшаем с сохранением пропорций, кратно 16. */
+    static int[] fitSize(int fw, int fh) {
+        MediaCodecInfo.VideoCapabilities vc = null;
+        try {
+            for (MediaCodecInfo ci : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (!ci.isEncoder()) continue;
+                for (String t : ci.getSupportedTypes()) if (t.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_AVC)) { vc = ci.getCapabilitiesForType(t).getVideoCapabilities(); break; }
+                if (vc != null) break;
+            }
+        } catch (Throwable ignored) { }
+        for (double k = 1.0; k > 0.15; k -= 0.05) {
+            int w = (int) (fw * k) / 16 * 16, h = (int) (fh * k) / 16 * 16;
+            if (w < 160 || h < 112) break;
+            boolean ok = vc == null ? (Math.max(w, h) <= 1920 && Math.min(w, h) <= 1088) : vc.isSizeSupported(w, h);
+            if (ok) return new int[]{w, h};
+        }
+        return new int[]{Math.min(fw, 640) / 16 * 16, Math.min(fh, 480) / 16 * 16};
     }
 
     private static void drain(MediaCodec enc, MediaMuxer mux, MediaCodec.BufferInfo info, int[] state, boolean toEnd) throws java.io.IOException {
