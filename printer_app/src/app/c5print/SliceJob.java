@@ -230,7 +230,7 @@ public final class SliceJob {
             if (o.supExt >= 0) for (String k : new String[]{"support_extruder_nr", "support_infill_extruder_nr", "support_extruder_nr_layer_0",
                     "support_interface_extruder_nr", "support_roof_extruder_nr", "support_bottom_extruder_nr"}) g.put(k, o.supExt);   // опоры этой головкой
             if (o.supBridge > 0) {                            // опора-мостики: редкие тонкие стенки-рёбра, между ними потолок натягивается мостом — мин. пластика, снимается легко
-                double gap = new double[]{0, 12, 8, 5.5}[o.supBridge];
+                double gap = (tpuUsed(o, used) ? new double[]{0, 7, 5, 3.5} : new double[]{0, 12, 8, 5.5})[o.supBridge];   // TPU — рёбра чаще: мост из мягкой нити короче
                 g.put("support_pattern", "zigzag"); g.put("support_line_distance", gap); g.put("support_infill_rate", Math.round(40.0 / gap));
                 g.put("support_connect_zigzags", true); g.put("support_wall_count", 0); g.put("support_line_width", 0.35);
                 g.put("support_infill_angles", "[0]"); g.put("support_interface_enable", false);
@@ -342,7 +342,7 @@ public final class SliceJob {
      *  чтобы натягивалась струной и сразу застывала; второй и третий слой поверх — тоже осторожно. Работает и когда опоры
      *  забыли или модель нарисована без них: всё, что перекрывается мостом, ляжет по воздуху. PETG тянется хуже PLA — медленнее. */
     static void airBridges(JSONObject g, Options o, int[] used) throws org.json.JSONException {
-        boolean petg = petgUsed(o, used);
+        boolean petg = petgUsed(o, used), tpu = tpuUsed(o, used);
         g.put("bridge_settings_enabled", true);
         g.put("bridge_wall_min_length", 2);                  // стенка над пустотой длиннее 2 мм — уже мост
         g.put("bridge_skin_support_threshold", 50);          // верх, под которым опоры меньше половины — мост
@@ -354,7 +354,13 @@ public final class SliceJob {
         g.put("bridge_enable_more_layers", true);
         g.put("bridge_skin_speed_2", petg ? 18 : 25); g.put("bridge_skin_material_flow_2", 95); g.put("bridge_skin_density_2", 100); g.put("bridge_fan_speed_2", 100);
         g.put("bridge_skin_speed_3", petg ? 25 : 35); g.put("bridge_skin_material_flow_3", 100); g.put("bridge_skin_density_3", 100); g.put("bridge_fan_speed_3", 80);
+        if (tpu) {                                            // TPU мягкий и тянется: мост медленно и тоньше, чтобы нить сразу застыла
+            g.put("bridge_wall_speed", 6); g.put("bridge_skin_speed", 8); g.put("bridge_skin_speed_2", 12); g.put("bridge_skin_speed_3", 18);
+            g.put("bridge_wall_material_flow", 70); g.put("bridge_skin_material_flow", 75); g.put("bridge_fan_speed_3", 100);
+        }
     }
+
+    static boolean tpuUsed(Options o, int[] used) { for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) return true; return false; }
 
     static boolean petgUsed(Options o, int[] used) { for (int e : used) if ("PETG".equals(o.mats[e])) return true; return false; }
 

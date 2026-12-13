@@ -8,7 +8,7 @@ public class BridgeSupTest {
         List<Supports.Region> rs=Supports.find(Collections.singletonList(t),50);
         String[] nm={"обычная","редко","средне","часто"};
         for(int b=0;b<4;b++){
-            SliceJob.Options o=new SliceJob.Options(); o.supBridge=b;
+            SliceJob.Options o=new SliceJob.Options(); o.supBridge=b; if(a.length>2) o.mats=new String[]{a[2],a[2],a[2],a[2]};
             List<SliceJob.Part> ps=new ArrayList<>(); ps.add(new SliceJob.Part(t,0));
             SliceJob.Part sp=new SliceJob.Part(Supports.mesh(rs),0); sp.support=true; ps.add(sp);
             SliceJob.Result r=SliceJob.run(eng,pack,o,ps,new File(a[1]+"/b"+b),"b"+b+".gcode",null);

@@ -3374,7 +3374,7 @@ public class SliceActivity extends Activity {
                         if (L > 0 && nz / L < -0.9 && Math.max(v[a + 2], Math.max(v[b + 2], v[c + 2])) < 0.5) base += L / 2;
                     }
                 }
-                rs = Supports.find(placed, 50);
+                Supports.AIR_SPAN = tpuOnPlate() ? 15 : 40; rs = Supports.find(placed, 50);
             } catch (Throwable e) { rs = new ArrayList<>(); }
             final double h = H, w = Math.max(1, Math.min(x1 - x0, y1 - y0)), thick = area > 0 ? 2 * Math.abs(vol) / area : 5, bs = base;
             int crit = 0, mid = 0;
@@ -3460,7 +3460,7 @@ public class SliceActivity extends Activity {
                 List<Supports.Region> rs;
                 try {
                     for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
-                    rs = Supports.find(placed, 50);
+                    Supports.AIR_SPAN = tpuOnPlate() ? 15 : 40; rs = Supports.find(placed, 50);
                 } catch (Throwable e) { rs = new ArrayList<>(); }
                 int crit = 0, mid = 0, air = 0;
                 for (Supports.Region r : rs) { if (r.level == 2) crit++; else if (r.level == 1) mid++; if (r.air) air++; }
@@ -3488,7 +3488,7 @@ public class SliceActivity extends Activity {
             List<Supports.Region> rs;
             try {
                 for (SliceJob.Part p : Item.partsFor(items)) if (!p.cutting && !p.hole) placed.add(p.at == null ? p.mesh : p.mesh.transformed(p.at));
-                rs = Supports.find(placed, 50);
+                Supports.AIR_SPAN = tpuOnPlate() ? 15 : 40; rs = Supports.find(placed, 50);
             } catch (Throwable e) { rs = new ArrayList<>(); }
             final List<Supports.Region> regions = rs;
             ui.post(() -> { wait.dismiss(); showSupports(engine, placed, regions); });
@@ -3553,10 +3553,10 @@ public class SliceActivity extends Activity {
         for (int e = 0; e < 4; e++) if (slotHas[e] && !opt.mats[e].equals(mMat) && (best < 0 || ("PLA".equals(opt.mats[e]) || "PETG".equals(opt.mats[e])))) best = e;
         if (supSlot == -2) supSlot = best;
         l.addView(text("Опора мостиками (меньше пластика, легко отламывается)", 14, 0xFF202124, true));
-        l.addView(text("Под нависанием ставятся тонкие рёбра, а между ними потолок печатается мостом по воздуху. Реже — меньше пластика, но потолок может чуть провиснуть. Для чехлов: «средне».", 12, 0xFF5F6368, false));
+        l.addView(text("Под нависанием ставятся тонкие рёбра, а между ними потолок печатается мостом по воздуху. Реже — меньше пластика, но потолок может чуть провиснуть. Рёбра: редко 12 / средне 8 / часто 5,5 мм; для TPU чаще — 7 / 5 / 3,5 мм. Для чехлов: «средне».", 12, 0xFF5F6368, false));
         android.widget.RadioGroup bg = new android.widget.RadioGroup(this);
         bg.setOrientation(LinearLayout.HORIZONTAL);
-        String[] bnm = {"обычная", "редко 12 мм", "средне 8 мм", "часто 5,5 мм"};
+        String[] bnm = {"обычная", "редко", "средне", "часто"};
         for (int i = 0; i < 4; i++) { android.widget.RadioButton rb = new android.widget.RadioButton(this); rb.setText(bnm[i]); rb.setTextSize(12); rb.setId(200 + i); bg.addView(rb); }
         bg.check(200 + supBridge);
         bg.setOnCheckedChangeListener((gr, id) -> supBridge = id - 200);
@@ -3605,6 +3605,12 @@ public class SliceActivity extends Activity {
                     supportPicked = true;
                     runSlice(engine);
                 }).setNegativeButton("Отмена", null).show();
+    }
+
+    /** На столе есть модель из TPU — мосты короче (мягкая нить провисает). */
+    private boolean tpuOnPlate() {
+        for (Item it : items) for (int k = 0; k < it.plan.groups.size(); k++) { int e = it.plan.groups.get(k).ext; if (e >= 0 && e < 4 && opt.mats[e] != null && opt.mats[e].startsWith("TPU")) return true; }
+        return false;
     }
 
     /** Картинка: модель серым (спереди и сверху), места опор цветом и номером. */
