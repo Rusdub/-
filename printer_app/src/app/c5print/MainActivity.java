@@ -870,7 +870,7 @@ public class MainActivity extends Activity {
     private final TextView[] oNozName = new TextView[4], oNozT = new TextView[4], oNozTg = new TextView[4], oNozFoot = new TextView[4], oNozBadge = new TextView[4];
     private final View[] oNozDot = new View[4];
     private final Button[] oMode = new Button[4];
-    private final TextView[] oMatChip = new TextView[4];
+    private final TextView[] oMatChip = new TextView[5];
     private LinearLayout oTSmart, oTAgent, oTWatch, oTLapse;
     private final java.util.Map<LinearLayout, TextView[]> oTileText = new java.util.HashMap<>();
     private final TextView[] oCamChip = new TextView[4];
@@ -1254,16 +1254,16 @@ public class MainActivity extends Activity {
             hc.addView(r);
             LinearLayout mr = new LinearLayout(this);
             mr.setPadding(0, px(12), 0, 0);
-            for (int k = 0; k < 4; k++) {
+            for (int k = 0; k < 5; k++) {
                 final int mk = k;
-                oMatChip[k] = text("♨ " + Materials.NAMES[k], 13, FG, true);
+                oMatChip[k] = text("♨ " + Materials.NAMES[k], 12, FG, true);
                 oMatChip[k].setGravity(Gravity.CENTER);
                 oMatChip[k].setPadding(0, px(7), 0, px(7));
                 oMatChip[k].setOnClickListener(v -> preheat(mk));
                 tip(oMatChip[k], "Нагреть под " + Materials.NAMES[k] + ": сопло " + Materials.NOZZLE[mk] + "°, стол " + Materials.BED[mk] + "°.",
                         "❄ Остудить всё", (Runnable) () -> send(c -> c.temperature(new int[]{0, 0, 0, 0}, 0, 0), "Нагрев выключен"));
                 LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, -2, 1);
-                mp.setMargins(k == 0 ? 0 : px(6), 0, 0, 0);
+                mp.setMargins(k == 0 ? 0 : px(4), 0, 0, 0);
                 mr.addView(oMatChip[k], mp);
             }
             hc.addView(mr);
@@ -1875,7 +1875,7 @@ public class MainActivity extends Activity {
         if (cm.isEmpty()) for (Slot x : sl) if (x.has && !x.material.isEmpty()) { cm = x.material; break; }
         int mk = Materials.index(cm);
         if (oMat != null) oMat.setText((mk >= 0 ? Materials.NAMES[mk] : "Пластик") + " ▾");
-        for (int k = 0; k < 4; k++) if (oMatChip[k] != null) {
+        for (int k = 0; k < 5; k++) if (oMatChip[k] != null) {
             boolean on = k == mk;
             GradientDrawable g = shape(on ? T.accent : 0x10FFFFFF, 14);
             if (!on) g.setStroke(px(1), 0x26FFFFFF);
