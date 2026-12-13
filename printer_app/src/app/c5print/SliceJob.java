@@ -36,6 +36,7 @@ public final class SliceJob {
         public double towerSize = 30, towerVol = 0;   // башня очистки: сторона, мм; мин. объём на слой (0 — по пластику). Мелким фигуркам — меньше
         public boolean supportParts;
         public boolean supOther;
+        public int supBridge = 0;                            // опора-мостики: 0 — обычная, 1 редко, 2 средне, 3 часто
         public int supExt = -1;                              // головка опор (-1 — как у модели)                             // опоры другим пластиком (не прилипают — вплотную, без зазора)
         public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
@@ -195,6 +196,14 @@ public final class SliceJob {
             g.put("support_interface_enable", false); g.put("support_wall_count", 0);
             if (o.supExt >= 0) for (String k : new String[]{"support_extruder_nr", "support_infill_extruder_nr", "support_extruder_nr_layer_0",
                     "support_interface_extruder_nr", "support_roof_extruder_nr", "support_bottom_extruder_nr"}) g.put(k, o.supExt);   // опоры этой головкой
+            if (o.supBridge > 0) {                            // опора-мостики: редкие тонкие стенки-рёбра, между ними потолок натягивается мостом — мин. пластика, снимается легко
+                double gap = new double[]{0, 12, 8, 5.5}[o.supBridge];
+                g.put("support_pattern", "zigzag"); g.put("support_line_distance", gap); g.put("support_infill_rate", Math.round(40.0 / gap));
+                g.put("support_connect_zigzags", true); g.put("support_wall_count", 0); g.put("support_line_width", 0.35);
+                g.put("support_infill_angles", "[0]"); g.put("support_interface_enable", false);
+                g.put("support_top_distance", 0.25); g.put("support_bottom_distance", 0.25); g.put("support_xy_distance", 0.9);
+                g.put("support_z_distance", 0.25); g.put("support_offset", 0);
+            }
             if (o.supOther) {                                  // опора другим пластиком (PLA↔PETG не свариваются): вплотную, гладкий низ, снимается рукой
                 g.put("support_top_distance", 0); g.put("support_bottom_distance", 0); g.put("support_xy_distance", 0.4);
                 g.put("support_z_distance", 0);
@@ -523,7 +532,8 @@ public final class SliceJob {
         autoTower(parts, o);
         int[] used = used(parts);
         if (used.length == 0) throw new IOException("на столе нет моделей");
-        writeSettings(compose(pack, o, used), new File(work, "global.json"));
+        JSONObject gl = compose(pack, o, used);
+        writeSettings(gl, new File(work, "global.json"));
         List<String> cmd = new ArrayList<>();
         cmd.add(engine.getPath()); cmd.add("slice");
         cmd.add("-j"); cmd.add(new File(work, "global.json").getPath());
@@ -533,6 +543,10 @@ public final class SliceJob {
             if (o.fabric > 0) {                                  // горячее первый слой — пластик входит в ткань
                 double t0 = xe.optDouble("material_print_temperature_layer_0", xe.optDouble("material_print_temperature", 240));
                 xe.put("material_print_temperature_layer_0", Math.min("PETG".equals(o.mats[e]) ? 255 : 260, t0 + 10));
+            }
+            if (o.supportParts || o.supBridge > 0) for (java.util.Iterator<String> it = gl.keys(); it.hasNext(); ) {   // настройки опор — и в головки: движок берёт их оттуда
+                String k = it.next();
+                if (k.startsWith("support_") && !k.endsWith("extruder_nr") && !k.equals("support_meshes_present") && !k.equals("support_enable")) xe.put(k, gl.get(k));
             }
             if (used.length > 1 && !o.noTower) parkAtTower(xe);
             writeSettings(xe, ef);

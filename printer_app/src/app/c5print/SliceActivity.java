@@ -85,6 +85,7 @@ public class SliceActivity extends Activity {
     static final String[] SEAMS = {"back", "sharpest_corner", "random", "shortest"};
     static final String[] PATTERN_NAMES = {"сетка", "гироид", "линии", "треугольники", "кубы", "зигзаг", "молния (макеты: только под верхом)"};
     static final String[] SUPPORTS = {"none", "pick", "tree", "normal"}, SUPPORT_NAMES = {"нет", "выбрать места", "деревом", "обычные"};
+    private int supBridge = 0;                         // опора-мостики: 0 обычная, 1 редко, 2 средне, 3 часто
     private int supSlot = -2;                          // опоры: -2 — сам подберу другой пластик, -1 — тем же, 0..3 — головка
     private MeshIO.Mesh pickedSupport;                 // опоры, выбранные человеком перед нарезкой
     private boolean supportPicked;
@@ -3546,6 +3547,17 @@ public class SliceActivity extends Activity {
         int best = -1;
         for (int e = 0; e < 4; e++) if (slotHas[e] && !opt.mats[e].equals(mMat) && (best < 0 || ("PLA".equals(opt.mats[e]) || "PETG".equals(opt.mats[e])))) best = e;
         if (supSlot == -2) supSlot = best;
+        l.addView(text("Опора мостиками (меньше пластика, легко отламывается)", 14, 0xFF202124, true));
+        l.addView(text("Под нависанием ставятся тонкие рёбра, а между ними потолок печатается мостом по воздуху. Реже — меньше пластика, но потолок может чуть провиснуть. Для чехлов: «средне».", 12, 0xFF5F6368, false));
+        android.widget.RadioGroup bg = new android.widget.RadioGroup(this);
+        bg.setOrientation(LinearLayout.HORIZONTAL);
+        String[] bnm = {"обычная", "редко 12 мм", "средне 8 мм", "часто 5,5 мм"};
+        for (int i = 0; i < 4; i++) { android.widget.RadioButton rb = new android.widget.RadioButton(this); rb.setText(bnm[i]); rb.setTextSize(12); rb.setId(200 + i); bg.addView(rb); }
+        bg.check(200 + supBridge);
+        bg.setOnCheckedChangeListener((gr, id) -> supBridge = id - 200);
+        android.widget.HorizontalScrollView bsv = new android.widget.HorizontalScrollView(this);
+        bsv.addView(bg);
+        l.addView(bsv);
         l.addView(text("Чем печатать опоры", 14, 0xFF202124, true));
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         android.widget.RadioButton same = new android.widget.RadioButton(this);
@@ -3684,7 +3696,7 @@ public class SliceActivity extends Activity {
         new Thread(() -> {
             try {
                 parts.addAll(Item.partsFor(snapshot));
-                opt.supOther = false; opt.supExt = -1;
+                opt.supOther = false; opt.supExt = -1; opt.supBridge = supBridge;
                 if (supMesh != null && !parts.isEmpty()) {
                     int se = parts.get(0).extruder;
                     if (supSlot >= 0 && supSlot < 4 && slotHas[supSlot] && !opt.mats[supSlot].equals(opt.mats[se])) { se = supSlot; opt.supOther = true; }
