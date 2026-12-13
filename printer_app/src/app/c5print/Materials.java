@@ -4,7 +4,7 @@ package app.c5print;
 public final class Materials {
     public static final String[] NAMES = {"PLA", "PETG", "ABS", "ASA", "TPU", "PA"};
     public static final int[] NOZZLE = {210, 255, 260, 260, 230, 280};
-    public static final int[] BED = {55, 85, 100, 100, 45, 90};
+    public static final int[] BED = {55, 85, 100, 100, 55, 90};
 
     private Materials() { }
 

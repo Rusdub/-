@@ -70,7 +70,7 @@ MATERIALS = {
     "PLA": dict(pa=0.025, t=210, t0=205, bed=60, bed0=55, fan_min=70, fan_max=100, fan_layer=1, flow=18, density=1.24, flowpct=100, min_time=8, min_speed=20),
     "ABS": dict(pa=0.03, t=260, t0=260, bed=100, bed0=100, fan_min=10, fan_max=30, fan_layer=3, flow=16, density=1.04, flowpct=100, min_time=8, min_speed=20),
     "ASA": dict(pa=0.03, t=260, t0=260, bed=100, bed0=100, fan_min=10, fan_max=30, fan_layer=3, flow=16, density=1.07, flowpct=100, min_time=8, min_speed=20),
-    "TPU": dict(pa=0.06, t=230, t0=230, bed=45, bed0=45, fan_min=50, fan_max=80, fan_layer=1, flow=4, density=1.21, flowpct=100, min_time=10, min_speed=10),
+    "TPU": dict(pa=0.06, t=230, t0=230, bed=55, bed0=55, fan_min=50, fan_max=80, fan_layer=1, flow=4, density=1.21, flowpct=100, min_time=10, min_speed=10),
 }
 BASE_SPEED = {"speed_wall_0": 200, "speed_wall_x": 300, "speed_infill": 270, "speed_topbottom": 200, "speed_print": 250}
 

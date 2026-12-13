@@ -2867,7 +2867,7 @@ public class SliceActivity extends Activity {
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.fabric = prefs.getFloat("sl_fabric", 0f);
         opt.spiral = prefs.getBoolean("sl_spiral", false);
-        opt.fine = prefs.getBoolean("sl_fine", true);
+        opt.fine = prefs.getBoolean("sl_fine", true); opt.tpuCase = prefs.getInt("sl_tpucase", 0);
         int vq = prefs.getInt("viewQuality", Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1 : 0);
         Item.PREVIEW_TRIS = VIEW_TRIS[Math.max(0, Math.min(2, vq))];
     }
@@ -2876,7 +2876,7 @@ public class SliceActivity extends Activity {
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine)
+                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase)
                 .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize)
                 .putString("sl_texs0", opt.texSlot[0]).putString("sl_texs1", opt.texSlot[1]).putString("sl_texs2", opt.texSlot[2]).putString("sl_texs3", opt.texSlot[3]).apply();
@@ -3294,6 +3294,11 @@ public class SliceActivity extends Activity {
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("👕 Печать на ткани (толщина ткани)"));
         l.addView(chips(Fabric.THICK_NAMES, fabricIndex(), i -> opt.fabric = Fabric.THICK[i]));
+        l.addView(head("📱 Чехол из TPU — чтобы не растягивался (вид снаружи тот же)"));
+        l.addView(chips(new String[]{"выкл", "TPU сплошной", "TPU + жёсткое ядро PETG"}, opt.tpuCase, i -> {
+            opt.tpuCase = i;
+            if (i == 2) toast("Ядро PETG внутри стенок: снаружи TPU. Смена головки на каждом слое — печать дольше");
+        }));
         l.addView(head("Прилипание к столу"));
         l.addView(chips(new String[]{"юбка (обводка рядом)", "кайма (поля вокруг)", "ничего"}, indexOf(ADHESIONS, opt.adhesion), i -> opt.adhesion = ADHESIONS[i]));
         Switch fn = new Switch(this);

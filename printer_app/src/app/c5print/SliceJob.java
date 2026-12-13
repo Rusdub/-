@@ -38,6 +38,7 @@ public final class SliceJob {
         public boolean supOther;
         public int supBridge = 0;                            // опора-мостики: 0 — обычная, 1 редко, 2 средне, 3 часто
         public int supExt = -1;                              // головка опор (-1 — как у модели)                             // опоры другим пластиком (не прилипают — вплотную, без зазора)
+        public int tpuCase = 0;                       // чехол TPU: 0 выкл, 1 плотный (не тянется), 2 + жёсткое ядро PETG внутри стенок
         public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
         public int topBottom = 0;       // слоёв крышки и дна (0 — по профилю)
@@ -144,6 +145,38 @@ public final class SliceJob {
         return 0.25 + Math.round((z - 0.25) / lh) * lh;
     }
 
+    /** Головка жёсткого ядра для чехла TPU: первая с PETG (к TPU хорошо приваривается), иначе PLA. */
+    static int caseCore(Options o, int[] used) {
+        if (o.tpuCase != 2 || o.mats == null) return -1;
+        boolean tpu = false;
+        for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) tpu = true;
+        if (!tpu) return -1;
+        for (String want : new String[]{"PETG", "PLA"}) for (int e = 0; e < 4; e++) if (want.equals(o.mats[e])) return e;
+        return -1;
+    }
+
+    /**
+     * Чехол из TPU, чтобы не растягивался (вид снаружи не меняется):
+     * 1 — сплошной: 4 стенки, заполнение 100 % кольцами вдоль контура (кольца держат растяжение по периметру, как обод),
+     *     верх/низ кольцами; поток +5 % — без пустот между нитями;
+     * 2 — ещё и жёсткое ядро: наружная стенка, верх и низ — TPU, а внутренние стенки и заполнение — PETG (как гибридные чехлы
+     *     «твёрдый каркас + мягкий бампер»). Ядро внутри стенки, снаружи его не видно; в тонкой губе, где помещается только
+     *     наружная стенка, остаётся мягкий TPU — телефон вставляется.
+     */
+    static void tpuCase(JSONObject g, Options o, int[] used) throws org.json.JSONException {
+        g.put("wall_line_count", 4); g.put("infill_sparse_density", 100); g.put("infill_pattern", "concentric");
+        g.put("top_bottom_pattern", "concentric"); g.put("top_bottom_pattern_0", "concentric");
+        g.put("infill_overlap", 15); g.put("material_flow", 105);
+        int core = caseCore(o, used);
+        if (core >= 0) {
+            int soft = -1;
+            for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) soft = e;
+            g.put("wall_line_count", 2);
+            g.put("wall_0_extruder_nr", soft); g.put("top_bottom_extruder_nr", soft); g.put("roofing_extruder_nr", soft); g.put("flooring_extruder_nr", soft);
+            g.put("wall_x_extruder_nr", core); g.put("infill_extruder_nr", core);
+        }
+    }
+
     static int[] used(List<Part> parts) {
         TreeSet<Integer> s = new TreeSet<>();
         for (Part p : parts) s.add(p.extruder);
@@ -212,6 +245,7 @@ public final class SliceJob {
                 g.put("support_interface_height", 0.8); g.put("support_infill_rate", 15);
             }
         }
+        if (o.tpuCase > 0) tpuCase(g, o, used);
         if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);
@@ -531,6 +565,8 @@ public final class SliceJob {
         parts = withBands(parts, o);
         autoTower(parts, o);
         int[] used = used(parts);
+        int core = caseCore(o, used);
+        if (core >= 0 && java.util.Arrays.binarySearch(used, core) < 0) { used = java.util.Arrays.copyOf(used, used.length + 1); used[used.length - 1] = core; java.util.Arrays.sort(used); }
         if (used.length == 0) throw new IOException("на столе нет моделей");
         JSONObject gl = compose(pack, o, used);
         writeSettings(gl, new File(work, "global.json"));
