@@ -196,6 +196,7 @@ public final class SliceJob {
         JSONObject g = new JSONObject();
         put(g, pack.getJSONObject("base").getJSONObject(L));
         String first = o.mats[used[0]];
+        for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) first = o.mats[e];   // есть TPU (чехол с ядром, опора другим пластиком) — стол под TPU, а не под PETG/PLA из другой головки
         put(g, pack.getJSONObject("matg").getJSONObject(L).getJSONObject(first));
         JSONObject d = pack.getJSONObject("delta").getJSONObject(L);
         List<String> keys = new ArrayList<>();
@@ -456,7 +457,7 @@ public final class SliceJob {
         g.put("retraction_combing_max_distance", 10);
         g.put("travel_avoid_other_parts", true);
         g.put("wall_0_wipe_dist", 0.4);
-        if ("PETG".equals(o.mats[used[0]])) { g.put("material_bed_temperature", 80); g.put("material_bed_temperature_layer_0", 80); }
+        if ("PETG".equals(o.mats[used[0]]) && !tpuUsed(o, used)) { g.put("material_bed_temperature", 80); g.put("material_bed_temperature_layer_0", 80); }
     }
 
     /**

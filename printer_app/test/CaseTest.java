@@ -10,8 +10,8 @@ public class CaseTest {
         m=SupportTest.join(m,SupportTest.box(x0,y0,0,x1,y0+t,h)); m=SupportTest.join(m,SupportTest.box(x0,y1-t,0,x1,y1,h));
         String[] nm={"обычно","TPU сплошной","TPU + ядро PETG"};
         for(int c=0;c<3;c++){
-            SliceJob.Options o=new SliceJob.Options(); o.mats=new String[]{"TPU","PETG","PETG","PETG"}; o.tpuCase=c;
-            List<SliceJob.Part> ps=new ArrayList<>(); ps.add(new SliceJob.Part(m,0));
+            SliceJob.Options o=new SliceJob.Options(); o.mats=new String[]{"PETG","TPU","PETG","PETG"}; o.tpuCase=c;
+            List<SliceJob.Part> ps=new ArrayList<>(); ps.add(new SliceJob.Part(m,1));
             SliceJob.Result r=SliceJob.run(eng,pack,o,ps,new File(a[1]+"/c"+c),"c"+c+".gcode",null);
             System.out.printf("%s: %.2f г, %d мин%n",nm[c],r.totalGrams,r.seconds/60);
         }
