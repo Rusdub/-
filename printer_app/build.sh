@@ -32,7 +32,7 @@ cp $B/base.apk $B/unsigned.apk
 # Движок нарезки CuraEngine (arm64) — как «библиотека», чтобы Android распаковал его в папку, откуда разрешён запуск.
 if [ "$VARIANT" != most ] && [ -f native/arm64-v8a/libcuraengine.so ]; then mkdir -p $B/apklib/lib && cp -r native/arm64-v8a $B/apklib/lib/ && (cd $B/apklib && zip -q ../unsigned.apk lib/arm64-v8a/libcuraengine.so); fi
 "$BT/zipalign" -f 4 $B/unsigned.apk $B/aligned.apk
-KS="${KEYSTORE:-$HOME/.c5print.keystore}"
+KS="${KEYSTORE:-$(pwd)/keys/c5print.keystore}"   # ключ хранится в репозитории — не теряется при смене сервера
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass c5print -keypass c5print -alias c5 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=c5print" >/dev/null 2>&1
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:c5print --key-pass pass:c5print --out out/$OUTNAME $B/aligned.apk
 "$BT/apksigner" verify out/$OUTNAME && ls -la out/$OUTNAME
