@@ -3295,9 +3295,10 @@ public class SliceActivity extends Activity {
         l.addView(head("👕 Печать на ткани (толщина ткани)"));
         l.addView(chips(Fabric.THICK_NAMES, fabricIndex(), i -> opt.fabric = Fabric.THICK[i]));
         l.addView(head("📱 Чехол из TPU — чтобы не растягивался (вид снаружи тот же)"));
-        l.addView(chips(new String[]{"выкл", "TPU сплошной", "TPU + жёсткое ядро PETG"}, opt.tpuCase, i -> {
+        l.addView(chips(new String[]{"выкл", "TPU сплошной", "TPU + жёсткое ядро PETG", "Гибрид: спинка PETG, борта TPU + ядро"}, opt.tpuCase, i -> {
             opt.tpuCase = i;
             if (i == 2) toast("Ядро PETG внутри стенок: снаружи TPU. Смена головки на каждом слое — печать дольше");
+            if (i == 3) toast("Спинка (дно чехла) целиком PETG — жёсткая; борта TPU с ядром PETG. Высоту спинки приложение находит само");
         }));
         l.addView(head("Прилипание к столу"));
         l.addView(chips(new String[]{"юбка (обводка рядом)", "кайма (поля вокруг)", "ничего"}, indexOf(ADHESIONS, opt.adhesion), i -> opt.adhesion = ADHESIONS[i]));

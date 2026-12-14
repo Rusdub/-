@@ -147,7 +147,7 @@ public final class SliceJob {
 
     /** Головка жёсткого ядра для чехла TPU: первая с PETG (к TPU хорошо приваривается), иначе PLA. */
     static int caseCore(Options o, int[] used) {
-        if (o.tpuCase != 2 || o.mats == null) return -1;
+        if (o.tpuCase < 2 || o.mats == null) return -1;
         boolean tpu = false;
         for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) tpu = true;
         if (!tpu) return -1;
@@ -175,6 +175,48 @@ public final class SliceJob {
             g.put("wall_0_extruder_nr", soft); g.put("top_bottom_extruder_nr", soft); g.put("roofing_extruder_nr", soft); g.put("flooring_extruder_nr", soft);
             g.put("wall_x_extruder_nr", core); g.put("infill_extruder_nr", core);
         }
+    }
+
+    /** Гибрид (tpuCase 3): спинка чехла целиком из PETG, борта — TPU с ядром PETG. Верх спинки — высота самой большой
+     *  горизонтальной площадки, смотрящей вверх (дно чехла изнутри). Ниже неё режущий брусок по габариту детали — головкой ядра. */
+    public static double hybridZ = -1;
+    static List<Part> hybridBack(List<Part> parts, Options o) {
+        hybridZ = -1;
+        if (o.tpuCase != 3 || o.mats == null) return parts;
+        int[] u = used(parts); int core = caseCore(o, u);
+        if (core < 0) return parts;
+        List<Part> out = new ArrayList<>(parts);
+        for (Part p : parts) {
+            if (p.cutting || p.hole || p.support || o.mats[p.extruder] == null || !o.mats[p.extruder].startsWith("TPU")) continue;
+            float[] v = p.mesh.v; int[] t = p.mesh.t;
+            double[] m = p.at;
+            java.util.TreeMap<Long, Double> area = new java.util.TreeMap<>();
+            double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, zt = -1e9;
+            double[][] P = new double[v.length / 3][];
+            for (int i = 0; i < P.length; i++) {
+                double x = v[3 * i], y = v[3 * i + 1], z = v[3 * i + 2];
+                if (m != null) { double X = m[0] * x + m[1] * y + m[2] * z + m[3], Y = m[4] * x + m[5] * y + m[6] * z + m[7], Z = m[8] * x + m[9] * y + m[10] * z + m[11]; x = X; y = Y; z = Z; }
+                P[i] = new double[]{x, y, z};
+                x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); zt = Math.max(zt, z);
+            }
+            for (int k = 0; k + 2 < t.length; k += 3) {
+                double[] a = P[t[k]], b = P[t[k + 1]], c = P[t[k + 2]];
+                double ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = c[0] - a[0], wy = c[1] - a[1], wz = c[2] - a[2];
+                double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, ar = Math.sqrt(nx * nx + ny * ny + nz * nz) / 2;
+                if (ar < 1e-9 || nz / (2 * ar) < 0.95) continue;                 // только площадки, смотрящие вверх
+                double z = (a[2] + b[2] + c[2]) / 3;
+                if (z < 0.4 || z > zt - 0.4) continue;                            // не низ и не верхний край борта
+                area.merge(Math.round(z * 10), ar, Double::sum);
+            }
+            if (area.isEmpty()) continue;
+            long best = area.firstKey(); for (java.util.Map.Entry<Long, Double> e : area.entrySet()) if (e.getValue() > area.get(best)) best = e.getKey();
+            double zb = snap(best / 10.0, Double.parseDouble(o.layer));
+            if (zb <= 0) continue;
+            double[][] sq = {{x0 - 1, y0 - 1}, {x1 + 1, y0 - 1}, {x1 + 1, y1 + 1}, {x0 - 1, y1 + 1}};
+            Part q = new Part(Insert.prism(sq, -1, zb), core); q.cutting = true; q.band = true;
+            out.add(q); hybridZ = zb;
+        }
+        return out;
     }
 
     static int[] used(List<Part> parts) {
@@ -458,6 +500,7 @@ public final class SliceJob {
         g.put("travel_avoid_other_parts", true);
         g.put("wall_0_wipe_dist", 0.4);
         if ("PETG".equals(o.mats[used[0]]) && !tpuUsed(o, used)) { g.put("material_bed_temperature", 80); g.put("material_bed_temperature_layer_0", 80); }
+        else if (o.tpuCase == 3 && tpuUsed(o, used)) { g.put("material_bed_temperature", 70); g.put("material_bed_temperature_layer_0", 70); }   // гибрид: спинка PETG лежит на столе
     }
 
     /**
@@ -570,6 +613,7 @@ public final class SliceJob {
         work = work.getAbsoluteFile();                       // движок запускается из папки work — пути только полные
         work.mkdirs();
         parts = withBands(parts, o);
+        parts = hybridBack(parts, o);
         autoTower(parts, o);
         int[] used = used(parts);
         int core = caseCore(o, used);
@@ -602,6 +646,9 @@ public final class SliceJob {
             MeshIO.writeStl(p.mesh, p.at == null ? toCenter : MeshIO.mul(toCenter, p.at), stl);
             cmd.add("-e" + p.extruder); cmd.add("-l"); cmd.add(stl.getPath());
             if (p.cutting) { cmd.add("-s"); cmd.add("cutting_mesh=true"); cmd.add("-s"); cmd.add("infill_mesh_order=" + (p.band ? 2 : 1)); }
+            if (p.band) for (String k : new String[]{"wall_0_extruder_nr", "wall_x_extruder_nr", "top_bottom_extruder_nr", "roofing_extruder_nr",
+                    "flooring_extruder_nr", "infill_extruder_nr"}) { cmd.add("-s"); cmd.add(k + "=" + p.extruder); }   // брусок — целиком своей головкой
+            if (p.band && o.tpuCase == 3) { cmd.add("-s"); cmd.add("bridge_settings_enabled=false"); }   // спинка лежит на столе — не мост
             if (p.support) { cmd.add("-s"); cmd.add("support_mesh=true"); cmd.add("-s"); cmd.add("support_mesh_drop_down=true"); }
             if (p.hole) for (String kv : HOLE) { cmd.add("-s"); cmd.add(kv); }
             String ts = o.texSlot == null || p.hole || p.support || o.spiral ? null : o.texSlot[Math.max(0, Math.min(3, p.extruder))];
