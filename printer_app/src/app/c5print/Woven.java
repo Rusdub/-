@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * нити перекрещиваются и сплавляются в точках пересечения — получается сетка-«вязание», которая не разваливается.
  */
 public class Woven {
-    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🔮 Бисер с диагоналями", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом", "⭐ Звезда плоскими слоями", "🌀 Петли-пружинка", "🧶 Вязка (V-петли)", "🔴 Мини-бисер (цельный)"};
+    public static final String[] MODES = {"🧶 Плетение", "🔮 Бисер", "💧 Капли столбиками", "🌸 Бисер узором", "🔮 Бисер с диагоналями", "🧵 Тканьё волной (полосы)", "⭐ Звёздное плетение", "🕸 Ажурная сетка", "🎄 Рёбра (ёлка)", "💠 Ромбы: дуги и петли", "🔵 Утолщения столбиками", "🖼 Рисунок рельефом", "⭐ Звезда плоскими слоями", "🌀 Петли-пружинка", "🧶 Вязка (V-петли)", "🔴 Мини-бисер (цельный)", "🪑 Ротанг (венское плетение)"};
     public static final String[] SHAPES = {"Тыквы (2 шара)", "Ваза", "Шар", "Чаша", "Цилиндр", "Двойная ваза", "Амфора", "Волчок", "📷 По фото", "Плафон 3 яруса", "Ярусы-диски", "Конус (ёлка)", "Квадрат скруглённый", "📦 По модели", "НЛО (как на видео)"};
     /** Пропорции образца: высота / наибольший диаметр (0 — любая). */
     /** Описание каждой техники для экрана «Виды печати»: что получается и как сопло это делает. */
@@ -36,8 +36,10 @@ public class Woven {
         "Непланарно, как на видео: сопло идёт по кругу и на каждом шаге поднимается и отходит назад — нить ложится стоячими петлями-пружинками, ряды петель опираются друг на друга. Изнутри гладкая стенка держит форму.",
         "Как вязаное спицами: снаружи столбики петель «V», одна непрерывная нить спиралью, изнутри гладкая стенка — крепко. Полосы цветов через выбранную высоту.",
         "Мелкие капли ~1,8 мм плотной шахматкой, как на видео с красной чашей. Изнутри каждый ряд держит сплошная тонкая стенка: капли вплавляются в неё — изделие цельное и не ломается по каплям. Один цвет, PETG даёт блеск."
+    ,
+        "Как плетёная мебель: ажурное дно и борт с восьмиугольными дырочками — нити в 4 направлениях (вдоль, поперёк, две диагонали). Низ и верх борта — сплошной обод; со 2-м слотом обод другим цветом (как коричневый край у ротанга). Хорошо для подносов, корзинок, кашпо."
     };
-    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4, 6, 4, 1, 4};       // форма-образец для превью каждой техники
+    public static final int[] MODE_SHAPE = {0, 2, 3, 1, 5, 6, 1, 3, 11, 4, 2, 4, 6, 4, 1, 4, 4};       // форма-образец для превью каждой техники
     public static final double[] ASPECT = {1.2, 1.3, 1.0, 0.8, 0, 1.5, 1.205, 0.82, 0, 1.1, 0.62, 1.8, 1.0, 0, 0.8};
     // силуэт амфоры снят с вашей картинки: 41 точка снизу вверх, ширина к наибольшей
     static final double[] AMFORA = {0.60, 0.611, 0.513, 0.493, 0.539, 0.585, 0.631, 0.675, 0.712, 0.749, 0.783, 0.814, 0.84, 0.863, 0.885, 0.907,
@@ -282,7 +284,7 @@ public class Woven {
         int layerNo = 0;
         // --- дно: 3 сплошных слоя концентрическими кругами
         double r0 = prof[0];
-        int baseLayers = 3;
+        int baseLayers = p.mode == 16 ? 0 : 3;                  // ротанг: дно — своя ажурная сетка
         for (int L = 0; L < baseLayers; L++) {
             double z = h * (L + 1) + (L == 0 ? -0.04 : 0);
             body.append(";LAYER:").append(layerNo++).append('\n');body.append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
@@ -300,7 +302,8 @@ public class Woven {
             }
         }
         double z0 = h * baseLayers;
-        if (p.mode == 5) wave(body, st, pos, p, prof, z0, H, pack, r, K, fil);
+        if (p.mode == 16) rotang(body, st, pos, p, prof, H, pack, r);
+        else if (p.mode == 5) wave(body, st, pos, p, prof, z0, H, pack, r, K, fil);
         else if (p.mode >= 6 && p.mode != 15) art(body, st, pos, p, prof, z0, H, pack, r, K, fil);
         else if (p.mode != 0) beads(body, st, pos, p, prof, z0, H, pack, r, K);
         else {
@@ -728,6 +731,100 @@ public class Woven {
             }
         }
         r.turns = rows;
+    }
+
+    /**
+     * Ротанг (венское плетение). Дно: 8 слоёв по 0,25 мм, в каждом нити одного направления (вдоль, поперёк, две диагонали
+     * через середины рёбер клеток) — вместе восьмиугольные дырочки; по краю дна сплошное кольцо 3 мм. Борт по профилю:
+     * та же сетка на развёртке — слой печатается дугами только там, где проходит нить (2 нити рядом). Низ и верх борта —
+     * сплошной обод 1,5 мм (со 2-м слотом — другим цветом).
+     */
+    private static void rotang(StringBuilder b, double[] st, double[] pos, Params p, double[] prof, double H, JSONObject pack, Result r) throws Exception {
+        final double h = 0.25, w = 0.6, P = 5.0, RIM = 3.0, band = 1.5, cx = 128, cy = 128;
+        final double ePer = w * h / (Math.PI * 0.875 * 0.875) * 1.05;
+        int cane = p.slots[0], rim = p.slots.length > 1 ? p.slots[1] : p.slots[0];
+        int nb = 8, L = 0;
+        double R0 = prof[0];
+        b.append("M106 S0\n");
+        for (; L < nb; L++) {
+            double z = h * (L + 1);
+            b.append(";LAYER:").append(L).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
+            if (L == 2) b.append(FAN);
+            double f = L == 0 ? 15 : 30, k = L == 0 ? 1.15 : 1;
+            int kind = L % 4;
+            double dx, dy, offs, step;
+            if (kind < 2) { dx = kind == 0 ? 1 : 0; dy = kind == 0 ? 0 : 1; offs = 0; step = P; }
+            else { double s2 = Math.sqrt(0.5); dx = s2; dy = kind == 2 ? s2 : -s2; offs = 0.5; step = P * s2; }
+            double nx = -dy, ny = dx, rin = R0 - RIM + w / 2;
+            int n = (int) (rin / step) + 2;
+            boolean flip = false;
+            for (int q = -n; q <= n; q++) {
+                double c = (q + offs) * step, x0 = c * nx, y0 = c * ny;
+                double bb = x0 * dx + y0 * dy, cc = x0 * x0 + y0 * y0 - rin * rin, dd = bb * bb - cc;
+                if (dd <= 0) continue;
+                double sq = Math.sqrt(dd), t0 = -bb - sq, t1 = -bb + sq;
+                if (t1 - t0 < 1) continue;
+                double ta = flip ? t1 : t0, tb = flip ? t0 : t1;
+                hop(b, st, pos, cx + x0 + ta * dx, cy + y0 + ta * dy, z);
+                extrude(b, st, pos, cx + x0 + tb * dx, cy + y0 + tb * dy, z, ePer * k, f);
+                flip = !flip;
+            }
+            for (double rr = R0 - w / 2; rr >= R0 - RIM - 1e-6; rr -= w * 0.9) circle(b, st, pos, rr, z, ePer * k, f);
+            r.pt(cx + R0, cy, z, cane, false);
+        }
+        double zw0 = h * nb, top = H;
+        for (double z = zw0 + h; z <= top + 1e-6; z += h, L++) {
+            b.append(";LAYER:").append(L).append('\n').append(";TIME_ELAPSED:").append(String.format(Locale.ROOT, "%.1f", st[2])).append('\n');
+            double zz = z - zw0, rr = prof[(int) Math.min(prof.length - 1, z / 0.1)] - w / 2;
+            boolean solid = zz < band || zz > top - zw0 - band;
+            int want = solid ? rim : cane;
+            if (want != (int) st[4]) { toolChange(b, st, p, (int) st[4], want, z, pack, rr + 12, r.changes); r.changes++; }
+            for (int ring = 0; ring < 2; ring++) {
+                double rad = rr - ring * w * 0.95;
+                if (solid) { circle(b, st, pos, rad, z, ePer, 25); continue; }
+                double Lc = 2 * Math.PI * rad, N = P * Math.max(1, Math.round(Lc / P));   // целое число клеток по кругу
+                int np = Math.max(400, (int) (Lc / 0.25));
+                boolean[] sol = new boolean[np];
+                int i0 = -1;
+                for (int i = 0; i < np; i++) { sol[i] = cane(i * N / np, zz - band, w, P); if (!sol[i] && i0 < 0) i0 = i; }
+                if (i0 < 0) { circle(b, st, pos, rad, z, ePer, 25); continue; }
+                int i = 0;
+                while (i < np) {
+                    if (!sol[(i0 + i) % np]) { i++; continue; }
+                    int s0 = i;
+                    while (i < np && sol[(i0 + i) % np]) i++;
+                    if ((i - s0) * Lc / np < 0.4) continue;
+                    for (int q = s0; q <= i; q++) {
+                        double a = 2 * Math.PI * ((i0 + q) % np) / np, x = cx + rad * Math.cos(a), y = cy + rad * Math.sin(a);
+                        if (q == s0) hop(b, st, pos, x, y, z); else extrude(b, st, pos, x, y, z, ePer, 20);
+                    }
+                }
+            }
+            if (L % 4 == 0) r.pt(cx + rr, cy, z, want, true);
+        }
+        r.turns = L;
+    }
+
+    /** Есть ли нить венской сетки в точке развёртки (s — вдоль окружности, zz — по высоте). */
+    static boolean cane(double s, double zz, double w, double P) {
+        double hw = w / 2 + 0.05;
+        double a = ((zz % P) + P) % P, c = ((s % P) + P) % P, d1 = (((s - zz) % P) + P) % P, d2 = (((s + zz) % P) + P) % P;
+        return Math.min(a, P - a) < hw || Math.min(c, P - c) < hw || Math.abs(d1 - P / 2) / Math.sqrt(2) < hw || Math.abs(d2 - P / 2) / Math.sqrt(2) < hw;
+    }
+
+    /** Переезд для сетки: короткий (над дырочкой) — без подъёма, с откатом; длинный — как обычно, с подъёмом. */
+    private static void hop(StringBuilder b, double[] st, double[] pos, double x, double y, double z) {
+        double d = Math.hypot(x - pos[0], y - pos[1]);
+        if (d > 4 || Math.abs(z - pos[2]) > 0.01) { travel(b, st, pos, x, y, z); return; }
+        b.append(String.format(Locale.ROOT, "G1 E-0.6 F2400\nG0 X%.3f Y%.3f F9000\nG1 E0.6 F2400\n", x, y));
+        st[2] += d / 150 + 0.25;
+        pos[0] = x; pos[1] = y;
+    }
+
+    private static void circle(StringBuilder b, double[] st, double[] pos, double rad, double z, double ePer, double f) {
+        int n = Math.max(64, (int) (2 * Math.PI * rad / 0.8));
+        hop(b, st, pos, 128 + rad, 128, z);
+        for (int i = 1; i <= n; i++) { double a = 2 * Math.PI * i / n; extrude(b, st, pos, 128 + rad * Math.cos(a), 128 + rad * Math.sin(a), z, ePer, f); }
     }
 
     /** Цвет капли: один цвет; для узора — полосы-рамки снизу и сверху и ромбы посередине. */

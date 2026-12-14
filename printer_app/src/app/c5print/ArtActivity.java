@@ -47,7 +47,7 @@ public class ArtActivity extends Activity {
     private boolean[] has = new boolean[4];
     private Runnable colorRefresh;
     static boolean HIDDEN_MODE(int m) { return m == 4; }          // дубль «Бисер узором»
-    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 || m == 14; }
+    static boolean multi(int m) { return m == 3 || m == 4 || m == 5 || m == 6 || m == 10 || m == 12 || m == 14 || m == 16; }
     private boolean[] on = {true, true, true, true};   // какие слоты идут в изделие (полосы — в этом порядке снизу вверх)
     private int maxH = 12, gen = 0;
     private Woven.Result last;
@@ -561,7 +561,7 @@ public class ArtActivity extends Activity {
         final int mh = maxH;
         work.execute(() -> {
             String err = null; Woven.Result r = null;
-            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli", "vyazka", "mini_biser"}[Math.min(q.mode, 15)] + ".gcode");
+            File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli", "vyazka", "mini_biser", "rotang"}[Math.min(q.mode, 16)] + ".gcode");
             try {
                 if (q.shape == 8 && q.custom == null) err = "Выберите фото вазы (форма «📷 По фото»).";
                 else if ((q.mode == 3 || q.mode == 4) && q.slots.length < 2) err = "Для узора нужны хотя бы 2 заправленных слота.";
