@@ -53,11 +53,12 @@ def rings(g, z, f, k):
         path(p.exterior.coords, z, f, k)
         for h in p.interiors: path(h.coords, z, f, k)
 def concentric(reg, z, f, k, n=99):
-    d = W / 2; i = 0
+    d = W / 2; i = 0; rr = []
     while i < n:
         g = reg.buffer(-d, join_style=1)
         if g.is_empty or g.area < 0.3: break
-        rings(g, z, f, k); d += W * 0.95; i += 1
+        rr.append(g); d += W * 0.95; i += 1
+    for g in rr[::-1]: rings(g, z, f, k)                 # изнутри наружу: каждое кольцо ложится на предыдущее
 def lines(reg, z, ang, f, k, step=W):
     if reg.is_empty: return
     ca, sa = math.cos(ang), math.sin(ang); c = reg.centroid; Rr = 160; t = -Rr; n = 0
