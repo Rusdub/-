@@ -25,7 +25,7 @@ def outer(m, z):
     sc = m.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1])
     return Polygon(max([Polygon(d[:, :2]).buffer(0) for d in sc.discrete], key=lambda p: p.area).exterior)
 HOLES = [Point(CX + x, CY + y).buffer(r, resolution=24) for x, y, r in
-         ((-79, 8, 2.39), (-66, 8, 2.39), (100, 4, 3.59))]          # дерево (отдельно) + провод фонаря
+         ((-79, 8, 2.39), (-66, 8, 2.39), (100, 4, 1.9))]            # дерево (отдельно) + провод фонаря
 BX, BY, BW, BL = CX + 55.0, CY + 4.0, 25.0, 51.0
 BAY = box(BX - BL / 2, BY - BW / 2, BX + BL / 2, BY + BW / 2)
 CEIL = 10.6; PEDTOP = 13.0; TOPZ = 16.8

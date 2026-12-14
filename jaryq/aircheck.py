@@ -26,7 +26,7 @@ for L in sorted(lay):
         lastend = s.coords[-1]
         cand = [prevg[j] for j in prev.query(s.buffer(0.5))]
         d = min([s.distance(c) for c in cand], default=99)
-        if d > 0.35:
+        if d > 0.45:
             near = [c for c in grid.get((int(s.centroid.x // 2), int(s.centroid.y // 2)), []) + sum([grid.get((int(s.centroid.x // 2) + a, int(s.centroid.y // 2) + b), []) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b], []) if PID[id(c)] != PID[id(s)] and c.distance(s) <= 0.45]
             if not near:
                 run += s.length
