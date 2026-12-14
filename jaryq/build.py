@@ -39,6 +39,45 @@ for n in s.graph.nodes_geometry:
         assert m.is_watertight, n
         m = trimesh.boolean.difference([m] + cuts[n], engine='manifold')
     parts.append((n, c, m))
+# ---- фигура без опор: под руками, подбородком и полями шапочки — заливка 45° (вниз до тела или коврика)
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
+from PIL import Image, ImageDraw
+from skimage import measure
+FIG = ('Tunic', 'kneeling tunic', 'open palm', 'sleeve cuff', 'featureless head', 'Neck', 'skullcap', 'Skullcap rim')
+fig = [m for n, c, m in parts if any(k.lower() in n.lower() for k in FIG)]
+U = trimesh.boolean.union(fig, engine='manifold')
+z0 = 19.7; z1 = U.bounds[1][2]; DZ = 0.2; PXS = 0.2
+def secz(z):
+    sc = U.section(plane_origin=[0, 0, z], plane_normal=[0, 0, 1]); g = Polygon()
+    if sc is None: return g
+    for d in sc.discrete:
+        if len(d) > 3: g = g.symmetric_difference(Polygon(d[:, :2]).buffer(0))
+    return g.buffer(0)
+zs = np.arange(z0 + DZ / 2, z1, DZ); F = None; add = {}
+for z in zs[::-1]:
+    S = secz(z)
+    F = S if F is None else unary_union([S, F.buffer(-DZ * 1.0, join_style=1)])
+    A = F.difference(S.buffer(-0.3)).difference(S) if not S.is_empty else F
+    A = F.difference(S)
+    if A.area > 0.05: add[z] = A
+bx0, by0, bx1, by1 = U.bounds[0][0] - 2, U.bounds[0][1] - 2, U.bounds[1][0] + 2, U.bounds[1][1] + 2
+W, H = int((bx1 - bx0) / PXS) + 1, int((by1 - by0) / PXS) + 1
+vol = np.zeros((W, H, len(zs) + 2), bool)
+for k, z in enumerate(zs):
+    if z not in add: continue
+    im = Image.new('1', (W, H), 0); d = ImageDraw.Draw(im)
+    for p in (add[z].geoms if hasattr(add[z], 'geoms') else [add[z]]):
+        if p.geom_type != 'Polygon' or p.area < 0.04: continue
+        d.polygon([((x - bx0) / PXS, (y - by0) / PXS) for x, y in p.buffer(0.15).exterior.coords], fill=1)   # нахлёст 0,15 в тело
+        for h in p.interiors: d.polygon([((x - bx0) / PXS, (y - by0) / PXS) for x, y in h.coords], fill=0)
+    vol[:, :, k + 1] = np.array(im).T
+if vol.any():
+    vv, ff, _, _ = measure.marching_cubes(vol.astype(np.float32), 0.5)
+    vv = vv * [PXS, PXS, DZ] + [bx0, by0, z0 - DZ / 2 - DZ / 2]
+    fillm = trimesh.Trimesh(vv, ff[:, ::-1], process=True)
+    print('заливка под фигурой: %.0f мм³' % abs(fillm.volume))
+    parts.append(('Figure | no-support fill 45', BRN, fillm))
 lid = boxc(BX - BL / 2 - 1.9, BX + BL / 2 + 1.9, BY - BW / 2 - 1.9, BY + BW / 2 + 1.9, 0, 1.5)   # крышка: зазор 0,1 — на посадку
 notch = boxc(BX + BL / 2 - 2, BX + BL / 2 + 3, BY - 4, BY + 4, 0.8, 2)
 lid = trimesh.boolean.difference([lid, notch], engine='manifold'); lid.apply_translation([-BX, -BY, 0])
