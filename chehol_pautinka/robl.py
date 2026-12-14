@@ -127,6 +127,7 @@ lit = val > 0.30
 cls[lit & ((sat < 0.30) | ((hue >= 22) & (hue < 75)))] = YEL          # жёлтое, золото и блики
 cls[lit & (sat >= 0.30) & ((hue < 22) | (hue >= 330))] = RED
 cls[lit & (sat >= 0.30) & (hue >= 75) & (hue < 200)] = GREEN
+cls[677 - 330:709 - 330, 172:210] = YEL                               # крест над короной убран (там жёлтый конь)
 QW, QH = max(1, int(iw / PX)), max(1, int(ih / PX))
 ys = np.linspace(0, cls.shape[0], QH + 1).astype(int); xs = np.linspace(0, cls.shape[1], QW + 1).astype(int)
 QA = np.zeros((QH, QW), int)
