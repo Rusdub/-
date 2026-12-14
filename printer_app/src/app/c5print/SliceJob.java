@@ -174,6 +174,10 @@ public final class SliceJob {
             g.put("wall_line_count", 2);
             g.put("wall_0_extruder_nr", soft); g.put("top_bottom_extruder_nr", soft); g.put("roofing_extruder_nr", soft); g.put("flooring_extruder_nr", soft);
             g.put("wall_x_extruder_nr", core); g.put("infill_extruder_nr", core);
+            g.put("wall_line_width_0", 0.5);                 // наружная нить TPU толще — ядро не просвечивает и не проступает точками
+            g.put("infill_overlap", 5); g.put("material_flow", 100);   // без лишнего пластика — ровная стенка
+            g.put("outer_inset_first", false); g.put("z_seam_type", "sharpest_corner");   // после смены головки начинать изнутри, шов в угол
+            g.put("retraction_combing", "infill");
         }
     }
 

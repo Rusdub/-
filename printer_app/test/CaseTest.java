@@ -9,7 +9,7 @@ public class CaseTest {
         m=SupportTest.join(m,SupportTest.box(x0,y0,0,x0+t,y1,h)); m=SupportTest.join(m,SupportTest.box(x1-t,y0,0,x1,y1,h));
         m=SupportTest.join(m,SupportTest.box(x0,y0,0,x1,y0+t,h)); m=SupportTest.join(m,SupportTest.box(x0,y1-t,0,x1,y1,h));
         String[] nm={"обычно","TPU сплошной","TPU + ядро PETG","Гибрид"};
-        for(int c=3;c<4;c++){
+        for(int c=2;c<4;c++){
             SliceJob.Options o=new SliceJob.Options(); o.mats=new String[]{"PETG","TPU","PETG","PETG"}; o.tpuCase=c;
             List<SliceJob.Part> ps=new ArrayList<>(); ps.add(new SliceJob.Part(m,1));
             SliceJob.Result r=SliceJob.run(eng,pack,o,ps,new File(a[1]+"/c"+c),"c"+c+".gcode",null);
