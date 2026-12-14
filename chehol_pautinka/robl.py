@@ -1,7 +1,7 @@
 """Чехол Tecno Pova 6 под размер 163 × 72 (полость), снаружи 165,8 × 74,8 × 11,6. Наш способ, без опор:
 губка к экрану на столе, спинка сверху. Борта — основа зелёный PETG (слот 3, 0,9 мм), снаружи кожа TPU (слот 2, чёрный) 0,5 мм.
 Спинка: паутинка, 2 слоя креста, PETG. Сверху 0,6 мм ровно (без рельефа) — картинка robloks_chess.jpg без надписи
-в 4 цвета: жёлтый (1), чёрный TPU (2), зелёный (3), красный (4); вокруг картинки — зелёный фон. Основа борта и спинки — зелёный PETG (слот 3)."""
+в 4 цвета: жёлтый (1), чёрный TPU (2), красный (3), зелёный (4); вокруг картинки — зелёный фон. Основа борта и спинки — зелёный PETG (слот 4)."""
 import math, pickle, sys, numpy as np, trimesh
 from shapely.geometry import Polygon, LineString, MultiLineString, Point
 from shapely.ops import unary_union
@@ -9,7 +9,7 @@ D = __file__.rsplit('/', 1)[0]
 sys.path.insert(0, D + '/../vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 from PIL import Image, ImageFilter
-PETG, TPU, GREEN, RED, YEL = 2, 1, 2, 3, 0          # основа — зелёный PETG (слот 3)
+PETG, TPU, GREEN, RED, YEL = 3, 1, 3, 2, 0          # основа — зелёный PETG (слот 4), красный — слот 3
 TEMP = {0: 240, 1: 230, 2: 240, 3: 240}
 W = 0.45
 def K(w, h): return w * h / (0.75 * 0.3)
