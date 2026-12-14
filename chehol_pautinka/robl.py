@@ -1,6 +1,6 @@
 """Чехол Tecno Pova 6 под размер 163 × 72 (полость), снаружи 165,8 × 74,8 × 11,6. Наш способ, без опор:
 губка к экрану на столе, спинка сверху. Борта — гибрид: TPU (слот 2, чёрный) снаружи и изнутри, тонкое ядро PETG (слот 1).
-Спинка: паутинка, 2 слоя креста, PETG. Сверху 0,6 мм ровно (без рельефа) — картинка robloks_chess.jpg
+Спинка: паутинка, 2 слоя креста, PETG. Сверху 0,6 мм ровно (без рельефа) — картинка robloks_chess.jpg без надписи
 в 4 цвета: жёлтый (1), чёрный TPU (2), зелёный (3), красный (4); вокруг картинки — зелёный фон."""
 import math, pickle, sys, numpy as np, trimesh
 from shapely.geometry import Polygon, LineString, MultiLineString, Point
@@ -115,16 +115,26 @@ cb = cam.buffer(2.5).bounds
 yb, yt = (PLo.bounds[1], cb[1]) if up == 1 else (cb[3], PLo.bounds[3])
 xl, xr = PLo.bounds[0] + 0.5, PLo.bounds[2] - 0.5
 img = Image.open(D + '/robloks_chess.jpg').convert('RGB')
+img = img.crop((0, 330, img.size[0], img.size[1]))                    # без надписи
 asp = img.size[0] / img.size[1]
 ih = yt - yb; iw = ih * asp
 if iw > xr - xl: iw = xr - xl; ih = iw / asp
 IX0 = (xl + xr) / 2 - iw / 2; IY0 = (yb + yt) / 2 - ih / 2
-PX = 0.4
-pal = Image.new('P', (1, 1)); PALC = [(235, 200, 30), (20, 20, 20), (40, 160, 60), (200, 35, 35)]   # слот 1..4
-pal.putpalette(sum(PALC, ()) + (0, 0, 0) * 252)
-q = img.quantize(palette=pal, dither=Image.Dither.NONE).filter(ImageFilter.ModeFilter(7))
-q = q.resize((max(1, int(iw / PX)), max(1, int(ih / PX))), Image.NEAREST).filter(ImageFilter.ModeFilter(3))
-QA = np.array(q); QH, QW = QA.shape
+PX = 0.35
+H = np.array(img.convert('HSV')).astype(float); hue = H[..., 0] * 360 / 255; sat = H[..., 1] / 255; val = H[..., 2] / 255
+cls = np.full(hue.shape, TPU)                                         # тёмное — чёрный TPU
+lit = val > 0.30
+cls[lit & ((sat < 0.30) | ((hue >= 22) & (hue < 75)))] = YEL          # жёлтое, золото и блики
+cls[lit & (sat >= 0.30) & ((hue < 22) | (hue >= 330))] = RED
+cls[lit & (sat >= 0.30) & (hue >= 75) & (hue < 200)] = GREEN
+QW, QH = max(1, int(iw / PX)), max(1, int(ih / PX))
+ys = np.linspace(0, cls.shape[0], QH + 1).astype(int); xs = np.linspace(0, cls.shape[1], QW + 1).astype(int)
+QA = np.zeros((QH, QW), int)
+for j in range(QH):                                                   # клетка 0,35 мм — по большинству пикселей
+    blk = cls[ys[j]:ys[j + 1]]
+    for i in range(QW):
+        QA[j, i] = np.bincount(blk[:, xs[i]:xs[i + 1]].ravel(), minlength=4).argmax()
+QA = np.array(Image.fromarray(QA.astype(np.uint8)).filter(ImageFilter.ModeFilter(3)))
 IMG = box(IX0, IY0, IX0 + iw, IY0 + ih)
 def pix(x, y):
     u = int((x - IX0) / PX); v = int((y - IY0) / PX)
