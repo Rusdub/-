@@ -40,11 +40,15 @@ def main():
     m.apply_translation(-m.bounds[0]); m.apply_scale(240 / m.extents[2])
     c = m.bounds.mean(0); m.apply_translation([-c[0], -c[1], 0])
     o = Out(); o.b.append("M104 S236 T0\nM104 S191 T1\nM104 S191 T2"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
-    top = m.bounds[1][2]; z = H; L = 0
+    top = m.bounds[1][2]; z = H; L = 0; prev = None
+    from shapely.ops import unary_union
     while z <= top - 0.05:
         o.layer(z); band = int(z // G.BAND)
         f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
         PL = G.polys(m, max(z - H / 2, 2.6))                   # низ модели скруглён: первые 2,6 мм — ровный цоколь, иначе первый слой почти пустой
+        if prev is not None:                                     # нависание (подбородок, пряди) не больше 0,25 мм за слой
+            PL = [(q, x) for q, x in ((p.intersection(prev.buffer(0.25, join_style=1)).buffer(0), x) for p, x in PL) if not q.is_empty]
+        prev = unary_union([p for p, _ in PL]) if PL else None
         want = COLS[int(max(0.0, z - FLOOR) // CBLOCK) % len(COLS)]
         if want != o.tool:
             hs = [Polygon(h) for p, _ in PL for q in (p.geoms if hasattr(p, 'geoms') else [p]) for h in q.interiors]
