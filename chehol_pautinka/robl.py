@@ -1,7 +1,7 @@
 """Чехол Tecno Pova 6 под размер 163 × 72 (полость), снаружи 165,8 × 74,8 × 11,6. Наш способ, без опор:
-губка к экрану на столе, спинка сверху. Борта — гибрид: TPU (слот 2, чёрный) снаружи и изнутри, тонкое ядро PETG (слот 1).
+губка к экрану на столе, спинка сверху. Борта — основа зелёный PETG (слот 3, 0,9 мм), снаружи кожа TPU (слот 2, чёрный) 0,5 мм.
 Спинка: паутинка, 2 слоя креста, PETG. Сверху 0,6 мм ровно (без рельефа) — картинка robloks_chess.jpg без надписи
-в 4 цвета: жёлтый (1), чёрный TPU (2), зелёный (3), красный (4); вокруг картинки — зелёный фон."""
+в 4 цвета: жёлтый (1), чёрный TPU (2), зелёный (3), красный (4); вокруг картинки — зелёный фон. Основа борта и спинки — зелёный PETG (слот 3)."""
 import math, pickle, sys, numpy as np, trimesh
 from shapely.geometry import Polygon, LineString, MultiLineString, Point
 from shapely.ops import unary_union
@@ -9,7 +9,7 @@ D = __file__.rsplit('/', 1)[0]
 sys.path.insert(0, D + '/../vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 from PIL import Image, ImageFilter
-PETG, TPU, GREEN, RED, YEL = 0, 1, 2, 3, 0
+PETG, TPU, GREEN, RED, YEL = 2, 1, 2, 3, 0          # основа — зелёный PETG (слот 3)
 TEMP = {0: 240, 1: 230, 2: 240, 3: 240}
 W = 0.45
 def K(w, h): return w * h / (0.75 * 0.3)
@@ -104,7 +104,7 @@ def twill(x, y):                                   # карбон-саржа 2×
     return (math.floor(u / 3.0) + math.floor(v / 6.0)) % 2 == 0
 
 P0 = max(geoms(sec(shell[0], TOPZ - 5.0)), key=lambda p: p.area)
-c0 = Polygon(P0.interiors[0]).centroid if P0.interiors else P0.centroid
+_b = sec(shell[0], TOPZ - 5.0).bounds; c0 = Point((_b[0] + _b[2]) / 2, (_b[1] + _b[3]) / 2)   # центр по наружному контуру
 from shapely.geometry import box
 PI = box(c0.x - CW / 2 + CR, c0.y - CL / 2 + CR, c0.x + CW / 2 - CR, c0.y + CL / 2 - CR).buffer(CR, resolution=16)
 PL = unary_union([sec(m, TOPZ - 0.7) for m in shell])                 # спинка: дырка камеры
@@ -176,7 +176,12 @@ for i, z in enumerate(zs):
     N = S.difference(prev.buffer(0.35)).buffer(-0.3).buffer(0.3) if not prev.is_empty else Polygon()
     if N.area < 1: N = Polygon()
     if N.area > 500: webreg = N; cross = 2
-    tpu_rings = [g for g in geoms(S.buffer(-0.25, join_style=1).boundary) if not PIc.contains(g.representative_point())] if hasattr(S.buffer(-0.25), 'boundary') else []
+    O = Polygon(max(geoms(S.buffer(15, join_style=1).buffer(-15, join_style=1)), key=lambda p: p.area).exterior) if not S.is_empty else Polygon()
+    tpu_rings = []                                          # TPU — только наружная кожа борта (одна нить 0,5)
+    if not O.is_empty:
+        cut = unary_union([p.exterior for p in geoms(O.buffer(-0.25, join_style=1))]).intersection(S.buffer(-0.05))
+        tpu_rings = [q for g in geoms(cut) for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.geom_type == 'LineString' and q.length > 1]
+    SP = S.intersection(O.buffer(-0.5, join_style=1)) if not O.is_empty else S   # основа — PETG
     if zo < 0.6:                                            # верх 0,6 мм — ровная картинка
         C = S.buffer(-0.75, join_style=1); Ci = C.intersection(IMG); Cg = C.difference(IMG)
         order = [o.tool] + [t for t in (TPU, GREEN, RED, YEL) if t != o.tool]
@@ -192,10 +197,10 @@ for i, z in enumerate(zs):
                 tool(t, z); rings(Rt.buffer(-0.17, join_style=1), z, 900, K(0.34, h))
                 lines(Rt.buffer(-0.4, join_style=1), z, ang, 1500, k)
         prev = S; L += 1; continue
-    cw = S.buffer(-0.5, join_style=1)
-    thick = cw.buffer(-0.3).buffer(0.3)
-    thin = cw.difference(thick.buffer(0.05)).difference(PIc)            # борт 1,4: ядро одной нитью посередине
-    core = thick.union(S.buffer(-0.2).intersection(PIc)).difference(N)
+    core = SP.buffer(0)
+    core = core.difference(N)
+
+
     first = [TPU, PETG] if L % 2 == 0 else [PETG, TPU]
     if o.tool in first: first = [o.tool] + [t for t in first if t != o.tool]
     for t in first:
@@ -204,7 +209,7 @@ for i, z in enumerate(zs):
             for g in tpu_rings: path(g.coords, z, fT, K(0.5, h))
         if t == PETG:
             tool(PETG, z)
-            for g in geoms(thin.buffer(-0.17).boundary):
+            for g in []:
                 for q_ in (g.geoms if hasattr(g, 'geoms') else [g]):
                     if q_.length > 1: path(q_.coords, z, fP, K(0.2, h))
             if cross > 0 and N.is_empty:
