@@ -67,7 +67,8 @@ def main():
                         for l in ls: G.draw(o, l, z, f, k)
                         d += W * 0.92
                     continue
-                ext = Polygon(p.exterior)
+                ext = Polygon(p.exterior).buffer(2.0, join_style=1).buffer(-2.0, join_style=1)   # закрыть узкие карманы между прядями (иначе стенка кармана висит)
+                if ext.geom_type != "Polygon": ext = max(ext.geoms, key=lambda g: g.area)
                 G.draw(o, star(ext.exterior, z, band), z, f, k)   # звезда снаружи (лицо — гладко)
                 if IN_LO < z < IN_HI: continue
                 inn = ext.buffer(-(2.55 if z <= IN_LO else min(2.55, 0.6 + 0.3 * (z - IN_HI) / H)), join_style=1)   # у края кольцо отходит от стенки постепенно                  # гладкое кольцо изнутри
