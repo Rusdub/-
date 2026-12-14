@@ -43,6 +43,8 @@ for n in s.graph.nodes_geometry:
 from shapely.geometry import Polygon as _P, box as _box, Point as _Pt
 from shapely.ops import unary_union as _uu
 ip = [i for i, (n, c, m) in enumerate(parts) if 'pedestal' in n][0]
+import os
+HOLLOW = os.environ.get("NOHOLLOW") is None
 ped = parts[ip][2]
 sc6 = ped.section(plane_origin=[0, 0, 6], plane_normal=[0, 0, 1])
 outer = max([_P(d[:, :2]).buffer(0) for d in sc6.discrete], key=lambda p: p.area)
@@ -58,7 +60,7 @@ CH = 11.0
 cavm = [trimesh.creation.extrude_polygon(p, CH + 1) for p in (cavp.geoms if hasattr(cavp, 'geoms') else [cavp]) if p.area > 4]
 for c in cavm: c.apply_translation([0, 0, -1])
 v0 = ped.volume
-ped = trimesh.boolean.difference([ped] + cavm, engine='manifold')
+ped = trimesh.boolean.difference([ped] + cavm, engine='manifold') if HOLLOW else ped
 ped = trimesh.boolean.difference([ped, batt, lidstep, wire], engine='manifold')
 parts[ip] = (parts[ip][0], parts[ip][1], ped)
 print('основание: пустота %.0f %%' % (100 * (1 - ped.volume / v0)))

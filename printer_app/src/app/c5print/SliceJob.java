@@ -38,6 +38,7 @@ public final class SliceJob {
         public boolean supOther;
         public int supBridge = 0;                            // опора-мостики: 0 — обычная, 1 редко, 2 средне, 3 часто
         public int supExt = -1;                              // головка опор (-1 — как у модели)                             // опоры другим пластиком (не прилипают — вплотную, без зазора)
+        public int light = 0;                         // облегчить: 0 выкл, 1 рёбра 30 мм, 2 рёбра 20 мм — пусто внутри, потолки мостами, низ открыт
         public int tpuCase = 0;                       // чехол TPU: 0 выкл, 1 плотный (не тянется), 2 + жёсткое ядро PETG внутри стенок
         public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
@@ -181,6 +182,18 @@ public final class SliceJob {
         }
     }
 
+    /** «Облегчить»: внутри только рёбра сеткой (через 30 или 20 мм), снизу без сплошного дна, верх — мостами между рёбрами. */
+    static void light(JSONObject g, Options o) throws org.json.JSONException {
+        double d = o.light == 1 ? 30 : 20;
+        g.put("infill_pattern", "grid"); g.put("infill_line_distance", d); g.put("infill_sparse_density", Math.round(2 * 0.45 / d * 1000) / 10.0);
+        g.put("infill_line_width", 0.6);                                     // ребро — широкая нить
+        g.put("bottom_layers", 0); g.put("initial_bottom_layers", 0); g.put("bottom_thickness", 0);
+        g.put("top_layers", 5); g.put("top_thickness", 1.0);
+        g.put("bridge_settings_enabled", true); g.put("bridge_skin_support_threshold", 60); g.put("bridge_enable_more_layers", true);
+        g.put("bridge_skin_speed", 15); g.put("bridge_fan_speed", 100); g.put("bridge_skin_material_flow", 80);
+        g.put("skin_overlap", 15);
+    }
+
     /** Гибрид (tpuCase 3): спинка чехла целиком из PETG, борта — TPU с ядром PETG. Верх спинки — высота самой большой
      *  горизонтальной площадки, смотрящей вверх (дно чехла изнутри). Ниже неё режущий брусок по габариту детали — головкой ядра. */
     public static double hybridZ = -1;
@@ -293,6 +306,7 @@ public final class SliceJob {
             }
         }
         if (o.tpuCase > 0) tpuCase(g, o, used);
+        if (o.light > 0) light(g, o);
         if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
         shell(g, o, Double.parseDouble(L));
         if (o.slowSmall) slowGlobal(g);

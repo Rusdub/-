@@ -2867,7 +2867,7 @@ public class SliceActivity extends Activity {
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.fabric = prefs.getFloat("sl_fabric", 0f);
         opt.spiral = prefs.getBoolean("sl_spiral", false);
-        opt.fine = prefs.getBoolean("sl_fine", true); opt.tpuCase = prefs.getInt("sl_tpucase", 0);
+        opt.fine = prefs.getBoolean("sl_fine", true); opt.tpuCase = prefs.getInt("sl_tpucase", 0); opt.light = prefs.getInt("sl_light", 0);
         int vq = prefs.getInt("viewQuality", Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1 : 0);
         Item.PREVIEW_TRIS = VIEW_TRIS[Math.max(0, Math.min(2, vq))];
     }
@@ -2876,7 +2876,7 @@ public class SliceActivity extends Activity {
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase)
+                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase).putInt("sl_light", opt.light)
                 .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize)
                 .putString("sl_texs0", opt.texSlot[0]).putString("sl_texs1", opt.texSlot[1]).putString("sl_texs2", opt.texSlot[2]).putString("sl_texs3", opt.texSlot[3]).apply();
@@ -3299,6 +3299,11 @@ public class SliceActivity extends Activity {
             opt.tpuCase = i;
             if (i == 2) toast("Ядро PETG внутри стенок: снаружи TPU. Смена головки на каждом слое — печать дольше");
             if (i == 3) toast("Спинка (дно чехла) целиком PETG — жёсткая; борта TPU с ядром PETG. Высоту спинки приложение находит само");
+        }));
+        l.addView(head("🪶 Облегчить — пусто внутри, рёбра сеткой, верх мостами (меньше пластика и времени)"));
+        l.addView(chips(new String[]{"выкл", "рёбра через 30 мм", "рёбра через 20 мм (прочнее)"}, opt.light, i -> {
+            opt.light = i;
+            if (i > 0) toast("Внутри только рёбра, снизу без сплошного дна, потолки — мостами между рёбрами. Для подставок, оснований, коробок");
         }));
         l.addView(head("Прилипание к столу"));
         l.addView(chips(new String[]{"юбка (обводка рядом)", "кайма (поля вокруг)", "ничего"}, indexOf(ADHESIONS, opt.adhesion), i -> opt.adhesion = ADHESIONS[i]));
@@ -3788,10 +3793,32 @@ public class SliceActivity extends Activity {
         if (pla) s.append("\n\n⚠ PLA: перед печатью откройте переднюю дверцу и снимите верхнюю крышку — в закрытой камере станет жарко и мелкие детали поплывут.");
         if (locked()) s.insert(0, String.format(Locale.ROOT, "Продолжение со слоя %d (%.2f мм).\n", resumeLayer, resumeZ));
         int changes = 0;
+        double fillLen = 0, allLen = 0;                   // для совета «облегчить»: сколько пути — заполнение
         try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(f))) {
-            String l;
-            while ((l = br.readLine()) != null) if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) changes++;
+            String l, type = ""; double x = 0, y = 0;
+            while ((l = br.readLine()) != null) {
+                if (l.length() == 2 && l.charAt(0) == 'T' && Character.isDigit(l.charAt(1))) { changes++; continue; }
+                if (l.startsWith(";TYPE:")) { type = l.substring(6).trim(); continue; }
+                if (!(l.startsWith("G1 ") || l.startsWith("G0 "))) continue;
+                double nx = x, ny = y; boolean e = false;
+                for (String w : l.split(" ")) {
+                    if (w.isEmpty()) continue;
+                    char c = w.charAt(0);
+                    try {
+                        if (c == 'X') nx = Double.parseDouble(w.substring(1)); else if (c == 'Y') ny = Double.parseDouble(w.substring(1));
+                        else if (c == 'E' && Double.parseDouble(w.substring(1)) > 0) e = true;
+                    } catch (NumberFormatException ignored) { }
+                }
+                if (e && l.startsWith("G1") && !type.startsWith("PRIME") && !type.startsWith("SKIRT")) {
+                    double d = Math.hypot(nx - x, ny - y); allLen += d; if (type.equals("FILL")) fillLen += d;
+                }
+                x = nx; y = ny;
+            }
         } catch (Exception ignored) { }
+        if (opt.light == 0 && allLen > 0) {
+            double fillG = (r.totalGrams - r.towerGrams - r.supportGrams) * fillLen / allLen, save = fillG * 0.7;
+            if (save > 8) s.append(String.format(Locale.ROOT, "\n\n💡 Можно облегчить: заполнение — %.0f г. В настройках «🪶 Облегчить → рёбра через 30 мм»: примерно −%.0f г пластика и меньше времени (низ без сплошного дна, верх мостами).", fillG, save));
+        }
         if (changes > 0) s.append(String.format(Locale.ROOT, "\nСмен сопла: %d.", changes));
         lastFile = f; lastName = name; lastSummary = s.toString(); lastKey = pendingKey;
         showPreview(f, name, lastSummary);
@@ -3806,7 +3833,7 @@ public class SliceActivity extends Activity {
     String sceneKey() {
         StringBuilder b = new StringBuilder();
         b.append(opt.fabric).append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
-                .append(opt.tpuCase).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
+                .append(opt.tpuCase).append('L').append(opt.light).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
                     .append(Arrays.toString(it.pre)).append(it.cavKeyNow());
