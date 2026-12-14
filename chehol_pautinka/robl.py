@@ -176,7 +176,7 @@ for i, z in enumerate(zs):
     N = S.difference(prev.buffer(0.35)).buffer(-0.3).buffer(0.3) if not prev.is_empty else Polygon()
     if N.area < 1: N = Polygon()
     if N.area > 500: webreg = N; cross = 2
-    O = Polygon(max(geoms(S.buffer(15, join_style=1).buffer(-15, join_style=1)), key=lambda p: p.area).exterior) if not S.is_empty else Polygon()
+    O = Polygon(max(geoms(S.buffer(30, join_style=1).buffer(-30, join_style=1)), key=lambda p: p.area).exterior) if not S.is_empty else Polygon()
     tpu_rings = []                                          # TPU — только наружная кожа борта (одна нить 0,5)
     if not O.is_empty:
         cut = unary_union([p.exterior for p in geoms(O.buffer(-0.25, join_style=1))]).intersection(S.buffer(-0.05))
