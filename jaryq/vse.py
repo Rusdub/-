@@ -72,11 +72,11 @@ def lines(reg, z, ang, f, k, step=W):
             n += 1
         t += step
 def web(N, P, z, k):
-    d = 0.25
+    d = 0.1
     while d < 90:
         Gp = P.buffer(d, join_style=1)
         if N.difference(Gp.buffer(0.2)).area < 0.3: break
-        f = 360 if d < 4 else (480 if d < 10 else 720)
+        f = 300 if d < 2 else 360 if d < 4 else (480 if d < 10 else 720)
         for g in geoms(Gp.boundary.intersection(N)):
             for q in (g.geoms if hasattr(g, 'geoms') else [g]):
                 if q.geom_type == 'LineString' and q.length > 0.4: path(q.coords, z, f, k)
@@ -100,7 +100,7 @@ for i, z in enumerate(zs):
     if zm < PEDTOP:
         P = outer(ped, min(max(zm, 0.3), 12.7)).buffer(0); IN = P.buffer(-2.9, join_style=1)
         band = int(zm // 4.0)
-        walls = unary_union([P.difference(IN.buffer(-0.45)), BAY.buffer(0.9, join_style=2).difference(BAY), WIRE.buffer(1.0)])
+        walls = unary_union([P.difference(IN.buffer(-0.225)), BAY.buffer(0.9, join_style=2).difference(BAY), WIRE.buffer(0.925)])
         if zm < CEIL:
             pts = G.star_loop(P.exterior if P.exterior.is_ccw else P.exterior.reverse(), z, band)
             path([tuple(p) for p in pts], z, f, k); path(IN.exterior.coords, z, f, k)
@@ -111,7 +111,7 @@ for i, z in enumerate(zs):
         else:
             S = P.difference(WIRE)
             concentric(P.difference(IN.buffer(-0.45)), z, f, k)
-            N = S.difference(walls.buffer(0.35)).buffer(-0.3).buffer(0.3)
+            N = S.difference(walls.buffer(-0.05))
             if st['b'] == 0: o.b.append("M106 S255"); web(N, walls, z, k); o.b.append("M106 S110")
             elif st['b'] <= 2: rings(WIRE.buffer(0.25), z, f, k); lines(N, z, (st['b'] - 1) * math.pi / 2, 2400, K(0.5, h), step=2.5)
             else: rings(WIRE.buffer(0.25), z, f, k); lines(S.buffer(-W), z, math.pi / 4 * (1 if L % 2 else -1), 3000, K(0.5, h), step=0.5)
@@ -119,8 +119,8 @@ for i, z in enumerate(zs):
     elif i < NPL:                                                # зелёная плита — так же: звезда, паутинка, крест, 3 слоя верха
         tool(GRN, z)
         PL = outer(top, min(zm, 16.6)).buffer(0); PIN = PL.buffer(-1.9, join_style=1)
-        HR = [hh.buffer(1.0) for hh in HOLES]
-        walls = unary_union([PL.difference(PIN.buffer(-0.45))] + HR).difference(unary_union(HOLES))
+        HR = [hh.buffer(0.925) for hh in HOLES]
+        walls = unary_union([PL.difference(PIN.buffer(-0.225))] + HR).difference(unary_union(HOLES))
         if zm < PCEIL:
             pts = G.star_loop(PL.exterior if PL.exterior.is_ccw else PL.exterior.reverse(), z, int(zm // 4.0))
             path([tuple(p) for p in pts], z, f, k); path(PIN.exterior.coords, z, f, k)
@@ -129,7 +129,7 @@ for i, z in enumerate(zs):
             S = PL.difference(unary_union(HOLES))
             concentric(PL.difference(PIN.buffer(-0.45)), z, f, k)
             for hh in HOLES: rings(hh.buffer(0.25), z, f, k)
-            N = S.difference(walls.buffer(0.35)).buffer(-0.3).buffer(0.3)
+            N = S.difference(walls.buffer(-0.05))
             last = z + 0.2 > TOPZ + 0.01
             if st['g'] == 0: o.b.append("M106 S255"); web(N, walls, z, k); o.b.append("M106 S110")
             elif st['g'] <= 2: lines(N, z, (st['g'] - 1) * math.pi / 2, 2400, K(0.5, h), step=2.5)
