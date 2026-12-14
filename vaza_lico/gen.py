@@ -40,7 +40,7 @@ def main():
     m.apply_translation(-m.bounds[0]); m.apply_scale(240 / m.extents[2])
     c = m.bounds.mean(0); m.apply_translation([-c[0], -c[1], 0])
     o = Out(); o.b.append("M104 S236 T0\nM104 S191 T1"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
-    top = min(m.bounds[1][2], 229.9); z = H;   # выше 230 модель рассыпается на отдельные кончики прядей — их без опор не напечатать L = 0; prev = None
+    top = min(m.bounds[1][2], 229.9); z = H; L = 0; prev = None   # выше 230 модель рассыпается на отдельные кончики прядей — их без опор не напечатать
     from shapely.ops import unary_union
     while z <= top - 0.05:
         o.layer(z); band = int(z // G.BAND)
