@@ -46,9 +46,11 @@ def main():
         o.layer(z); band = int(z // G.BAND)
         f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
         PL = G.polys(m, max(z - H / 2, 2.6))                   # низ модели скруглён: первые 2,6 мм — ровный цоколь, иначе первый слой почти пустой
-        if prev is not None:                                     # нависание (подбородок, пряди) не больше 0,25 мм за слой
-            PL = [(q, x) for q, x in ((p.intersection(prev.buffer(0.25, join_style=1)).buffer(0), x) for p, x in PL) if not q.is_empty]
-        prev = unary_union([p for p, _ in PL]) if PL else None
+        E = unary_union([Polygon(q.exterior) for p, _ in PL for q in (p.geoms if hasattr(p, 'geoms') else [p]) if q.area >= 1])
+        E = E.buffer(2.0, join_style=1).buffer(-2.0, join_style=1)            # узкие карманы между прядями закрыты
+        if prev is not None:                                                   # за слой контур сдвигается не больше 0,25 мм — наружу и внутрь
+            E = E.union(prev.buffer(-0.25, join_style=1)).intersection(prev.buffer(0.25, join_style=1)).buffer(0)
+        prev = E
         want = COLS[int(max(0.0, z - FLOOR) // CBLOCK) % len(COLS)]
         if want != o.tool:
             hs = [Polygon(h) for p, _ in PL for q in (p.geoms if hasattr(p, 'geoms') else [p]) for h in q.interiors]
@@ -56,24 +58,21 @@ def main():
                 c = max(hs, key=lambda g: g.area).centroid
                 o.et[o.tool] += o.e - o.e0; o.e0 = o.e
                 G.change(o, o.tool, want, z, c.x + BX, c.y + BY, o.ch); o.tool = want; o.ch += 1
-        for poly, _ in PL:
-            for p in (poly.geoms if hasattr(poly, 'geoms') else [poly]):
-                if p.area < 1: continue
-                if z <= FLOOR or p.buffer(-3.4).is_empty:          # дно и тонкие пряди — сплошные кольца
-                    d = W / 2
-                    while True:
-                        ls = G.offset_loops(p, d)
-                        if not ls: break
-                        for l in ls: G.draw(o, l, z, f, k)
-                        d += W * 0.92
-                    continue
-                ext = Polygon(p.exterior).buffer(2.0, join_style=1).buffer(-2.0, join_style=1)   # закрыть узкие карманы между прядями (иначе стенка кармана висит)
-                if ext.geom_type != "Polygon": ext = max(ext.geoms, key=lambda g: g.area)
-                G.draw(o, star(ext.exterior, z, band), z, f, k)   # звезда снаружи (лицо — гладко)
-                if IN_LO < z < IN_HI: continue
-                inn = ext.buffer(-(2.55 if z <= IN_LO else min(2.55, 0.6 + 0.3 * (z - IN_HI) / H)), join_style=1)   # у края кольцо отходит от стенки постепенно                  # гладкое кольцо изнутри
-                for g in (inn.geoms if hasattr(inn, 'geoms') else [inn]):
-                    if g.area > 2: G.draw(o, np.array(g.exterior.coords), z, f, k)
+        for ext in (E.geoms if hasattr(E, 'geoms') else [E]):
+            if ext.geom_type != 'Polygon' or ext.area < 1: continue
+            if z <= FLOOR or ext.buffer(-3.4).is_empty:                        # дно и тонкие пряди — сплошные кольца
+                d = W / 2
+                while True:
+                    ls = G.offset_loops(ext, d)
+                    if not ls: break
+                    for l in ls: G.draw(o, l, z, f, k)
+                    d += W * 0.92
+                continue
+            G.draw(o, star(ext.exterior, z, band), z, f, k)                    # звезда снаружи (лицо — гладко)
+            if IN_LO < z < IN_HI: continue
+            inn = ext.buffer(-(2.55 if z <= IN_LO else min(2.55, 0.6 + 0.3 * (z - IN_HI) / H)), join_style=1)   # у края кольцо отходит от стенки постепенно
+            for g in (inn.geoms if hasattr(inn, 'geoms') else [inn]):
+                if g.area > 2: G.draw(o, np.array(g.exterior.coords), z, f, k)
         if L == 1: o.b.append("M106 S170")
         z = round(z + H, 3); L += 1
     o.et[o.tool] += o.e - o.e0
