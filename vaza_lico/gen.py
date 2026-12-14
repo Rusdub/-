@@ -39,12 +39,12 @@ def main():
     m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
     m.apply_translation(-m.bounds[0]); m.apply_scale(240 / m.extents[2])
     c = m.bounds.mean(0); m.apply_translation([-c[0], -c[1], 0])
-    o = Out(); o.b.append("M104 S236 T0"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
+    o = Out(); o.b.append("M104 S236 T0\nM104 S191 T1\nM104 S191 T2"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
     top = m.bounds[1][2]; z = H; L = 0
     while z <= top - 0.05:
         o.layer(z); band = int(z // G.BAND)
         f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
-        PL = G.polys(m, z - H / 2)
+        PL = G.polys(m, max(z - H / 2, 2.6))                   # низ модели скруглён: первые 2,6 мм — ровный цоколь, иначе первый слой почти пустой
         want = COLS[int(max(0.0, z - FLOOR) // CBLOCK) % len(COLS)]
         if want != o.tool:
             hs = [Polygon(h) for p, _ in PL for q in (p.geoms if hasattr(p, 'geoms') else [p]) for h in q.interiors]
@@ -66,7 +66,7 @@ def main():
                 ext = Polygon(p.exterior)
                 G.draw(o, star(ext.exterior, z, band), z, f, k)   # звезда снаружи (лицо — гладко)
                 if IN_LO < z < IN_HI: continue
-                inn = ext.buffer(-2.9, join_style=1)                  # гладкое кольцо изнутри
+                inn = ext.buffer(-2.55, join_style=1)                  # гладкое кольцо изнутри
                 for g in (inn.geoms if hasattr(inn, 'geoms') else [inn]):
                     if g.area > 2: G.draw(o, np.array(g.exterior.coords), z, f, k)
         if L == 1: o.b.append("M106 S170")
