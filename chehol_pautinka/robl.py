@@ -120,7 +120,7 @@ asp = img.size[0] / img.size[1]
 ih = yt - yb; iw = ih * asp
 if iw > xr - xl: iw = xr - xl; ih = iw / asp
 IX0 = (xl + xr) / 2 - iw / 2; IY0 = (yb + yt) / 2 - ih / 2
-PX = 0.35
+PX = 0.2
 H = np.array(img.convert('HSV')).astype(float); hue = H[..., 0] * 360 / 255; sat = H[..., 1] / 255; val = H[..., 2] / 255
 cls = np.full(hue.shape, TPU)                                         # тёмное — чёрный TPU
 lit = val > 0.30
@@ -136,6 +136,23 @@ for j in range(QH):                                                   # клет
     for i in range(QW):
         QA[j, i] = np.bincount(blk[:, xs[i]:xs[i + 1]].ravel(), minlength=4).argmax()
 QA = np.array(Image.fromarray(QA.astype(np.uint8)).filter(ImageFilter.ModeFilter(3)))
+def regions():                                                        # растр -> гладкие контуры каждого цвета
+    out = {}
+    for t in (YEL, TPU, GREEN, RED):
+        bx = []
+        for j in range(QH):
+            row = QA[j] == t; i = 0
+            y1 = IY0 + (QH - j) * PX if up == 1 else IY0 + (j + 1) * PX
+            while i < QW:
+                if row[i]:
+                    i0 = i
+                    while i < QW and row[i]: i += 1
+                    xa, xb = (IX0 + i0 * PX, IX0 + i * PX) if up == 1 else (IX0 + iw - i * PX, IX0 + iw - i0 * PX)
+                    bx.append(box(xa, y1 - PX, xb, y1))
+                else: i += 1
+        out[t] = unary_union(bx).buffer(0.1, join_style=1).buffer(-0.1, join_style=1).simplify(0.06) if bx else Polygon()
+    return out
+REG = None
 IMG = box(IX0, IY0, IX0 + iw, IY0 + ih)
 def pix(x, y):
     u = int((x - IX0) / PX); v = int((y - IY0) / PX)
@@ -147,6 +164,7 @@ print('картинка %.1f × %.1f мм, полость %.1f × %.1f' % (iw, i
 PIc = PI.buffer(-1.0)
 zs = [0.25]
 while zs[-1] + 0.2 <= TOPZ + 0.06: zs.append(round(zs[-1] + 0.2, 3))
+REG = regions(); print('контуры готовы')
 prev = Polygon(); webreg = Polygon(); cross = 0; L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = TOPZ - (z - h / 2)        # высота в координатах модели (0 — наружная сторона спинки)
@@ -169,8 +187,10 @@ for i, z in enumerate(zs):
                 for g in tpu_rings: path(g.coords, z, fT, K(0.5, h))
             if t == GREEN and Cg.area > 1:
                 tool(GREEN, z); lines(Cg, z, ang, 2400, K(0.55, h), step=0.55)
-            if any(pix(x, y) == t for x, y in [(IX0 + iw * a_ / 9, IY0 + ih * b_ / 9) for a_ in range(1, 9) for b_ in range(1, 9)]) or t != TPU:
-                tool(t, z); lines(Ci, z, ang, 1500, k, colour=lambda x, y, t=t: pix(x, y) == t)
+            Rt = REG[t].intersection(Ci)
+            if Rt.area > 0.2:                                 # сначала контур цвета (чёткий край), потом заливка
+                tool(t, z); rings(Rt.buffer(-0.17, join_style=1), z, 900, K(0.34, h))
+                lines(Rt.buffer(-0.4, join_style=1), z, ang, 1500, k)
         prev = S; L += 1; continue
     cw = S.buffer(-0.5, join_style=1)
     thick = cw.buffer(-0.3).buffer(0.3)
