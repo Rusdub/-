@@ -11,7 +11,7 @@ from gen3 import Out, HEAD, TAIL, FIL, BX, BY
 G.SYM = False
 H, W = G.H, G.W
 FLOOR = 1.6
-COLS = [0, 1, 2]          # слоты 1, 2, 3
+COLS = [0, 1]             # слоты 1, 2
 CBLOCK = 24.0             # цвет меняется каждые 24 мм
 IN_LO, IN_HI = 30.0, 215.0   # гладкое кольцо изнутри только внизу (до 30) и у края (выше 215)
 FACE_A, FACE_W, FZ0, FZ1 = -90.0, 50.0, 70.0, 230.0
@@ -39,7 +39,7 @@ def main():
     m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
     m.apply_translation(-m.bounds[0]); m.apply_scale(240 / m.extents[2])
     c = m.bounds.mean(0); m.apply_translation([-c[0], -c[1], 0])
-    o = Out(); o.b.append("M104 S236 T0\nM104 S191 T1\nM104 S191 T2"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
+    o = Out(); o.b.append("M104 S236 T0\nM104 S191 T1"); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
     top = min(m.bounds[1][2], 229.9); z = H;   # выше 230 модель рассыпается на отдельные кончики прядей — их без опор не напечатать L = 0; prev = None
     from shapely.ops import unary_union
     while z <= top - 0.05:
@@ -77,10 +77,10 @@ def main():
         z = round(z + H, 3); L += 1
     o.et[o.tool] += o.e - o.e0
     t = int(o.t + 180); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = (o.e + 6.5 * o.ch) * kk
-    gs = ",".join("%.2f" % (e * kk) for e in o.et[:3])
+    gs = ",".join("%.2f" % (e * kk) for e in o.et[:2])
     out = __file__.rsplit('/', 1)[0] + "/vaza_lico_240_zvezda.gcode"
     with open(out, "w") as fh:
-        fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=0))
+        fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2", t=0))
         fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g))
     import pickle; pickle.dump(o.pts, open("/tmp/claude-0/s/129253375569/scratchpad/face/pts.pkl", "wb"))
     print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, gs, o.L, o.ch))
