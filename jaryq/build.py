@@ -26,7 +26,7 @@ lidstep = boxc(BX - BL / 2 - 2, BX + BL / 2 + 2, BY - BW / 2 - 2, BY + BW / 2 + 
 led = trimesh.creation.cylinder(radius=2.6, height=12, sections=40)
 led.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0])); led.apply_translation([LX - 6, LY, 108.0])  # к человеку (−X)
 ledpit = boxc(LX - 2.6, LX + 2.6, LY - 2.6, LY + 2.6, 104.0, 110.6)                     # место для ножек светодиода
-cuts = {'Walnut | drilled pedestal': [wire, groove, batt, lidstep], 'Jade | removable top with sockets': [wire],
+cuts = {'Walnut | drilled pedestal': [wire, batt, lidstep], 'Jade | removable top with sockets': [wire],
         'Lantern | mounting pin': [wire], 'Lantern | turned walnut post': [wire], 'Lantern | high collar': [wire],
         'Lantern | decorative rings': [wire], 'Lantern | lower brass shoe': [wire], 'Lantern | warm inset window body': [wire, led, ledpit]}
 parts, tree = [], []
@@ -39,6 +39,29 @@ for n in s.graph.nodes_geometry:
         assert m.is_watertight, n
         m = trimesh.boolean.difference([m] + cuts[n], engine='manifold')
     parts.append((n, c, m))
+# ---- основание пустое снизу (~75 %): стенка 2,4, потолок 2, рёбра сеткой через 30 мм (потолок — мостами), колонны под штифты
+from shapely.geometry import Polygon as _P, box as _box, Point as _Pt
+from shapely.ops import unary_union as _uu
+ip = [i for i, (n, c, m) in enumerate(parts) if 'pedestal' in n][0]
+ped = parts[ip][2]
+sc6 = ped.section(plane_origin=[0, 0, 6], plane_normal=[0, 0, 1])
+outer = max([_P(d[:, :2]).buffer(0) for d in sc6.discrete], key=lambda p: p.area)
+outer = _P(outer.exterior)
+cav = outer.buffer(-2.4, join_style=1)
+ribs = []
+for x in np.arange(-120 + 30, 120, 30): ribs.append(_box(x - 0.6, -80, x + 0.6, 80))
+for y in np.arange(-75 + 30, 75, 30): ribs.append(_box(-130, y - 0.6, 130, y + 0.6))
+posts = [_Pt(x, y).buffer(5.0) for x, y in ((-79, 8), (-66, 8), (35, 0), (52, 0), (LX, LY))]         # колонны под гнёзда
+bwall = _box(BX - BL / 2 - 3, BY - BW / 2 - 3, BX + BL / 2 + 3, BY + BW / 2 + 3)                    # стенки отсека батареек
+cavp = cav.difference(_uu(ribs + posts + [bwall])).buffer(0)
+CH = 11.0
+cavm = [trimesh.creation.extrude_polygon(p, CH + 1) for p in (cavp.geoms if hasattr(cavp, 'geoms') else [cavp]) if p.area > 4]
+for c in cavm: c.apply_translation([0, 0, -1])
+v0 = ped.volume
+ped = trimesh.boolean.difference([ped] + cavm, engine='manifold')
+ped = trimesh.boolean.difference([ped, batt, lidstep, wire], engine='manifold')
+parts[ip] = (parts[ip][0], parts[ip][1], ped)
+print('основание: пустота %.0f %%' % (100 * (1 - ped.volume / v0)))
 # ---- фигура без опор: под руками, подбородком и полями шапочки — заливка 45° (вниз до тела или коврика)
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
