@@ -56,7 +56,7 @@ def main():
         while d <= 12.0:
             p0 = (sx * a, sy * (a - d)); p1 = (sx * (a - d), sy * a)
             o.mv(BX + p0[0], BY + p0[1], zl, lift=math.hypot(BX + p0[0] - o.x, BY + p0[1] - o.y) > 3)
-            o.ex(BX + p1[0], BY + p1[1], zl, fw, kw)
+            o.ex(BX + p1[0], BY + p1[1], zl, fw, kw * 0.8)        # косынка — мост: нить на 20 % тоньше, быстрее застывает
             d += 0.4
     hole = inner.buffer(0.3, join_style=2)
     c = 12.0 - 0.4
