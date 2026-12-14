@@ -38,7 +38,7 @@ o = Out(); o.tool = PETG; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
-    n = o.ch; px = 8 + (n % 9) * 5.5; py = 8 + (n // 9 % 6) * 5.5
+    n = o.ch; px = 182 + (n % 6) * 5.5; py = 70 + (n // 6 % 20) * 5.5          # мусор справа от чехла, внутри стола (не у края)
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, 180 if o.tool == TPU else 190, o.tool, t, TEMP[t], t))
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F%d\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' %
                (px, py, 400 if t == TPU else 1200, px + 4, py, px - 2, py))
@@ -230,5 +230,6 @@ head = HEAD.replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").repl
 out = D + "/Pova6_163x72_roblox.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=PETG))
+    fh.write("M104 S190 T1\nM104 S200 T0\nM104 S200 T2\n")                       # остальные сопла греются заранее
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("PETG;PETG;PETG;PETG", "PETG;TPU;PETG;PETG"))
 print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, gs, o.L, o.ch))
