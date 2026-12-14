@@ -50,6 +50,8 @@ def main():
         E = E.buffer(2.0, join_style=1).buffer(-2.0, join_style=1)            # узкие карманы между прядями закрыты
         if prev is not None:                                                   # за слой контур сдвигается не больше 0,25 мм — наружу и внутрь
             E = E.union(prev.buffer(-0.25, join_style=1)).intersection(prev.buffer(0.25, join_style=1)).buffer(0)
+        E = E.buffer(2.0, join_style=1).buffer(-2.0, join_style=1)
+        E = unary_union([Polygon(g.exterior) for g in (E.geoms if hasattr(E, 'geoms') else [E]) if g.geom_type == 'Polygon'])   # пустоты внутри стенки не печатаем
         prev = E
         want = COLS[int(max(0.0, z - FLOOR) // CBLOCK) % len(COLS)]
         if want != o.tool:
@@ -70,7 +72,7 @@ def main():
                 continue
             G.draw(o, star(ext.exterior, z, band), z, f, k)                    # звезда снаружи (лицо — гладко)
             if IN_LO < z < IN_HI: continue
-            inn = ext.buffer(-(2.55 if z <= IN_LO else min(2.55, 0.6 + 0.3 * (z - IN_HI) / H)), join_style=1)   # у края кольцо отходит от стенки постепенно
+            inn = ext.buffer(-(2.55 if z <= IN_LO else min(2.55, 0.35 + 0.25 * (z - IN_HI) / H)), join_style=1)   # у края кольцо отходит от стенки постепенно
             for g in (inn.geoms if hasattr(inn, 'geoms') else [inn]):
                 if g.area > 2: G.draw(o, np.array(g.exterior.coords), z, f, k)
         if L == 1: o.b.append("M106 S170")
