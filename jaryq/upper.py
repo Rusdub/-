@@ -16,7 +16,7 @@ class Upper:
             key = (e - 1, any(x in n for x in FIG))
             s.g.setdefault(key, []).append(m)
         s.Z1 = max(m.bounds[1][2] for ms in s.g.values() for m in ms)
-        s.cache = {}; s.order = sorted(s.g)
+        s.cache = {}; s.order = sorted(s.g); s.prev = None
     def sec(s, key, z):
         ck = (key, round(z, 3))
         if ck in s.cache: return s.cache[ck]
@@ -37,9 +37,12 @@ class Upper:
         zm = z - h / 2; k = K(W, h); f = 1500
         keys = [kk for kk in s.order if not s.sec(kk, zm).is_empty]
         keys.sort(key=lambda kk: (kk[0] != o.tool, kk))                   # сначала текущий цвет — меньше смен
-        t0 = o.t
+        t0 = o.t; here = []
         for key in keys:
             a = s.sec(key, zm)
+            if s.prev is not None and zm > s.Z0 + 0.4:
+                a = a.intersection(s.prev.buffer(0.3, join_style=1))      # нависание не круче ~55°: нить всегда на нити
+            here.append(a)
             up = a
             for q in range(1, 5): up = up.intersection(s.sec(key, zm + 0.2 * q))
             dn = a
@@ -70,5 +73,6 @@ class Upper:
                 sparse = Rg.difference(solid)
                 if solid.area > 0.2: lines(solid, z, math.pi / 4 * (1 if j % 2 else -1), 2400, k, W)
                 if sparse.area > 1: lines(sparse, z, (j % 2) * math.pi / 2, 3600, K(0.5, h), 4.0)
+        s.prev = unary_union(here) if here else Polygon()
         if o.t - t0 < 8:
             o.mv(o.x + 12, o.y, z + 2); o.b.append("G4 P%d" % int((8 - (o.t - t0)) * 1000)); o.t += 8 - (o.t - t0)
