@@ -2539,13 +2539,29 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ опрос состояния
-    private volatile String lastErr = "";
+    private volatile String lastErr = "", myIp = "?", portOk = "?";
+    private void probeNet() {
+        try {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            String me = "нет Wi-Fi";
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                android.net.LinkProperties lp = cm.getLinkProperties(n);
+                if (nc == null || lp == null || !nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                for (android.net.LinkAddress la : lp.getLinkAddresses()) if (la.getAddress() instanceof java.net.Inet4Address) me = la.getAddress().getHostAddress();
+            }
+            myIp = me;
+        } catch (Throwable e) { myIp = "?"; }
+        try (java.net.Socket so = new java.net.Socket()) { so.connect(new java.net.InetSocketAddress(prefs.getString("ip", Defaults.IP).trim(), 8898), 2000); portOk = "открыт"; }
+        catch (Throwable e) { portOk = "закрыт (" + e.getClass().getSimpleName() + ")"; }
+    }
     /** Почему нет связи: где телефон, что с мостом через интернет, последняя ошибка. */
     private String netDiag() {
         Relay r = Relay.link;
         String where = Relay.away ? "вне дома" : "дома (" + (PhoneBridge.onWifi(this) ? "Wi-Fi" : "моб.") + ")";
         String rel = r == null ? "мост через интернет: не настроен (нет секрета из QR)" : "мост через интернет: " + r.state + (r.ready() ? ", готов" : ", не готов");
-        return where + " · " + rel + (lastErr.isEmpty() ? "" : "\nошибка: " + lastErr);
+        return where + " · " + rel + "\nпринтер " + prefs.getString("ip", Defaults.IP) + " · телефон " + myIp + " · порт 8898: " + portOk
+                + (lastErr.isEmpty() ? "" : "\nошибка: " + lastErr);
     }
     private int pollFails;
     private long findAt;
@@ -2598,11 +2614,12 @@ public class MainActivity extends Activity {
         net.execute(() -> {
             JSONObject d = null;
             Throwable err = null;
-            try { d = c.detail(); } catch (Throwable e) { err = e; lastErr = e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            try { d = c.detail(); lastErr = ""; } catch (Throwable e) { err = e; lastErr = e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            if (d == null) probeNet();
             final JSONObject fd = d;
             final Throwable fe = err;
             if (fd != null) pollFails = 0; else pollFails++;
-            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) findPrinter();
+            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) try { findPrinter(); } catch (Throwable ignored) { }
             ui.post(() -> {
                 polling = false;
                 if (fd != null) last = fd;
