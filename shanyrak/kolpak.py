@@ -18,6 +18,9 @@ H = 0.3; H0 = 0.2
 zs = [H0]
 while zs[-1] + H <= ZT + 1e-6: zs.append(round(zs[-1] + H, 3))
 HOT = {0: (236, 200), 1: (236, 200)}
+TB = 3.0            # толщина стенки купола/обода по горизонтали (изнутри тоньше; снаружи форма модели)
+KW = 0.62           # нить тоньше: 0,45 мм вместо 0,75
+FW = 2700           # скорость звезды 45 мм/с
 o = newout(0); o.b.append("M104 S236 T0\nM104 S236 T1")
 
 
@@ -50,15 +53,19 @@ def change(to, z, A):
 
 
 T = lambda g: affinity.translate(g, CX, CY)
+CAP0 = evenodd(FULL, ZT - 0.8).union(evenodd(FULL, ZT - 1.4)).union(evenodd(FULL, ZT - 2.0)).buffer(0)
 for L, z in enumerate(zs):
     A, Dk = sec(z)
+    if z < 1.0: A = A.union(CAP0).buffer(0)          # эмблема выступает 0,65 мм — вокруг неё кремовый вровень (иначе шапочка начиналась бы в воздухе)
     if A.is_empty: continue
     o.layer(z); band = int(z // GS.BAND); f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
     DB = Dk.buffer(0.3) if not Dk.is_empty else Polygon()
     jobs = {0: [], 1: []}                                     # по цветам: список (вид, данные)
     for e in geoms(A):
         big = e.length > 2 * math.pi * 45
-        if big:                                              # купол/обод: зубцы на всю толщину стенки (сквозное плетение) + гладкое кольцо изнутри
+        if big:
+            PE = Polygon(e.exterior); e = PE.difference(PE.buffer(-TB, join_style=1)).intersection(e)
+            e = max(geoms(e), key=lambda g: g.area)                                              # купол/обод: зубцы на всю толщину стенки (сквозное плетение) + гладкое кольцо изнутри
             inner = unary_union([Polygon(h) for h in e.interiors]).boundary if e.interiors else None
             def dep(p, inner=inner):
                 if inner is None: return np.ones(len(p))
@@ -78,11 +85,11 @@ for L, z in enumerate(zs):
     def run(t):
         for j in jobs[t]:
             if j[0] == 'm':
-                if j[2].any(): draw_mask(j[1] + [CX, CY], j[2], z, f, k)
+                if j[2].any(): draw_mask(j[1] + [CX, CY], j[2], z, f if L < 2 else FW, k * KW)
             elif j[0] == 'r':
-                concentric(T(j[1]), z, f, k, n=3)
-                inn = j[1].buffer(-3 * W * 0.95, join_style=1)
-                if not inn.is_empty: lines(T(inn), z, math.pi / 4 * (1 if L % 2 else -1), 1800, k, 2.0)
+                concentric(T(j[1]), z, 2400, k, n=2)
+                inn = j[1].buffer(-2 * W * 0.95, join_style=1)
+                if not inn.is_empty: lines(T(inn), z, math.pi / 4 * (1 if L % 2 else -1), 3000, k, 2.5)
             elif not j[1].is_empty and j[1].area > 0.2:
                 concentric(T(j[1]), z, f, k)
     has_dk = any((j[0] == 'm' and j[2].any()) or (j[0] == 'c' and not j[1].is_empty and j[1].area > 0.2) for j in jobs[1])
