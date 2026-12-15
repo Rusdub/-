@@ -107,12 +107,12 @@ public final class CameraHub {
     public interface Sink { boolean frame(byte[] jpeg); }   // false — хватит
 
     static void read(String url, int readTimeoutMs, Sink sink) throws IOException {
-        if (Relay.via(url)) { Relay.link.stream(url, sink); return; }
+        // Дома камеру принтера смотрим только напрямую. Через мост — только вне Wi-Fi: иначе телефон-мост сам
+        // подключается к камере, а она пускает одного зрителя — и прямое подключение больше не проходит (камера «подключается» вечно).
+        if (Relay.away && Relay.via(url)) { Relay.link.stream(url, sink); return; }
         try { direct(url, readTimeoutMs, sink); }
         catch (IOException e) {
-            // ушли из дома: Wi-Fi пропал посреди потока (обрыв, а не «нет подключения») — продолжаем через мост
-            if ((Relay.connectFail(e) || Relay.away || e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException)
-                    && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
+            if (Relay.away && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
             throw e;
         }
     }

@@ -70,6 +70,7 @@ public final class Relay {
         String h = hostOf(url);
         if (!isHome(h)) return false;
         if (away) return true;
+        if (!r.ready()) return false;                    // дома, а мост молчит — только напрямую (иначе данные и камера «висят»)
         Long f = failAt.get(h);
         return f != null && System.currentTimeMillis() - f < 60000;
     }
