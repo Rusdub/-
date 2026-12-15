@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     private static final int OK = 0xFF46B36A, WARN = 0xFFE0A030, BAD = 0xFFE05252;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService brNet = Executors.newSingleThreadExecutor();   // мост — отдельно: если он молчит, опрос принтера не ждёт
+    private volatile boolean brBusy;
     private final ExecutorService net = Executors.newSingleThreadExecutor();    // команды и опрос — по очереди
     private final ExecutorService work = Executors.newSingleThreadExecutor();   // копирование и отправка файла
     private SharedPreferences prefs;
@@ -1446,7 +1448,7 @@ public class MainActivity extends Activity {
         oTorchChip = pill("🔦 Фонарик моста", T.accent, v -> {
             if (!PhoneBridge.on(this)) { phoneBridgeSettings(); return; }
             boolean to = brSt == null || !brSt.optBoolean("torch", false);
-            net.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } renderOne(null); }); }
+            brNet.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } renderOne(null); }); }
                 catch (Exception e) { ui.post(() -> toast("Мост не ответил: " + e.getMessage())); } });
         });
         tip(oTorchChip, "Фонарик телефона-моста: подсветить стол камере и ИИ. В темноте ИИ включает его сам на время снимка.");
@@ -1776,9 +1778,9 @@ public class MainActivity extends Activity {
                 oTorchChip.setText(brSt != null && brSt.optBoolean("torch") ? "🔦 Фонарик моста: вкл" : "🔦 Фонарик моста: выкл");
             }
             long nowB = System.currentTimeMillis();
-            if (PhoneBridge.on(this) && nowB - brPollAt > 8000) {
-                brPollAt = nowB;
-                net.execute(() -> {
+            if (PhoneBridge.on(this) && nowB - brPollAt > 8000 && !brBusy) {
+                brPollAt = nowB; brBusy = true;
+                brNet.execute(() -> {
                     org.json.JSONObject s = null;
                     try {
                         s = PhoneBridge.status(this);
@@ -1786,7 +1788,7 @@ public class MainActivity extends Activity {
                         if (!s.optBoolean("watch", true) && !PhoneBridge.host(this).startsWith("127.") && configured())   // мост не следит — передать принтер
                             PhoneBridge.config(this, prefs.getString("ip", Defaults.IP), prefs.getString("sn", Defaults.SERIAL), prefs.getString("code", ""));
                     } catch (Exception ignored) { }
-                    final org.json.JSONObject fs = s; ui.post(() -> brSt = fs);
+                    final org.json.JSONObject fs = s; brBusy = false; ui.post(() -> brSt = fs);
                 });
             }
             oCamChip[3].setText("📷 Камера при запуске: " + (prefs.getBoolean("camAuto", true) ? "сама" : "по нажатию"));
@@ -3767,7 +3769,7 @@ public class MainActivity extends Activity {
     private void bridgeTorch() {
         if (!PhoneBridge.on(this)) { phoneBridgeSettings(); return; }
         boolean to = brSt == null || !brSt.optBoolean("torch", false);
-        net.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } toast(r ? "🔦 Фонарик моста включён" : "Фонарик моста выключен"); renderOne(null); }); }
+        brNet.execute(() -> { try { boolean r = PhoneBridge.torch(this, to); ui.post(() -> { try { if (brSt != null) brSt.put("torch", r); } catch (Exception ignored) { } toast(r ? "🔦 Фонарик моста включён" : "Фонарик моста выключен"); renderOne(null); }); }
                 catch (Exception e) { ui.post(() -> toast("Мост не ответил: " + e.getMessage())); } });
     }
 
