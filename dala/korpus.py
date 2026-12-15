@@ -23,11 +23,15 @@ while True:
     if z > 100 and E.difference(TW.buffer(0.5)).area < 4: break
     Es.append((round(z, 3), E)); z += H
 ZEND = Es[-1][0]; ZS = ZEND - SPIG
+import os
+ZLO = float(os.environ.get('ZLO', 0)); ZHI = float(os.environ.get('ZHI', 999))
+PROBA = ZLO > 0
 assert BAYIN.buffer(1.5).within(Es[int(ZBR / H)][1].buffer(-3)), 'отсек не влезает'
 def tube(z):
     if z >= ZS: return HOLE
     return Psp.buffer(-(ZS - z) * 0.25 / H, join_style=1).buffer(0.3).union(CAB)
-o = newout(1); o.b.append("M104 S236 T1\nM104 S236 T3\nM104 S236 T0\nM104 S190 T2")
+T0_ = (1 if ZLO < 13 else (3 if ZLO < 26 else 0))
+o = newout(T0_); o.b.append("M104 S236 T1\nM104 S236 T3\nM104 S236 T0\nM104 S190 T2")
 HOT = {0: (236, 200), 1: (236, 200), 3: (236, 200), PLA: (210, 180)}
 def change(to, z, E):
     if to == o.tool: return
@@ -39,6 +43,7 @@ def change(to, z, E):
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
     tool_change(o, o.tool, to, z, p.x + CX, p.y + CY, HOT); o.tool = to; o.ch += 1
 prevE = None; prevS = Polygon()
+Es = [(z, E) for z, E in Es if ZLO - 1e-6 <= z <= ZHI + 1e-6]
 for L, (z, E) in enumerate(Es):
     o.layer(z); band = int(z // GS.BAND); f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
     body_t = 1 if z < 13.0 else (3 if z < 26.0 else 0)
@@ -76,10 +81,15 @@ for L, (z, E) in enumerate(Es):
         for d in ((W / 2, W * 1.45) if z >= ZS - 3 else (W / 2,)):
             rings(Polygon(affinity.translate(T.buffer(d, join_style=1), CX, CY).exterior), z, 1200, k)
         S = S.union(TWz)
-    if L == len(Es) - 1:                                                       # последний слой: закрыть щель стенка-трубка
+    if L == len(Es) - 1 and not PROBA:                                                       # последний слой: закрыть щель стенка-трубка
         web(affinity.translate(E.buffer(-2.6).difference(TWz), CX, CY), affinity.translate(S, CX, CY), z, k)
     prevE, prevS = E, S
     if L == 1: o.b.append("M106 S170")
+if PROBA:
+    import re
+    dz = ZLO - H
+    o.b = [re.sub(r'Z([\d.]+)', lambda m: 'Z%.3f' % (float(m[1]) - dz), l) if l.startswith(('G0', 'G1')) else l for l in o.b]
+    print(write(o, D + '/Dala_proba_rukav_%d-%d.gcode' % (ZLO, ZHI), "1,3", [0, 2])); sys.exit()
 print(write(o, D + '/Dala_korpus_zvezda.gcode', "1,2,3,4", [1, 3, 0, 2]))
 json.dump({'ZEND': ZEND, 'ZS': ZS, 'Psp': list(Psp.exterior.coords)}, open(D + '/korpus.json', 'w'))
 print('верх', ZEND, 'гнездо с', ZS)
