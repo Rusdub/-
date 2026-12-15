@@ -1759,7 +1759,7 @@ public class MainActivity extends Activity {
             if (oSpdRow != null) oSpdRow.setVisibility(View.GONE);
             oBar.set(0, printing ? "нагрев" : "", printing, from, to);
             if (oPct != null) oPct.setText(printing ? "♨" : "");
-            l1 = !has ? (configured() ? "Нет связи с принтером" : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
+            l1 = !has ? (configured() ? "Нет связи с принтером\n" + netDiag() : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
                     : st.equals("completed") ? "Снимите деталь и подтвердите завершение на экране принтера" : bad ? "Код ошибки: " + d.optString("errorCode", "") : "Можно отправлять файл";
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
@@ -2539,6 +2539,14 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ опрос состояния
+    private volatile String lastErr = "";
+    /** Почему нет связи: где телефон, что с мостом через интернет, последняя ошибка. */
+    private String netDiag() {
+        Relay r = Relay.link;
+        String where = Relay.away ? "вне дома" : "дома (" + (PhoneBridge.onWifi(this) ? "Wi-Fi" : "моб.") + ")";
+        String rel = r == null ? "мост через интернет: не настроен (нет секрета из QR)" : "мост через интернет: " + r.state + (r.ready() ? ", готов" : ", не готов");
+        return where + " · " + rel + (lastErr.isEmpty() ? "" : "\nошибка: " + lastErr);
+    }
     private int pollFails;
     private long findAt;
     /** Принтер не отвечает по сохранённому адресу (роутер выдал новый) — ищем его в домашней сети по порту 8898
@@ -2590,7 +2598,7 @@ public class MainActivity extends Activity {
         net.execute(() -> {
             JSONObject d = null;
             Throwable err = null;
-            try { d = c.detail(); } catch (Throwable e) { err = e; }
+            try { d = c.detail(); } catch (Throwable e) { err = e; lastErr = e.getClass().getSimpleName() + ": " + e.getMessage(); }
             final JSONObject fd = d;
             final Throwable fe = err;
             if (fd != null) pollFails = 0; else pollFails++;
