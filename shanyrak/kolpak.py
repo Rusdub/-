@@ -13,24 +13,27 @@ D = __file__.rsplit('/', 1)[0]
 d = pickle.load(open(D + '/kolpak.pkl', 'rb'))
 CR = trimesh.Trimesh(*d['Стол 1 · Колпак_2']); DK = trimesh.Trimesh(*d['Стол 1 · Колпак_3'])
 FULL = trimesh.util.concatenate([CR, DK])
-DKP = trimesh.sample.sample_surface_even(DK, 400000, radius=0.12, seed=1)[0]
+_v = DK.vertices; _r = np.hypot(_v[:, 0], _v[:, 1])
+ZB0, ZB1 = float(_v[_r > 100, 2].min()), float(_v[_r > 100, 2].max())       # полоса меандра по высоте
+ZE0 = float(_v[_r < 40, 2].min()); RE = float(_r[_r < 40].max())          # эмблема: высота и радиус
 ZT = float(FULL.bounds[1][2])
 H = 0.3; H0 = 0.2
 zs = [H0]
 while zs[-1] + H <= ZT + 1e-6: zs.append(round(zs[-1] + H, 3))
-HOT = {0: (236, 200), 1: (236, 200)}
+TL = {0: 3, 1: 2}    # основной цвет — 4 сопло (T3), узоры — 3 сопло (T2)
+HOT = {3: (236, 200), 2: (236, 200)}
 TB = 3.0            # толщина стенки купола/обода по горизонтали (изнутри тоньше; снаружи форма модели)
 KW = 0.62           # нить тоньше: 0,45 мм вместо 0,75
 FW = 2700           # скорость звезды 45 мм/с
-o = newout(0); o.b.append("M104 S236 T0\nM104 S236 T1")
+o = newout(3); o.b.append("M104 S236 T3\nM104 S236 T2")
 
 
 def sec(z):
     zc = ZT - (z - (H0 if z == zs[0] else H) / 2)      # середина слоя в координатах модели
     A = evenodd(FULL, zc)
-    sel = np.abs(DKP[:, 2] - zc) < H * 0.6                       # узор: точки поверхности орнамента в этом слое, линия целиком
-    Dk = (shapely.union_all(shapely.buffer(shapely.points(DKP[sel, 0], DKP[sel, 1]), 0.55, quad_segs=2)).intersection(A)
-          if sel.any() else Polygon())
+    if ZB0 <= zc <= ZB1: Dk = A                                 # узоры убраны: на их высоте вся полоса коричневая
+    elif zc >= ZE0: Dk = A.intersection(Point(0, 0).buffer(RE, 128))   # эмблема — коричневый круг её размера
+    else: Dk = Polygon()
     return A, Dk
 
 
@@ -81,6 +84,8 @@ for L, z in enumerate(zs):
             if not Dk.is_empty: jobs[1].append(('c', e.intersection(Dk)))
         else:                                                # шапочка/стержень/втулка изнутри: 3 кольца + редкое заполнение
             jobs[0].append(('r', e))
+    if Dk.equals(A) if not Dk.is_empty else False:              # слой целиком коричневый — всё одним цветом
+        jobs[1] = [j for j in jobs[1] if j[0] == 'm'] + [j for j in jobs[0] if j[0] != 'm']; jobs[0] = []
     def run(t):
         for j in jobs[t]:
             if j[0] == 'm':
@@ -95,8 +100,9 @@ for L, z in enumerate(zs):
     order = [0, 1] if not has_dk else ([1, 0] if L % 2 else [0, 1])
     for t in order:
         if t == 1 and not has_dk: continue
-        change(t, z, A); run(t)
+        if t == 0 and not any((j[0] == 'm' and j[2].any()) or (j[0] != 'm' and not j[1].is_empty and j[1].area > 0.2) for j in jobs[0]): continue
+        change(TL[t], z, A); run(t)
     if L == 0:                                            # кайма Ø120 вокруг шапочки — чтобы колпак не качался; отламывается руками
-        change(0, z, A); concentric(T(Point(0, 0).buffer(60, 128).difference(A)), z, f, k)
+        change(TL[0], z, A); concentric(T(Point(0, 0).buffer(60, 128).difference(A)), z, f, k)
     if L == 1: o.b.append("M106 S170")
-print(write(o, D + '/Shanyrak_kolpak_zvezda.gcode', "1,2", [0, 1]))
+print(write(o, D + '/Shanyrak_kolpak_zvezda.gcode', "3,4", [3, 2]))
