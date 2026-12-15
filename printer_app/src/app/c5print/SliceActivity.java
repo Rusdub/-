@@ -2867,7 +2867,7 @@ public class SliceActivity extends Activity {
         opt.adhesion = prefs.getString("sl_adhesion", "skirt");
         opt.fabric = prefs.getFloat("sl_fabric", 0f);
         opt.spiral = prefs.getBoolean("sl_spiral", false);
-        opt.fine = prefs.getBoolean("sl_fine", true); opt.tpuCase = prefs.getInt("sl_tpucase", 0); opt.light = prefs.getInt("sl_light", 0);
+        opt.fine = prefs.getBoolean("sl_fine", true); opt.tpuCase = prefs.getInt("sl_tpucase", 0); opt.clear = prefs.getBoolean("sl_clear", false); opt.light = prefs.getInt("sl_light", 0);
         int vq = prefs.getInt("viewQuality", Runtime.getRuntime().maxMemory() >= 384L << 20 ? 1 : 0);
         Item.PREVIEW_TRIS = VIEW_TRIS[Math.max(0, Math.min(2, vq))];
     }
@@ -2876,7 +2876,7 @@ public class SliceActivity extends Activity {
 
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
-                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase).putInt("sl_light", opt.light)
+                .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase).putBoolean("sl_clear", opt.clear).putInt("sl_light", opt.light)
                 .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize)
                 .putString("sl_texs0", opt.texSlot[0]).putString("sl_texs1", opt.texSlot[1]).putString("sl_texs2", opt.texSlot[2]).putString("sl_texs3", opt.texSlot[3]).apply();
@@ -3294,6 +3294,11 @@ public class SliceActivity extends Activity {
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("👕 Печать на ткани (толщина ткани)"));
         l.addView(chips(Fabric.THICK_NAMES, fabricIndex(), i -> opt.fabric = Fabric.THICK[i]));
+        l.addView(head("💎 Прозрачный PETG — как стекло"));
+        l.addView(chips(new String[]{"выкл", "вкл (слой 0.1, нить 0.7, 100 %, 20 мм/с, 265 °C)"}, opt.clear ? 1 : 0, i -> {
+            opt.clear = i == 1;
+            if (opt.clear) toast("Прозрачный PETG: печать в 3–4 раза дольше, деталь сплошная. Лучше для плоских и толстостенных деталей");
+        }));
         l.addView(head("📱 Чехол из TPU — чтобы не растягивался (вид снаружи тот же)"));
         l.addView(chips(new String[]{"выкл", "TPU сплошной", "TPU + жёсткое ядро PETG", "Гибрид: спинка PETG, борта TPU + ядро"}, opt.tpuCase, i -> {
             opt.tpuCase = i;
@@ -3833,7 +3838,7 @@ public class SliceActivity extends Activity {
     String sceneKey() {
         StringBuilder b = new StringBuilder();
         b.append(opt.fabric).append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
-                .append(opt.tpuCase).append('L').append(opt.light).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
+                .append(opt.tpuCase).append(opt.clear ? 'C' : 'c').append('L').append(opt.light).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
                     .append(Arrays.toString(it.pre)).append(it.cavKeyNow());

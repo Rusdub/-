@@ -39,6 +39,7 @@ public final class SliceJob {
         public int supBridge = 0;                            // опора-мостики: 0 — обычная, 1 редко, 2 средне, 3 часто
         public int supExt = -1;                              // головка опор (-1 — как у модели)                             // опоры другим пластиком (не прилипают — вплотную, без зазора)
         public int light = 0;                         // облегчить: 0 выкл, 1 рёбра 30 мм, 2 рёбра 20 мм — пусто внутри, потолки мостами, низ открыт
+        public boolean clear = false;                 // «Прозрачный PETG»: слой 0.1, нить 0.7, 100 % ровным зигзагом, 20 мм/с, 265 °C
         public int tpuCase = 0;                       // чехол TPU: 0 выкл, 1 плотный (не тянется), 2 + жёсткое ядро PETG внутри стенок
         public double fabric;                         // печать на ткани: толщина ткани, мм (0 — обычная печать)                  // есть выбранные вручную опоры
         public String shell = "std";    // структура оболочки: std | outer | strong | thin | solid
@@ -164,6 +165,19 @@ public final class SliceJob {
      *     «твёрдый каркас + мягкий бампер»). Ядро внутри стенки, снаружи его не видно; в тонкой губе, где помещается только
      *     наружная стенка, остаётся мягкий TPU — телефон вставляется.
      */
+    /** Прозрачный PETG (как в видео): тонкий слой, толстая нить, сплошное заполнение одним направлением, медленно и горячо —
+     *  нити сплавляются без воздуха между ними, деталь получается прозрачной. */
+    static void clearPetg(JSONObject g) throws org.json.JSONException {
+        g.put("layer_height", 0.1); g.put("layer_height_0", 0.08);
+        g.put("line_width", 0.7); g.put("wall_line_width", 0.7); g.put("wall_line_width_0", 0.7); g.put("wall_line_width_x", 0.7);
+        g.put("initial_layer_line_width_factor", 100); g.put("skin_line_width", 0.62); g.put("infill_line_width", 0.7);
+        g.put("wall_line_count", 1); g.put("infill_sparse_density", 100); g.put("infill_pattern", "zigzag"); g.put("infill_angles", "[45]");
+        g.put("top_bottom_pattern", "zigzag"); g.put("top_bottom_pattern_0", "zigzag"); g.put("skin_angles", "[0]");
+        g.put("infill_overlap", 15); g.put("bottom_layers", 3);
+        for (String k : new String[]{"speed_print", "speed_infill", "speed_wall", "speed_wall_0", "speed_wall_x", "speed_topbottom", "speed_roofing", "speed_layer_0", "speed_print_layer_0"}) g.put(k, 20);
+        g.put("material_bed_temperature", 70); g.put("material_bed_temperature_layer_0", 70);
+    }
+
     static void tpuCase(JSONObject g, Options o, int[] used) throws org.json.JSONException {
         g.put("wall_line_count", 4); g.put("infill_sparse_density", 100); g.put("infill_pattern", "concentric");
         g.put("top_bottom_pattern", "concentric"); g.put("top_bottom_pattern_0", "concentric");
@@ -305,6 +319,7 @@ public final class SliceJob {
                 g.put("support_interface_height", 0.8); g.put("support_infill_rate", 15);
             }
         }
+        if (o.clear) clearPetg(g);
         if (o.tpuCase > 0) tpuCase(g, o, used);
         if (o.light > 0) light(g, o);
         if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
@@ -586,6 +601,7 @@ public final class SliceJob {
         x.put("machine_extruder_start_code", "SET_PRESSURE_ADVANCE ADVANCE=" + pack.getJSONObject("pa").get(o.mats[e]));
         x.put("machine_extruder_end_code", "");
         x.put("extruder_nr", e);
+        if (o.clear && "PETG".equals(o.mats[e])) { x.put("material_print_temperature", 265); x.put("material_print_temperature_layer_0", 265); x.put("material_flow", 100); }
         if (o.slowSmall) slowExtruder(x, o.mats[e]);
         if (clean) cleanExtruder(x, o.mats[e], o.slowSmall);
         if (o.fast && !o.slowSmall) fastExtruder(x);
