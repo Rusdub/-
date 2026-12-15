@@ -2539,6 +2539,49 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ опрос состояния
+    private int pollFails;
+    private long findAt;
+    /** Принтер не отвечает по сохранённому адресу (роутер выдал новый) — ищем его в домашней сети по порту 8898
+     *  и проверяем серийным номером и кодом. Нашли — сохраняем новый адрес сами, ничего вводить не надо. */
+    private void findPrinter() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - findAt < 120000) return;
+        findAt = now;
+        String sn = prefs.getString("sn", Defaults.SERIAL), code = prefs.getString("code", ""), old = prefs.getString("ip", Defaults.IP).trim();
+        String me = null;
+        try {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                for (android.net.LinkAddress a : cm.getLinkProperties(n).getLinkAddresses())
+                    if (a.getAddress() instanceof java.net.Inet4Address) me = a.getAddress().getHostAddress();
+            }
+        } catch (Throwable ignored) { }
+        if (me == null) return;
+        final String pre = me.substring(0, me.lastIndexOf('.') + 1);
+        final String[] found = {null};
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(48);
+        for (int i = 1; i < 255; i++) {
+            final String ip = pre + i;
+            if (ip.equals(old) || ip.equals(me)) continue;
+            ex.execute(() -> {
+                if (found[0] != null) return;
+                try (java.net.Socket so = new java.net.Socket()) { so.connect(new java.net.InetSocketAddress(ip, 8898), 400); }
+                catch (Throwable e) { return; }
+                try { if (new FfClient(ip, sn, code).detail() != null) synchronized (found) { if (found[0] == null) found[0] = ip; } }
+                catch (Throwable ignored) { }
+            });
+        }
+        ex.shutdown();
+        try { ex.awaitTermination(25, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        final String ip = found[0];
+        if (ip == null) return;
+        prefs.edit().putString("ip", ip).apply();
+        try { PhoneBridge.config(this, ip, sn, code); } catch (Throwable ignored) { }
+        pollFails = 0;
+        ui.post(() -> { toast("Принтер нашёлся по новому адресу " + ip + " — сохранил"); if (bPrinter != null) recreate(); });
+    }
     private void poll() {
         if (!resumed || polling || !configured()) return;
         polling = true;
@@ -2550,6 +2593,8 @@ public class MainActivity extends Activity {
             try { d = c.detail(); } catch (Throwable e) { err = e; }
             final JSONObject fd = d;
             final Throwable fe = err;
+            if (fd != null) pollFails = 0; else pollFails++;
+            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this)) findPrinter();
             ui.post(() -> {
                 polling = false;
                 if (fd != null) last = fd;
