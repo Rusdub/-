@@ -11,16 +11,21 @@ PB = load(); body, hat, head, ins = groups(PB)
 HOLES = []
 for n, m in ins.items():
     if n.startswith(('Золотой', 'Пряжка')): HOLES += insert_frame(m)[2]
+ZEND = 186.0; ZS = ZEND - 15.0                              # ниже 186 мм корпус = халат + шея и низ лица (как в модели); выше — голова
 Psp = unary_union([sect(head, z) for z in np.arange(165, 180.1, 1.0)]).convex_hull
+for z in np.arange(ZS - 3, ZEND + 0.1, 0.5): Psp = Psp.intersection(sect(body + head, z).buffer(-1.4))   # шип и гнездо целиком внутри модели
 C0 = Psp.centroid; cx, cy = C0.x, C0.y
 HOLE = Psp.buffer(0.3, join_style=1); TW = HOLE.buffer(2 * W + 0.05, join_style=1)
-BAYIN = Polygon([(cx - 27, cy - 23), (cx + 27, cy - 23), (cx + 27, cy + 23), (cx - 27, cy + 23)])
+def _bay(bx, by): return Polygon([(bx - 27, by - 23), (bx + 27, by - 23), (bx + 27, by + 23), (bx - 27, by + 23)])
+_E12 = sect(body, 12.45).buffer(1.5, join_style=1).buffer(-1.5, join_style=1).buffer(-4.5)
+_c = [(abs(dx) + abs(dy), cx + dx, cy + dy) for dx in np.arange(-15, 15.1, 0.5) for dy in np.arange(-15, 15.1, 0.5)
+      if _bay(cx + dx, cy + dy).within(_E12) and _bay(cx + dx, cy + dy).buffer(-4).contains(Point(cx, cy))]
+_, bxx, byy = min(_c); BAYIN = _bay(bxx, byy)                   # отсек под 4×AAA, провод выходит в трубку по центру шипа
 ZBR = 12.6; ZT0 = ZBR + 6 * H; CAB = Point(cx, cy).buffer(3.0); SPIG = 15.0
 Es = []; z = H
-while True:
-    E = sect(body, z - H / 2).buffer(1.5, join_style=1).buffer(-1.5, join_style=1)
+while z <= ZEND + 1e-6:
+    E = sect(body + head if z > 150 else body, z - H / 2).buffer(1.5, join_style=1).buffer(-1.5, join_style=1)
     E = unary_union([Polygon(g.exterior) for g in geoms(E) if g.area > 2])
-    if z > 100 and E.difference(TW.buffer(0.5)).area < 4: break
     Es.append((round(z, 3), E)); z += H
 ZEND = Es[-1][0]; ZS = ZEND - SPIG
 import os
@@ -71,7 +76,7 @@ for L, (z, E) in enumerate(Es):
     if z <= ZBR + 1e-6:
         for d in (W / 2, W * 1.45):
             pts = np.array(LineString(BAYIN.buffer(d, join_style=2).exterior.coords).segmentize(0.5).coords)
-            draw_mask(pts + [CX, CY], ~((abs(pts[:, 0] - cx) < 3.0) & (pts[:, 1] > cy) & (z < 5.0)), z, f, k)
+            draw_mask(pts + [CX, CY], ~((abs(pts[:, 0] - bxx) < 3.0) & (pts[:, 1] > byy) & (z < 5.0)), z, f, k)
     elif z <= ZT0 + 1e-6:
         N = affinity.translate(BAYIN.difference(CAB), CX, CY); j = int((z - ZBR) / H + 0.5)
         if j == 1: web(N, affinity.translate(BAYIN.buffer(0.9).difference(BAYIN), CX, CY), z, k)
