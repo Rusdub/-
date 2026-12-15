@@ -168,3 +168,40 @@ def axis_skip(holes, x, y, z, r=1.15):
         s = np.clip(Pp @ n, -7, 2); d = np.linalg.norm(Pp - s[:, None] * n[None], axis=1)
         ok &= d > r
     return ok
+
+# ---------- точная форма: крыши паутинкой, опоры PLA ----------
+def wall_band(E): return E.difference(E.buffer(-2.7, join_style=1))
+def roof(E, prevE, prevS, z, k):
+    """где контур ушёл внутрь быстрее 0,25 мм/слой — полоса паутинкой от прошлой стенки (форма модели не меняется)"""
+    if prevE is None: return Polygon()
+    U = wall_band(E).intersection(prevE).difference(prevS.buffer(0.25, join_style=1))
+    U = unary_union([g for g in geoms(U) if g.area > 0.3])
+    if U.is_empty: return Polygon()
+    N = U.buffer(0.5, join_style=1).intersection(E).intersection(prevE).difference(prevS)
+    from shapely import affinity
+    web(affinity.translate(N, CX, CY), affinity.translate(prevS, CX, CY), z, k)
+    return N
+def supports(Es, thr=0.35, gap=0.35):
+    """опоры под выступами наружу: колонна (основным пластиком, с зазором) + 2 слоя PLA сверху (не слипается)"""
+    n = len(Es); O = [Polygon()] * n
+    for j in range(1, n):
+        o_ = Es[j][1].difference(Es[j - 1][1].buffer(thr, join_style=1))
+        O[j] = unary_union([g.buffer(0.6, join_style=1) for g in geoms(o_) if g.area > 0.3]).difference(Es[j - 1][1].buffer(gap))
+    res = {}; acc = Polygon()
+    for k in range(n - 1, -1, -1):
+        S = acc.difference(Es[k][1].buffer(gap, join_style=1))
+        S = unary_union([g for g in geoms(S) if g.area > 0.8])
+        if not S.is_empty:
+            I = S.intersection(unary_union([O[j] for j in (k + 1, k + 2) if j < n]))
+            res[k] = (S.difference(I.buffer(0.01)), unary_union([g for g in geoms(I) if g.area > 0.3]))
+        acc = unary_union([acc, O[k]]) if not O[k].is_empty else acc
+        acc = acc.intersection(acc)  # норм
+    return res
+def print_support(S, z, f, k, dense):
+    from shapely import affinity
+    S = affinity.translate(S, CX, CY)
+    if dense: lines(S, z, math.pi / 4 if int(z / 0.3) % 2 else -math.pi / 4, 1200, k, 0.55)
+    else:
+        for g in geoms(S):
+            path(list(g.exterior.coords), z, f, k)
+        lines(S.buffer(-0.5), z, 0 if int(z / 0.3) % 2 else math.pi / 2, f, K(0.45, 0.3), 1.6)
