@@ -12,9 +12,10 @@ def solid_print(o, region, zs, h, f=1500):
     prev = None
     for j, z in enumerate(zs):
         o.layer(z); t0 = o.t; k = K(W, h) * (1.1 if j == 0 else 1)
-        a = region(z)
-        if prev is not None and j > 1: a = a.intersection(prev.buffer(0.3, join_style=1))
-        a = unary_union([g for g in geoms(a.buffer(0)) if g.area > 0.5])
+        a = unary_union([g for g in geoms(region(z).buffer(0)) if g.area > 0.5])   # точно по модели
+        if prev is not None and j > 0:                                            # выступ наружу — паутинкой от слоя ниже
+            Ov = a.difference(prev.buffer(0.3, join_style=1))
+            if Ov.area > 0.3: web(affinity.translate(Ov.buffer(0.4).intersection(a).difference(prev), CX, CY), affinity.translate(prev, CX, CY), z, k)
         up = a; dn = a
         for q in range(1, 5):
             up = up.intersection(region(z + h * q)) if z + h * q <= zs[-1] else Polygon()
@@ -43,7 +44,7 @@ def CHAN(z):                                          # канал провод�
     t = float(np.clip((z - Z0C) / (Z1C - Z0C), 0, 1))
     return Point(chp.x + (hx - chp.x) * t, chp.y + (hy - chp.y) * t).buffer(2.4)
 def head_reg(z):
-    if z < ZS + 0.3: return Polygon()
+    if z < ZS + 0.3 - 1e-3: return Polygon()
     if z < ZEND: a = Psp
     else:
         a = sect(head + pend, z) if z <= HTOP else Polygon()

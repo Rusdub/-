@@ -84,7 +84,7 @@ def web(N, Psup, z, k):
         bd = Gp.boundary.intersection(N)
         for g in (bd.geoms if hasattr(bd, 'geoms') else [bd]):
             for q in (g.geoms if hasattr(g, 'geoms') else [g]):
-                if q.geom_type == 'LineString' and q.length > 0.4: path(q.coords, z, f, k)
+                if q.geom_type == 'LineString' and q.length > 0.2: path(q.coords, z, f, k)
         d += 0.4
 def star_pts(ring, band, depth=None):
     """звезда: кончики на контуре, впадины внутрь на 2,2; возвращает (N,2) замкнутый"""
@@ -171,36 +171,60 @@ def axis_skip(holes, x, y, z, r=1.15):
 
 # ---------- точная форма: крыши паутинкой, опоры PLA ----------
 def wall_band(E): return E.difference(E.buffer(-2.7, join_style=1))
-def roof(E, prevE, prevS, z, k):
-    """где контур ушёл внутрь быстрее 0,25 мм/слой — полоса паутинкой от прошлой стенки (форма модели не меняется)"""
-    if prevE is None: return Polygon()
-    U = wall_band(E).intersection(prevE).difference(prevS.buffer(0.25, join_style=1))
-    U = unary_union([g for g in geoms(U) if g.area > 0.3])
-    if U.is_empty: return Polygon()
-    N = U.buffer(0.5, join_style=1).intersection(E).intersection(prevE).difference(prevS)
-    from shapely import affinity
-    web(affinity.translate(N, CX, CY), affinity.translate(prevS, CX, CY), z, k)
-    return N
+def roof(E, prevE, prevS):
+    """где контур ушёл внутрь или наружу быстрее 0,25 мм/слой — полоса паутинкой от прошлой стенки (форма модели не меняется).
+    Возвращает (N — паутинка основным пластиком, Cor — мостики PLA к выступам, начинающимся в воздухе)"""
+    if prevE is None: return Polygon(), Polygon()
+    N = prevE.difference(E).union(wall_band(E)).difference(prevS)
+    N = unary_union([g for g in geoms(N.buffer(-0.12).buffer(0.12)) if g.area > 0.3])
+    cor = []
+    for g in geoms(N):
+        d = g.distance(prevS)
+        if d > 0.3:
+            from shapely.ops import nearest_points
+            p, q = nearest_points(g, prevS)
+            cor.append(LineString([p, q]).buffer(1.6).union(g.intersection(p.buffer(2.5))).difference(prevS.buffer(-0.3)))
+    return N, unary_union(cor) if cor else Polygon()
 def supports(Es, thr=0.35, gap=0.35):
     """опоры под выступами наружу: колонна (основным пластиком, с зазором) + 2 слоя PLA сверху (не слипается)"""
     n = len(Es); O = [Polygon()] * n
     for j in range(1, n):
         o_ = Es[j][1].difference(Es[j - 1][1].buffer(thr, join_style=1))
-        O[j] = unary_union([g.buffer(0.6, join_style=1) for g in geoms(o_) if g.area > 0.3]).difference(Es[j - 1][1].buffer(gap))
+        O[j] = unary_union([g.buffer(1.2, join_style=1) for g in geoms(o_) if g.area > 0.3]).difference(Es[j - 1][1].buffer(gap))
     res = {}; acc = Polygon()
     for k in range(n - 1, -1, -1):
         S = acc.difference(Es[k][1].buffer(gap, join_style=1))
-        S = unary_union([g for g in geoms(S) if g.area > 0.8])
+        if k > 0: S = S.difference(Es[k - 1][1].buffer(-2.7, join_style=1))   # над пустотой слоя ниже колонна не начинается
+        S = unary_union([g for g in geoms(S) if g.area > 0.05])
         if not S.is_empty:
             I = S.intersection(unary_union([O[j] for j in (k + 1, k + 2) if j < n]))
             res[k] = (S.difference(I.buffer(0.01)), unary_union([g for g in geoms(I) if g.area > 0.3]))
         acc = unary_union([acc, O[k]]) if not O[k].is_empty else acc
-        acc = acc.intersection(acc)  # норм
-    return res
+    # колонна может начаться только на столе, на колонне ниже или на стенке модели ниже
+    prevS = None
+    for k in range(n):
+        if k not in res: prevS = None; continue
+        Sc, Si = res[k]; S = Sc.union(Si)
+        if k > 0:
+            base = wall_band(Es[k - 1][1]).buffer(0.45)
+            if k > 1: base = base.union(Es[k - 2][1].difference(Es[k - 1][1]).buffer(-0.2))   # на крыше-паутинке слоя ниже
+            if prevS is not None: base = base.union(prevS.buffer(0.3))
+            S2 = unary_union([g for g in geoms(S.intersection(base)) if g.area > 0.05])
+            Sc, Si = Sc.intersection(S2), Si.intersection(S2); S = S2
+            # колонна стоит на модели: низ 2 слоя тоже PLA (не прирастает к фигуре)
+            on = S2 if prevS is None else Polygon()
+            if prevS is not None and len(res[k - 1]) > 2: on = S2.intersection(res[k - 1][2].buffer(0.3))
+            on = unary_union([g.buffer(0.6) for g in geoms(on) if g.area > 0.1]).intersection(S2)
+            on = on.union(S2.intersection(Es[k - 1][1].buffer(0.3)))      # где колонна лежит на стенке фигуры — PLA
+            Si = Si.union(on); Sc = Sc.difference(on)
+        res[k] = (Sc, Si, (on if prevS is None else Polygon()) if k > 0 else Polygon()); prevS = S if not S.is_empty else None
+    return {k: v[:2] for k, v in res.items() if not (v[0].is_empty and v[1].is_empty)}
 def print_support(S, z, f, k, dense):
     from shapely import affinity
     S = affinity.translate(S, CX, CY)
-    if dense: lines(S, z, math.pi / 4 if int(z / 0.3) % 2 else -math.pi / 4, 1200, k, 0.55)
+    if dense:
+        for g in geoms(S): path(list(g.exterior.coords), z, 1200, k)
+        lines(S.buffer(-0.3), z, math.pi / 4 if int(z / 0.3) % 2 else -math.pi / 4, 1200, k, 0.55)
     else:
         for g in geoms(S):
             path(list(g.exterior.coords), z, f, k)

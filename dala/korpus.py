@@ -24,7 +24,6 @@ while True:
     Es.append((round(z, 3), E)); z += H
 ZEND = Es[-1][0]; ZS = ZEND - SPIG
 assert BAYIN.buffer(1.5).within(Es[int(ZBR / H)][1].buffer(-3)), 'отсек не влезает'
-SUP = supports(Es)
 def tube(z):
     if z >= ZS: return HOLE
     return Psp.buffer(-(ZS - z) * 0.25 / H, join_style=1).buffer(0.3).union(CAB)
@@ -43,11 +42,6 @@ prevE = None; prevS = Polygon()
 for L, (z, E) in enumerate(Es):
     o.layer(z); band = int(z // GS.BAND); f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
     body_t = 1 if z < 13.0 else (3 if z < 26.0 else 0)
-    if L in SUP:                                                               # опоры: колонна своим, верх PLA
-        Sc, Si = SUP[L]
-        if not Si.is_empty: change(PLA, z, E); print_support(Si, z, 1200, k, True)
-        change(body_t, z, E)
-        if not Sc.is_empty: print_support(Sc, z, 2400, k, False)
     change(body_t, z, E)
     T = tube(z) if z > ZT0 else None
     TWz = T.buffer(2 * W + 0.05) if T is not None else Polygon()
@@ -57,7 +51,10 @@ for L, (z, E) in enumerate(Es):
         if not TWz.is_empty: g &= ~shapely.contains_xy(TWz.buffer(0.15), x, y)
         if 2.0 <= z <= 7.4: g &= ~((abs(x - cx) < 3.5) & (y > cy + 10))
         return g
-    Nr = roof(E, prevE, prevS, z, k)                                          # сужение — паутинкой, до стенки
+    Nr, Cor = roof(E, prevE, prevS)                                          # сужение/выступ — паутинкой от прошлой стенки
+    if not Cor.is_empty:                                                       # мостик PLA к выступу, который начинается в воздухе
+        change(PLA, z, E); web(affinity.translate(Cor, CX, CY), affinity.translate(prevS, CX, CY), z, k); change(body_t, z, E)
+    if not Nr.is_empty: web(affinity.translate(Nr, CX, CY), affinity.translate(prevS.union(Cor), CX, CY), z, k)
     for e in geoms(E):
         sp = star_pts(e.exterior, band); draw_mask(sp + [CX, CY], ok(sp), z, f, k)
         for g in geoms(e.buffer(-2.55, join_style=1)):
@@ -65,7 +62,7 @@ for L, (z, E) in enumerate(Es):
         if z <= 0.9 + 1e-6:
             R = affinity.translate(e.buffer(-2.55 - W / 2).difference(e.buffer(-7)).difference(BAYIN.buffer(1.0)), CX, CY)
             concentric(R, z, f, k)
-    S = wall_band(E).union(Nr)
+    S = wall_band(E).union(Nr).union(Cor)
     if z <= ZBR + 1e-6:
         for d in (W / 2, W * 1.45):
             pts = np.array(LineString(BAYIN.buffer(d, join_style=2).exterior.coords).segmentize(0.5).coords)
@@ -85,4 +82,4 @@ for L, (z, E) in enumerate(Es):
     if L == 1: o.b.append("M106 S170")
 print(write(o, D + '/Dala_korpus_zvezda.gcode', "1,2,3,4", [1, 3, 0, 2]))
 json.dump({'ZEND': ZEND, 'ZS': ZS, 'Psp': list(Psp.exterior.coords)}, open(D + '/korpus.json', 'w'))
-print('верх', ZEND, 'гнездо с', ZS, 'слоёв с опорой', len(SUP), 'из них с PLA', sum(1 for v in SUP.values() if not v[1].is_empty))
+print('верх', ZEND, 'гнездо с', ZS)
