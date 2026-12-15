@@ -113,7 +113,7 @@ def tool_change(o, fr, to, z, px, py, hot):
 def write(o, fn, slots, tools_used):
     o.et[o.tool] += o.e - o.e0
     t = int(o.t + 180); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = (o.e + 6.5 * o.ch) * kk
-    gs = ",".join("%.2f" % (o.et[i] * kk) for i in tools_used)
+    gs = ",".join("%.2f" % (o.et[i] * kk) for i in range(4))          # граммы по слотам 1..4 (приложение читает по номеру слота)
     with open(fn, "w") as fh:
         fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot=slots, t=tools_used[0]))
         fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g))

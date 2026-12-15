@@ -955685,7 +955685,7 @@ G90
 M104 S0 T0
 M140 S0
 M106 S0
-; filament used [g] = 24.29,14.36,79.12,0.06
+; filament used [g] = 79.12,24.29,0.06,14.36
 ; total filament used [g] = 130.38
 ; filament_type = PETG;PETG;PETG;PETG
 ; printer_model = Flashforge Creator 5 Pro
