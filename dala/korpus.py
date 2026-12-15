@@ -8,6 +8,9 @@ from common import *
 from shapely import affinity
 H = 0.3; PLA = 2
 PB = load(); body, hat, head, ins = groups(PB)
+DARKN = ('Тёмная вставка', 'Ворот', 'Пояс', 'Пряжка · ореховый')
+DARKM = [m for n, m in PB.items() if n.startswith(DARKN)]
+DK = 1   # слот 2 — коричневый: полоса спереди, ворот, пояс
 HOLES = []
 for n, m in ins.items():
     if n.startswith(('Золотой', 'Пряжка')): HOLES += insert_frame(m)[2]
@@ -52,7 +55,9 @@ Es = [(z, E) for z, E in Es if ZLO - 1e-6 <= z <= ZHI + 1e-6]
 for L, (z, E) in enumerate(Es):
     o.layer(z); band = int(z // GS.BAND); f = 900 if L < 2 else 1500; k = 1.12 if L == 0 else 1.0
     body_t = 1 if z < 13.0 else (3 if z < 26.0 else 0)
-    change(body_t, z, E)
+    Dz = sect(DARKM, z, close=0.5).buffer(0.6) if z >= 13.0 else Polygon()
+    if body_t == DK: Dz = Polygon()
+    dark_first = (not Dz.is_empty) and L % 2 == 1
     T = tube(z) if z > ZT0 else None
     TWz = T.buffer(2 * W + 0.05) if T is not None else Polygon()
     def ok(pts):
@@ -61,12 +66,27 @@ for L, (z, E) in enumerate(Es):
         if not TWz.is_empty: g &= ~shapely.contains_xy(TWz.buffer(0.15), x, y)
         if 2.0 <= z <= 7.4: g &= ~((abs(x - cx) < 3.5) & (y > cy + 10))
         return g
-    Nr, Cor = roof(E, prevE, prevS)                                          # сужение/выступ — паутинкой от прошлой стенки
+    STARS = {}
+    for ie, e in enumerate(geoms(E)):
+        sp = star_pts(e.exterior, band); okm = ok(sp)
+        dk = shapely.contains_xy(Dz, sp[:, 0], sp[:, 1]) if not Dz.is_empty else np.zeros(len(sp), bool)
+        STARS[ie] = (sp, okm, dk)
+    def dark_pass():
+        for sp, okm, dk in STARS.values():
+            if (okm & dk).any(): draw_mask(sp + [CX, CY], okm & dk, z, f, k)
+    Nr, Cor = roof(E, prevE, prevS)
+    if dark_first and not Nr.is_empty:
+        NB = Nr.buffer(0.6)
+        if any(shapely.contains_xy(NB, sp[okm & dk, 0], sp[okm & dk, 1]).any() for sp, okm, dk in STARS.values()): dark_first = False          # стенка стоит на паутинке этого слоя — тёмное печатать после неё
+    if dark_first:
+        change(DK, z, E); dark_pass()
+    change(body_t, z, E)                                          # сужение/выступ — паутинкой от прошлой стенки
     if not Cor.is_empty:                                                       # мостик PLA к выступу, который начинается в воздухе
         change(PLA, z, E); web(affinity.translate(Cor, CX, CY), affinity.translate(prevS, CX, CY), z, k); change(body_t, z, E)
     if not Nr.is_empty: web(affinity.translate(Nr, CX, CY), affinity.translate(prevS.union(Cor), CX, CY), z, k)
-    for e in geoms(E):
-        sp = star_pts(e.exterior, band); draw_mask(sp + [CX, CY], ok(sp), z, f, k)
+    for ie, e in enumerate(geoms(E)):
+        sp, okm, dk = STARS[ie]
+        draw_mask(sp + [CX, CY], okm & ~dk, z, f, k)
         for g in geoms(e.buffer(-2.55, join_style=1)):
             ip = np.array(g.exterior.coords); draw_mask(ip + [CX, CY], ok(ip), z, f, k)
         if z <= 0.9 + 1e-6:
@@ -88,6 +108,8 @@ for L, (z, E) in enumerate(Es):
         S = S.union(TWz)
     if L == len(Es) - 1 and not PROBA:                                                       # последний слой: закрыть щель стенка-трубка
         web(affinity.translate(E.buffer(-2.6).difference(TWz), CX, CY), affinity.translate(S, CX, CY), z, k)
+    if not Dz.is_empty and not dark_first:
+        change(DK, z, E); dark_pass()
     prevE, prevS = E, S
     if L == 1: o.b.append("M106 S170")
 if PROBA:
