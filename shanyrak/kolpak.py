@@ -13,6 +13,7 @@ D = __file__.rsplit('/', 1)[0]
 d = pickle.load(open(D + '/kolpak.pkl', 'rb'))
 CR = trimesh.Trimesh(*d['Стол 1 · Колпак_2']); DK = trimesh.Trimesh(*d['Стол 1 · Колпак_3'])
 FULL = trimesh.util.concatenate([CR, DK])
+DKP = trimesh.sample.sample_surface_even(DK, 400000, radius=0.12, seed=1)[0]
 ZT = float(FULL.bounds[1][2])
 H = 0.3; H0 = 0.2
 zs = [H0]
@@ -27,11 +28,9 @@ o = newout(0); o.b.append("M104 S236 T0\nM104 S236 T1")
 def sec(z):
     zc = ZT - (z - (H0 if z == zs[0] else H) / 2)      # середина слоя в координатах модели
     A = evenodd(FULL, zc)
-    seg = trimesh.intersections.mesh_plane(DK, [0, 0, 1], [0, 0, zc])      # сетка орнамента не замкнута — берём линии сечения
-    if len(seg):
-        from shapely.geometry import MultiLineString
-        Dk = MultiLineString([s_[:, :2].tolist() for s_ in seg]).buffer(0.7).intersection(A)
-    else: Dk = Polygon()
+    sel = np.abs(DKP[:, 2] - zc) < H * 0.6                       # узор: точки поверхности орнамента в этом слое, линия целиком
+    Dk = (shapely.union_all(shapely.buffer(shapely.points(DKP[sel, 0], DKP[sel, 1]), 0.55, quad_segs=2)).intersection(A)
+          if sel.any() else Polygon())
     return A, Dk
 
 
@@ -97,5 +96,7 @@ for L, z in enumerate(zs):
     for t in order:
         if t == 1 and not has_dk: continue
         change(t, z, A); run(t)
+    if L == 0:                                            # кайма Ø120 вокруг шапочки — чтобы колпак не качался; отламывается руками
+        change(0, z, A); concentric(T(Point(0, 0).buffer(60, 128).difference(A)), z, f, k)
     if L == 1: o.b.append("M106 S170")
 print(write(o, D + '/Shanyrak_kolpak_zvezda.gcode', "1,2", [0, 1]))
