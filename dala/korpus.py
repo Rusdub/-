@@ -116,7 +116,7 @@ if PROBA:
     import re
     dz = ZLO - H
     o.b = [re.sub(r'Z([\d.]+)', lambda m: 'Z%.3f' % (float(m[1]) - dz), l) if l.startswith(('G0', 'G1')) else l for l in o.b]
-    print(write(o, D + '/Dala_proba_rukav_%d-%d.gcode' % (ZLO, ZHI), "1,3", [0, 2])); sys.exit()
+    print(write(o, D + '/Dala_proba_%d-%d.gcode' % (ZLO, ZHI), "1,2,3", [0, 1, 2])); sys.exit()
 print(write(o, D + '/Dala_korpus_zvezda.gcode', "1,2,3,4", [1, 3, 0, 2]))
 json.dump({'ZEND': ZEND, 'ZS': ZS, 'Psp': list(Psp.exterior.coords)}, open(D + '/korpus.json', 'w'))
 print('верх', ZEND, 'гнездо с', ZS)
