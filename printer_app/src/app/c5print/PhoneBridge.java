@@ -50,7 +50,7 @@ public final class PhoneBridge {
     /** Основной телефон: держать связь с мостом через интернет (если мост сопряжён). Вызывать почаще — дёшево. */
     public static void link(Context c) {
         boolean wifi = onWifi(c);
-        Relay.away = !wifi;
+        Relay.away = !wifi || !homeNet(c);                // чужая Wi-Fi (кафе, работа) — тоже «вне дома»: всё через мост
         String sec = secret(c);
         if (sec.isEmpty() || !on(c) || host(c).startsWith("127.")) { Relay r = Relay.link; Relay.link = null; if (r != null) r.close(); return; }
         if (Relay.link == null) Relay.link = new Relay(sec, false);
@@ -122,6 +122,24 @@ public final class PhoneBridge {
         get(c, "/config?ip=" + URLEncoder.encode(ip, "UTF-8") + "&sn=" + URLEncoder.encode(sn, "UTF-8") + "&code=" + URLEncoder.encode(code, "UTF-8"), 5000);
     }
     /** Телефон в Wi-Fi? false — сидит на мобильном интернете (5G/4G): домашний мост и принтер ему не видны. */
+    /** Телефон в той же сети, что и принтер (одинаковые первые три числа адреса). Не знаем — считаем, что дома. */
+    public static boolean homeNet(Context c) {
+        try {
+            String pr = p(c).getString("ip", "").trim();
+            if (pr.isEmpty()) return true;
+            String pre = pr.substring(0, pr.lastIndexOf('.') + 1);
+            android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+            boolean any = false;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                for (android.net.LinkAddress a : cm.getLinkProperties(n).getLinkAddresses())
+                    if (a.getAddress() instanceof java.net.Inet4Address) { any = true; if (a.getAddress().getHostAddress().startsWith(pre)) return true; }
+            }
+            return !any;
+        } catch (Throwable e) { return true; }
+    }
+
     public static boolean onWifi(Context c) {
         try {
             android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);

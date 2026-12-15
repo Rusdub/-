@@ -2594,7 +2594,7 @@ public class MainActivity extends Activity {
             final JSONObject fd = d;
             final Throwable fe = err;
             if (fd != null) pollFails = 0; else pollFails++;
-            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this)) findPrinter();
+            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) findPrinter();
             ui.post(() -> {
                 polling = false;
                 if (fd != null) last = fd;
