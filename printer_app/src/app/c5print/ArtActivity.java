@@ -66,6 +66,16 @@ public class ArtActivity extends Activity {
         String[] mats = getIntent().getStringArrayExtra(EXTRA_MATS), cols = getIntent().getStringArrayExtra(EXTRA_COLS);
         boolean[] h = getIntent().getBooleanArrayExtra(EXTRA_HAS);
         if (mats != null) for (int i = 0; i < 4 && i < mats.length; i++) if (mats[i] != null && !mats[i].isEmpty()) p.mats[i] = mats[i];
+        try {                                                                    // катушки со склада: их пластик и температура производителя
+            java.util.List<Stock.Item> st = Stock.load(prefs);
+            for (int i = 0; i < 4; i++) {
+                Stock.Item it = Stock.find(st, Stock.linkOf(prefs, i + 1)); Woven.TS[i] = 0;
+                if (it == null || it.tMax <= 0) continue;
+                String m = it.material.toUpperCase(java.util.Locale.ROOT);
+                p.mats[i] = m.contains("PETG") ? "PETG" : m.contains("TPU") ? "TPU" : m.contains("ABS") ? "ABS" : "PLA";
+                Woven.TS[i] = Math.max(it.tMin, it.mid() - 5);
+            }
+        } catch (Throwable ignored) { }
         if (cols != null) for (int i = 0; i < 4 && i < cols.length; i++) if (cols[i] != null && cols[i].startsWith("#")) p.cols[i] = cols[i];
         if (h != null) has = h;
         p.mode = prefs.getInt("wvMode", 0); p.shape = prefs.getInt("wvShape", 0);

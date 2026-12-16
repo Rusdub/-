@@ -135,11 +135,11 @@ public final class LivePrint {
     static final int GHOST = 0xFF60656E;
 
     // постоянный кадр: при движении печати дорисовываются только новые нити (z-буфер сохраняется)
-    int W, H, drawn, stride = 1; int[] px, hi; float[] zb; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
+    int W, H, drawn, stride = 1; int[] px, hi, pd, pg; float[] zb, zd, zg; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
     static final double LX = -0.45, LY = 0.65, LZ = 0.62;
 
     void setup(int w, int h, double az, double el) {
-        if (px == null || px.length != w * h) { px = new int[w * h]; hi = new int[w * h]; zb = new float[w * h]; }
+        if (px == null || px.length != w * h) { px = new int[w * h]; hi = new int[w * h]; pd = new int[w * h]; pg = new int[w * h]; zb = new float[w * h]; zd = new float[w * h]; zg = new float[w * h]; }
         W = w; H = h;
         ca = Math.cos(Math.toRadians(az)); sa = Math.sin(Math.toRadians(az)); ce = Math.cos(Math.toRadians(el)); se = Math.sin(Math.toRadians(el));
         cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
@@ -153,9 +153,12 @@ public final class LivePrint {
     /** Весь кадр заново: напечатанное до done — цветом, остальное — призраком. */
     void full(int done) {
         java.util.Arrays.fill(px, bg); java.util.Arrays.fill(hi, 0); java.util.Arrays.fill(zb, -Float.MAX_VALUE);
+        java.util.Arrays.fill(pd, 0); java.util.Arrays.fill(pg, 0); java.util.Arrays.fill(zd, -Float.MAX_VALUE); java.util.Arrays.fill(zg, -Float.MAX_VALUE);
         bed();
+        if (bgBuf == null || bgBuf.length != px.length) bgBuf = new int[px.length];
+        System.arraycopy(px, 0, bgBuf, 0, px.length);                        // стол
         for (int i = 0; i < n; i += Math.max(1, stride)) drawSeg(i, i < done);
-        drawn = done; noz(done);
+        compose(); drawn = done; noz(done);
     }
 
     /** Печать продвинулась — дорисовать только новое. */
@@ -163,7 +166,21 @@ public final class LivePrint {
         if (done == drawn) return false;
         if (done < drawn) { full(done); return true; }
         for (int i = drawn; i < Math.min(done, n); i++) drawSeg(i, true);
-        drawn = done; noz(done); return true;
+        compose(); drawn = done; noz(done); return true;
+    }
+
+    int[] bgBuf;
+    /** Сборка кадра: напечатанное всегда видно; не напечатанное поверх него — лишь лёгкой дымкой. */
+    void compose() {
+        for (int q = 0; q < px.length; q++) {
+            int d = pd[q], g = pg[q];
+            if (d != 0) px[q] = g != 0 && zg[q] > zd[q] + 0.2f ? mix(d, g, 0.22) : d;
+            else px[q] = g != 0 ? g : bgBuf[q];
+        }
+    }
+    static int mix(int a, int b, double t) {
+        int r = (int) (((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t), g = (int) (((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t), bl = (int) ((a & 255) * (1 - t) + (b & 255) * t);
+        return 0xFF000000 | r << 16 | g << 8 | bl;
     }
 
     /** Стол — сетка, как в нарезке. */
@@ -189,6 +206,7 @@ public final class LivePrint {
         int o = i * 6;
         int base = isDone ? colors[Math.max(0, Math.min(colors.length - 1, tool[i]))] : GHOST;
         float bias = isDone ? 0.05f : 0f;                                   // напечатанное ложится поверх своего призрака
+        int[] P = isDone ? pd : pg; float[] Z = isDone ? zd : zg;
         double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4], r = seg[o + 5];
         double a1 = ca * ax + sa * ay, a2 = -sa * ax + ca * ay;
         double sxa = ox + sc * a1, sya = oy - sc * (a2 * se + z * ce), da = -a2 * ce + z * se;
@@ -200,10 +218,10 @@ public final class LivePrint {
                 double nz = Math.sqrt(1 - q2 / (double) (R * R)), nxx = dx / (double) R, nyy = -dy / (double) R;
                 float D = (float) (da + nz * r) + bias;
                 int q = yy * w + xx;
-                if (D > zb[q]) {
-                    zb[q] = D;
+                if (D > Z[q]) {
+                    Z[q] = D;
                     double lam = Math.max(0, nxx * LX + nyy * LY + nz * LZ), sp = Math.pow(Math.max(0, nxx * -0.3 + nyy * 0.45 + nz * 0.84), 24) * (isDone ? 0.8 : 0.3);
-                    px[q] = shade(base, 0.35 + 0.65 * lam, sp); hi[q] = isDone ? glowOf(base) : 0;
+                    P[q] = shade(base, 0.35 + 0.65 * lam, sp); if (isDone) hi[q] = glowOf(base);
                 }
             }
             return;
@@ -227,7 +245,7 @@ public final class LivePrint {
                 for (int tx = 0; tx < thick; tx++) {
                     int xx = X + tx - thick / 2; if (xx < 0 || xx >= w) continue;
                     int q = yy * w + xx;
-                    if (D > zb[q]) { zb[q] = D; px[q] = col; hi[q] = hl; }
+                    if (D > Z[q]) { Z[q] = D; P[q] = col; if (isDone) hi[q] = hl; }
                 }
             }
         }

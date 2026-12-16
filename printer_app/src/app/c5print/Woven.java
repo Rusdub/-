@@ -183,6 +183,9 @@ public class Woven {
 
     static int HOT = 0; static double FLOW = 1, SPD = 1; static String FAN = "M106 S255\n";   // настройки прочности текущего расчёта
     /** Сопло для художественной печати: петли и капли висят в воздухе — горячий PETG течёт и тянет нити, поэтому ниже обычного. */
+    /** Температура слота с катушкой со склада (Silk PLA и т.п.): середина диапазона производителя −5° — петли и капли висят в воздухе. 0 — нет. */
+    static int[] TS = new int[4];
+    static int tSlot(Params p, int s) { return s >= 0 && s < 4 && TS[s] > 0 ? TS[s] + HOT : nozzleT(p.mats[s]); }
     static int nozzleT(String mat) { int mi = Materials.index(mat); return ("PETG".equals(mat) ? 232 : Math.max(200, Materials.NOZZLE[mi] - 10)) + HOT; }
     static double density(String mat) { return "PLA".equals(mat) ? 1.24 : "TPU".equals(mat) ? 1.21 : "PETG".equals(mat) ? 1.27 : 1.05; }
 
@@ -250,7 +253,7 @@ public class Woven {
         double cx = 128, cy = 128;
         int mi = Materials.index(p.mat);
         HOT = p.strong > 0 ? 4 : 0; FLOW = p.strong > 0 ? 1.05 : 1; SPD = p.strong > 0 ? 0.85 : 1; FAN = p.strong > 0 ? "M106 S170\n" : "M106 S255\n";
-        int nozzle = nozzleT(p.mat), bed = Materials.BED[mi];
+        int nozzle = tSlot(p, p.slot), bed = Materials.BED[mi];
         double dens = "PLA".equals(p.mat) ? 1.24 : "TPU".equals(p.mat) ? 1.21 : "PETG".equals(p.mat) ? 1.27 : 1.05;
         int N = (int) Math.max(8, Math.round(2 * Math.PI * R / (p.cell * K)));
         // профиль в мм с ограничением наклона стенки (~48°): сетка держит нависание, но не горизонталь
@@ -279,7 +282,7 @@ public class Woven {
         StringBuilder body = new StringBuilder(1 << 20);
         double[] st = new double[9];                     // длина пути, длина пластика, время, последний F, слот, пластик по слотам
         st[4] = p.slot;
-        for (int k = 1; k < p.slots.length; k++) body.append("M104 S").append(nozzleT(p.mats[p.slots[k]]) - 40).append(" T").append(p.slots[k]).append('\n');
+        for (int k = 1; k < p.slots.length; k++) body.append("M104 S").append(tSlot(p, p.slots[k]) - 40).append(" T").append(p.slots[k]).append('\n');
         double[] pos = {cx, cy, 0};
         int layerNo = 0;
         // --- дно: 3 сплошных слоя концентрическими кругами
@@ -860,7 +863,7 @@ public class Woven {
         double px = Math.max(6, Math.min(250, 128 + purgeR * Math.cos(a))), py = Math.max(6, Math.min(250, 128 + purgeR * Math.sin(a)));
         px = Math.max(5, Math.min(251, px)); py = Math.max(5, Math.min(251, py));
         b.append(String.format(Locale.ROOT, "G1 E-3 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\n",
-                z + 3, nozzleT(p.mats[from]) - 70, from, to, nozzleT(p.mats[to]), to, pa == null ? "0.03" : pa.toString()));
+                z + 3, tSlot(p, from) - 70, from, to, tSlot(p, to), to, pa == null ? "0.03" : pa.toString()));
         double wl = p.purgeIn ? Math.min(4, purgeR * 0.5 + 1.5) : 4, wx = wl * Math.cos(a + 1.57), wy = wl * Math.sin(a + 1.57);
         b.append(String.format(Locale.ROOT, "G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E3.0 F300\nG4 P600\nG1 E-1.5 F2700\nG4 P300\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 Z%.3f F1500\n",
                 px, py, px + wx, py + wy, px - wx, py - wy, px + wx, py + wy, z + 4));
