@@ -38,12 +38,16 @@ public final class LivePrint {
     int[] layStart = new int[0];    // первый отрезок слоя
     double[] layT = new double[0];  // время начала слоя по файлу, с
     double totalT;
+    long[] rawStart = new long[0]; long[][] ev = new long[0][]; int t0;
+    String[] names = {"", "", "", ""}; int[] slotNo = {1, 2, 3, 4};
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, zMax;
 
     static LivePrint load(File f, int cap) throws Exception {
         LivePrint p = new LivePrint();
         float[] s = new float[cap * 6]; byte[] tl = new byte[cap]; int[] ly = new int[cap];
-        int n = 0, step = 1, skip = 0, L = -1, t = 0;
+        int n = 0, step = 1, skip = 0, L = -1, t = 0, t0 = -1; long raw = 0;
+        java.util.ArrayList<long[]> ev = new java.util.ArrayList<>();   // смены сопла: {номер нити в файле, сопло}
+        java.util.ArrayList<Long> lr = new java.util.ArrayList<>();
         double x = 0, y = 0, z = 0, ePos = 0; boolean rel = false;
         java.util.ArrayList<Double> lt = new java.util.ArrayList<>();
         double lastT = 0; boolean wantT = false;
@@ -54,7 +58,7 @@ public final class LivePrint {
                 if (len == 0) continue;
                 char c0 = l.charAt(0);
                 if (c0 == ';') {
-                    if (l.startsWith(";LAYER:")) { L++; lt.add(lastT); wantT = true; }
+                    if (l.startsWith(";LAYER:")) { L++; lt.add(lastT); lr.add(raw); wantT = true; }
                     else if (l.startsWith(";TIME_ELAPSED:")) {
                         double v = PrintPreview.num(l, 14, len);
                         if (!Double.isNaN(v)) { lastT = v; if (wantT && L >= 0) { lt.set(L, v); wantT = false; } }
@@ -63,7 +67,7 @@ public final class LivePrint {
                 }
                 if (c0 == 'M' && l.startsWith("M83")) { rel = true; continue; }
                 if (c0 == 'M' && l.startsWith("M82")) { rel = false; continue; }
-                if (len == 2 && c0 == 'T' && Character.isDigit(l.charAt(1))) { t = l.charAt(1) - '0'; continue; }
+                if (len == 2 && c0 == 'T' && Character.isDigit(l.charAt(1))) { t = l.charAt(1) - '0'; if (L < 0) t0 = t; else ev.add(new long[]{raw, t}); continue; }
                 if (c0 == 'G' && l.startsWith("G92")) { int k = l.indexOf('E'); if (k > 0) { double v = PrintPreview.num(l, k + 1, len); if (!Double.isNaN(v)) ePos = v; } continue; }
                 if (c0 != 'G' || len < 3 || (l.charAt(1) != '1' && l.charAt(1) != '0') || l.charAt(2) != ' ') continue;
                 double nx = x, ny = y, nz = z, de = 0; boolean hx = false, hz = false;
@@ -89,6 +93,7 @@ public final class LivePrint {
                     else if (!hx && hz && de > 3 && l.charAt(3) == 'Z') rad = 2.5f;                        // жемчужина: растёт с подъёмом сопла
                     boolean line = hx && sl > 0 && (sl < 2 || de / sl > 0.008);     // протирка — не деталь
                     if (rad > 0 || line) {
+                        raw++;
                         if (++skip >= step) {
                             skip = 0;
                             if (n == cap) {
@@ -117,6 +122,11 @@ public final class LivePrint {
         for (int i = 0; i < p.nL; i++) p.layT[i] = i < lt.size() ? lt.get(i) : 0;
         p.totalT = Math.max(lastT, p.layT[p.nL - 1] + 1);
         p.layT[p.nL] = p.totalT;
+        p.rawStart = new long[p.nL + 1];
+        for (int i = 0; i < p.nL; i++) p.rawStart[i] = i < lr.size() ? lr.get(i) : raw;
+        p.rawStart[p.nL] = raw;
+        p.t0 = t0 >= 0 ? t0 : (ev.isEmpty() ? 0 : (int) ev.get(0)[1]);
+        p.ev = ev.toArray(new long[0][]);
         for (int i = 1; i <= p.nL; i++) if (p.layT[i] < p.layT[i - 1]) p.layT[i] = p.layT[i - 1];
         return p;
     }
@@ -192,6 +202,27 @@ public final class LivePrint {
     }
     float nozX = -1, nozY, nozS;
 
+    void swatch(android.text.SpannableStringBuilder sb, int tl) {
+        int k = Math.max(0, Math.min(3, tl));
+        int a = sb.length(); sb.append("■■ ");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(colors[k]), a, a + 2, 0);
+        sb.append("слот " + slotNo[k] + (names[k].isEmpty() ? "" : " · " + names[k]) + " · " + colorName(colors[k]));
+    }
+
+    /** Ближайшее понятное название цвета. */
+    static String colorName(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        String[] nm = {"белый", "серый", "чёрный", "красный", "жёлтый", "золото", "зелёный", "синий", "голубой", "розовый", "фиолетовый", "оранжевый", "коричневый"};
+        int[] rgb = {0xF2F2F2, 0x9A9EA6, 0x202020, 0xD02020, 0xF0D020, 0xC8A040, 0x30A040, 0x2040C0, 0x60B0E0, 0xF080B0, 0x8040B0, 0xF08020, 0x7A4A28};
+        int best = 0; double bd = 1e18;
+        for (int i = 0; i < nm.length; i++) {
+            int R = (rgb[i] >> 16) & 255, G = (rgb[i] >> 8) & 255, B = rgb[i] & 255;
+            double dd = 2 * (r - R) * (r - R) + 4 * (g - G) * (g - G) + 3 * (b - B) * (b - B);
+            if (dd < bd) { bd = dd; best = i; }
+        }
+        return nm[best];
+    }
+
     static int shade(int c, double k, double sp) {
         int r = (int) Math.min(255, ((c >> 16) & 255) * k + 255 * sp), g = (int) Math.min(255, ((c >> 8) & 255) * k + 255 * sp), b = (int) Math.min(255, (c & 255) * k + 255 * sp);
         return 0xFF000000 | r << 16 | g << 8 | b;
@@ -202,7 +233,7 @@ public final class LivePrint {
     int lastLayer = -1; long layerAt; double speedK = 1;
     volatile int done;
 
-    static void open(Activity a, File gcode, int[] colors, JSONObject d) {
+    static void open(Activity a, File gcode, int[] colors, String[] names, int[] slotNo, JSONObject d) {
         TextView wait = new TextView(a); wait.setText("Читаю файл печати…"); wait.setTextColor(Color.WHITE); wait.setPadding(40, 40, 40, 40);
         Dialog dl = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dl.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -215,7 +246,7 @@ public final class LivePrint {
                 LivePrint p = load(gcode, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 700_000 : 300_000);
                 a.runOnUiThread(() -> {
                     if (!dl.isShowing()) return;
-                    p.act = a; p.colors = colors; p.dlg = dl;
+                    p.act = a; p.colors = colors; p.names = names; p.slotNo = slotNo; p.dlg = dl;
                     root.removeAllViews();
                     p.view = new LiveView(a, p); root.addView(p.view);
                     p.info = new TextView(a); p.info.setTextColor(Color.WHITE); p.info.setTextSize(15); p.info.setPadding(36, 36, 36, 24);
@@ -248,10 +279,23 @@ public final class LivePrint {
         int a = layStart[L], b = layStart[L + 1];
         done = a + (int) ((b - a) * f);
         int left = nL - 1 - L;
+        // чем печатает сейчас и что дальше
+        long rawNow = rawStart[L] + (long) ((rawStart[L + 1] - rawStart[L]) * f);
+        int tc = t0; int nx = -1; long nxRaw = 0;
+        for (long[] e : ev) { if (e[0] <= rawNow) tc = (int) e[1]; else if (e[1] != tc) { nx = (int) e[1]; nxRaw = e[0]; break; } }
+        double tNow = layT[L] + (layT[L + 1] - layT[L]) * f;
         String t = String.format(Locale.ROOT, "Слой %d из %d · осталось слоёв %d\n%.0f%% готово", L + 1, nL, left, prog * 100);
         if (prog >= 0.02 && dur > 0) t += " · осталось ~" + SliceInfo.hms((int) (dur * (1 - prog) / prog));
         else if (totalT > 0) t += " · осталось ~" + SliceInfo.hms((int) Math.max(0, (totalT - layT[L]) * speedK));
-        info.setText(t);
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t);
+        sb.append("\nСейчас: "); swatch(sb, tc);
+        if (nx >= 0) {
+            int Ln = L; while (Ln < nL - 1 && rawStart[Ln + 1] <= nxRaw) Ln++;
+            double fn = rawStart[Ln + 1] > rawStart[Ln] ? (nxRaw - rawStart[Ln]) / (double) (rawStart[Ln + 1] - rawStart[Ln]) : 0;
+            double tn = layT[Ln] + (layT[Ln + 1] - layT[Ln]) * fn;
+            sb.append("\nДальше через ~" + SliceInfo.hms((int) Math.max(0, (tn - tNow) * speedK)) + " (слой " + (Ln + 1) + "): "); swatch(sb, nx);
+        } else sb.append("\nСмен пластика больше не будет");
+        info.setText(sb);
         view.redraw();
     }
 

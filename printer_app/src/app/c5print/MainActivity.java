@@ -71,12 +71,12 @@ public class MainActivity extends Activity {
         String fn = d == null ? "" : d.optString("printFileName", "");
         java.io.File f = SmartPrint.printedFile(this, prefs, fn);
         if (f == null) { toast("Файла этой печати нет в телефоне — показать можно только то, что запускали из приложения."); return; }
-        int[] cols = {0xFFE0B040, 0xFFF2F2F2, 0xFF9A9EA6, 0xFFD8E6F0};
+        int[] cols = {0xFFE0B040, 0xFFF2F2F2, 0xFF9A9EA6, 0xFFD8E6F0}; String[] nm = {"", "", "", ""}; int[] sn = new int[4];
         for (int t = 0; t < 4; t++) {
-            int sl = SmartPrint.slotOf(prefs, t);
-            for (Slot s : slots(d)) if (s.id == sl && s.has && !s.color.isEmpty()) cols[t] = color(s.color, cols[t]);
+            int sl = SmartPrint.slotOf(prefs, t); sn[t] = sl;
+            for (Slot s : slots(d)) if (s.id == sl && s.has) { if (!s.color.isEmpty()) cols[t] = color(s.color, cols[t]); nm[t] = s.material; }
         }
-        LivePrint.open(this, f, cols, d);
+        LivePrint.open(this, f, cols, nm, sn, d);
     }
     private boolean resumed, polling;
     private float dp;
