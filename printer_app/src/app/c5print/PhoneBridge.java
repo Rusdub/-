@@ -50,7 +50,8 @@ public final class PhoneBridge {
     /** Основной телефон: держать связь с мостом через интернет (если мост сопряжён). Вызывать почаще — дёшево. */
     public static void link(Context c) {
         boolean wifi = onWifi(c);
-        Relay.away = !wifi || !homeNet(c);                // чужая Wi-Fi (кафе, работа) — тоже «вне дома»: всё через мост
+        Relay.away = !wifi || !homeNet(c);
+        bindLan(c);                // чужая Wi-Fi (кафе, работа) — тоже «вне дома»: всё через мост
         String sec = secret(c);
         if (sec.isEmpty() || !on(c) || host(c).startsWith("127.")) { Relay r = Relay.link; Relay.link = null; if (r != null) r.close(); return; }
         if (Relay.link == null) Relay.link = new Relay(sec, false);
@@ -99,7 +100,7 @@ public final class PhoneBridge {
     }
 
     private static String direct(String u, int timeoutMs) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(u).openConnection();
+        HttpURLConnection h = FfClient.open(u);
         try {
             h.setConnectTimeout(Math.min(4000, timeoutMs)); h.setReadTimeout(timeoutMs);
             int code = h.getResponseCode();
@@ -123,6 +124,25 @@ public final class PhoneBridge {
     }
     /** Телефон в Wi-Fi? false — сидит на мобильном интернете (5G/4G): домашний мост и принтер ему не видны. */
     /** Телефон в той же сети, что и принтер (одинаковые первые три числа адреса). Не знаем — считаем, что дома. */
+    /** Найти Wi-Fi с адресом из подсети принтера и слать домашние запросы именно через неё. */
+    static void bindLan(Context c) {
+        try {
+            String pr = p(c).getString("ip", "").trim();
+            String pre = pr.isEmpty() || pr.indexOf('.') < 0 ? "" : pr.substring(0, pr.lastIndexOf('.') + 1);
+            android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+            android.net.Network best = null;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !(nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))) continue;
+                android.net.LinkProperties lp = cm.getLinkProperties(n); if (lp == null) continue;
+                for (android.net.LinkAddress a : lp.getLinkAddresses())
+                    if (a.getAddress() instanceof java.net.Inet4Address && (best == null || (!pre.isEmpty() && a.getAddress().getHostAddress().startsWith(pre)))) best = n;
+            }
+            final android.net.Network n = best;
+            FfClient.lan = n == null ? null : n::openConnection;
+        } catch (Throwable e) { FfClient.lan = null; }
+    }
+
     public static boolean homeNet(Context c) {
         try {
             String pr = p(c).getString("ip", "").trim();

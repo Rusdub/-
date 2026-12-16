@@ -130,7 +130,7 @@ public final class CameraHub {
         if (!got) throw new IOException("камера занята другим подключением приложения");
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
+            c = FfClient.open(url);
             c.setConnectTimeout(6000);
             c.setReadTimeout(readTimeoutMs);
             c.setRequestProperty("Connection", "close");
@@ -150,7 +150,7 @@ public final class CameraHub {
     /** Камера принтера (а не телефон-мост со своими адресами). */
     static boolean printerCam(String url) { return !url.contains("/snapshot") && !url.contains("stream.mjpg") && !url.contains("k="); }
     private static void plain(String url, int readTimeoutMs, Sink sink) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = FfClient.open(url);
         try { c.setConnectTimeout(6000); c.setReadTimeout(readTimeoutMs); parse(new BufferedInputStream(c.getInputStream(), 1 << 16), sink); }
         finally { c.disconnect(); }
     }

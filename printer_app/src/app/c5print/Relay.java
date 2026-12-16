@@ -208,7 +208,7 @@ public final class Relay {
                 byte[] body = new byte[0];
                 try {
                     r.put("id", h.getString("id"));
-                    HttpURLConnection c = (HttpURLConnection) new URL(h.getString("url")).openConnection();
+                    HttpURLConnection c = FfClient.open(h.getString("url"));
                     try {
                         c.setConnectTimeout(6000); c.setReadTimeout(Math.max(3000, h.optInt("to", 15000)));
                         c.setRequestMethod(h.optString("m", "GET"));
@@ -243,7 +243,7 @@ public final class Relay {
             } else {
                 byte[] head = h.optString("head").getBytes(StandardCharsets.ISO_8859_1), tail = h.optString("tail").getBytes(StandardCharsets.ISO_8859_1);
                 if (f.length() != h.optLong("size")) throw new IOException("файл дошёл не целиком");
-                HttpURLConnection c = (HttpURLConnection) new URL(h.getString("url")).openConnection();
+                HttpURLConnection c = FfClient.open(h.getString("url"));
                 try {
                     c.setConnectTimeout(6000); c.setReadTimeout(180000);
                     c.setRequestMethod("POST"); c.setDoOutput(true);

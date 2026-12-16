@@ -90,7 +90,7 @@ public class FfClient {
     }
 
     private JSONObject direct(String endpoint, JSONObject body, int readTimeoutMs) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(base + endpoint).openConnection();
+        HttpURLConnection c = open(base + endpoint);
         try {
             c.setConnectTimeout(6000);
             c.setReadTimeout(readTimeoutMs);
@@ -205,7 +205,7 @@ public class FfClient {
             parse((int) r[0], new String((byte[]) r[2], StandardCharsets.UTF_8));
             return;
         }
-        HttpURLConnection c = (HttpURLConnection) new URL(base + "uploadGcode").openConnection();
+        HttpURLConnection c = open(base + "uploadGcode");
         try {
             c.setConnectTimeout(6000);
             c.setReadTimeout(180000);
@@ -243,6 +243,13 @@ public class FfClient {
 
     /** Понятное описание ошибки для экрана. */
     static volatile String base0 = "http://192.168.0.1/";
+    /** Домашние адреса (192.168…, 10.…) — только через Wi-Fi, даже если Android по умолчанию шлёт всё в мобильный интернет. */
+    public interface Opener { java.net.URLConnection open(URL u) throws IOException; }
+    public static volatile Opener lan = null;
+    public static HttpURLConnection open(String url) throws IOException {
+        URL u = new URL(url); Opener o = lan;
+        return (HttpURLConnection) (o != null && Relay.isHome(u.getHost()) ? o.open(u) : u.openConnection());
+    }
     public static String explain(Throwable e) {
         if (e instanceof ApiException) {
             ApiException a = (ApiException) e;
@@ -265,7 +272,7 @@ public class FfClient {
                   : ""); }
         if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
                 || e instanceof java.net.NoRouteToHostException || e instanceof java.net.UnknownHostException)
-            return Relay.link != null && (Relay.away || Relay.via(base0))
+            return Relay.link != null && Relay.away
                     ? "Нет связи с принтером через телефон-мост. Мост дома включён и в Wi-Fi? Принтер включён?"
                     : "Нет связи с принтером. Телефон должен быть в той же сети Wi-Fi, на принтере включён режим LAN, IP-адрес верный."
                     + (Relay.link == null ? "" : " Вне дома приложение работает через телефон-мост — он подключается сам.") + why;
