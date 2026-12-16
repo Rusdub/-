@@ -255,12 +255,20 @@ public class FfClient {
                     + "Пока он выключен, ИИ следит только по камере и предупредит о браке, но поставить паузу не сможет.";
             return "Принтер ответил ошибкой " + a.code + ": " + m;
         }
+        String why = "";
+        { Throwable t = e; while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+          String m = String.valueOf(t.getMessage()).toLowerCase();
+          why = "\n\n[" + t.getClass().getSimpleName() + ": " + t.getMessage() + " · " + base0 + "]\n"
+                  + (m.contains("refused") ? "Адрес отвечает, но порт 8898 закрыт — на принтере выключен режим LAN (Настройки → Сеть → LAN-режим / «Только LAN»). Камера при этом может работать."
+                  : m.contains("unreachable") || m.contains("no route") ? "Телефон не видит эту сеть: сеть Wi-Fi без интернета Samsung может переключать приложения на мобильные данные — отключите «Автопереключение на мобильные данные» или проверьте, что телефон и принтер в одной подсети (192.168.0.x)."
+                  : m.contains("timed out") || m.contains("timeout") ? "Принтер не отвечает вовремя: проверьте IP на экране принтера (он мог поменяться), перезапустите принтер/роутер."
+                  : ""); }
         if (e instanceof java.net.SocketTimeoutException || e instanceof java.net.ConnectException
                 || e instanceof java.net.NoRouteToHostException || e instanceof java.net.UnknownHostException)
             return Relay.link != null && (Relay.away || Relay.via(base0))
                     ? "Нет связи с принтером через телефон-мост. Мост дома включён и в Wi-Fi? Принтер включён?"
                     : "Нет связи с принтером. Телефон должен быть в той же сети Wi-Fi, на принтере включён режим LAN, IP-адрес верный."
-                    + (Relay.link == null ? "" : " Вне дома приложение работает через телефон-мост — он подключается сам.");
+                    + (Relay.link == null ? "" : " Вне дома приложение работает через телефон-мост — он подключается сам.") + why;
         return "Ошибка: " + e.getMessage();
     }
 }
