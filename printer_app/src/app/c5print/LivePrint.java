@@ -305,7 +305,7 @@ public final class LivePrint {
                 try {
                     LivePrint p = load(f, cap());
                     a.runOnUiThread(() -> {
-                        p.act = a; box.removeAllViews();
+                        p.act = a; p.colors = colors; p.names = names; p.slotNo = slotNo; box.removeAllViews();
                         p.view = new LiveView(a, p); box.addView(p.view, new FrameLayout.LayoutParams(-1, -1));
                         p.info = info; inl = p; inlKey = key; inlPath = f.getPath(); inlLoading = false; idleShown = false;
                     });
@@ -415,7 +415,7 @@ public final class LivePrint {
                 while (run) {
                     long t0 = System.currentTimeMillis();
                     int w = Math.max(200, getWidth() / 2), h = Math.max(200, getHeight() / 2);
-                    if (getWidth() > 0) {
+                    if (getWidth() > 0 && p.colors != null) try {
                         boolean ch;
                         int tg = p.target();
                         if (needFull || p.W != w || p.H != h) { needFull = false; p.setup(w, h, az, el); p.full(tg); ch = true; }
@@ -426,7 +426,7 @@ public final class LivePrint {
                             final Bitmap b = two[k]; k ^= 1;
                             post(() -> { bmp = b; invalidate(); });
                         } else if (p.live) post(this::invalidate);                  // сопло мигает
-                    }
+                    } catch (Throwable ignored) { needFull = true; }                // ошибка кадра не должна ронять приложение
                     try { Thread.sleep(Math.max(25, 80 - (System.currentTimeMillis() - t0))); } catch (InterruptedException e) { break; }
                 }
             }).start();

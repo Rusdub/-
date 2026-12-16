@@ -63,7 +63,8 @@ public class MainActivity extends Activity {
     private final ExecutorService work = Executors.newSingleThreadExecutor();   // копирование и отправка файла
     private SharedPreferences prefs;
     private JSONObject last;                 // последнее состояние принтера
-    private Button bLive; private android.widget.FrameLayout liveBox; private TextView liveInfo;
+    private Button bLive;
+    private String verName() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Throwable e) { return "?"; } } private android.widget.FrameLayout liveBox; private TextView liveInfo;
 
     /** Файл для 3D: тот, что печатается, иначе — последний отправленный. */
     private java.io.File liveFile(JSONObject d) {
@@ -113,6 +114,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        final java.io.File crashF = new java.io.File(getFilesDir(), "crash.txt");
+        Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {                // причину падения — в файл, показать при следующем запуске
+            try (java.io.PrintWriter w = new java.io.PrintWriter(crashF)) { w.println("версия " + verName() + " · поток " + th.getName()); ex.printStackTrace(w); } catch (Throwable ignored) { }
+            if (prev != null) prev.uncaughtException(th, ex);
+        });
+        if (crashF.exists()) {
+            try {
+                String txt = new String(java.nio.file.Files.readAllBytes(crashF.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                crashF.delete();
+                final String tx = txt.length() > 3000 ? txt.substring(0, 3000) : txt;
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> new AlertDialog.Builder(this).setTitle("Приложение падало — причина")
+                        .setMessage(tx).setPositiveButton("Скопировать", (d, w) -> {
+                            ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(android.content.ClipData.newPlainText("crash", tx));
+                            toast("Скопировано — пришлите в чат");
+                        }).setNegativeButton("Закрыть", null).show(), 1200);
+            } catch (Throwable ignored) { }
+        }
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
         sp = prefs;
         cleanupAfterUpdate();
