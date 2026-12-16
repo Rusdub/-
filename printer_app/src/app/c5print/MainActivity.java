@@ -1190,6 +1190,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
         sp.setMargins(0, px(8), 0, 0);
         hero.addView(oSuper, sp);
+        liveBox = new android.widget.FrameLayout(this); liveBox.setBackgroundColor(0xFF15171B);
+        LinearLayout.LayoutParams olb = new LinearLayout.LayoutParams(-1, px(300)); olb.setMargins(0, px(10), 0, 0);
+        hero.addView(liveBox, olb);
+        liveInfo = text("", 13.5f, FG, false); liveInfo.setPadding(px(4), px(6), px(4), 0);
+        hero.addView(liveInfo);
+        bLive = button("⛶  3D на весь экран", T.btn);
+        bLive.setOnClickListener(v -> openLive());
+        LinearLayout.LayoutParams olv = new LinearLayout.LayoutParams(-1, -2); olv.setMargins(0, px(8), 0, 0);
+        hero.addView(bLive, olv);
+        LivePrint.inlKey = "";                                    // экран пересобран — объём заново в новое место
         pg.addView(hero);
 
         // сопла
@@ -1327,6 +1337,14 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
             dlp.setMargins(0, px(10), 0, 0);
             hc.addView(dry, dlp);
+            TextView stk = text("📦 Склад катушек", 13, FG, true);
+            stk.setGravity(Gravity.CENTER);
+            stk.setPadding(0, px(8), 0, px(8));
+            stk.setBackground(shape(0x2640C8FF, 14));
+            stk.setOnClickListener(v -> Stock.show(this, prefs, () -> { if (last != null) render(last, null); }));
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.setMargins(0, px(10), 0, 0);
+            hc.addView(stk, slp);
             String[] fl = {"🌀 Обдув модели", "🌬 Вентилятор камеры"};
             for (int k = 0; k < 2; k++) {
                 final int fk = k;
