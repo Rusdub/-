@@ -1,6 +1,6 @@
 """Шаңырақ — опора бусинами. Форма по модели, без опор.
 Стенка конуса — ряды прозрачных бусин Ø3 (слот 4, T3). Видимый низ (до 20 мм) — 2 пояса серого жемчуга Ø5 (слот 3, T2).
-Выше конус закрыт корпусом: бусины утоплены на 0,3 мм, воротник на 157 мм — посадка корпуса.
+Выше конус закрыт корпусом: тонкая стенка звёздным плетением (−0,3 мм зазор), воротник на 157 мм — посадка корпуса.
 Низ: дно с дырой под провод. Плечо конуса — паутинка. Штырь (скрыт в шапке) — гладкая трубка, верх ОТКРЫТ (провод к патрону)."""
 import sys, math, pickle, numpy as np, trimesh, shapely
 sys.path.insert(0, '/home/user/-/dala')
@@ -18,6 +18,7 @@ HOT = {3: (240, 200), 2: (240, 200)}
 H = 0.3; H0 = 0.2; BR = 1.5; PITCH = 2.5
 FA = 1 / (math.pi * 0.875 ** 2); BEAD_E = math.pi / 4 * 9 * H * FA
 PD = 5.0; PEARL_EVERY = 7.0; PZ0, PZ1 = 3.0, 16.0      # жемчуг только на видимом низу: выше 20 мм конус закрыт корпусом (зазор 0,5–0,8 мм)
+ZBEAD = 22.0                             # выше — под корпусом, бусины не видны
 RPIN = 13.0                              # всё уже этого радиуса — штырь
 o = newout(WALL); o.b.append("M104 S240 T3\nM104 S240 T2")
 T = lambda g: affinity.translate(g, CX, CY)
@@ -62,7 +63,7 @@ while z <= ZT - 0.05:
     rmax = max(math.hypot(*q) for q in Ef.exterior.coords) if Ef.geom_type == 'Polygon' else 99
     change(WALL, z)
     if L < 3:                                            # дно: сплошное, дыра под провод остаётся
-        E = E.difference(Point(0, 0).buffer(8.9, 128)); concentric(T(E), z, f, k); S = E
+        E = E.difference(Ef.buffer(-6, join_style=1)); concentric(T(E), z, f, k); S = E    # дно — только кольцо 6 мм под стенкой (внутри пусто: провод проходит свободно)
         Ef = E; PZ = z
     elif rmax > RPIN:                                    # конус: паутинка на плече + ряд бусин
         N, _ = roof(Ef, prevEf, prevS) if not skip else (Polygon(), None); skip = False
@@ -70,7 +71,13 @@ while z <= ZT - 0.05:
         if not En.is_empty and max(math.hypot(*q) for g in geoms(En) for q in g.exterior.coords) <= RPIN:
             N = N.union(Ef.difference(Point(0, 0).buffer(9.2, 128))).difference(prevS).buffer(0)
         if not N.is_empty: web(T(N), T(prevS), z, k)
-        rp = ring_pts(Ef, L, z)
+        rp = ring_pts(Ef, L, z) if z < ZBEAD else None
+        if z >= ZBEAD:                                   # скрыто корпусом: одна линия звёздного плетения (легко), снаружи −0,3 мм — зазор
+            g = Ef.buffer(-0.3, join_style=1)
+            if not g.is_empty:
+                sp = star_pts(max(geoms(g), key=lambda q: q.area).exterior, int(z // 4.0))
+                draw_mask(sp + [CX, CY], np.ones(len(sp), bool), z, 1800, k)
+            PZ = z
         if rp:
             ring, bp = rp
             be = BEAD_E * (z - PZ) / H
