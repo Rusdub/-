@@ -3287,17 +3287,22 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(18), px(8), px(18), px(8));
-        final String[] mat = {prefs.getString("slotMat" + i, "PETG")}, col = {prefs.getString("slotOv" + i, "")};
-        if (mat[0].isEmpty()) mat[0] = "PETG";
+        String pm = "PETG", pc = "";                                           // по умолчанию — то, что принтер сообщает о слоте (TPU, Silk и т.д.)
+        try { for (Slot q : slots(last)) if (q.id == i + 1) { String m0 = q.material.toUpperCase(java.util.Locale.ROOT);
+            for (String m : new String[]{"TPU", "PETG", "ABS", "ASA", "PLA"}) if (m0.contains(m)) { pm = m; break; }
+            if (q.color != null && q.color.startsWith("#")) pc = q.color; } } catch (Throwable ignored) { }
+        final String[] mat = {prefs.getString("slotMat" + i, pm)}, col = {prefs.getString("slotOv" + i, pc)};
+        if (mat[0].isEmpty()) mat[0] = pm;
         TextView cur = text("", 15, 0xFF202124, true);
         l.addView(cur);
         Runnable upd = () -> cur.setText("Сейчас: " + mat[0] + (col[0].isEmpty() ? "" : " · " + col[0]));
         android.widget.GridLayout mg = new android.widget.GridLayout(this);
-        mg.setColumnCount(5);
+        mg.setColumnCount(3);
         for (String m : new String[]{"PLA", "PETG", "ABS", "ASA", "TPU"}) {
             Button b = new Button(this); b.setText(m); b.setAllCaps(false); b.setTextSize(12);
             b.setOnClickListener(v -> { mat[0] = m; upd.run(); });
-            mg.addView(b);
+            android.widget.GridLayout.LayoutParams bl = new android.widget.GridLayout.LayoutParams(); bl.width = px(100); bl.height = px(46);
+            mg.addView(b, bl);
         }
         l.addView(mg);
         android.widget.GridLayout cg = new android.widget.GridLayout(this);
