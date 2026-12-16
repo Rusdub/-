@@ -63,20 +63,42 @@ public class MainActivity extends Activity {
     private final ExecutorService work = Executors.newSingleThreadExecutor();   // копирование и отправка файла
     private SharedPreferences prefs;
     private JSONObject last;                 // последнее состояние принтера
-    private Button bLive;
+    private Button bLive; private android.widget.FrameLayout liveBox; private TextView liveInfo;
+
+    /** Файл для 3D: тот, что печатается, иначе — последний отправленный. */
+    private java.io.File liveFile(JSONObject d) {
+        String fn = d == null ? "" : d.optString("printFileName", "");
+        java.io.File f = SmartPrint.printedFile(this, prefs, fn);
+        if (f != null) return f;
+        java.io.File a = new java.io.File(getFilesDir(), "printfile.bin"), b = new java.io.File(getFilesDir(), "lastprint.gcode");
+        if (a.exists() && (!b.exists() || a.lastModified() >= b.lastModified())) return a;
+        return b.exists() ? b : null;
+    }
+
+    private Object[] liveColors(JSONObject d) {
+        int[] cols = {0xFFE0B040, 0xFFF2F2F2, 0xFF9A9EA6, 0xFFD8E6F0}; String[] nm = {"", "", "", ""}; int[] sn = new int[4];
+        for (int t = 0; t < 4; t++) {
+            int sl = SmartPrint.slotOf(prefs, t); sn[t] = sl;
+            if (d != null) for (Slot s : slots(d)) if (s.id == sl && s.has) { if (!s.color.isEmpty()) cols[t] = color(s.color, cols[t]); nm[t] = s.material; }
+        }
+        return new Object[]{cols, nm, sn};
+    }
+
+    private void refreshLive(JSONObject d, boolean printing) {
+        if (liveBox == null) return;
+        try {
+            Object[] c = liveColors(d);
+            LivePrint.inline(this, liveBox, liveInfo, liveFile(d), (int[]) c[0], (String[]) c[1], (int[]) c[2], d, printing);
+        } catch (Throwable ignored) { }
+    }
 
     /** «Печать вживую»: объём из файла, который печатается, по слою и времени с принтера. */
     private void openLive() {
         JSONObject d = last;
-        String fn = d == null ? "" : d.optString("printFileName", "");
-        java.io.File f = SmartPrint.printedFile(this, prefs, fn);
-        if (f == null) { toast("Файла этой печати нет в телефоне — показать можно только то, что запускали из приложения."); return; }
-        int[] cols = {0xFFE0B040, 0xFFF2F2F2, 0xFF9A9EA6, 0xFFD8E6F0}; String[] nm = {"", "", "", ""}; int[] sn = new int[4];
-        for (int t = 0; t < 4; t++) {
-            int sl = SmartPrint.slotOf(prefs, t); sn[t] = sl;
-            for (Slot s : slots(d)) if (s.id == sl && s.has) { if (!s.color.isEmpty()) cols[t] = color(s.color, cols[t]); nm[t] = s.material; }
-        }
-        LivePrint.open(this, f, cols, nm, sn, d);
+        java.io.File f = liveFile(d);
+        if (f == null) { toast("Файла печати нет в телефоне — показать можно только то, что запускали из приложения."); return; }
+        Object[] c = liveColors(d);
+        LivePrint.open(this, f, (int[]) c[0], (String[]) c[1], (int[]) c[2], d);
     }
     private boolean resumed, polling;
     private float dp;
@@ -414,8 +436,12 @@ public class MainActivity extends Activity {
         bl.setMargins(0, px(10), 0, px(8));
         pc.addView(bar, bl);
         pc.addView(tvProg);
-        bLive = button("🧊  Смотреть печать в 3D", T.btn);
-        bLive.setVisibility(View.GONE);
+        liveBox = new android.widget.FrameLayout(this); liveBox.setBackgroundColor(0xFF15171B);
+        LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(-1, px(300)); lbp.setMargins(0, px(10), 0, 0);
+        pc.addView(liveBox, lbp);
+        liveInfo = text("", 13.5f, FG, false);
+        pc.addView(liveInfo);
+        bLive = button("⛶  3D на весь экран", T.btn);
         bLive.setOnClickListener(v -> openLive());
         LinearLayout.LayoutParams lvp = new LinearLayout.LayoutParams(-1, -2); lvp.setMargins(0, px(8), 0, 0);
         pc.addView(bLive, lvp);
@@ -428,6 +454,10 @@ public class MainActivity extends Activity {
         tvTempsMini = text("", 13, DIM, false);
         tvTempsMini.setPadding(0, px(10), 0, 0);
         sc.addView(tvTempsMini);
+        Button bStock = button("📦  Склад катушек", T.btn);
+        bStock.setOnClickListener(v -> Stock.show(this, prefs, () -> { if (last != null) render(last, null); }));
+        LinearLayout.LayoutParams skp = new LinearLayout.LayoutParams(-1, -2); skp.setMargins(0, px(8), 0, 0);
+        sc.addView(bStock, skp);
         pg.addView(sc);
         LinearLayout lc = ncard("Свет и камера", "bulb");
         lc.addView(row(bLight, bSharp, bCam));
@@ -2818,6 +2848,7 @@ public class MainActivity extends Activity {
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
         if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); return; }
         if (d == null) return;
+        refreshLive(d, printing && st.equals("printing") || paused);
 
         tvSub.setText(d.optString("ipAddr", prefs.getString("ip", Defaults.IP)) + (d.optString("firmwareVersion", "").isEmpty() ? "" : " · прошивка " + d.optString("firmwareVersion", "")));
         boolean bad = st.equals("error") || !d.optString("errorCode", "").isEmpty();
@@ -2832,6 +2863,10 @@ public class MainActivity extends Activity {
         if (has && d != null && TempHold.any(prefs)) {                          // ваши температуры — держать до конца печати
             final JSONObject fd = d; final boolean act = printing; final FfClient fc = client();
             net.execute(() -> TempHold.enforce(prefs, fd, act, fc));
+        }
+        if (has && d != null && printing) {                                     // температура по катушке со склада: 10 мин максимум, дальше середина
+            final JSONObject fd = d; final FfClient fc = client();
+            net.execute(() -> Stock.enforce(prefs, fd, true, fc));
         }
         if (printing) artWasPrinting = true;
         else if (artWasPrinting && (st.equals("completed") || st.startsWith("cancel") || st.equals("error") || st.equals("ready"))) {
@@ -2860,11 +2895,9 @@ public class MainActivity extends Activity {
                 t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
             }
             tvProg.setText(t);
-            if (bLive != null) bLive.setVisibility(View.VISIBLE);
             if (LivePrint.cur != null) LivePrint.cur.update(d);
         } else {
             bar.setVisibility(printing ? View.VISIBLE : View.GONE);
-            if (bLive != null) bLive.setVisibility(printing ? View.VISIBLE : View.GONE);
             bar.setProgress(0); tvPct.setText("");
             tvProg.setText(printing ? "Нагрев и подготовка — первый слой начнётся через несколько минут." : "");
         }
@@ -3082,6 +3115,7 @@ public class MainActivity extends Activity {
         tvLightPill.setBackground(lg);
 
         // расход катушек: остаток задаёт пользователь, израсходованное за печать вычитается по её окончании
+        Stock.sync(prefs);
         String job = prefs.getString("spoolJob", "");
         SharedPreferences.Editor e = prefs.edit();
         if (!printing && !job.isEmpty()) {
@@ -3099,6 +3133,13 @@ public class MainActivity extends Activity {
             for (Slot x : sl) if (x.id == id) s0 = x;
             boolean has = s0 != null && s0.has;
             int col = has ? color(s0.color, 0xFF888888) : 0xFF555555;
+            String sig = has ? s0.material + "|" + s0.color : "-";               // катушку сменили — спросить, какая со склада
+            String sig0 = prefs.getString("slotSig_" + id, "");
+            if (!sig.equals(sig0)) {
+                prefs.edit().putString("slotSig_" + id, sig).apply();
+                if (!has) Stock.unlink(prefs, id);
+                else if (!sig0.isEmpty() && resumed) { final int sid = id, sc = col; slotsRow.post(() -> Stock.askSlot(this, prefs, sid, sc, () -> { if (last != null) render(last, null); })); }
+            }
             ToolTimeline.Info ti = toolInfo(d, id);
             boolean active = printing && (ti != null ? ti.active : act >= 0 && SmartPrint.slotOf(prefs, act) == id);
             double[] gr = has ? filamentGrams(d, id, s0.material) : null;

@@ -230,6 +230,50 @@ public final class LivePrint {
 
     // ---------- окно ----------
     Dialog dlg; LiveView view; TextView info; int[] colors; Activity act;
+
+    // ---------- на главном экране (всегда) ----------
+    static LivePrint inl; static String inlKey = "", inlPath = ""; static volatile boolean inlLoading; static boolean idleShown;
+
+    LivePrint share() {
+        LivePrint q = new LivePrint();
+        q.seg = seg; q.tool = tool; q.lay = lay; q.n = n; q.nL = nL; q.layStart = layStart; q.layT = layT; q.totalT = totalT;
+        q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; q.zMax = zMax; q.rawStart = rawStart; q.ev = ev; q.t0 = t0;
+        return q;
+    }
+
+    static int cap() { return Runtime.getRuntime().maxMemory() >= 384L << 20 ? 700_000 : 300_000; }
+
+    /** Объём в карточке «Ход печати»: во время печати — вживую, без печати — последний файл целиком. */
+    static void inline(Activity a, FrameLayout box, TextView info, File f, int[] colors, String[] names, int[] slotNo, JSONObject d, boolean printing) {
+        if (f == null) { if (inl == null) info.setText("Здесь будет 3D печати — для файлов, запущенных из приложения."); return; }
+        String key = f.getPath() + ":" + f.length() + ":" + f.lastModified();
+        if (!key.equals(inlKey)) {
+            if (inlLoading) return;
+            inlLoading = true; info.setText("Читаю файл печати…");
+            new Thread(() -> {
+                try {
+                    LivePrint p = load(f, cap());
+                    a.runOnUiThread(() -> {
+                        p.act = a; box.removeAllViews();
+                        p.view = new LiveView(a, p); box.addView(p.view, new FrameLayout.LayoutParams(-1, -1));
+                        p.info = info; inl = p; inlKey = key; inlPath = f.getPath(); inlLoading = false; idleShown = false;
+                    });
+                } catch (Throwable e) {
+                    a.runOnUiThread(() -> { inlLoading = false; inlKey = key; info.setText("Не удалось прочитать файл печати"); });
+                }
+            }).start();
+            return;
+        }
+        LivePrint p = inl;
+        if (p == null || p.view == null) return;
+        p.colors = colors; p.names = names; p.slotNo = slotNo;
+        if (printing && d != null && d.optInt("printLayer", 0) > 0) { idleShown = false; p.update(d); }
+        else if (!idleShown) {
+            idleShown = true; p.done = p.n;
+            p.info.setText("Последний файл: " + f.getName() + " · слоёв " + p.nL + (p.totalT > 0 ? " · по файлу " + SliceInfo.hms((int) p.totalT) : ""));
+            p.view.redraw();
+        }
+    }
     int lastLayer = -1; long layerAt; double speedK = 1;
     volatile int done;
 
@@ -243,7 +287,7 @@ public final class LivePrint {
         dl.show();
         new Thread(() -> {
             try {
-                LivePrint p = load(gcode, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 700_000 : 300_000);
+                LivePrint p = inl != null && gcode.getPath().equals(inlPath) ? inl.share() : load(gcode, cap());
                 a.runOnUiThread(() -> {
                     if (!dl.isShowing()) return;
                     p.act = a; p.colors = colors; p.names = names; p.slotNo = slotNo; p.dlg = dl;
@@ -322,7 +366,7 @@ public final class LivePrint {
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: lx = e.getX(); ly = e.getY(); drag = true; return true;
+                case MotionEvent.ACTION_DOWN: lx = e.getX(); ly = e.getY(); drag = true; if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); return true;
                 case MotionEvent.ACTION_MOVE:
                     az -= (e.getX() - lx) * 0.4; el = Math.max(5, Math.min(85, el + (e.getY() - ly) * 0.3));
                     lx = e.getX(); ly = e.getY(); redraw(); return true;

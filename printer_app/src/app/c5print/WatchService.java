@@ -179,6 +179,7 @@ public class WatchService extends Service {
 
                 if (act) { wasPrinting = true; idleSince = now; int du = (int) d.optDouble("printDuration", 0); if (du > prefs.getInt("costDur", 0)) prefs.edit().putInt("costDur", du).apply(); }
                 TempHold.enforce(prefs, d, act, client());                       // ручные температуры — до конца печати
+                Stock.enforce(prefs, d, act && !paused, client());               // температура по катушке со склада
                 SmartPrint.step(this, prefs, d, act, client());                  // «Умный»: подогрев заранее, спячка, скорость по сменам
                 String cu = d.optString("cameraStreamUrl", "");
                 camUrl = cu.isEmpty() ? "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream" : cu;
