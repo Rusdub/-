@@ -134,72 +134,123 @@ public final class LivePrint {
     // ---------- отрисовка ----------
     static final int GHOST = 0xFFB9BEC6;
 
-    int[] render(int[] px, int w, int h, double az, double el, int[] colors, int bg, int done, int stride) {
-        java.util.Arrays.fill(px, bg);
-        float[] zb = new float[w * h];
-        java.util.Arrays.fill(zb, -Float.MAX_VALUE);
-        if (n == 0) return px;
-        double ca = Math.cos(Math.toRadians(az)), sa = Math.sin(Math.toRadians(az)), ce = Math.cos(Math.toRadians(el)), se = Math.sin(Math.toRadians(el));
-        double cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-        double rad = Math.max(Math.hypot(x1 - x0, y1 - y0) / 2, 1), sc = Math.min(w / (2.2 * rad), h / (zMax * ce + 2 * rad * se + 1) * 0.86);
-        double ox = w / 2.0, oy = h / 2.0 + (zMax * ce) * sc / 2;
-        double lx = -0.45, ly = 0.65, lz = 0.62;
-        int thick = Math.max(2, (int) Math.ceil(0.5 * sc)) + (stride > 1 ? 1 : 0);
-        for (int i = 0; i < n; i += Math.max(1, stride)) {
-            int o = i * 6;
-            boolean isDone = i < done;
-            int base = isDone ? colors[Math.max(0, Math.min(colors.length - 1, tool[i]))] : GHOST;
-            double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4], r = seg[o + 5];
-            double a1 = ca * ax + sa * ay, a2 = -sa * ax + ca * ay;
-            double sxa = ox + sc * a1, sya = oy - sc * (a2 * se + z * ce), da = -a2 * ce + z * se;
-            if (r > 0) {                                                        // бусина — шарик с бликом
-                int R = Math.max(2, (int) Math.round(r * sc));
-                for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
-                    int q2 = dx * dx + dy * dy; if (q2 > R * R) continue;
-                    int xx = (int) sxa + dx, yy = (int) sya + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-                    double nz = Math.sqrt(1 - q2 / (double) (R * R)), nxx = dx / (double) R, nyy = -dy / (double) R;
-                    float D = (float) (da + nz * r);
-                    int q = yy * w + xx;
-                    if (D > zb[q]) {
-                        zb[q] = D;
-                        double lam = Math.max(0, nxx * lx + nyy * ly + nz * lz), sp = Math.pow(Math.max(0, nxx * -0.3 + nyy * 0.45 + nz * 0.84), 24) * (isDone ? 0.8 : 0.3);
-                        px[q] = shade(base, 0.35 + 0.65 * lam, sp);
-                    }
+    // постоянный кадр: при движении печати дорисовываются только новые нити (z-буфер сохраняется)
+    int W, H, drawn, stride = 1; int[] px; float[] zb; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
+    static final double LX = -0.45, LY = 0.65, LZ = 0.62;
+
+    void setup(int w, int h, double az, double el) {
+        if (px == null || px.length != w * h) { px = new int[w * h]; zb = new float[w * h]; }
+        W = w; H = h;
+        ca = Math.cos(Math.toRadians(az)); sa = Math.sin(Math.toRadians(az)); ce = Math.cos(Math.toRadians(el)); se = Math.sin(Math.toRadians(el));
+        cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
+        double rad = Math.max(Math.hypot(x1 - x0, y1 - y0) / 2, 1);
+        sc = Math.min(w / (2.2 * rad), h / (zMax * ce + 2 * rad * se + 1) * 0.86);
+        ox = w / 2.0; oy = h / 2.0 + (zMax * ce) * sc / 2;
+        thick = Math.max(2, (int) Math.ceil(0.5 * sc)) + (stride > 1 ? 1 : 0);
+    }
+
+    /** Весь кадр заново: напечатанное до done — цветом, остальное — призраком. */
+    void full(int done) {
+        java.util.Arrays.fill(px, bg); java.util.Arrays.fill(zb, -Float.MAX_VALUE);
+        bed();
+        for (int i = 0; i < n; i += Math.max(1, stride)) drawSeg(i, i < done);
+        drawn = done; noz(done);
+    }
+
+    /** Печать продвинулась — дорисовать только новое. */
+    boolean advance(int done) {
+        if (done == drawn) return false;
+        if (done < drawn) { full(done); return true; }
+        for (int i = drawn; i < Math.min(done, n); i++) drawSeg(i, true);
+        drawn = done; noz(done); return true;
+    }
+
+    /** Стол — сетка, как в нарезке. */
+    void bed() {
+        double gx0 = x0 - 10, gx1 = x1 + 10, gy0 = y0 - 10, gy1 = y1 + 10;
+        int c = 0xFF2A2E36;
+        for (double g = Math.floor(gx0 / 10) * 10; g <= gx1; g += 10) line3(g, gy0, g, gy1, c);
+        for (double g = Math.floor(gy0 / 10) * 10; g <= gy1; g += 10) line3(gx0, g, gx1, g, c);
+    }
+    void line3(double ax, double ay, double bx, double by, int c) {
+        ax -= cx; ay -= cy; bx -= cx; by -= cy;
+        double a1 = ca * ax + sa * ay, a2 = -sa * ax + ca * ay, b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
+        double sxa = ox + sc * a1, sya = oy - sc * (a2 * se), sxb = ox + sc * b1, syb = oy - sc * (b2 * se);
+        int steps = (int) Math.max(1, Math.max(Math.abs(sxb - sxa), Math.abs(syb - sya)));
+        for (int k = 0; k <= steps; k++) {
+            int X = (int) Math.round(sxa + (sxb - sxa) * k / steps), Y = (int) Math.round(sya + (syb - sya) * k / steps);
+            if (X >= 0 && Y >= 0 && X < W && Y < H) px[Y * W + X] = c;
+        }
+    }
+
+    void drawSeg(int i, boolean isDone) {
+        int w = W, h = H;
+        int o = i * 6;
+        int base = isDone ? colors[Math.max(0, Math.min(colors.length - 1, tool[i]))] : GHOST;
+        float bias = isDone ? 0.05f : 0f;                                   // напечатанное ложится поверх своего призрака
+        double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4], r = seg[o + 5];
+        double a1 = ca * ax + sa * ay, a2 = -sa * ax + ca * ay;
+        double sxa = ox + sc * a1, sya = oy - sc * (a2 * se + z * ce), da = -a2 * ce + z * se;
+        if (r > 0) {                                                        // бусина — шарик с бликом
+            int R = Math.max(2, (int) Math.round(r * sc));
+            for (int dy = -R; dy <= R; dy++) for (int dx = -R; dx <= R; dx++) {
+                int q2 = dx * dx + dy * dy; if (q2 > R * R) continue;
+                int xx = (int) sxa + dx, yy = (int) sya + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                double nz = Math.sqrt(1 - q2 / (double) (R * R)), nxx = dx / (double) R, nyy = -dy / (double) R;
+                float D = (float) (da + nz * r) + bias;
+                int q = yy * w + xx;
+                if (D > zb[q]) {
+                    zb[q] = D;
+                    double lam = Math.max(0, nxx * LX + nyy * LY + nz * LZ), sp = Math.pow(Math.max(0, nxx * -0.3 + nyy * 0.45 + nz * 0.84), 24) * (isDone ? 0.8 : 0.3);
+                    px[q] = shade(base, 0.35 + 0.65 * lam, sp);
                 }
-                continue;
             }
-            double b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
-            double sxb = ox + sc * b1, syb = oy - sc * (b2 * se + z * ce), db = -b2 * ce + z * se;
-            double dx = b1 - a1, dy = b2 - a2, ln = Math.hypot(dx, dy);
-            double nr = ln > 0 ? dy / ln : 0, nf = ln > 0 ? -dx / ln : 0;
-            double toward = -nf * ce, up = nf * se;
-            if (toward < 0) { nr = -nr; toward = -toward; up = -up; }
-            double lam = Math.abs(nr * lx + up * ly + toward * lz);
-            int col = shade(base, (0.35 + 0.65 * lam) * ((lay[i] & 1) == 0 ? 1.0 : 0.9), 0);
-            int steps = (int) Math.max(1, Math.max(Math.abs(sxb - sxa), Math.abs(syb - sya)));
-            for (int k = 0; k <= steps; k++) {
-                double f = k / (double) steps;
-                int X = (int) Math.round(sxa + (sxb - sxa) * f), Y = (int) Math.round(sya + (syb - sya) * f);
-                float D = (float) (da + (db - da) * f);
-                for (int ty = 0; ty < thick; ty++) {
-                    int yy = Y + ty - thick / 2; if (yy < 0 || yy >= h) continue;
-                    for (int tx = 0; tx < thick; tx++) {
-                        int xx = X + tx - thick / 2; if (xx < 0 || xx >= w) continue;
-                        int q = yy * w + xx;
-                        if (D > zb[q]) { zb[q] = D; px[q] = col; }
-                    }
+            return;
+        }
+        double b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
+        double sxb = ox + sc * b1, syb = oy - sc * (b2 * se + z * ce), db = -b2 * ce + z * se;
+        double dx = b1 - a1, dy = b2 - a2, ln = Math.hypot(dx, dy);
+        double nr = ln > 0 ? dy / ln : 0, nf = ln > 0 ? -dx / ln : 0;
+        double toward = -nf * ce, up = nf * se;
+        if (toward < 0) { nr = -nr; toward = -toward; up = -up; }
+        double lam = Math.abs(nr * LX + up * LY + toward * LZ);
+        int col = shade(base, (0.35 + 0.65 * lam) * ((lay[i] & 1) == 0 ? 1.0 : 0.9), 0);
+        int steps = (int) Math.max(1, Math.max(Math.abs(sxb - sxa), Math.abs(syb - sya)));
+        for (int k = 0; k <= steps; k++) {
+            double f = k / (double) steps;
+            int X = (int) Math.round(sxa + (sxb - sxa) * f), Y = (int) Math.round(sya + (syb - sya) * f);
+            float D = (float) (da + (db - da) * f) + bias;
+            for (int ty = 0; ty < thick; ty++) {
+                int yy = Y + ty - thick / 2; if (yy < 0 || yy >= h) continue;
+                for (int tx = 0; tx < thick; tx++) {
+                    int xx = X + tx - thick / 2; if (xx < 0 || xx >= w) continue;
+                    int q = yy * w + xx;
+                    if (D > zb[q]) { zb[q] = D; px[q] = col; }
                 }
             }
         }
-        // сопло: где сейчас печатает
-        if (done > 0 && done <= n) {
+    }
+
+    /** Где сопло: конец последней напечатанной нити. Без печати — не показывать. */
+    void noz(int done) {
+        if (live && done > 0 && done <= n) {
             int o = (done - 1) * 6;
             double bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4] + seg[o + 5];
             double b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
-            nozX = (float) (ox + sc * b1); nozY = (float) (oy - sc * (b2 * se + z * ce)); nozS = (float) Math.max(10, 4 * sc);
+            nozX = (float) (ox + sc * b1); nozY = (float) (oy - sc * (b2 * se + z * ce)); nozS = (float) Math.max(12, 4 * sc);
         } else nozX = -1;
-        return px;
     }
+
+    /** Сколько нитей уже напечатано — сейчас, по времени (плавно между опросами принтера). */
+    int target() {
+        if (!live) return n;
+        int L = Math.max(0, Math.min(nL - 1, lastLayer));
+        double lt = Math.max(1, (layT[L + 1] - layT[L]) * speedK);
+        double f = heating ? 0 : Math.min(0.985, (System.currentTimeMillis() - layerAt) / 1000.0 / lt);
+        int a = layStart[L], b = layStart[L + 1];
+        return a + (int) ((b - a) * f);
+    }
+    volatile boolean live, heating;
     float nozX = -1, nozY, nozS;
 
     void swatch(android.text.SpannableStringBuilder sb, int tl) {
@@ -267,15 +318,14 @@ public final class LivePrint {
         LivePrint p = inl;
         if (p == null || p.view == null) return;
         p.colors = colors; p.names = names; p.slotNo = slotNo;
-        if (printing && d != null && d.optInt("printLayer", 0) > 0) { idleShown = false; p.update(d); }
+        if (printing && d != null) { idleShown = false; p.update(d); }
         else if (!idleShown) {
-            idleShown = true; p.done = p.n;
+            idleShown = true; p.live = false; p.lastLayer = -1;
             p.info.setText("Последний файл: " + f.getName() + " · слоёв " + p.nL + (p.totalT > 0 ? " · по файлу " + SliceInfo.hms((int) p.totalT) : ""));
             p.view.redraw();
         }
     }
     int lastLayer = -1; long layerAt; double speedK = 1;
-    volatile int done;
 
     static void open(Activity a, File gcode, int[] colors, String[] names, int[] slotNo, JSONObject d) {
         TextView wait = new TextView(a); wait.setText("Читаю файл печати…"); wait.setTextColor(Color.WHITE); wait.setPadding(40, 40, 40, 40);
@@ -317,18 +367,26 @@ public final class LivePrint {
         int L = tgt > 0 && tgt != nL ? (int) Math.round((pl - 1) * (nL / (double) tgt)) : pl - 1;
         L = Math.max(0, Math.min(nL - 1, L));
         long now = System.currentTimeMillis();
-        if (L != lastLayer) { lastLayer = L; layerAt = now; if (layT[L] > 30 && dur > 30) speedK = Math.max(0.3, Math.min(3, dur / layT[L])); }
+        live = true; heating = pl <= 0 || dur <= 0;
+        if (L != lastLayer) {
+            boolean first = lastLayer < 0;
+            lastLayer = L; layerAt = now;
+            if (layT[L] > 30 && dur > 30) speedK = Math.max(0.3, Math.min(3, dur / layT[L]));
+            if (first && prog > 0 && totalT > 0) {                                  // открыли посреди слоя — сразу на своё место
+                double ft = prog * totalT, ld = layT[L + 1] - layT[L];
+                if (ld > 0 && ft > layT[L] && ft < layT[L + 1]) layerAt = now - (long) ((ft - layT[L]) / ld * ld * speedK * 1000);
+            }
+        }
         double lt = Math.max(1, (layT[L + 1] - layT[L]) * speedK);
-        double f = Math.min(0.97, (now - layerAt) / 1000.0 / lt);
-        int a = layStart[L], b = layStart[L + 1];
-        done = a + (int) ((b - a) * f);
+        double f = heating ? 0 : Math.min(0.985, (now - layerAt) / 1000.0 / lt);
         int left = nL - 1 - L;
         // чем печатает сейчас и что дальше
         long rawNow = rawStart[L] + (long) ((rawStart[L + 1] - rawStart[L]) * f);
         int tc = t0; int nx = -1; long nxRaw = 0;
         for (long[] e : ev) { if (e[0] <= rawNow) tc = (int) e[1]; else if (e[1] != tc) { nx = (int) e[1]; nxRaw = e[0]; break; } }
         double tNow = layT[L] + (layT[L + 1] - layT[L]) * f;
-        String t = String.format(Locale.ROOT, "Слой %d из %d · осталось слоёв %d\n%.0f%% готово", L + 1, nL, left, prog * 100);
+        String t = heating ? String.format(Locale.ROOT, "Нагрев — печать начнётся со слоя 1 из %d", nL)
+                : String.format(Locale.ROOT, "Слой %d из %d · осталось слоёв %d\n%.0f%% готово", L + 1, nL, left, prog * 100);
         if (prog >= 0.02 && dur > 0) t += " · осталось ~" + SliceInfo.hms((int) (dur * (1 - prog) / prog));
         else if (totalT > 0) t += " · осталось ~" + SliceInfo.hms((int) Math.max(0, (totalT - layT[L]) * speedK));
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(t);
@@ -340,50 +398,64 @@ public final class LivePrint {
             sb.append("\nДальше через ~" + SliceInfo.hms((int) Math.max(0, (tn - tNow) * speedK)) + " (слой " + (Ln + 1) + "): "); swatch(sb, nx);
         } else sb.append("\nСмен пластика больше не будет");
         info.setText(sb);
-        view.redraw();
     }
 
     static final class LiveView extends View {
-        final LivePrint p; Bitmap bmp; int[] px; double az = 35, el = 28; boolean busy, again; float lx, ly; boolean drag;
-        final Paint noz = new Paint(Paint.ANTI_ALIAS_FLAG);
-        LiveView(Activity a, LivePrint p) { super(a); this.p = p; noz.setColor(0xFFFF4D8A); }
+        final LivePrint p; volatile Bitmap bmp; volatile double az = 35, el = 28; volatile boolean needFull = true, run; float lx, ly;
+        final Paint noz = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG), pb = new Paint(Paint.FILTER_BITMAP_FLAG);
+        LiveView(Activity a, LivePrint p) { super(a); this.p = p; noz.setColor(0xFFFF4D8A); glow.setColor(0x66FF4D8A); }
 
-        void redraw() {
-            if (getWidth() == 0) { post(this::redraw); return; }
-            if (busy) { again = true; return; }
-            busy = true;
-            final int w = Math.max(200, getWidth() / 2), h = Math.max(200, getHeight() / 2);
-            final double A = az, E = el; final int st = drag ? 8 : 1; final int dn = p.done;
-            new Thread(() -> {
-                int[] buf = new int[w * h];
-                p.render(buf, w, h, A, E, p.colors, 0xFF15171B, dn, st);
-                Bitmap b = Bitmap.createBitmap(buf, w, h, Bitmap.Config.ARGB_8888);
-                post(() -> { bmp = b; busy = false; invalidate(); if (again) { again = false; redraw(); } });
+        void redraw() { needFull = true; }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            run = true;
+            new Thread(() -> {                                                  // свой поток: кадр раз в ~80 мс, дорисовывается только новое
+                int[] buf = null; Bitmap[] two = new Bitmap[2]; int k = 0;
+                while (run) {
+                    long t0 = System.currentTimeMillis();
+                    int w = Math.max(200, getWidth() / 2), h = Math.max(200, getHeight() / 2);
+                    if (getWidth() > 0) {
+                        boolean ch;
+                        int tg = p.target();
+                        if (needFull || p.W != w || p.H != h) { needFull = false; p.setup(w, h, az, el); p.full(tg); ch = true; }
+                        else ch = p.advance(tg);
+                        if (ch) {
+                            if (two[k] == null || two[k].getWidth() != w || two[k].getHeight() != h) two[k] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                            two[k].setPixels(p.px, 0, w, 0, 0, w, h);
+                            final Bitmap b = two[k]; k ^= 1;
+                            post(() -> { bmp = b; invalidate(); });
+                        } else if (p.live) post(this::invalidate);                  // сопло мигает
+                    }
+                    try { Thread.sleep(Math.max(25, 80 - (System.currentTimeMillis() - t0))); } catch (InterruptedException e) { break; }
+                }
             }).start();
         }
 
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { redraw(); }
+        @Override protected void onDetachedFromWindow() { run = false; super.onDetachedFromWindow(); }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: lx = e.getX(); ly = e.getY(); drag = true; if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); return true;
+                case MotionEvent.ACTION_DOWN: lx = e.getX(); ly = e.getY(); p.stride = 6; if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); return true;
                 case MotionEvent.ACTION_MOVE:
                     az -= (e.getX() - lx) * 0.4; el = Math.max(5, Math.min(85, el + (e.getY() - ly) * 0.3));
-                    lx = e.getX(); ly = e.getY(); redraw(); return true;
-                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: drag = false; redraw(); return true;
+                    lx = e.getX(); ly = e.getY(); needFull = true; return true;
+                case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: p.stride = 1; needFull = true; return true;
                 default: return true;
             }
         }
 
         @Override protected void onDraw(Canvas c) {
-            if (bmp == null) return;
-            float k = Math.min(getWidth() / (float) bmp.getWidth(), getHeight() / (float) bmp.getHeight());
-            float ox = (getWidth() - bmp.getWidth() * k) / 2, oy = (getHeight() - bmp.getHeight() * k) / 2;
+            Bitmap b = bmp;
+            if (b == null) return;
+            float k = Math.min(getWidth() / (float) b.getWidth(), getHeight() / (float) b.getHeight());
+            float ox = (getWidth() - b.getWidth() * k) / 2, oy = (getHeight() - b.getHeight() * k) / 2;
             c.save(); c.translate(ox, oy); c.scale(k, k);
-            Paint pb = new Paint(Paint.FILTER_BITMAP_FLAG);
-            c.drawBitmap(bmp, 0, 0, pb);
-            if (p.nozX >= 0) {                                                  // сопло — конус над точкой печати
+            c.drawBitmap(b, 0, 0, pb);
+            if (p.nozX >= 0) {                                                  // сопло — конус над точкой печати, вокруг вспышка
                 float x = p.nozX, y = p.nozY, s = p.nozS / 2;
+                float pulse = 0.6f + 0.4f * (float) Math.abs(Math.sin(System.currentTimeMillis() / 180.0));
+                c.drawCircle(x, y, s * 0.9f * pulse, glow);
                 Path tri = new Path(); tri.moveTo(x, y); tri.lineTo(x - s * 0.6f, y - s * 1.6f); tri.lineTo(x + s * 0.6f, y - s * 1.6f); tri.close();
                 c.drawPath(tri, noz);
                 c.drawRect(x - s * 0.9f, y - s * 3.2f, x + s * 0.9f, y - s * 1.6f, noz);

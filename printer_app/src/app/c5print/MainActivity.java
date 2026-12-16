@@ -2866,7 +2866,7 @@ public class MainActivity extends Activity {
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
         if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); return; }
         if (d == null) return;
-        refreshLive(d, printing && st.equals("printing") || paused);
+        refreshLive(d, printing);
 
         tvSub.setText(d.optString("ipAddr", prefs.getString("ip", Defaults.IP)) + (d.optString("firmwareVersion", "").isEmpty() ? "" : " · прошивка " + d.optString("firmwareVersion", "")));
         boolean bad = st.equals("error") || !d.optString("errorCode", "").isEmpty();
