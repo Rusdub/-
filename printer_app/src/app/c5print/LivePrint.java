@@ -145,7 +145,8 @@ public final class LivePrint {
         cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
         double rad = Math.max(Math.hypot(x1 - x0, y1 - y0) / 2, 1);
         sc = Math.min(w / (2.2 * rad), h / (zMax * ce + 2 * rad * se + 1) * 0.86);
-        ox = w / 2.0; oy = h / 2.0 + (zMax * ce) * sc / 2;
+        sc *= zoom;
+        ox = w / 2.0 + panX; oy = h / 2.0 + (zMax * ce) * sc / 2 + panY;
         thick = Math.max(2, (int) Math.ceil(0.5 * sc)) + (stride > 1 ? 1 : 0);
     }
 
@@ -250,7 +251,7 @@ public final class LivePrint {
         int a = layStart[L], b = layStart[L + 1];
         return a + (int) ((b - a) * f);
     }
-    volatile boolean live, heating;
+    volatile boolean live, heating; volatile double zoom = 1, panX, panY; volatile JSONObject lastD; long lastUpd;
     float nozX = -1, nozY, nozS;
 
     void swatch(android.text.SpannableStringBuilder sb, int tl) {
@@ -361,7 +362,8 @@ public final class LivePrint {
 
     /** Новые данные с принтера (раз в пару секунд). */
     void update(JSONObject d) {
-        if (info == null) return;
+        if (info == null || d == null) return;
+        lastD = d; lastUpd = System.currentTimeMillis();
         int pl = d.optInt("printLayer", 0), tgt = d.optInt("targetPrintLayer", 0);
         double prog = d.optDouble("printProgress", 0), dur = d.optDouble("printDuration", 0);
         int L = tgt > 0 && tgt != nL ? (int) Math.round((pl - 1) * (nL / (double) tgt)) : pl - 1;
@@ -426,6 +428,10 @@ public final class LivePrint {
                             final Bitmap b = two[k]; k ^= 1;
                             post(() -> { bmp = b; invalidate(); });
                         } else if (p.live) post(this::invalidate);                  // сопло мигает
+                        if (p.live && p.lastD != null && System.currentTimeMillis() - p.lastUpd > 1000) {
+                            p.lastUpd = System.currentTimeMillis(); final JSONObject dd = p.lastD;
+                            post(() -> { try { p.update(dd); } catch (Throwable ignored) { } });   // время и «дальше через» тикают
+                        }
                     } catch (Throwable ignored) { needFull = true; }                // ошибка кадра не должна ронять приложение
                     try { Thread.sleep(Math.max(25, 80 - (System.currentTimeMillis() - t0))); } catch (InterruptedException e) { break; }
                 }
@@ -434,10 +440,31 @@ public final class LivePrint {
 
         @Override protected void onDetachedFromWindow() { run = false; super.onDetachedFromWindow(); }
 
+        float fx, fy, dist; boolean two; long lastTap;
+        static float span(MotionEvent e) { return (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)); }
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: lx = e.getX(); ly = e.getY(); p.stride = 6; if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true); return true;
+                case MotionEvent.ACTION_DOWN:
+                    lx = e.getX(); ly = e.getY(); p.stride = 6; two = false; if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    long t = System.currentTimeMillis();
+                    if (t - lastTap < 300) { p.zoom = 1; p.panX = 0; p.panY = 0; needFull = true; }   // двойной тап — как было
+                    lastTap = t; return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    if (e.getPointerCount() == 2) { two = true; dist = Math.max(1, span(e)); fx = (e.getX(0) + e.getX(1)) / 2; fy = (e.getY(0) + e.getY(1)) / 2; }
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (e.getPointerCount() == 2) { int k = e.getActionIndex() == 0 ? 1 : 0; lx = e.getX(k); ly = e.getY(k); }
+                    return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (e.getPointerCount() >= 2 && two) {
+                        float d = Math.max(1, span(e)), nx = (e.getX(0) + e.getX(1)) / 2, ny = (e.getY(0) + e.getY(1)) / 2;
+                        double nz = Math.max(0.5, Math.min(12, p.zoom * d / dist)), q = nz / p.zoom;
+                        // точка под пальцами остаётся под пальцами (координаты кадра — половина экрана)
+                        float bx = getWidth() / 4f, by = getHeight() / 4f, cxp = fx / 2 - bx, cyp = fy / 2 - by;
+                        p.panX = (p.panX - cxp) * q + cxp + (nx - fx) / 2; p.panY = (p.panY - cyp) * q + cyp + (ny - fy) / 2;
+                        p.zoom = nz; dist = d; fx = nx; fy = ny; needFull = true; return true;
+                    }
+                    if (two) return true;
                     az -= (e.getX() - lx) * 0.4; el = Math.max(5, Math.min(85, el + (e.getY() - ly) * 0.3));
                     lx = e.getX(); ly = e.getY(); needFull = true; return true;
                 case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL: p.stride = 1; needFull = true; return true;

@@ -91,6 +91,7 @@ public class MainActivity extends Activity {
             Object[] c = liveColors(d);
             LivePrint.inline(this, liveBox, liveInfo, liveFile(d), (int[]) c[0], (String[]) c[1], (int[]) c[2], d, printing);
         } catch (Throwable ignored) { }
+        try { LivePrint w = LivePrint.cur; if (w != null && printing && d != null) w.update(d); } catch (Throwable ignored) { }   // окно на весь экран тоже живое
     }
 
     /** «Печать вживую»: объём из файла, который печатается, по слою и времени с принтера. */
