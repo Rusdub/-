@@ -132,14 +132,14 @@ public final class LivePrint {
     }
 
     // ---------- отрисовка ----------
-    static final int GHOST = 0xFFB9BEC6;
+    static final int GHOST = 0xFF60656E;
 
     // постоянный кадр: при движении печати дорисовываются только новые нити (z-буфер сохраняется)
-    int W, H, drawn, stride = 1; int[] px; float[] zb; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
+    int W, H, drawn, stride = 1; int[] px, hi; float[] zb; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
     static final double LX = -0.45, LY = 0.65, LZ = 0.62;
 
     void setup(int w, int h, double az, double el) {
-        if (px == null || px.length != w * h) { px = new int[w * h]; zb = new float[w * h]; }
+        if (px == null || px.length != w * h) { px = new int[w * h]; hi = new int[w * h]; zb = new float[w * h]; }
         W = w; H = h;
         ca = Math.cos(Math.toRadians(az)); sa = Math.sin(Math.toRadians(az)); ce = Math.cos(Math.toRadians(el)); se = Math.sin(Math.toRadians(el));
         cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
@@ -152,7 +152,7 @@ public final class LivePrint {
 
     /** Весь кадр заново: напечатанное до done — цветом, остальное — призраком. */
     void full(int done) {
-        java.util.Arrays.fill(px, bg); java.util.Arrays.fill(zb, -Float.MAX_VALUE);
+        java.util.Arrays.fill(px, bg); java.util.Arrays.fill(hi, 0); java.util.Arrays.fill(zb, -Float.MAX_VALUE);
         bed();
         for (int i = 0; i < n; i += Math.max(1, stride)) drawSeg(i, i < done);
         drawn = done; noz(done);
@@ -203,7 +203,7 @@ public final class LivePrint {
                 if (D > zb[q]) {
                     zb[q] = D;
                     double lam = Math.max(0, nxx * LX + nyy * LY + nz * LZ), sp = Math.pow(Math.max(0, nxx * -0.3 + nyy * 0.45 + nz * 0.84), 24) * (isDone ? 0.8 : 0.3);
-                    px[q] = shade(base, 0.35 + 0.65 * lam, sp);
+                    px[q] = shade(base, 0.35 + 0.65 * lam, sp); hi[q] = isDone ? glowOf(base) : 0;
                 }
             }
             return;
@@ -216,6 +216,7 @@ public final class LivePrint {
         if (toward < 0) { nr = -nr; toward = -toward; up = -up; }
         double lam = Math.abs(nr * LX + up * LY + toward * LZ);
         int col = shade(base, (0.35 + 0.65 * lam) * ((lay[i] & 1) == 0 ? 1.0 : 0.9), 0);
+        int hl = isDone ? glowOf(base) : 0;
         int steps = (int) Math.max(1, Math.max(Math.abs(sxb - sxa), Math.abs(syb - sya)));
         for (int k = 0; k <= steps; k++) {
             double f = k / (double) steps;
@@ -226,7 +227,7 @@ public final class LivePrint {
                 for (int tx = 0; tx < thick; tx++) {
                     int xx = X + tx - thick / 2; if (xx < 0 || xx >= w) continue;
                     int q = yy * w + xx;
-                    if (D > zb[q]) { zb[q] = D; px[q] = col; }
+                    if (D > zb[q]) { zb[q] = D; px[q] = col; hi[q] = hl; }
                 }
             }
         }
@@ -238,6 +239,7 @@ public final class LivePrint {
             int o = (done - 1) * 6;
             double bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4] + seg[o + 5];
             double b1 = ca * bx + sa * by, b2 = -sa * bx + ca * by;
+            nozC = colors[Math.max(0, Math.min(colors.length - 1, tool[done - 1]))];
             nozX = (float) (ox + sc * b1); nozY = (float) (oy - sc * (b2 * se + z * ce)); nozS = (float) Math.max(12, 4 * sc);
         } else nozX = -1;
     }
@@ -252,7 +254,7 @@ public final class LivePrint {
         return a + (int) ((b - a) * f);
     }
     volatile boolean live, heating; volatile double zoom = 1, panX, panY; volatile JSONObject lastD; long lastUpd;
-    float nozX = -1, nozY, nozS;
+    float nozX = -1, nozY, nozS; volatile int nozC = 0xFFFF4D8A;
 
     void swatch(android.text.SpannableStringBuilder sb, int tl) {
         int k = Math.max(0, Math.min(3, tl));
@@ -274,6 +276,9 @@ public final class LivePrint {
         }
         return nm[best];
     }
+
+    /** Свечение напечатанного: тот же цвет слота, светлее. */
+    static int glowOf(int c) { return shade(c, 1.0, 0.45) & 0x00FFFFFF | 0xFF000000; }
 
     static int shade(int c, double k, double sp) {
         int r = (int) Math.min(255, ((c >> 16) & 255) * k + 255 * sp), g = (int) Math.min(255, ((c >> 8) & 255) * k + 255 * sp), b = (int) Math.min(255, (c & 255) * k + 255 * sp);
@@ -326,7 +331,7 @@ public final class LivePrint {
             p.view.redraw();
         }
     }
-    int lastLayer = -1; long layerAt; double speedK = 1;
+    int lastLayer = -1; long layerAt; double speedK = 1, lastProg = -1;
 
     static void open(Activity a, File gcode, int[] colors, String[] names, int[] slotNo, JSONObject d) {
         TextView wait = new TextView(a); wait.setText("Читаю файл печати…"); wait.setTextColor(Color.WHITE); wait.setPadding(40, 40, 40, 40);
@@ -367,9 +372,12 @@ public final class LivePrint {
         int pl = d.optInt("printLayer", 0), tgt = d.optInt("targetPrintLayer", 0);
         double prog = d.optDouble("printProgress", 0), dur = d.optDouble("printDuration", 0);
         int L = tgt > 0 && tgt != nL ? (int) Math.round((pl - 1) * (nL / (double) tgt)) : pl - 1;
-        L = Math.max(0, Math.min(nL - 1, L));
         long now = System.currentTimeMillis();
-        live = true; heating = pl <= 0 || dur <= 0;
+        live = true; heating = pl <= 0 && dur <= 0 && prog <= 0;
+        boolean byProg = pl <= 0 && !heating && totalT > 0;                   // номера слоя нет — место по проценту
+        double ftp = prog * totalT;
+        if (byProg) { L = 0; while (L < nL - 1 && layT[L + 1] <= ftp) L++; }
+        L = Math.max(0, Math.min(nL - 1, L));
         if (L != lastLayer) {
             boolean first = lastLayer < 0;
             lastLayer = L; layerAt = now;
@@ -379,6 +387,7 @@ public final class LivePrint {
                 if (ld > 0 && ft > layT[L] && ft < layT[L + 1]) layerAt = now - (long) ((ft - layT[L]) / ld * ld * speedK * 1000);
             }
         }
+        if (byProg) { speedK = 1; double ld = Math.max(1e-3, layT[L + 1] - layT[L]); if (lastProg != prog) { lastProg = prog; layerAt = now - (long) (Math.max(0, ftp - layT[L]) * 1000); } }
         double lt = Math.max(1, (layT[L + 1] - layT[L]) * speedK);
         double f = heating ? 0 : Math.min(0.985, (now - layerAt) / 1000.0 / lt);
         int left = nL - 1 - L;
@@ -403,7 +412,7 @@ public final class LivePrint {
     }
 
     static final class LiveView extends View {
-        final LivePrint p; volatile Bitmap bmp; volatile double az = 35, el = 28; volatile boolean needFull = true, run; float lx, ly;
+        final LivePrint p; volatile Bitmap bmp, glw; final Paint gp = new Paint(Paint.FILTER_BITMAP_FLAG); volatile double az = 35, el = 28; volatile boolean needFull = true, run; float lx, ly;
         final Paint noz = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG), pb = new Paint(Paint.FILTER_BITMAP_FLAG);
         LiveView(Activity a, LivePrint p) { super(a); this.p = p; noz.setColor(0xFFFF4D8A); glow.setColor(0x66FF4D8A); }
 
@@ -413,7 +422,7 @@ public final class LivePrint {
             super.onAttachedToWindow();
             run = true;
             new Thread(() -> {                                                  // свой поток: кадр раз в ~80 мс, дорисовывается только новое
-                int[] buf = null; Bitmap[] two = new Bitmap[2]; int k = 0;
+                Bitmap[] two = new Bitmap[2], gl = new Bitmap[2]; int k = 0;
                 while (run) {
                     long t0 = System.currentTimeMillis();
                     int w = Math.max(200, getWidth() / 2), h = Math.max(200, getHeight() / 2);
@@ -425,8 +434,10 @@ public final class LivePrint {
                         if (ch) {
                             if (two[k] == null || two[k].getWidth() != w || two[k].getHeight() != h) two[k] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
                             two[k].setPixels(p.px, 0, w, 0, 0, w, h);
-                            final Bitmap b = two[k]; k ^= 1;
-                            post(() -> { bmp = b; invalidate(); });
+                            if (gl[k] == null || gl[k].getWidth() != w || gl[k].getHeight() != h) gl[k] = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                            gl[k].setPixels(p.hi, 0, w, 0, 0, w, h);
+                            final Bitmap b = two[k], g = gl[k]; k ^= 1;
+                            post(() -> { bmp = b; glw = g; invalidate(); });
                         } else if (p.live) post(this::invalidate);                  // сопло мигает
                         if (p.live && p.lastD != null && System.currentTimeMillis() - p.lastUpd > 1000) {
                             p.lastUpd = System.currentTimeMillis(); final JSONObject dd = p.lastD;
@@ -479,10 +490,13 @@ public final class LivePrint {
             float ox = (getWidth() - b.getWidth() * k) / 2, oy = (getHeight() - b.getHeight() * k) / 2;
             c.save(); c.translate(ox, oy); c.scale(k, k);
             c.drawBitmap(b, 0, 0, pb);
-            if (p.nozX >= 0) {                                                  // сопло — конус над точкой печати, вокруг вспышка
+            float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 260.0);
+            Bitmap g = glw;
+            if (g != null && p.live && !p.heating) { gp.setAlpha((int) (40 + 150 * pulse)); c.drawBitmap(g, 0, 0, gp); }   // напечатанное горит своим цветом
+            if (p.nozX >= 0) {
+                noz.setColor(p.nozC); glow.setColor(p.nozC & 0x00FFFFFF | 0x88000000);                                                  // сопло — конус над точкой печати, вокруг вспышка
                 float x = p.nozX, y = p.nozY, s = p.nozS / 2;
-                float pulse = 0.6f + 0.4f * (float) Math.abs(Math.sin(System.currentTimeMillis() / 180.0));
-                c.drawCircle(x, y, s * 0.9f * pulse, glow);
+                c.drawCircle(x, y, s * (0.7f + 0.6f * pulse), glow);
                 Path tri = new Path(); tri.moveTo(x, y); tri.lineTo(x - s * 0.6f, y - s * 1.6f); tri.lineTo(x + s * 0.6f, y - s * 1.6f); tri.close();
                 c.drawPath(tri, noz);
                 c.drawRect(x - s * 0.9f, y - s * 3.2f, x + s * 0.9f, y - s * 1.6f, noz);
