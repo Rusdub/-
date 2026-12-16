@@ -63,6 +63,21 @@ public class MainActivity extends Activity {
     private final ExecutorService work = Executors.newSingleThreadExecutor();   // копирование и отправка файла
     private SharedPreferences prefs;
     private JSONObject last;                 // последнее состояние принтера
+    private Button bLive;
+
+    /** «Печать вживую»: объём из файла, который печатается, по слою и времени с принтера. */
+    private void openLive() {
+        JSONObject d = last;
+        String fn = d == null ? "" : d.optString("printFileName", "");
+        java.io.File f = SmartPrint.printedFile(this, prefs, fn);
+        if (f == null) { toast("Файла этой печати нет в телефоне — показать можно только то, что запускали из приложения."); return; }
+        int[] cols = {0xFFE0B040, 0xFFF2F2F2, 0xFF9A9EA6, 0xFFD8E6F0};
+        for (int t = 0; t < 4; t++) {
+            int sl = SmartPrint.slotOf(prefs, t);
+            for (Slot s : slots(d)) if (s.id == sl && s.has && !s.color.isEmpty()) cols[t] = color(s.color, cols[t]);
+        }
+        LivePrint.open(this, f, cols, d);
+    }
     private boolean resumed, polling;
     private float dp;
 
@@ -399,6 +414,11 @@ public class MainActivity extends Activity {
         bl.setMargins(0, px(10), 0, px(8));
         pc.addView(bar, bl);
         pc.addView(tvProg);
+        bLive = button("🧊  Смотреть печать в 3D", T.btn);
+        bLive.setVisibility(View.GONE);
+        bLive.setOnClickListener(v -> openLive());
+        LinearLayout.LayoutParams lvp = new LinearLayout.LayoutParams(-1, -2); lvp.setMargins(0, px(8), 0, 0);
+        pc.addView(bLive, lvp);
         pg.addView(pc);
         tempWidget(pg);
         LinearLayout sc = ncard("Катушки и расход", "layers");
@@ -2840,8 +2860,11 @@ public class MainActivity extends Activity {
                 t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
             }
             tvProg.setText(t);
+            if (bLive != null) bLive.setVisibility(View.VISIBLE);
+            if (LivePrint.cur != null) LivePrint.cur.update(d);
         } else {
             bar.setVisibility(printing ? View.VISIBLE : View.GONE);
+            if (bLive != null) bLive.setVisibility(printing ? View.VISIBLE : View.GONE);
             bar.setProgress(0); tvPct.setText("");
             tvProg.setText(printing ? "Нагрев и подготовка — первый слой начнётся через несколько минут." : "");
         }
