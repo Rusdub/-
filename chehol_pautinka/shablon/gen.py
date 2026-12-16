@@ -7,7 +7,7 @@ sys.path.insert(0, '/home/user/-/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 from shapely.geometry import box
 def K(w, h): return w * h / (0.75 * 0.3)
-W = 0.45; H0 = 0.25; HL = 0.3; TOP = 2.5; R = 8.0
+W = 0.45; H0 = 0.25; HL = 0.3; TOP = 1.6; R = 8.0
 SIZES = [(71, 162), (72, 163), (73, 164)]
 GAP = 8
 outer = [w + 2 * 3 * W for w, l in SIZES]
@@ -33,14 +33,14 @@ for li, z in enumerate(zs):
     f = 900 if li == 0 else 1300                          # TPU медленно
     for i, ((w, l), cx) in enumerate(zip(SIZES, CEN)):
         o.b.append("; рамка %d×%d" % (w, l))
-        for k in range(3):                                 # стенка изнутри наружу
+        for k in range(2):                                 # стенка изнутри наружу
             ring(o, rr(cx, 128, w, l, W / 2 + k * W), z, f, K(W, h) * (1.08 if li == 0 else 1))
-        if li < 2:                                         # полка внутрь 5 мм
+        if li < 0:                                         # полка внутрь 5 мм
             for k in range(11):
                 g = rr(cx, 128, w, l, -W / 2 - k * W)
                 if g.is_empty: break
                 ring(o, g, z, f, K(W, h) * (1.08 if li == 0 else 1))
-        if li < 6:                                         # метки: бугорки снаружи
+        if li < 5:                                         # метки: бугорки снаружи
             for j in range(i + 1):
                 yy = 128 - 8 * i / 2 + 8 * j
                 xo = cx + w / 2 + 3 * W
