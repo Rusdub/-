@@ -45,11 +45,13 @@ def tool(t, z):
                (px, py, 400 if t == TPU else 1200, px + 4, py, px - 2, py))
     o.b.append('G1 E1.1 F1800'); o.t += 40; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
 
+CURS = None
 def path(coords, z, f, k):
     c = list(coords)
     if len(c) < 2: return
     d = math.hypot(c[0][0] - o.x, c[0][1] - o.y)
-    if d > 15: o.mv(c[0][0], c[0][1], z)
+    cross = CURS is not None and d > 0.8 and not LineString([(o.x, o.y), c[0]]).within(CURS.buffer(0.4))
+    if d > 15 or cross: o.mv(c[0][0], c[0][1], z)                     # через вырез — с отводом, без нитей
     else:                                                    # короткий переезд по слою — без подъёма
         o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
     for x, y in c[1:]: o.ex(x, y, z, f, k)
@@ -172,17 +174,32 @@ _sm = trimesh.load(D + '/Tecno_Pova_6_02_scales_fixed.3mf').dump()[2]
 _sc = sec(_sm, 0.7)
 WHITE = affinity.affine_transform(_sc, [SC[0], 0, 0, SC[1], 128 - 128 * SC[0], 128 - 128 * SC[1]]).buffer(0)
 print('чешуя %.1f × %.1f мм, белого %.0f мм²' % (WHITE.bounds[2] - WHITE.bounds[0], WHITE.bounds[3] - WHITE.bounds[1], WHITE.area))
+SL = []
+for i, z in enumerate(zs):
+    h = 0.25 if i == 0 else 0.2; zo = z - h / 2
+    S = unary_union([sec(m, TOPZ - zo) for m in shell]).buffer(0)
+    if 1.7 <= zo <= 9.5: S = S.difference(PI).buffer(0)
+    SL.append(MX(S))
+PIm = MX(PI)
+for i in range(len(SL) - 2, -1, -1):                                  # верх вырезов в борту — скосом 45° (сверху вниз), только в теле борта
+    zo = zs[i] - 0.1
+    if zo < BACK or SL[i].is_empty: continue
+    Oi = Polygon(max(geoms(SL[i].buffer(30, join_style=1).buffer(-30, join_style=1)), key=lambda p: p.area).exterior)
+    add = SL[i + 1].buffer(-0.2, join_style=2).intersection(Oi)
+    if zo < 8.3: add = add.difference(PIm.buffer(0.05))             # губка к экрану: снизу скос 45° (полость сужается только у самого края)
+    SL[i] = SL[i].union(add).buffer(0)
+c0x, c0y = PIm.centroid.x, PIm.centroid.y
+STRAIGHT = unary_union([box(c0x - 60, c0y - (CL / 2 - CR - 3), c0x + 60, c0y + (CL / 2 - CR - 3)),
+                        box(c0x - (CW / 2 - CR - 3), c0y - 100, c0x + (CW / 2 - CR - 3), c0y + 100)])   # полосы — по прямым бортам, углы TPU (гнутся)
 L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = z - h / 2                       # 0 — наружная сторона спинки (на столе)
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0)
     fT = 900 if i == 0 else 1300; fP = 900 if i == 0 else 1500
     if i == 1: o.b.append("M106 S110")
-    S = unary_union([sec(m, TOPZ - zo) for m in shell]).buffer(0)
-    if 1.7 <= zo <= 9.5: S = S.difference(PI).buffer(0)
-    S = MX(S)
+    S = SL[i]; CURS = S
     if S.is_empty: continue
-    if zo < BACK:                                                     # спинка: рисунок белым насквозь, остальное TPU
+    if zo < BACK:                                                     # спинка: чешуя белым насквозь, остальное TPU
         Wt = S.intersection(WHITE.buffer(-0.05)).buffer(0); Tg = S.difference(WHITE).buffer(0)
         ang = math.pi / 4 * (1 if L % 2 else -1)
         order = [o.tool, 1 - o.tool] if o.tool in (0, 1) else [0, 1]
@@ -193,13 +210,17 @@ for i, z in enumerate(zs):
                 tool(1, z); rings(Tg.buffer(-0.25, join_style=1), z, fT, k); lines(Tg.buffer(-0.6, join_style=1), z, -ang, fT, k)
         L += 1; continue
     O = Polygon(max(geoms(S.buffer(30, join_style=1).buffer(-30, join_style=1)), key=lambda p: p.area).exterior)
-    band = 0 if 4.0 <= zo <= 7.6 else 1                              # полоса по бортам — белый PETG снаружи
-    outer = S.difference(O.buffer(-0.5, join_style=1)).buffer(0)
-    core = S.intersection(O.buffer(-0.5, join_style=1)).buffer(0)
+    ST = Polygon()
+    if 4.0 <= zo <= 7.6:                                              # полоса белым: снаружи 0,5 мм, через слой зубец 1,0 мм вглубь (замок с TPU)
+        dep = 1.0 if L % 2 else 0.5
+        ST = S.difference(O.buffer(-dep, join_style=1)).intersection(STRAIGHT).buffer(0)
+    core = S.difference(ST).buffer(0)
     order = [o.tool, 1 - o.tool]
     for t in order:
-        if t == band and not outer.is_empty:
-            tool(band, z); rings(O.buffer(-0.25, join_style=1).intersection(S.buffer(0.01)).boundary.intersection(S.buffer(0.01)) if False else O.buffer(-0.25, join_style=1), z, fP if band == 0 else fT, K(0.5, h))
+        if t == 0 and ST.area > 0.3:
+            tool(0, z)
+            for p in geoms(ST):
+                if p.geom_type == 'Polygon' and p.area > 0.3: path(p.buffer(-0.22, join_style=1).exterior.coords if not p.buffer(-0.22, join_style=1).is_empty and p.buffer(-0.22, join_style=1).geom_type == 'Polygon' else p.exterior.coords, z, fP, K(0.45, h))
         if t == 1: tool(1, z); concentric(core, z, fT, k)
     L += 1
 o.et[o.tool] += o.e - o.e0
