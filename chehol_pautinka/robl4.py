@@ -55,11 +55,18 @@ def path(coords, z, f, k):
     else:                                                    # короткий переезд по слою — без подъёма
         o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
     for x, y in c[1:]: o.ex(x, y, z, f, k)
+SEAM = [0]
+def _rot(c):                                   # старт петли сдвигается каждый раз -> шов не собирается в одну полосу
+    c = list(c)[:-1]
+    if len(c) < 3: return c + c[:1]
+    SEAM[0] = (SEAM[0] + 0.381966) % 1.0
+    i = int(SEAM[0] * len(c)); c = c[i:] + c[:i]
+    return c + c[:1]
 def rings(g, z, f, k):
     for p in geoms(g):
         if p.geom_type != 'Polygon': continue
-        path(p.exterior.coords, z, f, k)
-        for h in p.interiors: path(h.coords, z, f, k)
+        path(_rot(p.exterior.coords), z, f, k)
+        for h in p.interiors: path(_rot(h.coords), z, f, k)
 def concentric(reg, z, f, k):
     d = W / 2
     while True:
@@ -89,14 +96,14 @@ def lines(reg, z, ang, f, k, colour=None, step=W):
                 if len(run) > 1: path(run, z, f, k)
             n += 1
         t += step
-def web(N, P, z, k):
+def web(N, P, z, k, clip=None):
     """паутинка: фронт от опоры P внутрь области N, шаг 0,4 — каждая нить наполовину на предыдущей"""
     d = 0.25
     while d < 60:
         G = P.buffer(d, join_style=1)
         if N.difference(G.buffer(0.2)).area < 0.3: break
         f = 360 if d < 4 else (480 if d < 10 else 720)
-        cut = G.boundary.intersection(N)
+        cut = G.boundary.intersection(N if clip is None else N.intersection(clip))
         for g in geoms(cut):
             for q in (g.geoms if hasattr(g, 'geoms') else [g]):
                 if q.geom_type == 'LineString' and q.length > 0.4: path(q.coords, z, f, k)
@@ -124,7 +131,7 @@ def tool(t, z):                                                       # сопл
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
     n = o.ch; px = 182 + (n % 6) * 5.5; py = 70 + (n // 6 % 20) * 5.5
-    o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, TEMP[o.tool] - 15, o.tool, t, TEMP[t], t))
+    o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, TEMP[o.tool] - 40, o.tool, t, TEMP[t], t))
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F%d\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' %
                (px, py, 400 if t == 1 else 1200, px + 4, py, px - 2, py))
     o.b.append('G1 E1.1 F1800'); o.t += 25; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
@@ -163,6 +170,8 @@ DOT = unary_union([Point(x, y).buffer(0.7, 12) for x, y in DOMES])   # «гво�
 c0x, c0y = PI.centroid.x, PI.centroid.y
 STRAIGHT = unary_union([box(c0x - 60, c0y - (CL / 2 - CR - 3), c0x + 60, c0y + (CL / 2 - CR - 3)),
                         box(c0x - (CW / 2 - CR - 3), c0y - 100, c0x + (CW / 2 - CR - 3), c0y + 100)])   # полосы по прямым бортам и торцам, углы TPU
+_cb = cam.bounds
+CAMC = box(_cb[0] - 14, _cb[1] - 14, _cb[2] + 14, _cb[3] + 14)       # у угла камеры полосы нет
 CURS = None
 prev = Polygon(); webreg = Polygon(); wl = 0; L = 0
 for i, z in enumerate(zs):
@@ -175,27 +184,35 @@ for i, z in enumerate(zs):
     if N.area > 500 and wl == 0: webreg = N; wl = 1
     if wl == 1:                                                       # 1-й слой спинки: края TPU, над полостью — паутинка PETG
         tool(TP, z); concentric(S.difference(webreg), z, fT, k)
-        tool(WB, z); o.b.append("M106 S255"); web(webreg, prev, z, k); o.b.append("M106 S110")
+        o.b.append("M106 S255")
+        tool(WB, z); CURS = None; web(webreg, prev, z, k, clip=Polygon().union(S).difference(WHITE))   # под чёрным — слот 4
+        tool(GL, z); web(webreg, prev, z, k, clip=WHITE)                                               # под белым — свет: белое насквозь
+        o.b.append("M106 S110"); CURS = S
         wl = 2; prev = S; L += 1; continue
-    if wl == 2:                                                       # 2-й слой: крест PETG, в нём дырочки — их заполняет TPU
+    if wl in (2, 3):                                                  # 2-3-й слои: крест PETG, в нём дырочки — их заполняет TPU
         tool(TP, z); concentric(S.difference(webreg), z, fT, k)
         for d in geoms(DOT): rings(d.buffer(-0.2), z, 900, k)
-        tool(WB, z); lines(webreg.difference(DOT.buffer(0.25)), z, math.pi / 2, 2400, K(0.5, h), step=0.5)
-        wl = 3; prev = S; L += 1; continue
-    if wl == 3:                                                       # шахматка насквозь до верха спинки
+        ang2 = math.pi / 2 if wl == 2 else 0.0                       # 2 слоя креста, плотно (шаг 0,45)
+        tool(GL, z); lines(webreg.intersection(WHITE), z, ang2, 1800, k, step=0.45)
+        tool(WB, z); lines(webreg.difference(WHITE).difference(DOT.buffer(0.25)), z, ang2, 1800, k, step=0.45)
+        wl = wl + 1 if wl == 2 else 4; prev = S; L += 1; continue
+    if wl == 4:                                                       # шахматка насквозь до верха спинки
         Wt = S.intersection(WHITE).buffer(0); Tg = S.difference(WHITE.buffer(0.02)).buffer(0)
         ang = math.pi / 4 * (1 if L % 2 else -1)
         for t in ([o.tool, GL if o.tool == TP else TP] if o.tool in (GL, TP) else [TP, GL]):
             if t == GL and Wt.area > 0.2:
-                tool(GL, z); rings(Wt.buffer(-0.22, join_style=2), z, fP, K(0.45, h)); lines(Wt.buffer(-0.5, join_style=2), z, ang, 2400, k)
+                tool(GL, z); CURS = Wt.buffer(0.2); rings(Wt.buffer(-0.22, join_style=2), z, fP, K(0.45, h)); lines(Wt.buffer(-0.5, join_style=2), z, ang, 2400, k)
             if t == TP and Tg.area > 0.2:
-                tool(TP, z); rings(Tg.buffer(-0.25, join_style=1), z, fT, k); lines(Tg.buffer(-0.6, join_style=1), z, -ang, fTi, k)
+                top = i >= len(zs) - 2                                # верх чёрного — мелко и медленно, гладко
+                tool(TP, z); CURS = Tg.buffer(0.2); rings(Tg.buffer(-0.25, join_style=1), z, fT, k)
+                lines(Tg.buffer(-0.6, join_style=1), z, -ang, 900 if top else fTi, k * (0.95 if top else 1), step=0.4 if top else W)
+        CURS = S
         prev = S; L += 1; continue
     ST = Polygon()
     if 4.0 <= zo <= 7.6:                                              # полоса светом по середине борта (и на торцах), замком в TPU
         O = Polygon(max(geoms(S.buffer(30, join_style=1).buffer(-30, join_style=1)), key=lambda p: p.area).exterior)
         dep = 1.0 if L % 2 else 0.5
-        ST = S.difference(O.buffer(-dep, join_style=1)).intersection(STRAIGHT).buffer(0)
+        ST = S.difference(O.buffer(-dep, join_style=1)).intersection(STRAIGHT).difference(CAMC).buffer(0)
     core = S.difference(ST).buffer(0)
     for t in ([o.tool, TP if o.tool == GL else GL] if o.tool in (GL, TP) else [TP, GL]):
         if t == GL and ST.area > 0.3:
@@ -211,7 +228,7 @@ while True:
     z = round(z + 0.2, 3); t_ = z - ztop
     if t_ > HD - 0.05: break
     r = math.sqrt(max(0, RS * RS - (t_ + RS - HD) ** 2))
-    o.layer(z); tool(TP, z); CURS = None
+    o.layer(z); tool(TP, z); CURS = Polygon()                    # между куполами — всегда с отводом
     for x, y in DOMES:
         P = Point(x, y).buffer(r, 48)
         if r > 1.6: rings(P.buffer(-0.25), z, 900, K(W, 0.2)); rings(P.buffer(-0.68), z, 900, K(W, 0.2))
