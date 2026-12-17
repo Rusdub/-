@@ -56,23 +56,26 @@ def path(coords, z, f, k):
         o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
     for x, y in c[1:]: o.ex(x, y, z, f, k)
 SEAM = [0]
-def _rot(c):                                   # старт петли сдвигается каждый раз -> шов не собирается в одну полосу
+def _rot(c, scatter=False):                    # наружное кольцо: старт сдвигается (шов не в одну полосу); остальные — от сопла
     c = list(c)[:-1]
     if len(c) < 3: return c + c[:1]
-    SEAM[0] = (SEAM[0] + 0.381966) % 1.0
-    i = int(SEAM[0] * len(c)); c = c[i:] + c[:i]
+    if scatter:
+        SEAM[0] = (SEAM[0] + 0.381966) % 1.0; i = int(SEAM[0] * len(c))
+    else:
+        i = min(range(len(c)), key=lambda j: (c[j][0] - o.x) ** 2 + (c[j][1] - o.y) ** 2)
+    c = c[i:] + c[:i]
     return c + c[:1]
-def rings(g, z, f, k):
+def rings(g, z, f, k, outer=True):
     for p in geoms(g):
         if p.geom_type != 'Polygon': continue
-        path(_rot(p.exterior.coords), z, f, k)
+        path(_rot(p.exterior.coords, outer), z, f, k)
         for h in p.interiors: path(_rot(h.coords), z, f, k)
 def concentric(reg, z, f, k):
     d = W / 2
     while True:
         g = reg.buffer(-d, join_style=1)
         if g.is_empty or g.area < 0.3: break
-        rings(g, z, f, k); d += W * 0.95
+        rings(g, z, f, k, d == W / 2); d += W * 0.95
 def lines(reg, z, ang, f, k, colour=None, step=W):
     """нити под углом ang; colour(x,y) -> bool режет нить на куски своего цвета"""
     if reg.is_empty: return
@@ -167,7 +170,13 @@ WHITE = unary_union(WHITE)
 BOARD = box(bx0, by0, bx0 + 6 * CELL, by0 + NR * CELL)
 GRID = [box(bx0 + c * CELL, by0 + r * CELL, bx0 + (c + 1) * CELL, by0 + (r + 1) * CELL) for r in range(NR) for c in range(6)]
 def cellwise(reg):                     # заливка по клеткам: нить не прыгает через чужой цвет -> почти без подъёмов
-    out = [reg.intersection(g) for g in GRID] + [reg.difference(BOARD)]
+    rest = reg.difference(BOARD); out = [reg.intersection(g) for g in GRID]
+    if not rest.is_empty:
+        x0, y0, x1, y1 = rest.bounds; n = 0
+        for yy in [y0 + j * CELL for j in range(int((y1 - y0) / CELL) + 1)]:
+            xs = [x0 + i * CELL for i in range(int((x1 - x0) / CELL) + 1)]
+            for xx in (xs if n % 2 == 0 else xs[::-1]): out.append(rest.intersection(box(xx, yy, xx + CELL, yy + CELL)))
+            n += 1
     return [q for g in out for q in geoms(g) if q.geom_type == 'Polygon' and q.area > 0.05]
 RD = CELL / 2 - 0.9; HD = 2.6; RS = (RD * RD + HD * HD) / (2 * HD)        # купол: основание Ø, высота 2,6 мм, стенка 2 нити TPU
 print('клетка %.1f мм, рядов %d, куполов %d (Ø%.1f×%.1f)' % (CELL, NR, len(DOMES), 2 * RD, HD))
@@ -198,8 +207,8 @@ for i, z in enumerate(zs):
         tool(TP, z); concentric(S.difference(webreg), z, fT, k)
         for d in geoms(DOT): rings(d.buffer(-0.2), z, 900, k)
         ang2 = math.pi / 2 if wl == 2 else 0.0                       # 2 слоя креста, плотно (шаг 0,45)
-        tool(GL, z); lines(webreg.intersection(WHITE), z, ang2, 1800, k, step=0.45)
-        tool(WB, z); lines(webreg.difference(WHITE).difference(DOT.buffer(0.25)), z, ang2, 1800, k, step=0.45)
+        tool(GL, z); lines(webreg.intersection(WHITE), z, ang2, 2700, k, step=0.45)
+        tool(WB, z); lines(webreg.difference(WHITE).difference(DOT.buffer(0.25)), z, ang2, 2700, k, step=0.45)
         wl = wl + 1 if wl == 2 else 4; prev = S; L += 1; continue
     if wl == 4:                                                       # шахматка насквозь до верха спинки
         Wt = S.intersection(WHITE).buffer(0); Tg = S.difference(WHITE.buffer(0.02)).buffer(0)
