@@ -160,6 +160,9 @@ WHITE = unary_union(WHITE)
 RD = CELL / 2 - 0.9; HD = 2.6; RS = (RD * RD + HD * HD) / (2 * HD)        # купол: основание Ø, высота 2,6 мм, стенка 2 нити TPU
 print('клетка %.1f мм, рядов %d, куполов %d (Ø%.1f×%.1f)' % (CELL, NR, len(DOMES), 2 * RD, HD))
 DOT = unary_union([Point(x, y).buffer(0.7, 12) for x, y in DOMES])   # «гвоздики» TPU сквозь паутинку
+c0x, c0y = PI.centroid.x, PI.centroid.y
+STRAIGHT = unary_union([box(c0x - 60, c0y - (CL / 2 - CR - 3), c0x + 60, c0y + (CL / 2 - CR - 3)),
+                        box(c0x - (CW / 2 - CR - 3), c0y - 100, c0x + (CW / 2 - CR - 3), c0y + 100)])   # полосы по прямым бортам и торцам, углы TPU
 CURS = None
 prev = Polygon(); webreg = Polygon(); wl = 0; L = 0
 for i, z in enumerate(zs):
@@ -188,7 +191,21 @@ for i, z in enumerate(zs):
             if t == TP and Tg.area > 0.2:
                 tool(TP, z); rings(Tg.buffer(-0.25, join_style=1), z, fT, k); lines(Tg.buffer(-0.6, join_style=1), z, -ang, fTi, k)
         prev = S; L += 1; continue
-    tool(TP, z); concentric(S, z, fT, k); prev = S; L += 1        # губка и борта — TPU
+    ST = Polygon()
+    if 4.0 <= zo <= 7.6:                                              # полоса светом по середине борта (и на торцах), замком в TPU
+        O = Polygon(max(geoms(S.buffer(30, join_style=1).buffer(-30, join_style=1)), key=lambda p: p.area).exterior)
+        dep = 1.0 if L % 2 else 0.5
+        ST = S.difference(O.buffer(-dep, join_style=1)).intersection(STRAIGHT).buffer(0)
+    core = S.difference(ST).buffer(0)
+    for t in ([o.tool, TP if o.tool == GL else GL] if o.tool in (GL, TP) else [TP, GL]):
+        if t == GL and ST.area > 0.3:
+            tool(GL, z)
+            for p in geoms(ST):
+                if p.geom_type != 'Polygon' or p.area < 0.3: continue
+                q = p.buffer(-0.22, join_style=1)
+                path((q.exterior.coords if (not q.is_empty and q.geom_type == 'Polygon') else p.exterior.coords), z, fP, K(0.45, h))
+        if t == TP: tool(TP, z); concentric(core, z, fT, k)
+    prev = S; L += 1                                                  # губка и борта — TPU
 ztop = zs[-1]; z = ztop                                               # купола над спинкой
 while True:
     z = round(z + 0.2, 3); t_ = z - ztop
