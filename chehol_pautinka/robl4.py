@@ -164,6 +164,11 @@ for r in range(NR):
         if (r + c) % 2 == 0: WHITE.append(cell)
         else: DOMES.append((x0 + CELL / 2, y0 + CELL / 2))
 WHITE = unary_union(WHITE)
+BOARD = box(bx0, by0, bx0 + 6 * CELL, by0 + NR * CELL)
+GRID = [box(bx0 + c * CELL, by0 + r * CELL, bx0 + (c + 1) * CELL, by0 + (r + 1) * CELL) for r in range(NR) for c in range(6)]
+def cellwise(reg):                     # заливка по клеткам: нить не прыгает через чужой цвет -> почти без подъёмов
+    out = [reg.intersection(g) for g in GRID] + [reg.difference(BOARD)]
+    return [q for g in out for q in geoms(g) if q.geom_type == 'Polygon' and q.area > 0.05]
 RD = CELL / 2 - 0.9; HD = 2.6; RS = (RD * RD + HD * HD) / (2 * HD)        # купол: основание Ø, высота 2,6 мм, стенка 2 нити TPU
 print('клетка %.1f мм, рядов %d, куполов %d (Ø%.1f×%.1f)' % (CELL, NR, len(DOMES), 2 * RD, HD))
 DOT = unary_union([Point(x, y).buffer(0.7, 12) for x, y in DOMES])   # «гвоздики» TPU сквозь паутинку
@@ -177,7 +182,7 @@ prev = Polygon(); webreg = Polygon(); wl = 0; L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = TOPZ - (z - h / 2)
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0)
-    fT = 900 if i == 0 else 1300; fTi = 900 if i == 0 else 1500; fP = 900 if i == 0 else 1800
+    fT = 900 if i == 0 else 2100; fTi = 900 if i == 0 else 2400; fP = 900 if i == 0 else 3600
     if i == 1: o.b.append("M106 S110")
     S = SL[i]; CURS = S
     N = S.difference(prev.buffer(0.35)).buffer(-0.3).buffer(0.3) if not prev.is_empty else Polygon()
@@ -201,11 +206,11 @@ for i, z in enumerate(zs):
         ang = math.pi / 4 * (1 if L % 2 else -1)
         for t in ([o.tool, GL if o.tool == TP else TP] if o.tool in (GL, TP) else [TP, GL]):
             if t == GL and Wt.area > 0.2:
-                tool(GL, z); CURS = Wt.buffer(0.2); rings(Wt.buffer(-0.22, join_style=2), z, fP, K(0.45, h)); lines(Wt.buffer(-0.5, join_style=2), z, ang, 2400, k)
+                tool(GL, z); CURS = Wt.buffer(0.2); rings(Wt.buffer(-0.22, join_style=2), z, fP, K(0.45, h)); [lines(q, z, ang, 3600, k) for q in cellwise(Wt.buffer(-0.5, join_style=2))]
             if t == TP and Tg.area > 0.2:
                 top = i >= len(zs) - 2                                # верх чёрного — мелко и медленно, гладко
                 tool(TP, z); CURS = Tg.buffer(0.2); rings(Tg.buffer(-0.25, join_style=1), z, fT, k)
-                lines(Tg.buffer(-0.6, join_style=1), z, -ang, 900 if top else fTi, k * (0.95 if top else 1), step=0.4 if top else W)
+                [lines(q, z, -ang, 1500 if top else fTi, k * (0.95 if top else 1), step=0.4 if top else W) for q in cellwise(Tg.buffer(-0.6, join_style=1))]
         CURS = S
         prev = S; L += 1; continue
     ST = Polygon()
