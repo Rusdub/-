@@ -167,6 +167,11 @@ while zs[-1] + 0.2 <= TOPZ + 0.06: zs.append(round(zs[-1] + 0.2, 3))
 REG = regions(); print('контуры готовы')
 WHITE = MX(unary_union([REG[YEL], REG[RED]]).intersection(IMG)).buffer(0)
 WHITE = WHITE.buffer(-0.45, join_style=1).buffer(0.45, join_style=1)          # без мелкой крошки: её не напечатать, а в TPU оставались бы дырки    # светлое картинки — белый PETG на всю толщину спинки
+# v3: вместо картинки — чешуя из модели Tecno_Pova_6_02_scales_fixed.3mf (3-я часть, 64×101×1,4), белым PETG на всю толщину спинки
+_sm = trimesh.load(D + '/Tecno_Pova_6_02_scales_fixed.3mf').dump()[2]
+_sc = sec(_sm, 0.7)
+WHITE = affinity.affine_transform(_sc, [SC[0], 0, 0, SC[1], 128 - 128 * SC[0], 128 - 128 * SC[1]]).buffer(0)
+print('чешуя %.1f × %.1f мм, белого %.0f мм²' % (WHITE.bounds[2] - WHITE.bounds[0], WHITE.bounds[3] - WHITE.bounds[1], WHITE.area))
 L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = z - h / 2                       # 0 — наружная сторона спинки (на столе)
@@ -201,7 +206,7 @@ o.et[o.tool] += o.e - o.e0
 t = int(o.t + 240); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.24; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
 head = HEAD.replace("M140 S85", "M140 S55").replace("M190 S85", "M190 S55").replace("star weave (vaza kally)", "Pova 6 case 73x164 back-down: TPU + glow PETG")
-out = D + "/Pova6_v3_spinoi_vniz_TPU_PETGsvet.gcode"
+out = D + "/Pova6_v3_cheshuya_spinoi_vniz_TPU_PETGsvet.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2", t=o.tool0))
     fh.write("M104 S200 T%d\n" % (1 - o.tool0))
