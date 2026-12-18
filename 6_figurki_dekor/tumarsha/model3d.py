@@ -12,7 +12,7 @@ BODY = Polygon(big(P['01']).exterior)                       # контур с у
 LOOPH = Polygon(big(P['01']).interiors[0])                  # отверстие ушка
 FR = unary_union([P['02'], P['03']]); LIDO = Polygon(big(FR).exterior)
 CL = 0.15                          # зазор
-TB, CAV, TL = 1.6, 8.0, 2.4        # дно, карман, толщина крышки
+TB, CAV, TL = 1.4, 6.0, 2.0        # дно (0,4 + рёбра), карман, крышка
 HB = TB + CAV + TL                 # высота коробки 12
 LEDGE = 3.0
 def ex(poly, z0, z1):
@@ -45,15 +45,31 @@ for xb in (xm - 55, xm + 55):
     BUMPS.append(REC.difference(REC.buffer(-0.35, join_style=2)).intersection(Point(xb, ymin).buffer(6)))
 NOTCH = LIDO.difference(LIDO.buffer(-0.55, join_style=2))
 PRY = box(xm - 6, ymin - 1.6, xm + 6, ymin + 0.5)
-# ---- коробка
+# ---- коробка ПУСТОТЕЛАЯ: стенки 1,0, дно 0,6, внутри сетка рёбер 0/60/120° шагом 10 (как соты/плетение)
+SK, WL, RB, PITCH = 0.4, 0.9, 0.9, 14.0
+def grid(reg, pitch=PITCH, w=RB):
+    if reg.is_empty: return Polygon()
+    x0, y0, x1, y1 = reg.bounds; Rr = max(x1 - x0, y1 - y0) + 20; cx, cy = (x0 + x1) / 2, (y0 + y1) / 2; L_ = []
+    for ang in (0, 60, 120):
+        t = math.radians(ang); ca, sa = math.cos(t), math.sin(t); k = -Rr
+        while k <= Rr:
+            L_.append(LineString([(cx - Rr * ca - k * sa, cy - Rr * sa + k * ca), (cx + Rr * ca - k * sa, cy + Rr * sa + k * ca)])); k += pitch
+    return unary_union(L_).buffer(w / 2, cap_style=2).intersection(reg)
+import math
+Z1 = BODY.difference(REC).difference(LOOPH); Z2 = REC.difference(CAVP)
+I1 = Z1.buffer(-WL).difference(LOOPH.buffer(WL)); I2 = Z2.buffer(-0.9)
 box_m = ex(BODY, 0, HB) - ex(LOOPH, -1, HB + 1)
 box_m = box_m - ex(REC, HB - TL, HB + 1) - ex(CAVP, TB, HB)
-for bp in BUMPS:                      # бугорок со скосами 45°: три ступени по высоте
+box_m = box_m - ex(I1.difference(grid(I1)), SK, HB - 0.8) - ex(I2.difference(grid(I2)), SK, HB - TL - 0.8)
+box_m = box_m - ex(CAVP.buffer(-0.01).difference(grid(CAVP)), SK, TB + 0.01)      # дно кармана: 0,6 + рёбра
+for bp in BUMPS:
     box_m = box_m + ex(bp, HB - TL + 0.95, HB - TL + 1.25)
     box_m = box_m + ex(bp.intersection(REC.difference(REC.buffer(-0.2, join_style=2))), HB - TL + 0.8, HB - TL + 1.4)
 box_m = box_m - ex(PRY, HB - 1.0, HB + 1)
 # ---- крышка плоская: цвета утоплены вровень с верхом; канавка по ребру
-base = ex(LIDO, 0, TL) - ex(NOTCH, 0.7, 1.5)
+LT = 0.8                                                   # крышка: верх 0,8 сплошной, снизу кромка 1,6 и сетка рёбер
+LIN = LIDO.buffer(-1.6)
+base = ex(LIDO, 0, TL) - ex(LIN.difference(grid(LIN)).difference(P['04'].buffer(0.6)), -0.01, TL - LT) - ex(NOTCH, 0.7, 1.5)
 GOLD = P['03'].difference(P['04']); GREEN = P['02'].difference(P['03']).difference(P['04']); GLOW = P['04']
 DG, DL = 0.6, 1.6
 parts = {}
