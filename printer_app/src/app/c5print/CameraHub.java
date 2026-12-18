@@ -85,7 +85,8 @@ public final class CameraHub {
 
     /** Один свежий кадр: из идущего показа либо отдельным коротким подключением. null — камера недоступна. */
     public static byte[] grab(String url, int timeoutMs) {
-        if (streaming()) {
+        boolean same; synchronized (LOCK) { same = thread != null && url.equals(CameraHub.url); }
+        if (same) {
             long until = System.currentTimeMillis() + timeoutMs;
             while (System.currentTimeMillis() < until) {
                 if (latest != null && System.currentTimeMillis() - latestAt < 3000) return latest;
@@ -111,8 +112,7 @@ public final class CameraHub {
         try { direct(url, readTimeoutMs, sink); }
         catch (IOException e) {
             // ушли из дома: Wi-Fi пропал посреди потока (обрыв, а не «нет подключения») — продолжаем через мост
-            if ((Relay.connectFail(e) || Relay.away || e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException)
-                    && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
+            if ((Relay.away || (Relay.connectFail(e) && !printerCam(url))) && Relay.fallback(url)) { Relay.link.stream(url, sink); return; }
             throw e;
         }
     }

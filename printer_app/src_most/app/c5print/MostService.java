@@ -283,14 +283,14 @@ public class MostService extends Service {
     }
 
     static byte[] shrink(byte[] j) {
-        if (j.length < 40000) return j;
+        if (j.length < 25000) return j;
         try {
             android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
             o.inJustDecodeBounds = true; android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length, o);
-            o.inJustDecodeBounds = false; o.inSampleSize = o.outWidth > 1000 ? 2 : 1;
+            o.inJustDecodeBounds = false; o.inSampleSize = o.outWidth > 1200 ? 3 : o.outWidth > 700 ? 2 : 1;
             android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length, o);
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 55, bo); b.recycle();
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 50, bo); b.recycle();
             return bo.toByteArray();
         } catch (Throwable e) { return j; }
     }

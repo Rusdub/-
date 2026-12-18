@@ -272,7 +272,7 @@ public final class Relay {
                 Long until = camWant.get(url);
                 if (until == null || System.currentTimeMillis() > until || !alive) return false;
                 long now = System.currentTimeMillis();
-                if (now - sent[0] < 300) return true;                     // до ~3 кадров/с
+                if (now - sent[0] < (camWant.size() > 1 ? 1000 : 600)) return true;   // ~1–1,5 кадра/с: больше бесплатный сервер не держит и рвёт связь
                 sent[0] = now;
                 try { publish("cam/" + cid, seal(shrink.apply(j))); } catch (Exception e) { return false; }
                 return true;
@@ -286,8 +286,9 @@ public final class Relay {
         int bi = 0;
         while (alive) {
             String host = BROKERS[bi % BROKERS.length];
+            long upAt = 0; boolean deaf = false;
             try {
-                connect(host);
+                connect(host); upAt = System.currentTimeMillis();
                 broker = host; state = "подключено (" + host + ")";
                 long hbAt = 0, pingAt = System.currentTimeMillis(), since = System.currentTimeMillis();
                 DataInputStream in = new DataInputStream(sock.getInputStream());
@@ -296,7 +297,7 @@ public final class Relay {
                     long now = System.currentTimeMillis();
                     if (server && now - hbAt > 10000) { hbAt = now; publish("hb", seal(("" + now).getBytes(StandardCharsets.UTF_8))); }
                     if (now - pingAt > 20000) { pingAt = now; write(new byte[]{(byte) 0xC0, 0}); }
-                    if (!server && now - since > 30000 && now - lastHb > 30000) throw new IOException("мост не слышен на " + host);   // мост на другом сервере — следующий
+                    if (!server && now - since > 30000 && now - lastHb > 30000) { deaf = true; throw new IOException("мост не слышен на " + host); }   // мост на другом сервере — следующий
                     int t;
                     try { t = in.read(); } catch (java.net.SocketTimeoutException e) { continue; }
                     if (t < 0) throw new IOException("сервер закрыл связь");
@@ -318,8 +319,9 @@ public final class Relay {
                 connected = false;
                 try { if (sock != null) sock.close(); } catch (Exception ignored) { }
             }
-            bi++;
-            try { Thread.sleep(bi % BROKERS.length == 0 ? 5000 : 500); } catch (InterruptedException e) { return; }
+            boolean stay = upAt > 0 && !deaf && System.currentTimeMillis() - upAt > 60000;   // связь была и оборвалась — тот же сервер, второй телефон там
+            if (!stay) bi++;
+            try { Thread.sleep(stay ? 1500 : bi % BROKERS.length == 0 ? 5000 : 500); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -344,11 +346,13 @@ public final class Relay {
 
     private void connect(String host) throws IOException {
         Socket s;
-        if (TLS) {
+        s = null;
+        if (TLS) try {
             s = javax.net.ssl.SSLSocketFactory.getDefault().createSocket();
             s.connect(new InetSocketAddress(host, PORT_TLS), 8000);
             ((javax.net.ssl.SSLSocket) s).startHandshake();
-        } else { s = new Socket(); s.connect(new InetSocketAddress(host, PORT_PLAIN), 8000); }
+        } catch (IOException e) { try { if (s != null) s.close(); } catch (Exception ignored) { } s = null; }   // порт закрыт у оператора — без TLS (данные всё равно зашифрованы AES)
+        if (s == null) { s = new Socket(); s.connect(new InetSocketAddress(host, PORT_PLAIN), 8000); }
         s.setTcpNoDelay(true);
         s.setSoTimeout(10000);
         sock = s; out = s.getOutputStream();

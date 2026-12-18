@@ -17,7 +17,7 @@ MANIFEST=AndroidManifest.xml; OUTNAME=PechatC5.apk; BRIDGE=false
 if [ "$VARIANT" = bridge ]; then MANIFEST=AndroidManifest.bridge.xml; OUTNAME=PechatC5_Most.apk; BRIDGE=true; fi
 # VARIANT=most — «C5 Мост»: лёгкое отдельное приложение для старого телефона у принтера (камера, микрофон, фонарик, связь вне дома).
 SRCS="src/app/c5print/*.java src_$VARIANT/app/c5print/*.java"; ASSETS="-A assets"
-if [ "$VARIANT" = most ]; then MANIFEST=AndroidManifest.most.xml; OUTNAME=C5_Most.apk; SRCS="src/app/c5print/Relay.java src/app/c5print/CameraHub.java src_most/app/c5print/*.java"; ASSETS=""; fi
+if [ "$VARIANT" = most ]; then MANIFEST=AndroidManifest.most.xml; OUTNAME=C5_Most.apk; SRCS="src/app/c5print/Relay.java src/app/c5print/CameraHub.java src/app/c5print/FfClient.java src_most/app/c5print/*.java"; ASSETS=""; fi
 cat > $B/gen/app/c5print/Defaults.java <<J
 package app.c5print;
 final class Defaults { static final String IP = "$IP"; static final String SERIAL = "$SERIAL"; static final boolean BRIDGE = $BRIDGE; }
