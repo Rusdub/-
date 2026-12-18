@@ -142,12 +142,12 @@ def tower(z, n, prime=1.0):                                            # баш�
     o.b.append('G0 X%.3f Y%.3f F9000\nG0 Z%.3f F1200\nG1 E%.1f F%d' % (TX0 + 0.3, TY0 + 0.3, z, prime, 300 if t == 1 else 900))
     o.x, o.y, o.z = TX0 + 0.3, TY0 + 0.3, z
     for j in range(c, c + n):
-        d = 0.3 + (j % 12) * 0.45; q = [(TX0 + d, TY0 + d), (TX1 - d, TY0 + d), (TX1 - d, TY1 - d), (TX0 + d, TY1 - d), (TX0 + d, TY0 + d)]
+        d = 0.3 + (j % 8) * 0.45; q = [(TX0 + d, TY0 + d), (TX1 - d, TY0 + d), (TX1 - d, TY1 - d), (TX0 + d, TY1 - d), (TX0 + d, TY0 + d)]
         for x, y in q[1:]: o.ex(x, y, z, 900 if t == 1 else 1500, K(W, 0.2) * 1.15)
     o.b.append('G1 E-1.0 F2400')                                       # втянуть и вытереть сопло о край башни
     o.b.append('G0 X%.3f Y%.3f F6000\nG0 X%.3f Y%.3f F6000' % (TX1 - 0.3, TY0 + 0.3, TX1 - 0.3, TY1 - 0.3)); o.x, o.y = TX1 - 0.3, TY1 - 0.3
     o.b.append('G1 E1.0 F1800')
-TW = {}; TX0, TY0 = 192.0, 121.0; TX1, TY1 = TX0 + 14, TY0 + 14
+TW = {}; TX0, TY0 = 192.0, 123.0; TX1, TY1 = TX0 + 10, TY0 + 10
 GL, TP, WB = 0, 1, 3
 BACK = 1.7
 zs = [0.25]
@@ -205,16 +205,22 @@ SUPF = Nj
 for j in range(IW): SUPF = SUPF.difference(SL[j].buffer(1.0))        # колонна не касается борта ни на какой высоте
 SUPF = max(geoms(SUPF.buffer(-0.5).buffer(0.5)), key=lambda p: p.area)
 print('опора: слои 0..%d, площадь %.0f мм², паутинка на слое %d' % (IW - 2, SUPF.area, IW))
+RIBS = []                                                            # опора — тонкие волнистые рёбра через 12 мм, паутинка от них в обе стороны
+_x0, _y0, _x1, _y1 = SUPF.bounds; _n = int((_x1 - _x0 - 4) / 12) + 2; _st = (_x1 - _x0 - 4) / max(1, _n - 1)
+for _j in range(_n):
+    _x = _x0 + 2 + _j * _st
+    _zz = LineString([(_x + (0.9 if (q % 2) else -0.9), _y0 + q * 4.0) for q in range(int((_y1 - _y0) / 4) + 2)])
+    for g in geoms(_zz.intersection(SUPF.buffer(-0.6))):
+        if g.geom_type == 'LineString' and g.length > 3: RIBS.append(list(g.coords) if _j % 2 == 0 else list(g.coords)[::-1])
+RIBTOP = unary_union([LineString(r).buffer(0.25) for r in RIBS])
 def support(i, z, k):
-    dense = i >= IW - 3                                             # верх опоры плотно — паутинке ровная полка
-    tool(WB, z); CURS_ = SUPF.buffer(0.3)
-    path(list(SUPF.exterior.coords), z, 1200 if i == 0 else 3000, k)
-    lines(SUPF.buffer(-0.4), z, (math.pi / 2) * (i % 2), 1200 if i == 0 else 4800, k, step=0.9 if dense else 3.5)
+    tool(WB, z)
+    for r in RIBS: path(r, z, 1200 if i == 0 else 3600, k)
 CURS = None
 prev = Polygon(); webreg = Polygon(); wl = 0; L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = TOPZ - (z - h / 2)
-    if i > 0 and TW.get(o.L, 0) < 7: tower(zs[i - 1], 7 - TW.get(o.L, 0))   # башня каждый слой сплошная (7 колец)
+    if i > 0 and TW.get(o.L, 0) < 5: tower(zs[i - 1], 5 - TW.get(o.L, 0))   # башня каждый слой сплошная (5 колец)
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0)
     fT = 900 if i == 0 else 2100; fTi = 900 if i == 0 else 2400; fP = 900 if i == 0 else 3600
     if i == 1: o.b.append("M106 S110")
@@ -225,8 +231,7 @@ for i, z in enumerate(zs):
         tool(TP, z); concentric(S.difference(webreg), z, fT, k)
         o.b.append("M106 S255")
         tool(WB, z); CURS = None
-        lines(SUPF.buffer(-0.2), z, 0.0, 1800, k, step=0.45)                # над опорой — сплошной ряд (лежит на опоре, зазор 0,2)
-        web(webreg, prev.union(SUPF), z, k)                                 # от борта и от края опоры — одной нитью (как на тесте)
+        web(webreg, prev.union(RIBTOP), z, k)                               # от борта и от рёбер опоры — одной нитью (как на тесте)
         o.b.append("M106 S110"); CURS = S
         wl = 2; prev = S; L += 1; continue
     if wl in (2, 3):                                                  # 2-3-й слои: крест PETG, в нём дырочки — их заполняет TPU
