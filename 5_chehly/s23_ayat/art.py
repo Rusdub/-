@@ -11,7 +11,7 @@ AYAT = ("الله لا إله إلا هو الحي القيوم لا تأخذه 
         "وسع كرسيه السماوات والأرض ولا يئوده حفظهما وهو العلي العظيم")
 FONT = D + '/Amiri-Bold.ttf'
 CX, CY, R = 0.0, -32.0, 36.5                      # медальон
-RINGS = [(27.5, 36.0), (17.5, 26.0)]              # полосы текста (r внутр, r наруж)
+RINGS = [(25.0, 32.5), (15.5, 23.5)]              # полосы текста (r внутр, r наруж)
 
 def strip(text, hpx=400):
     f = ImageFont.truetype(FONT, hpx, layout_engine=ImageFont.Layout.RAQM)
@@ -55,8 +55,8 @@ def build():
         u = ((X - cx) / sc + w / 2); v = ((cy - Y) / sc + h / 2)
         ok = (u >= 0) & (u < w) & (v >= 0) & (v < h)
         m[ok] |= s[v[ok].astype(int), u[ok].astype(int)]
-    place("آية الكرسي", CX, CY, 15.0, 31.0)
-    place("الله", 19.0, 51.0, 36.0, 33.0)                                   # справа от камеры
+    place("آية الكرسي", CX, CY, 13.5, 28.0)
+    place("الله", 18.0, 51.0, 34.0, 30.0)                                   # справа от камеры
     # печатаемость: убрать крошки тоньше сопла, тонкие черты утолщить до ~0,8 мм
     m = ndimage.binary_dilation(m, iterations=6)                             # +0,1 мм с каждой стороны
     lab, n = ndimage.label(m); sz = ndimage.sum(m, lab, range(1, n + 1))

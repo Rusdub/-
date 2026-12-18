@@ -138,9 +138,9 @@ for i, z in enumerate(zs):
     if i == 1: o.b.append("M106 S120")
     ang = math.pi / 4 * (1 if L % 2 else -1)
     if S.area > 3000:                                                   # спинка
-        rim = S.difference(S.buffer(-2.2, join_style=1))               # кромка TPU
-        core = S.buffer(-2.2 + 0.3, join_style=1)                      # заходит на 0,3 под TPU
-        gl = G.intersection(S.buffer(-2.6, join_style=1))
+        rim = S.difference(S.buffer(-5.5, join_style=1))               # кромка TPU 5,5 мм — бока гнутся, телефон вставляется
+        core = S.buffer(-5.5 + 0.3, join_style=1)                      # заходит на 0,3 под TPU
+        gl = G.intersection(S.buffer(-5.9, join_style=1))
         cl = core.difference(gl.buffer(0.05)) if not gl.is_empty else core
         jobs = {TPU: lambda: concentric(rim, z, 900 if slow else 1200, k),
                 CLEAR: lambda: fill(cl, z, 900 if slow else 3600, k, ang),
