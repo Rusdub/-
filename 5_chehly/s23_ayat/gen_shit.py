@@ -143,7 +143,7 @@ o = Out(); o.tool = GLOW; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
-    n = o.ch; px = 8 + (n % 9) * 5.5; py = 8 + (n // 9 % 6) * 5.5          # сброс на стол спереди слева
+    n = o.ch; px = 22 + (n % 7) * 5.5; py = 10 + (n // 7 % 5) * 5.5        # сброс спереди, X≥20: головка 3 левее не достаёт
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, 180 if o.tool == TPU else 190, o.tool, t, TEMP[t], t))
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F%d\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' %
                (px, py, 400 if t == TPU else 1200, px + 4, py, px - 2, py))
