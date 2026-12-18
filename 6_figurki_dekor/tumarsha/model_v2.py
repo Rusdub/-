@@ -20,7 +20,8 @@ OUT = Polygon(OUT.exterior, [i for i in OUT.interiors])                 # отв
 T, PL, ZC = 8.0, 1.4, 4.0                  # толщина, пластина, плоскость стыка
 SKIN, RB, PITCH = 0.6, 0.9, 16.0
 RIM = 2.6
-POCKET = OUT.buffer(-RIM).intersection(LID.buffer(0.8))                 # карман только в треугольнике
+POCKET = OUT.buffer(-RIM).intersection(LID.buffer(0.8))
+HZ = H['all'].difference(LID.buffer(2.0)).buffer(0)                 # луна и звезда — целиком светящиеся, насквозь                 # карман только в треугольнике
 def ex(poly, z0, z1):
     out = []
     for p in getattr(poly, 'geoms', [poly]):
@@ -78,6 +79,9 @@ def half(front):
     cY = ex(gold, *Z(0, SKIN)); cN = ex(green, *Z(0, SKIN))
     body = body + ex(glow, *Z(PL, 2.0)) + ex(pad, *Z(2.0, 2.4))
     black = body - cG - cY - cN
+    hz = ex(HZ, -1, T + 1)
+    hzg = mf.Manifold.batch_boolean([black + cY + cN, hz], mf.OpType.Intersect)
+    cG = cG + hzg; black = black - hz; cY = cY - hz; cN = cN - hz
     return {'cherny': black, 'svet': cG, 'zoloto': cY - cG, 'zelenyi': cN - cG - cY}
 # --- подставка: опора с пазом под низ тумарши, ножки вперёд-назад
 yb = OUT.bounds[1]

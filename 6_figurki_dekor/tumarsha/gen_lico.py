@@ -6,7 +6,7 @@ from shapely.ops import unary_union
 D = '/home/user/-/3_vazy/vaza_kally'; sys.path.insert(0, D)
 from gen3 import Out, HEAD, TAIL, FIL
 GLOW, GREEN, GOLD, BLACK = 0, 1, 2, 3
-TEMP = {GLOW: 250, GREEN: 240, GOLD: 240, BLACK: 240}; IDLE = 200
+TEMP = {GLOW: 245, GREEN: 240, GOLD: 240, BLACK: 240}; IDLE = 200   # свет: верх нормы катушки — лучше спекается, прозрачнее
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
 T = 8.0; DX, DY = 14.3, 252.4
@@ -37,6 +37,14 @@ def regions(zc):
         return {BLACK: SOLID.difference(G['POCKET']), GLOW: Polygon(), GOLD: Polygon(), GREEN: Polygon()}
     tg = G['TG'].union(G['SNAP']) if ZF + 0.35 <= zc <= ZF + 0.85 else G['TG']
     return {BLACK: tg, GLOW: Polygon(), GOLD: Polygon(), GREEN: Polygon()}
+HZt = _tb(MV['HZ'])
+_regions0 = regions
+def regions(zc):
+    r = _regions0(zc); mat = unary_union([v for v in r.values() if not v.is_empty])
+    add = mat.intersection(HZt)
+    r = {t: (v.difference(HZt) if not v.is_empty else v) for t, v in r.items()}
+    r[GLOW] = unary_union([r[GLOW], add]).buffer(0)
+    return r
 def geoms(g):
     if g.is_empty: return []
     return [x for x in (g.geoms if hasattr(g, 'geoms') else [g]) if not x.is_empty]
@@ -89,7 +97,8 @@ def tool(t, z):
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
     n = o.ch; px = 198 + (n % 8) * 5.5; py = 9 + (n // 8 % 4) * 5.5
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, IDLE, o.tool, t, TEMP[t], t))
-    o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F1200\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, px + 4, py, px - 2, py))
+    e1, e2 = (6.0, 4.3) if t == GLOW else (3.5, 2.5)          # на свет — промывка x1,7: чистый люминофор
+    o.b.append('G0 X%.3f Y%.3f F9000\nG1 E%.1f F1200\nG1 E%.1f F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, e1, e2, px + 4, py, px - 2, py))
     o.b.append('G1 E1.1 F1800'); o.t += 45; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
     if TOWER_ON[0]: tower(z, 4)
 def scales(reg, z, f, k, P=5.0, A=1.3):
@@ -108,8 +117,8 @@ def scales(reg, z, f, k, P=5.0, A=1.3):
         for p in fr: path(p, z, f, k)
         yy += W; n += 1
 def glow_fill(reg, z, k, ang):
-    o.b.append("M106 S60"); kg = k * 1.05
-    fg = 900 if z < 0.3 else 1200
+    o.b.append("M106 S64"); kg = k * 1.05                 # обдув 25 %
+    fg = 1500 if z < 0.3 else 2400                         # 40 мм/с
     rest = concentric(reg, z, fg, kg, n=2); lines(rest.buffer(-W * 0.45), z, ang, fg, kg); o.b.append("M106 S90")
 zs = [round(0.2 * (i + 1), 3) for i in range(27)]
 LAST_CH = max(i for i, z in enumerate(zs) if not regions(z - 0.1)[GLOW].is_empty)
@@ -133,12 +142,12 @@ for i, z in enumerate(zs):
         elif t == BLACK and i < 3: scales(R, z, f1 or 4200, k)
         elif t == BLACK: fill(R, z, f1 or 4800, k, ang)
         else: fill(R, z, f1 or 3000, k, ang)
-        if t == GLOW: o.b.append("M106 S60")
+        if t == GLOW: o.b.append("M106 S64")
         flush()
         if t == GLOW: o.b.append("M106 S90")
     if i <= LAST_CH and not done_tower: tower(z, 13)
 o.et[o.tool] += o.e - o.e0
-tt = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = (o.e + 6 * o.ch) * kk
+tt = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = (o.e + 6 * o.ch + 4.3 * sum(1 for l in o.b if l.endswith('T0') or '\nT0\n' in l)) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "Tumarsha front, face down")
 head = head.replace("M104 S240 T{t}", "M104 S240 T{t}\nM104 S%d T0\nM104 S%d T1\nM104 S%d T2" % (IDLE, IDLE, IDLE))
