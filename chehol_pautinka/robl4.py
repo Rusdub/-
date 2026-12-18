@@ -133,11 +133,21 @@ xl, xr = PLo.bounds[0] + 0.5, PLo.bounds[2] - 0.5
 def tool(t, z):                                                       # сопло без дела держим на 15° ниже — нагрев при смене секунды
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
-    n = o.ch; px = 182 + (n % 6) * 5.5; py = 70 + (n // 6 % 20) * 5.5
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, TEMP[o.tool] - 40, o.tool, t, TEMP[t], t))
-    o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F%d\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' %
-               (px, py, 400 if t == 1 else 1200, px + 4, py, px - 2, py))
-    o.b.append('G1 E1.1 F1800'); o.t += 25; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
+    o.tool = t; o.ch += 1; o.t += 25
+    tower(z, 2, 2.4)
+def tower(z, n, prime=1.0):                                            # башня очистки: кольца внутрь, потом вытереть
+    t = o.tool; c = TW.get(o.L, 0); TW[o.L] = c + n
+    if prime < 2: o.b.append('G1 E-1.0 F2400\nG0 Z%.3f F1200' % (z + 0.4))
+    o.b.append('G0 X%.3f Y%.3f F9000\nG0 Z%.3f F1200\nG1 E%.1f F%d' % (TX0 + 0.3, TY0 + 0.3, z, prime, 300 if t == 1 else 900))
+    o.x, o.y, o.z = TX0 + 0.3, TY0 + 0.3, z
+    for j in range(c, c + n):
+        d = 0.3 + (j % 12) * 0.45; q = [(TX0 + d, TY0 + d), (TX1 - d, TY0 + d), (TX1 - d, TY1 - d), (TX0 + d, TY1 - d), (TX0 + d, TY0 + d)]
+        for x, y in q[1:]: o.ex(x, y, z, 900 if t == 1 else 1500, K(W, 0.2) * 1.15)
+    o.b.append('G1 E-1.0 F2400')                                       # втянуть и вытереть сопло о край башни
+    o.b.append('G0 X%.3f Y%.3f F6000\nG0 X%.3f Y%.3f F6000' % (TX1 - 0.3, TY0 + 0.3, TX1 - 0.3, TY1 - 0.3)); o.x, o.y = TX1 - 0.3, TY1 - 0.3
+    o.b.append('G1 E1.0 F1800')
+TW = {}; TX0, TY0 = 192.0, 121.0; TX1, TY1 = TX0 + 14, TY0 + 14
 GL, TP, WB = 0, 1, 3
 BACK = 1.7
 zs = [0.25]
@@ -186,10 +196,25 @@ STRAIGHT = unary_union([box(c0x - 60, c0y - (CL / 2 - CR - 3), c0x + 60, c0y + (
                         box(c0x - (CW / 2 - CR - 3), c0y - 100, c0x + (CW / 2 - CR - 3), c0y + 100)])   # полосы по прямым бортам и торцам, углы TPU
 _cb = cam.bounds
 CAMC = box(_cb[0] - 14, _cb[1] - 14, _cb[2] + 14, _cb[3] + 14)       # у угла камеры полосы нет
+IW = None; _p = Polygon()
+for j, Sj in enumerate(SL):
+    Nj = Sj.difference(_p.buffer(0.35)).buffer(-0.3).buffer(0.3) if not _p.is_empty else Polygon()
+    if Nj.area > 500: IW = j; break
+    _p = Sj
+SUPF = Nj
+for j in range(IW): SUPF = SUPF.difference(SL[j].buffer(1.0))        # колонна не касается борта ни на какой высоте
+SUPF = max(geoms(SUPF.buffer(-0.5).buffer(0.5)), key=lambda p: p.area)
+print('опора: слои 0..%d, площадь %.0f мм², паутинка на слое %d' % (IW - 2, SUPF.area, IW))
+def support(i, z, k):
+    dense = i >= IW - 3                                             # верх опоры плотно — паутинке ровная полка
+    tool(WB, z); CURS_ = SUPF.buffer(0.3)
+    path(list(SUPF.exterior.coords), z, 1200 if i == 0 else 3000, k)
+    lines(SUPF.buffer(-0.4), z, (math.pi / 2) * (i % 2), 1200 if i == 0 else 4800, k, step=0.9 if dense else 3.5)
 CURS = None
 prev = Polygon(); webreg = Polygon(); wl = 0; L = 0
 for i, z in enumerate(zs):
     h = 0.25 if i == 0 else 0.2; zo = TOPZ - (z - h / 2)
+    if i > 0 and TW.get(o.L, 0) < 7: tower(zs[i - 1], 7 - TW.get(o.L, 0))   # башня каждый слой сплошная (7 колец)
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0)
     fT = 900 if i == 0 else 2100; fTi = 900 if i == 0 else 2400; fP = 900 if i == 0 else 3600
     if i == 1: o.b.append("M106 S110")
@@ -199,8 +224,9 @@ for i, z in enumerate(zs):
     if wl == 1:                                                       # 1-й слой спинки: края TPU, над полостью — паутинка PETG
         tool(TP, z); concentric(S.difference(webreg), z, fT, k)
         o.b.append("M106 S255")
-        tool(WB, z); CURS = None; web(webreg, prev, z, k, clip=Polygon().union(S).difference(WHITE))   # под чёрным — слот 4
-        tool(GL, z); web(webreg, prev, z, k, clip=WHITE)                                               # под белым — свет: белое насквозь
+        tool(WB, z); CURS = None
+        lines(SUPF.buffer(-0.2), z, 0.0, 1800, k, step=0.45)                # над опорой — сплошной ряд (лежит на опоре, зазор 0,2)
+        web(webreg, prev.union(SUPF), z, k)                                 # от борта и от края опоры — одной нитью (как на тесте)
         o.b.append("M106 S110"); CURS = S
         wl = 2; prev = S; L += 1; continue
     if wl in (2, 3):                                                  # 2-3-й слои: крест PETG, в нём дырочки — их заполняет TPU
@@ -228,7 +254,10 @@ for i, z in enumerate(zs):
         dep = 1.0 if L % 2 else 0.5
         ST = S.difference(O.buffer(-dep, join_style=1)).intersection(STRAIGHT).difference(CAMC).buffer(0)
     core = S.difference(ST).buffer(0)
-    for t in ([o.tool, TP if o.tool == GL else GL] if o.tool in (GL, TP) else [TP, GL]):
+    seq = [TP, GL] if o.tool != GL else [GL, TP]
+    if i <= IW - 2: seq = ([WB] + seq) if o.tool == WB else (seq + [WB])   # опора — с тем же соплом, что было, или в конце слоя
+    for t in seq:
+        if t == WB: CURS = SUPF.buffer(0.3); support(i, z, k); CURS = S; continue
         if t == GL and ST.area > 0.3:
             tool(GL, z)
             for p in geoms(ST):
