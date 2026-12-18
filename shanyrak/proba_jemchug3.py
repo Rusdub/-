@@ -74,3 +74,4 @@ for _ in range(2): z += H; o.layer(z); change(0, z); seat(z, 4.0)
 z += H; o.layer(z); change(1, z); z = pearl_old(z, 5) - H * 0.5     # старый способ — для сравнения
 wall(3)
 print(write(o, '/home/user/-/shanyrak/proba_jemchug_rovnyi.gcode', '1,2,3,4', [0, 1, 2, 3]))
+import re; F = '/home/user/-/shanyrak/proba_jemchug_rovnyi.gcode'; s = open(F).read().replace('PETG', 'PLA').replace('M140 S85', 'M140 S60').replace('M190 S85', 'M190 S60').replace('S236 T0', 'S215 T0').replace(';LAYER:0\n', 'M104 S175 T1\nM104 S175 T2\nM104 S175 T3\n;LAYER:0\n', 1); open(F, 'w').write(s)
