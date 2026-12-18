@@ -114,6 +114,12 @@ for i, z in enumerate(zs):
         if o.tool in order: order.remove(o.tool); order.insert(0, o.tool)
         for t in order: tool(t, z); jobs[t]()
     else:                                                               # борта и губки — TPU целиком
+        if 4.0 < zc < 10.2:                                             # вырезы под кнопки в правом борту — закрыть TPU (кнопки жмутся через TPU)
+            from shapely.geometry import box
+            for y0, y1, ya in ((9.0, 24.5, 6.5), (29.5, 54.5, 57.0)):
+                ref = S.intersection(box(128 + 36, 128 + ya - 0.5, 128 + 42, 128 + ya + 0.5))
+                if not ref.is_empty:
+                    xa, _, xb, _ = ref.bounds; S = S.union(box(xa, 128 + y0, xb, 128 + y1)).buffer(0)
         if not PREV.is_empty: S = S.intersection(PREV.buffer(0.35, join_style=1)).buffer(0)   # губка растёт внутрь не больше 0,35 мм за слой — без провисания
         tool(TPU, z); concentric(S, z, 1500, k)
     PREV = S
@@ -121,7 +127,7 @@ for i, z in enumerate(zs):
 o.et[o.tool] += o.e - o.e0
 t = int(o.t + 240); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.24; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
-head = HEAD.replace("S236", "S245").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow Ayat al-Kursi")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S245").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow Ayat al-Kursi")
 out = D + "/S23_Ultra_ayat_svet.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=CLEAR))
