@@ -30,48 +30,37 @@ def tm(m):
 REC = LIDO.buffer(CL, join_style=2)          # гнездо
 CAVP = LIDO.buffer(-LEDGE)                   # карман
 ymin = LIDO.bounds[1]
-# крюки сверху на боковых кромках (смотрят к вершине), защёлка снизу по прямой кромке
+# ЗАМОК: защёлки по бокам. Крышку вдавливают сверху: бугорки на стенках гнезда (0,35 мм, со скосами)
+# заскакивают в канавку по всему ребру крышки. Открыть — поддеть в выемке снизу.
 from shapely.geometry import LineString
-HOOKS, SLOTS = [], []
-for side in (-1, 1):
-    yh = 165.0; ln = LineString([(-10, yh), (260, yh)]).intersection(LIDO.exterior)
-    xs = sorted(p.x for p in getattr(ln, 'geoms', [ln])); xe = xs[0] if side < 0 else xs[-1]
-    xc = xe + 4.0 * (1 if side < 0 else -1)
-    tab = box(xc - 6, yh - 2, xc + 6, yh + 4).intersection(LIDO.buffer(1.6, join_style=2)).difference(LIDO).union(
-          box(xc - 6, yh - 2, xc + 6, yh + 4).intersection(LIDO))
-    HOOKS.append(tab); SLOTS.append(tab.buffer(0.25, join_style=2).difference(LIDO.buffer(-2)))
+REC = LIDO.buffer(CL, join_style=2); CAVP = LIDO.buffer(-LEDGE)
+BUMPS = []
+for yh in (45.0, 100.0, 155.0):
+    ln = LineString([(-10, yh), (260, yh)]).intersection(LIDO.exterior)
+    xs = sorted(p.x for p in getattr(ln, 'geoms', [ln]))
+    for xe in (xs[0], xs[-1]):
+        BUMPS.append(REC.difference(REC.buffer(-0.35, join_style=2)).intersection(Point(xe, yh).buffer(6)))
 xm = (LIDO.bounds[0] + LIDO.bounds[2]) / 2
-bot = box(0, ymin - 10, 250, ymin + 1.5)
-BEAM = REC.buffer(1.5).difference(REC).intersection(bot).intersection(box(xm - 26, -20, xm + 26, 300))
-SLIT = REC.buffer(2.3, join_style=2).difference(REC.buffer(1.5, join_style=2)).intersection(bot).intersection(box(xm - 22, -20, xm + 22, 300))
-BUMP = REC.difference(REC.buffer(-0.4)).intersection(bot).intersection(box(xm - 10, -20, xm + 10, 300))
-NOTCH = LIDO.difference(LIDO.buffer(-0.55)).intersection(bot).intersection(box(xm - 13, -20, xm + 13, 300))
-PRY = box(xm + 30, ymin - 1.4, xm + 40, ymin + 0.3)
+for xb in (xm - 55, xm + 55):
+    BUMPS.append(REC.difference(REC.buffer(-0.35, join_style=2)).intersection(Point(xb, ymin).buffer(6)))
+NOTCH = LIDO.difference(LIDO.buffer(-0.55, join_style=2))
+PRY = box(xm - 6, ymin - 1.6, xm + 6, ymin + 0.5)
 # ---- коробка
 box_m = ex(BODY, 0, HB) - ex(LOOPH, -1, HB + 1)
 box_m = box_m - ex(REC, HB - TL, HB + 1) - ex(CAVP, TB, HB)
-for s in SLOTS: box_m = box_m - ex(s, HB - TL - 0.05, HB - TL + 1.45)
-box_m = box_m - ex(SLIT, TB + 2, HB + 1)
-box_m = box_m + ex(BUMP, HB - TL + 0.75, HB - TL + 1.25)
+for bp in BUMPS:                      # бугорок со скосами 45°: три ступени по высоте
+    box_m = box_m + ex(bp, HB - TL + 0.95, HB - TL + 1.25)
+    box_m = box_m + ex(bp.intersection(REC.difference(REC.buffer(-0.2, join_style=2))), HB - TL + 0.8, HB - TL + 1.4)
 box_m = box_m - ex(PRY, HB - 1.0, HB + 1)
-# ---- крышка (z от 0, потом ставим на место)
-lid0 = LIDO
-base = ex(lid0, 0, TL)
-for h in HOOKS: base = base + ex(h, 0, 1.2)
-base = base - ex(NOTCH, 0.6, 1.4)
-parts = {'kryshka_cherny': base}
-def deco(key, name):
-    g = None
-for key, name in (('02', 'kryshka_zelenyi'), ('03', 'kryshka_zoloto'), ('04', 'kryshka_svet')):
-    import trimesh as T
-    sc = T.load(SP + 'm.glb'); m = [v for k, v in sc.geometry.items() if k.startswith(key)][0].copy()
-    m.apply_scale(K); v = m.vertices.copy()
-    m.vertices = np.c_[v[:, 0], -v[:, 2], v[:, 1] - 8.8 / 1000 * K + TL]
-    m.fix_normals()
-    parts[name] = mf.Manifold(mf.Mesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32)))
-# разделить пересечения: свет > золото > зелёный > чёрный
-parts['kryshka_zoloto'] = parts['kryshka_zoloto'] - parts['kryshka_svet']
-parts['kryshka_zelenyi'] = parts['kryshka_zelenyi'] - parts['kryshka_svet'] - parts['kryshka_zoloto']
+# ---- крышка плоская: цвета утоплены вровень с верхом; канавка по ребру
+base = ex(LIDO, 0, TL) - ex(NOTCH, 0.7, 1.5)
+GOLD = P['03'].difference(P['04']); GREEN = P['02'].difference(P['03']).difference(P['04']); GLOW = P['04']
+DG, DL = 0.6, 1.6
+parts = {}
+parts['kryshka_svet'] = ex(GLOW.buffer(0), TL - DL, TL)
+parts['kryshka_zoloto'] = ex(GOLD.buffer(0), TL - DG, TL)
+parts['kryshka_zelenyi'] = ex(GREEN.buffer(0), TL - DG, TL)
+parts['kryshka_cherny'] = base - parts['kryshka_svet'] - parts['kryshka_zoloto'] - parts['kryshka_zelenyi']
 COL = {'korobka': (28, 28, 32), 'kryshka_cherny': (28, 28, 32), 'kryshka_zelenyi': (30, 135, 70), 'kryshka_zoloto': (205, 160, 45), 'kryshka_svet': (215, 232, 205)}
 sc = trimesh.Scene(); ok = True
 allm = {'korobka': box_m, **parts}
@@ -86,10 +75,7 @@ sc.export('tumarsha_sobrano.glb')
 lid_all = parts['kryshka_cherny'].translate([0, 0, HB - TL])
 inter = tm(box_m ^ lid_all).volume if hasattr(box_m, '__xor__') else None
 print('пересечение коробки и крышки, мм3:', round(tm(mf.Manifold.batch_boolean([box_m, lid_all], mf.OpType.Intersect)).volume, 2))
-print('крюк в пазу:', all(sl.contains(h.difference(LIDO)) for h, sl in zip(HOOKS, SLOTS)), ' вылет крюка за кромку, мм:', [round(h.difference(LIDO).area / 12, 2) for h in HOOKS])
-print('стенка за пазами, мм:', [round(BODY.exterior.distance(sl), 2) for sl in SLOTS])
-print('стенка за щелью балки, мм:', round(BODY.exterior.distance(SLIT), 2), ' длина щели', round(SLIT.bounds[2] - SLIT.bounds[0], 1))
-print('ушко до гнезда, мм:', round(LOOPH.distance(REC), 2))
-print('бугорок в канавке: глубина канавки 0.55 > 0.4-0.15 =', 0.55 > 0.25, ' по высоте: канавка 0.6-1.4, бугорок 0.75-1.25')
-for n, m in allm.items(): print(n, 'manifold status', m.status(), 'genus', m.genus())
+print('защёлок', len(BUMPS), '; бугорок 0,35 - зазор 0,15 = натяг 0,2 мм; канавка 0,55 > 0,35: в закрытом сидит свободно')
+print('бугорки в полосе канавки по высоте: канавка 0,7-1,5, бугорок 0,8-1,4')
+print('стенка за гнездом мин, мм:', round(BODY.exterior.distance(REC.exterior), 2), ' ушко до гнезда, мм:', round(LOOPH.distance(REC), 2))
 print('всё герметично' if ok else 'ЕСТЬ НЕГЕРМЕТИЧНЫЕ')
