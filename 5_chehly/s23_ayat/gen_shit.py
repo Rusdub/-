@@ -58,7 +58,7 @@ blk = A < 110
 gry = (A >= 135) & (A < 212)
 # соты щита: надписи с фото размыты — вычищаем и пишем шрифтом
 PXMM = (U1 - U0) * UP / (BX1 - BX0)                     # пикселей на мм
-HC = (430 - U0, 667 - V0); HD = 121.0                    # центр щита и шаг сот, пиксели фото
+HC = (430 - U0, 670 - V0); HD = 118.0                    # соты правильные: шаг 118, ряды через 102                    # центр щита и шаг сот, пиксели фото
 CELLS = [((0, 0), ["الله", "لا إله إلا هو"]),
          ((-0.5, -0.866), ["الحي", "القيوم"]), ((0.5, -0.866), ["لا تأخذه", "سنة ولا نوم"]),
          ((-1, 0), ["له ما في", "السماوات"]), ((1, 0), ["وما في", "الأرض"]),
@@ -66,13 +66,18 @@ CELLS = [((0, 0), ["الله", "لا إله إلا هو"]),
 FNT = D + '/Amiri-Bold.ttf'
 yy, xx = np.mgrid[0:A.shape[0], 0:A.shape[1]]
 def hexmask(cx, cy, ap):                                 # шестиугольник «остриём вверх», ap — до боковой грани
-    dx = np.abs(xx - cx); dy = np.abs(yy - cy) / 1.12
+    dx = np.abs(xx - cx); dy = np.abs(yy - cy)
     return (dx <= ap) & (dx * 0.5 + dy * 0.866 <= ap)
-TXT = np.zeros_like(blk)
+TXT = np.zeros_like(blk); FR = np.zeros_like(blk); CLN = np.zeros_like(blk)
+for (i, j), lines in CELLS:                              # старые рамки и надписи стираем (с запасом по высоте)
+    cx = (HC[0] + i * HD) * UP; cy = (HC[1] + j * HD) * UP
+    CLN |= hexmask(cx, cy, 64 * UP) | hexmask(cx, cy - 12 * UP * np.sign(j), 58 * UP)
+for (i, j), lines in CELLS:                              # новые рамки сот — ровные, 1,2 мм
+    cx = (HC[0] + i * HD) * UP; cy = (HC[1] + j * HD) * UP
+    FR |= hexmask(cx, cy, (HD / 2 + 3.8) * UP) & ~hexmask(cx, cy, (HD / 2 - 3.8) * UP)
+gry &= ~CLN; blk |= CLN
 for (i, j), lines in CELLS:
     cx = (HC[0] + i * HD) * UP; cy = (HC[1] + j * HD) * UP
-    hm = hexmask(cx, cy, 51 * UP)
-    gry &= ~hm; blk |= hm
     TW = 2 * 7.0 * PXMM; TH = 2 * 7.2 * PXMM                       # поле текста ~14×14 мм
     wt = [1.7, 1.0] if i == 0 and j == 0 else [1.0] * len(lines)    # в центре «الله» крупно
     lh = TH / len(lines) * 0.92
@@ -91,10 +96,10 @@ for (i, j), lines in CELLS:
         TXT[y0:y0 + h_, x0:x0 + w_] |= np.asarray(im) > 110
         y += h_ + lh * 0.12
 TXT = ndimage.binary_dilation(TXT, iterations=int(0.18 * PXMM))      # штрих не тоньше ~0,8 мм
-gry |= TXT; blk &= ~TXT
+gry |= TXT | FR; blk &= ~(TXT | FR)
 gry = ndimage.binary_opening(gry, iterations=2)
 lab, n = ndimage.label(gry); ar = ndimage.sum(gry, lab, range(1, n + 1))
-small = np.isin(lab, 1 + np.where(ar < 2.5 * PXMM ** 2)[0]) & ~TXT   # обрывки старых надписей
+small = np.isin(lab, 1 + np.where(ar < 2.5 * PXMM ** 2)[0]) & ~TXT & ~FR   # обрывки старых надписей
 gry &= ~small; blk |= small & (A < 160)
 G = topoly(gry).simplify(0.03)
 C = topoly(blk).difference(G).buffer(-0.1).buffer(0.1).simplify(0.03)
@@ -188,6 +193,8 @@ def glow_fill(reg, z, slow, k, ang):            # светящийся PETG: м�
 zs = [0.2]                                       # спинка (скруглённый край) — слоями 0,2; борта — 0,25
 while zs[-1] + 0.25 <= ZT + 0.05: zs.append(round(zs[-1] + (0.2 if zs[-1] < 1.99 else 0.25), 3))
 GLOW_TOP = 99.0                                  # буквы на всю толщину спинки (~1,8 мм) — ярче
+from shapely.geometry import box as _bx
+W0 = unary_union([sec(m, 10.5) for m in shell]).buffer(0).intersection(_bx(80, 40, 180, 53))   # нижний борт целиком (на 10,5 мм он цельный)
 L = 0; PREV = Polygon()
 for i, z in enumerate(zs):
     h = round(z - (zs[i - 1] if i else 0.0), 3); zc = z - h / 2
@@ -217,7 +224,13 @@ for i, z in enumerate(zs):
                 ref = S.intersection(box(128 + 36, 128 + ya - 0.5, 128 + 42, 128 + ya + 0.5))
                 if not ref.is_empty:
                     xa, _, xb, _ = ref.bounds; S = S.union(box(xa, 128 + y0, xb, 128 + y1)).buffer(0)
-        if not PREV.is_empty: S = S.intersection(PREV.buffer(0.35, join_style=1)).buffer(0)   # губка растёт внутрь не больше 0,35 мм за слой — без провисания
+        if zc > 7.4:                                                    # низ: отверстия (зарядка, динамик) закрываем аркой — губка сверху цельная
+            from shapely.geometry import box
+            d = 0.5 * (zc - 7.4) / 0.25
+            holes = [hb for hb in geoms(W0.difference(S)) if hb.area > 0.3]
+            keep = [box(hb.bounds[0] + d, 0, hb.bounds[2] - d, 400) for hb in holes if hb.bounds[2] - hb.bounds[0] > 2 * d + 0.8]
+            S = S.union(W0.difference(unary_union(keep)) if keep else W0).buffer(0)
+        if not PREV.is_empty: S = S.intersection(unary_union([PREV.buffer(0.35, join_style=1), W0.intersection(PREV.buffer(0.55, join_style=1))])).buffer(0)   # губка растёт внутрь не больше 0,35 мм за слой — без провисания
         tool(TPU, z); concentric(S, z, 1500, k)
     PREV = S
     L += 1
