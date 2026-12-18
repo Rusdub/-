@@ -109,6 +109,7 @@ while _yy <= _b[3]:                                                     # пус
         if _ins.contains(q) and not _occ.intersects(q.buffer(1.05)): _add.append((_xx, _yy)); _occ = _occ.union(q.buffer(1.15))
         _xx += 2.4
     _yy += 2.08; _r += 1
+BD, SD = 2.6, 1.9                                                       # бусины крупнее шага — соседи сплавляются
 A[1][0] += _add; print('добавлено бусин в пустоты', len(_add))
 _small = []; _ins2 = A[0].buffer(-0.8)
 for _yy in np.arange(_b[1] - 1, _b[3] + 1, 0.6):                       # узкие щели — мелкими бусинами 1,6 мм
@@ -116,6 +117,12 @@ for _yy in np.arange(_b[1] - 1, _b[3] + 1, 0.6):                       # узк�
         q = Point(_xx, _yy)
         if _ins2.contains(q) and not _occ.intersects(q.buffer(0.7)): _small.append((_xx, _yy)); _occ = _occ.union(q.buffer(0.8))
 print('мелких бусин в щели', len(_small))
+_parts = [Point(x, y).buffer(BD / 2 - 0.1) for x, y in A[1][0]] + [Point(x, y).buffer(SD / 2 - 0.1) for x, y in _small] + [Point(*p).buffer(d / 2) for p, d, _ in A[2]]
+for x, y, a in A[3][0]:
+    ca, sa = math.cos(a), math.sin(a); hw = 1.05
+    _parts.append(Polygon([(x + ca * u - sa * v, y + sa * u + ca * v) for u, v in ((-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw))]))
+_U = unary_union(_parts); _pc = len(_U.geoms) if hasattr(_U, 'geoms') else 1
+print('брошь из кусков:', _pc, [round(g.area, 1) for g in sorted(_U.geoms, key=lambda g: g.area)[:8]] if _pc > 1 else '')
 
 o = newout(0)
 def change(to, z):
@@ -133,13 +140,21 @@ def drop(pts, z, d, vol=0.85):                                          # кап
         o.b.append("G4 P150\nG1 E-1.2 F3000")
         o.b.append("G1 X%.3f Y%.3f Z%.3f F3000" % (x + 1.0, y, z + 0.42 * d + 1.0))
         o.e += e; o.t += e / 2.405 / 7.0 * 1.2 + 1.2; o.x, o.y = x + 1.0, y
-z = 0.2
-for L in range(3):                                                      # пластинка 0,7 мм
-    o.layer(z)
-    for P, *_ in (A,): concentric(P, z, 900 if L == 0 else 1800, 1.12 if L == 0 else 1.0)
-    if L == 0: o.b.append("M106 S255")
-    z = round(z + H, 3)
-zt = z - H
+_parts0 = [Point(x, y).buffer(BD / 2) for x, y in A[1][0]] + [Point(x, y).buffer(SD / 2) for x, y in _small] + [Point(*p).buffer(d / 2) for p, d, _ in A[2]]
+for x, y, a in A[3][0]:
+    ca, sa = math.cos(a), math.sin(a); hw = 1.05
+    _parts0.append(Polygon([(x + ca * u - sa * v, y + sa * u + ca * v) for u, v in ((-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw))]))
+from shapely.ops import nearest_points
+from shapely.geometry import LineString
+_U0 = unary_union(_parts0); _pcs = list(_U0.geoms) if hasattr(_U0, 'geoms') else [_U0]
+_conn = [_pcs[0]]; _rest = _pcs[1:]; _br = []                          # перемычки по кратчайшему пути (дерево), пока всё не связано
+while _rest:
+    _cu = unary_union(_conn); best = min(_rest, key=lambda g: g.distance(_cu))
+    p1, p2 = nearest_points(_cu, best); _br.append(LineString([p1, p2]).buffer(0.45)); _conn.append(best); _rest.remove(best)
+LACE = unary_union([_U0] + _br)                                         # следы бусин + перемычки 0,9 мм, между ними дырки
+print('кружево: кусков', len(LACE.geoms) if hasattr(LACE, 'geoms') else 1, 'площадь %.0f мм², контур брошки %.0f мм²' % (LACE.area, A[0].area))
+o.layer(0.25); concentric(LACE, 0.25, 900, 1.12); o.b.append("M106 S120")
+zt = 0.25                                                               # бусины и квадратики — на кружеве
 def tile_layer(ts, z):                                                  # квадратик 2,1 мм: рамка + середина
     for x, y, a in ts:
         ca, sa = math.cos(a), math.sin(a)
@@ -157,15 +172,17 @@ for t in (0, 1, 2, 3):
     pts = A[1][t]
     if not pts and not any(c == t for X in (A,) for _, _, c in X[2]): continue
     change(t, zt); o.layer(zt + 0.01 * t)
-    drop(pts, zt, 2.3 if t != 3 else 2.6)
-    if t == 0: drop(_small, zt, 1.6)
+    drop(pts, zt, BD)
+    if t == 0: drop(_small, zt, SD)
     for X in (A,):
         for p, d, c in X[2]:
             if c == t: drop([p], zt, d, 0.8)
 from PIL import ImageDraw
 im = Image.new('RGB', (700, 420), (40, 40, 40)); d = ImageDraw.Draw(im); S = 5; X0, Y0 = CX - 70, CY + 42
 for X in (A,):
-    d.polygon([((x - X0) * S, (Y0 - y) * S) for x, y in X[0].exterior.coords], fill=(60, 90, 60))
+    for _g in (LACE.geoms if hasattr(LACE, 'geoms') else [LACE]):
+        d.polygon([((x - X0) * S, (Y0 - y) * S) for x, y in _g.exterior.coords], fill=(60, 90, 60))
+        for _h in _g.interiors: d.polygon([((x - X0) * S, (Y0 - y) * S) for x, y in _h.coords], fill=(40, 40, 40))
     for t in range(4):
         if t == 0:
             for x, y in _small: d.ellipse([(x - X0) * S - 3.5, (Y0 - y) * S - 3.5, (x - X0) * S + 3.5, (Y0 - y) * S + 3.5], fill=PAL[0])
