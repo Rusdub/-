@@ -99,6 +99,23 @@ B = build('src_baran_jemchug.png', 'white',
 A[1][0] = A[1][0] + A[1][1] + A[1][2] + A[1][3]; A[1][1] = []; A[1][2] = []; A[1][3] = []
 A[3][0] = A[3][0] + A[3][2]; A[3][2] = []
 A[2][:] = [(p, d, 0) for p, d, c in A[2]]                           # и камень в завитке
+_occ = [Point(x, y).buffer(1.15) for x, y in A[1][0]] + [Point(x, y).buffer(1.2) for x, y, _ in A[3][0]] + [Point(*p).buffer(d / 2 + 0.1) for p, d, _ in A[2]]
+_occ = unary_union(_occ); _ins = A[0].buffer(-1.15); _add = []
+_b = _ins.bounds; _yy = _b[1]; _r = 0
+while _yy <= _b[3]:                                                     # пустоты — сотами бусин 2,3 мм
+    _xx = _b[0] + (1.2 if _r % 2 else 0)
+    while _xx <= _b[2]:
+        q = Point(_xx, _yy)
+        if _ins.contains(q) and not _occ.intersects(q.buffer(1.05)): _add.append((_xx, _yy)); _occ = _occ.union(q.buffer(1.15))
+        _xx += 2.4
+    _yy += 2.08; _r += 1
+A[1][0] += _add; print('добавлено бусин в пустоты', len(_add))
+_small = []; _ins2 = A[0].buffer(-0.8)
+for _yy in np.arange(_b[1] - 1, _b[3] + 1, 0.6):                       # узкие щели — мелкими бусинами 1,6 мм
+    for _xx in np.arange(_b[0] - 1, _b[2] + 1, 0.6):
+        q = Point(_xx, _yy)
+        if _ins2.contains(q) and not _occ.intersects(q.buffer(0.7)): _small.append((_xx, _yy)); _occ = _occ.union(q.buffer(0.8))
+print('мелких бусин в щели', len(_small))
 
 o = newout(0)
 def change(to, z):
@@ -141,13 +158,17 @@ for t in (0, 1, 2, 3):
     if not pts and not any(c == t for X in (A,) for _, _, c in X[2]): continue
     change(t, zt); o.layer(zt + 0.01 * t)
     drop(pts, zt, 2.3 if t != 3 else 2.6)
+    if t == 0: drop(_small, zt, 1.6)
     for X in (A,):
         for p, d, c in X[2]:
             if c == t: drop([p], zt, d, 0.8)
 from PIL import ImageDraw
 im = Image.new('RGB', (700, 420), (40, 40, 40)); d = ImageDraw.Draw(im); S = 5; X0, Y0 = CX - 70, CY + 42
 for X in (A,):
+    d.polygon([((x - X0) * S, (Y0 - y) * S) for x, y in X[0].exterior.coords], fill=(60, 90, 60))
     for t in range(4):
+        if t == 0:
+            for x, y in _small: d.ellipse([(x - X0) * S - 3.5, (Y0 - y) * S - 3.5, (x - X0) * S + 3.5, (Y0 - y) * S + 3.5], fill=PAL[0])
         for x, y in X[1][t]: d.ellipse([(x - X0) * S - 5, (Y0 - y) * S - 5, (x - X0) * S + 5, (Y0 - y) * S + 5], fill=PAL[t])
     for t in (0, 2):
         for x, y, a in X[3][t]:
