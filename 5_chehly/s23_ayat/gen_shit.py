@@ -105,7 +105,38 @@ gry &= ~small; blk |= small & (A < 160)
 G = topoly(gry).simplify(0.03)
 C = topoly(blk).difference(G).buffer(-0.1).buffer(0.1).simplify(0.03)
 G = unary_union([p for p in geoms(G) if p.area > 0.4]); C = unary_union([p for p in geoms(C) if p.area > 0.6])
-Image.fromarray((gry * 200 + blk * 40).astype(np.uint8)).resize((A.shape[1] // 2, A.shape[0] // 2)).save(D + '/mask_shit.png')
+# щит целиком перерисовываем ровно: с фото берём только силуэт и окошки
+A0 = ndimage.gaussian_filter(IM[V0:V1, U0:U1], 0.7)
+yy0, xx0 = np.mgrid[0:A0.shape[0], 0:A0.shape[1]]
+disk = (np.hypot(*np.mgrid[-7:8, -7:8]) <= 7)
+nw = ndimage.binary_opening(A0 < 222, structure=disk)                  # без тонких линий сот фона
+lab, n = ndimage.label(nw); big = np.argmax(ndimage.sum(nw, lab, range(1, n + 1))) + 1
+sil = ndimage.binary_fill_holes(ndimage.binary_closing(lab == big, structure=disk))
+win = ndimage.binary_opening((A0 >= 222) & sil, structure=disk[3:12, 3:12])
+UPs = UP; UP = 1
+Ps = topoly(sil).buffer(0.6, join_style=1).buffer(-0.6, join_style=1).simplify(0.05)
+Ps = max(geoms(Ps), key=lambda p: p.area)
+Ws = unary_union([p.convex_hull for p in geoms(topoly(win)) if p.area > 4.0])
+UP = UPs
+band = lambda a, b: Ps.buffer(-a, join_style=2).difference(Ps.buffer(-b, join_style=2))
+SG = unary_union([band(0, 1.3), band(3.0, 4.1), Ws.buffer(1.0, join_style=2).difference(Ws)])   # свет: кант щита, вторая полоса, рамки окошек
+SC = Ps.buffer(-4.1, join_style=2)
+HONEY = topoly(FR | TXT).simplify(0.03)                                 # соты и надписи
+G = unary_union([G.difference(Ps.buffer(0.4, join_style=2)), SG, HONEY.intersection(SC)]).difference(Ws).buffer(0)
+C = Ps.difference(G).difference(Ws).buffer(-0.05).buffer(0.05)
+G = unary_union([p for p in geoms(G) if p.area > 0.4]); C = unary_union([p for p in geoms(C) if p.area > 0.6])
+print('щит %.0f мм², окошек %d' % (Ps.area, len(geoms(Ws))))
+from PIL import ImageDraw as _D
+def _ras(g):
+    out = np.zeros((1650, 800), bool)
+    for p in geoms(g):
+        im = Image.new('1', (800, 1650), 0); d = _D.Draw(im)
+        d.polygon([((BX1 - x) * 10, (BY1 - y) * 10) for x, y in p.exterior.coords], fill=1)
+        for r in p.interiors: d.polygon([((BX1 - x) * 10, (BY1 - y) * 10) for x, y in r.coords], fill=0)
+        out |= np.asarray(im)
+    return out
+_v = np.full((1650, 800), 235, np.uint8); _v[_ras(C)] = 30; _v[_ras(G)] = 150
+Image.fromarray(_v).save(D + '/mask_shit.png')
 print('свет %.0f мм² (%d), прозрачный %.0f мм² (%d)' % (G.area, len(geoms(G)), C.area, len(geoms(C))))
 
 o = Out(); o.tool = GLOW; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
