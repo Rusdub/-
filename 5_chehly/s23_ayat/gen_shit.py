@@ -139,7 +139,7 @@ _v = np.full((1650, 800), 235, np.uint8); _v[_ras(C)] = 30; _v[_ras(G)] = 150
 Image.fromarray(_v).save(D + '/mask_shit.png')
 print('свет %.0f мм² (%d), прозрачный %.0f мм² (%d)' % (G.area, len(geoms(G)), C.area, len(geoms(C))))
 
-o = Out(); o.tool = GLOW; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
+o = Out(); o.tool = TPU; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
@@ -235,7 +235,10 @@ for i, z in enumerate(zs):
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0); slow = i == 0
     if i == 1: o.b.append("M106 S120")
     ang = math.pi / 4 * (1 if L % 2 else -1)
-    if S.area > 3000:                                                   # спинка
+    if i == 0:                                                          # наружный слой спинки — сплошной белый TPU: фундамент, снаружи всё белое
+        TOW[0] = 0; TOWER_ON[0] = True; TOWER_ON[1] = h
+        tool(TPU, z); fill(S, z, 900, k, ang); tower(z, 13); TOWER_ON[0] = False
+    elif S.area > 3000:                                                 # спинка
         inner = S.buffer(-2.0, join_style=1)                            # край чехла — всегда TPU
         gl = G.intersection(S.buffer(-3.0, join_style=1)).buffer(0)
         cl = C.intersection(inner).difference(gl.buffer(0.05)).buffer(0)
@@ -269,9 +272,9 @@ for i, z in enumerate(zs):
 o.et[o.tool] += o.e - o.e0
 t = int(o.t + 240); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.24; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
-head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S250").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "S23 Ultra case: glow shield")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "S23 Ultra case: glow shield")
 out = D + "/S23_Ultra_shit_svet.gcode"
 with open(out, "w") as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=GLOW))
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=TPU))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("PETG;PETG;PETG;PETG", "PETG;TPU;PETG;PETG").replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM140 S0"))
 print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, gs, o.L, o.ch))
