@@ -1,26 +1,13 @@
-# 3D-модель робота
+# Проекты художественной 3D-печати (Flashforge Creator 5 Pro)
 
-Процедурная low-poly модель робота на [three.js](https://threejs.org).
-
-![preview](preview.png)
-
-| Файл | Что это |
+| Папка | Что внутри |
 |---|---|
-| `src/robot.js` | Модель: функция `createRobot()` возвращает `THREE.Group` (ноги, торс, руки, голова — отдельные узлы) |
-| `index.html` | Интерактивный просмотрщик: вращение, масштаб, анимация, кнопка «Скачать .glb» |
-| `robot.glb` | Готовая модель в формате glTF Binary — открывается в Blender, Unity, Unreal, Godot, онлайн-вьюерах |
-| `scripts/export-glb.mjs` | Пересобирает `robot.glb` и `preview.png` через headless Chromium |
-
-## Запуск
-
-```bash
-npx serve .          # или python3 -m http.server
-# открыть http://localhost:3000
-```
-
-## Пересборка GLB
-
-```bash
-npm install
-node scripts/export-glb.mjs   # нужен playwright (локально или глобально)
-```
+| `1_prilozhenie` | Приложение «Печать C5» (`printer_app`), мост, старые APK |
+| `2_svetilniki` | Шаңырақ с домброй (`shanyrak`, `lampa_dombra`), Jaryq с деревом (`jaryq`) |
+| `3_vazy` | Вазы: калла (общая библиотека `gen3`), лицо, лилия, бутон, проволока, ротанг |
+| `4_shkatulki` | Шкатулки 1, 4, 6 и по модели |
+| `5_chehly` | Чехлы телефонов (Pova 6, S23) |
+| `6_figurki_dekor` | Дала, баран 2027, шары, декор, модели плетения |
+| `7_proby` | Пробы: бисер, петли, стол, звезда, тканьё |
+| `8_idei_dizain` | Идеи, виды печати, каталог, студия, эскизы |
+| `9_robot_3d` | Первая модель робота (three.js) |
