@@ -41,7 +41,7 @@ U0, U1, V0, V1 = 180, 678, 66, 1084                          # чехол на �
 UP = 4
 A = np.asarray(Image.open(D + '/src_tron_noch.jpg').convert('L')).astype(float)[V0:V1, U0:U1]
 A = ndimage.zoom(ndimage.gaussian_filter(A, 0.6), UP, order=1)
-gm = ndimage.binary_opening(A > 130, iterations=2)
+gm = ndimage.binary_opening((A > 105) & ~(A < ndimage.gaussian_filter(A, 6 * UP) - 22), iterations=2)   # не чёрное — свет; тёмные линии внутри — TPU
 def topoly(mask):
     g = Polygon()
     for c in skm.find_contours(np.pad(mask, 1).astype(float), 0.5):
