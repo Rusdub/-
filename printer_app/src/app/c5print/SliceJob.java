@@ -76,7 +76,7 @@ public final class SliceJob {
         public int seconds;
         public double[] grams = new double[4], meters = new double[4];
         public double totalGrams;
-        public double supportGrams, towerGrams;           // сколько из них — опоры и башня очистки
+        public double supportGrams, towerGrams; public double[] towerBy = new double[4];           // сколько из них — опоры и башня очистки
         public String log = "";
         public String note;                               // что пришлось изменить, чтобы движок не упал
         public List<int[]> pauseLayers = new ArrayList<>();   // {номер слоя перед которым остановка (с 1), секунд}
@@ -771,23 +771,24 @@ public final class SliceJob {
     /** Граммы опор и башни очистки — по меткам ;TYPE: в готовом G-коде. gPerMm — граммы на мм нити. */
     static void byType(File gc, Result r, double gPerMm) throws IOException {
         double sup = 0, tow = 0, last = 0;
+        double[] by = new double[4];
         boolean rel = true;
-        int ty = 0;
+        int ty = 0, tool = 0;
         try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(gc), 1 << 16)) {
             for (String l; (l = br.readLine()) != null; ) {
                 if (l.startsWith(";TYPE:")) { ty = l.startsWith(";TYPE:SUPPORT") ? 1 : l.startsWith(";TYPE:PRIME-TOWER") ? 2 : 0; continue; }
                 if (l.startsWith("M83")) rel = true; else if (l.startsWith("M82")) rel = false;
                 else if (l.startsWith("G92")) { int k = l.indexOf(" E"); if (k > 0) last = num(l, k + 2); }
-                else if (l.startsWith("T")) ty = 0;
+                else if (l.startsWith("T")) { ty = 0; if (l.length() >= 2 && l.charAt(1) >= '0' && l.charAt(1) <= '3') tool = l.charAt(1) - '0'; }
                 else if (l.startsWith("G1 ") || l.startsWith("G0 ")) {
                     int k = l.indexOf(" E"); if (k < 0) continue;
                     double e = num(l, k + 2), d = rel ? e : e - last;
                     if (!rel) last = e;
-                    if (d > 0) { if (ty == 1) sup += d; else if (ty == 2) tow += d; }
+                    if (d > 0) { if (ty == 1) sup += d; else if (ty == 2) { tow += d; by[tool] += d; } }
                 }
             }
         }
-        r.supportGrams = sup * gPerMm; r.towerGrams = tow * gPerMm;
+        r.supportGrams = sup * gPerMm; r.towerGrams = tow * gPerMm; for (int i = 0; i < 4; i++) r.towerBy[i] = by[i] * gPerMm;
     }
 
     private static double num(String l, int from) {

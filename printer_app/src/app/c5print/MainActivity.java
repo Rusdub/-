@@ -1746,6 +1746,7 @@ public class MainActivity extends Activity {
                 "🤖 ИИ-слежение и ключ", (Runnable) this::aiSettings,
                 "🧠 ИИ-агент", (Runnable) this::agentSettings,
                 "📹 Доп. камера", (Runnable) this::cam2Settings,
+                "♻ Копилка: " + Kopilka.summary(this), (Runnable) () -> Kopilka.settings(this),
                 "ℹ Сведения о принтере", (Runnable) () -> new AlertDialog.Builder(this).setTitle("Сведения").setMessage(tvTemps.getText() + "\n\n" + tvFile.getText()).setPositiveButton("OK", null).show(),
                 "🖼 Вид главной: " + (v2 ? "пробирки → карточки" : "карточки → пробирки"), (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
     }

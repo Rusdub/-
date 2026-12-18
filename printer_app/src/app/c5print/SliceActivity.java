@@ -3792,6 +3792,7 @@ public class SliceActivity extends Activity {
         if (r.supportGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них опоры: %.1f г", r.supportGrams));
         if (r.note != null) s.append("\n⚠ ").append(r.note);
         if (r.towerGrams > 0.05) s.append(String.format(Locale.ROOT, "\nиз них башня очистки (сзади справа): %.1f г, сторона %.0f мм%s", r.towerGrams, opt.towerSize, opt.towerSize < 30 ? " — мелкая печать, экономно" : ""));
+        if (r.towerGrams > 0.05) s.append("\n\n").append(Kopilka.forecast(this, r.towerBy));
         s.append(String.format(Locale.ROOT, "\nНарезано за %d с (время печати — оценка).", ms / 1000));
         boolean pla = false;
         for (int e = 0; e < 4; e++) pla |= r.grams[e] > 0.05 && "PLA".equals(opt.mats[e]);
