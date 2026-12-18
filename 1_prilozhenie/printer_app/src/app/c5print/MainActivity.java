@@ -4516,7 +4516,74 @@ public class MainActivity extends Activity {
 
     /** Загрузка (без запуска) → проверка, что файл на принтере → запуск с привязкой катушек. */
     private boolean artWasPrinting;
+    // ------------------------------------------------------------------ смена нарезки на ходу
+    /** Новый файл отправлен, пока принтер печатает: пауза → стоп → продолжение новым файлом с того же слоя
+     *  (слой, на котором стоим, печатается заново; та же деталь должна стоять на том же месте). */
+    private void swapAsk(File f, String name, boolean lapse, JSONArray maps) {
+        JSONObject d = last;
+        final int reported = d == null ? 0 : d.optInt("printLayer", 0);
+        final double progress = d == null ? 0 : d.optDouble("printProgress", 0);
+        final String cur = d == null ? "" : d.optString("printFileName", "");
+        File lp0 = new File(getFilesDir(), "lastprint.gcode");
+        if (!lp0.exists() || !cur.equals(prefs.getString("lastPrintName", ""))) lp0 = new File(new File(getFilesDir(), "sliced"), cur);
+        final File lp = lp0;
+        final File out = new File(getFilesDir(), "swap.gcode");
+        final String outName = SliceInfo.safeName(name.replaceAll("(_prod)?\\.gcode$", "") + "_prod.gcode");
+        work.execute(() -> {
+            try {
+                List<Double> zsNew = Resume.layerZ(f);
+                List<Double> zsCur = lp.exists() ? Resume.layerZ(lp) : zsNew;
+                boolean est = reported < 1;
+                int layer = est ? (lp.exists() ? Resume.layerAt(lp, progress) + 1 : 0) : reported;
+                if (layer < 1 || zsCur.isEmpty() || zsNew.isEmpty()) {
+                    ui.post(() -> new AlertDialog.Builder(this).setTitle("Принтер сейчас печатает")
+                            .setMessage("Не знаю, на каком слое стоит печать «" + cur + "», — продолжить новым файлом с того же места не могу. "
+                                    + "Дождитесь конца или остановите печать.").setPositiveButton("Понятно", null).show());
+                    return;
+                }
+                double z = zsCur.get(Math.min(layer, zsCur.size()) - 1);
+                Resume.Info ri = Resume.cut(f, out, z, 1.27);
+                ui.post(() -> new AlertDialog.Builder(this).setTitle("🔁 Сменить нарезку на ходу")
+                        .setMessage(String.format(Locale.ROOT, "Сейчас печатается «%s», слой %s%d (%.2f мм).\n\n"
+                                + "Нажмёте «Продолжить новым» — принтер встанет на паузу, текущая печать остановится, и сразу продолжится «%s» "
+                                + "с этого же слоя (%.2f мм, %d слоёв%s). Ниже ничего печататься не будет.\n\n"
+                                + "Деталь не трогайте. Новый файл должен быть той же деталью на том же месте стола.", cur, est ? "≈" : "", layer, z,
+                                name, z, ri.layers, ri.seconds > 200 ? String.format(Locale.ROOT, ", ≈%d мин", Math.round(ri.seconds / 60)) : ""))
+                        .setPositiveButton("Продолжить новым", (dd, w) -> swapRun(out, outName, lapse, maps))
+                        .setNegativeButton("Отмена", null).show());
+            } catch (Throwable e) { ui.post(() -> toast("Не получилось собрать продолжение: " + e.getMessage())); }
+        });
+    }
+
+    private void swapRun(File out, String outName, boolean lapse, JSONArray maps) {
+        final FfClient c = client();
+        toast("Пауза → стоп → продолжаю новым файлом");
+        net.execute(() -> {
+            try { c.job("pause"); Thread.sleep(8000); } catch (Throwable ignored) { }
+            try { c.job("cancel"); } catch (Throwable e) { ui.post(() -> toast("Стоп не дошёл: " + FfClient.explain(e))); return; }
+            long until = System.currentTimeMillis() + 180_000;
+            boolean ready = false;
+            while (System.currentTimeMillis() < until && !ready) {
+                try { Thread.sleep(3000); } catch (InterruptedException e) { return; }
+                try { ready = c.detail().optString("status", "").toLowerCase(Locale.ROOT).equals("ready"); } catch (Throwable ignored) { }
+            }
+            final boolean ok = ready;
+            ui.post(() -> {
+                swapping = true;
+                if (ok) start(out, outName, false, false, lapse, maps);
+                else new AlertDialog.Builder(this).setTitle("Принтер ещё не готов")
+                        .setMessage("Печать остановлена, но принтер не перешёл в «готов». Подтвердите остановку на его экране и нажмите «Продолжить». Деталь не снимайте.")
+                        .setPositiveButton("Продолжить", (d, w) -> { swapping = true; start(out, outName, false, false, lapse, maps); })
+                        .setNegativeButton("Не продолжать", (d, w) -> swapping = false).show();
+            });
+        });
+    }
+
+    private boolean swapping;
+
     private void start(File f, String name, boolean lev, boolean flow, boolean lapse, JSONArray maps) {
+        if (f != null && !swapping && last != null && busy(last) && name.toLowerCase(Locale.ROOT).endsWith(".gcode")) { swapAsk(f, name, lapse, maps); return; }
+        swapping = false;
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(16), px(20), px(8));
