@@ -58,7 +58,7 @@ def build():
     place("آية الكرسي", CX, CY, 15.0, 31.0)
     place("الله", 19.0, 51.0, 36.0, 33.0)                                   # справа от камеры
     # печатаемость: убрать крошки тоньше сопла, тонкие черты утолщить до ~0,8 мм
-    m = ndimage.binary_dilation(m, iterations=8)                             # +0,1 мм с каждой стороны
+    m = ndimage.binary_dilation(m, iterations=6)                             # +0,1 мм с каждой стороны
     lab, n = ndimage.label(m); sz = ndimage.sum(m, lab, range(1, n + 1))
     m &= np.isin(lab, 1 + np.nonzero(sz >= 0.5 * PX * PX)[0])               # островки меньше 0,5 мм² — прочь
     return m

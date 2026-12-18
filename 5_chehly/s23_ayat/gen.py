@@ -43,7 +43,7 @@ for c in skm.find_contours(np.pad(am, 1).astype(float), 0.5):
 G = G.buffer(0).simplify(0.03)
 print('рисунок %.0f мм², частей %d' % (G.area, len(geoms(G))))
 
-o = Out(); o.tool = CLEAR; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
+o = Out(); o.tool = GLOW; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
@@ -52,20 +52,48 @@ def tool(t, z):
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E3.5 F%d\nG1 E2.5 F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' %
                (px, py, 400 if t == TPU else 1200, px + 4, py, px - 2, py))
     o.b.append('G1 E1.1 F1800'); o.t += 40; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
+    if TOWER_ON[0]: tower(z, 4)
+def tower(z, n):                                  # башня очистки 12×12 мм справа от чехла: квадратные кольца снаружи внутрь
+    kk = K(W, TOWER_ON[1])
+    for _ in range(n):
+        j = TOW[0]
+        if j >= 13: break
+        d = 0.25 + j * 0.45; TOW[0] += 1
+        q = [(TX + d, TY + d), (TX + TS - d, TY + d), (TX + TS - d, TY + TS - d), (TX + d, TY + TS - d), (TX + d, TY + d)]
+        path(q, z, 1500, kk * 1.1)
+    o.b.append("G1 E-0.8 F2400\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F9000" % (z + 0.4, TX - 3, TY + TS / 2))   # протирка: съезд с башни наружу
+    o.b.append("G1 E0.8 F1800"); o.x, o.y = TX - 3, TY + TS / 2
+TX, TY, TS = 178.0, 118.0, 12.0
+TOW = [0]; TOWER_ON = [False, 0.2]
 def path(coords, z, f, k):
     c = list(coords)
     if len(c) < 2: return
+    closed = len(c) > 3 and math.hypot(c[0][0] - c[-1][0], c[0][1] - c[-1][1]) < 0.05
+    if closed:                                     # шов не в одном углу: начало кольца сдвигается от слоя к слою
+        c = c[:-1]; s0 = int(len(c) * ((o.L * 0.618 + len(c) * 0.13) % 1.0)); c = c[s0:] + c[:s0] + [c[s0]]
     d = math.hypot(c[0][0] - o.x, c[0][1] - o.y)
-    if o.tool == TPU and d > 1.0:                    # TPU течёт: на каждом переезде отвод 1 мм и подъём
-        o.b.append("G1 E-1.0 F1800\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG0 Z%.3f F1500\nG1 E1.0 F1200" % (z + 0.3, c[0][0], c[0][1], z))
-        o.t += d / 150 + 0.6; o.x, o.y = c[0][0], c[0][1]
-    elif d > 15: o.mv(c[0][0], c[0][1], z)
-    else: o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
-    for x, y in c[1:]: o.ex(x, y, z, f, k)
-    if o.tool == TPU and len(c) > 2 and math.hypot(c[0][0] - c[-1][0], c[0][1] - c[-1][1]) < 0.05:   # замкнутое кольцо: протереть по шву 2 мм без подачи
-        (x0, y0), (x1, y1) = c[0], c[1]; L = math.hypot(x1 - x0, y1 - y0) + 1e-9; t = min(1.0, 2.0 / L)
-        o.b.append("G1 E-0.6 F1800\nG0 X%.3f Y%.3f F3000\nG1 E0.6 F1200" % (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
-        o.x, o.y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+    if d > 8.0 or (o.tool == TPU and d > 2.0):     # длинный переезд (и любой у TPU): отвод + подъём 0,3 — сопло не задевает капли
+        r = 1.0 if o.tool == TPU else 0.8
+        o.b.append("G1 E-%.1f F1800\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG0 Z%.3f F1500\nG1 E%.1f F1200" % (r, z + 0.3, c[0][0], c[0][1], z, r))
+        o.t += d / 150 + 0.6
+    elif d > 2.0:                                  # короткий переезд через буквы: только отвод
+        o.b.append("G1 E-0.8 F2400\nG0 X%.3f Y%.3f F9000\nG1 E0.8 F2400" % (c[0][0], c[0][1])); o.t += d / 150 + 0.15
+    else:
+        o.b.append("G0 X%.3f Y%.3f F9000" % (c[0][0], c[0][1])); o.t += d / 150 + 0.05
+    o.x, o.y = c[0][0], c[0][1]
+    if closed:                                     # недовод 0,4 мм до начала — без капли на стыке
+        tot = sum(math.hypot(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]) for i in range(len(c) - 1)); acc = 0.0
+        for i in range(1, len(c)):
+            sl = math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1])
+            if acc + sl > tot - 0.4:
+                t_ = max(0.0, (tot - 0.4 - acc) / (sl + 1e-9)); x, y = c[i - 1][0] + (c[i][0] - c[i - 1][0]) * t_, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * t_
+                o.ex(x, y, z, f, k); break
+            o.ex(c[i][0], c[i][1], z, f, k); acc += sl
+        (x0, y0), (x1, y1) = c[0], c[1]; Lw = math.hypot(x1 - x0, y1 - y0) + 1e-9; t_ = min(1.0, 1.5 / Lw)
+        o.b.append("G1 E-0.6 F1800\nG0 X%.3f Y%.3f F3000\nG1 E0.6 F1200" % (x0 + (x1 - x0) * t_, y0 + (y1 - y0) * t_))   # протирка по уже напечатанному
+        o.x, o.y = x0 + (x1 - x0) * t_, y0 + (y1 - y0) * t_
+    else:
+        for x, y in c[1:]: o.ex(x, y, z, f, k)
 def rings(g, z, f, k):
     for p in geoms(g):
         if p.geom_type != 'Polygon': continue
@@ -96,14 +124,14 @@ def fill(reg, z, f, k, ang):                     # 1 кольцо по краю 
 
 def glow_fill(reg, z, slow, k, ang):            # светящийся PETG: медленно, плотнее (105 %), слабый обдув — без щелей, ярче
     o.b.append("M106 S70")
-    rest = concentric(reg, z, 600 if slow else 1000, k * 1.05, n=2); lines(rest.buffer(-W * 0.4), z, ang, 600 if slow else 1000, k * 1.05, step=W * 0.92)
+    kg = K(W, 0.2 if slow else 0.25); rest = concentric(reg, z, 600 if slow else 1000, kg, n=2); lines(rest.buffer(-W * 0.45), z, ang, 600 if slow else 1000, kg)
     o.b.append("M106 S120")
-zs = [0.2]
-while zs[-1] + 0.2 <= ZT + 0.05: zs.append(round(zs[-1] + 0.2, 3))
+zs = [0.2]                                       # спинка (скруглённый край) — слоями 0,2; борта — 0,25
+while zs[-1] + 0.25 <= ZT + 0.05: zs.append(round(zs[-1] + (0.2 if zs[-1] < 1.99 else 0.25), 3))
 GLOW_TOP = 99.0                                  # буквы на всю толщину спинки (~1,8 мм) — ярче
 L = 0; PREV = Polygon()
 for i, z in enumerate(zs):
-    h = 0.2; zc = z - h / 2
+    h = round(z - (zs[i - 1] if i else 0.0), 3); zc = z - h / 2
     S = unary_union([sec(m, zc) for m in shell]).buffer(0)
     if S.is_empty: continue
     o.layer(z); k = K(W, h) * (1.1 if i == 0 else 1.0); slow = i == 0
@@ -117,9 +145,11 @@ for i, z in enumerate(zs):
         jobs = {TPU: lambda: concentric(rim, z, 900 if slow else 1200, k),
                 CLEAR: lambda: fill(cl, z, 900 if slow else 3600, k, ang),
                 GLOW: (lambda: glow_fill(gl, z, slow, k, ang)) if not gl.is_empty else None}
-        order = [t for t in (TPU, CLEAR, GLOW) if jobs[t]]
-        if o.tool in order: order.remove(o.tool); order.insert(0, o.tool)
+        order = [TPU, GLOW, CLEAR] if o.tool == TPU else [GLOW, CLEAR, TPU]   # буквы всегда раньше прозрачного — края чёткие
+        order = [t for t in order if jobs[t]]
+        TOW[0] = 0; TOWER_ON[0] = True; TOWER_ON[1] = h
         for t in order: tool(t, z); jobs[t]()
+        tower(z, 13); TOWER_ON[0] = False                               # башня — сплошной квадрат каждый слой
     else:                                                               # борта и губки — TPU целиком
         if 4.0 < zc < 10.2:                                             # вырезы под кнопки в правом борту — закрыть TPU (кнопки жмутся через TPU)
             from shapely.geometry import box
@@ -134,9 +164,9 @@ for i, z in enumerate(zs):
 o.et[o.tool] += o.e - o.e0
 t = int(o.t + 240); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.24; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
-head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S245").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow Ayat al-Kursi")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S250").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow Ayat al-Kursi")
 out = D + "/S23_Ultra_ayat_svet.gcode"
 with open(out, "w") as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=CLEAR))
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=GLOW))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("PETG;PETG;PETG;PETG", "PETG;TPU;PETG;PETG").replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM140 S0"))
 print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, gs, o.L, o.ch))
