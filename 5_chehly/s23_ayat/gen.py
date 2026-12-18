@@ -12,7 +12,7 @@ from gen3 import Out, HEAD, TAIL, FIL
 import skimage.measure as skm
 import art
 GLOW, TPU, CLEAR = 0, 1, 2                      # слот 1 — светящийся PETG, 2 — белый TPU, 3 — прозрачный PETG
-TEMP = {GLOW: 250, TPU: 230, CLEAR: 245}
+TEMP = {GLOW: 250, TPU: 225, CLEAR: 245}
 W = 0.45
 def K(w, h): return w * h / (0.75 * 0.3)
 SRC = D + '/../chehol_pautinka'
@@ -56,9 +56,16 @@ def path(coords, z, f, k):
     c = list(coords)
     if len(c) < 2: return
     d = math.hypot(c[0][0] - o.x, c[0][1] - o.y)
-    if d > 15: o.mv(c[0][0], c[0][1], z)
+    if o.tool == TPU and d > 1.0:                    # TPU течёт: на каждом переезде отвод 1 мм и подъём
+        o.b.append("G1 E-1.0 F1800\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F9000\nG0 Z%.3f F1500\nG1 E1.0 F1200" % (z + 0.3, c[0][0], c[0][1], z))
+        o.t += d / 150 + 0.6; o.x, o.y = c[0][0], c[0][1]
+    elif d > 15: o.mv(c[0][0], c[0][1], z)
     else: o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
     for x, y in c[1:]: o.ex(x, y, z, f, k)
+    if o.tool == TPU and len(c) > 2 and math.hypot(c[0][0] - c[-1][0], c[0][1] - c[-1][1]) < 0.05:   # замкнутое кольцо: протереть по шву 2 мм без подачи
+        (x0, y0), (x1, y1) = c[0], c[1]; L = math.hypot(x1 - x0, y1 - y0) + 1e-9; t = min(1.0, 2.0 / L)
+        o.b.append("G1 E-0.6 F1800\nG0 X%.3f Y%.3f F3000\nG1 E0.6 F1200" % (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+        o.x, o.y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
 def rings(g, z, f, k):
     for p in geoms(g):
         if p.geom_type != 'Polygon': continue
