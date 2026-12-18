@@ -1,7 +1,7 @@
 """Чехол Galaxy S23 Ultra: спинка вниз на столе.
 Борта, губки и кромка спинки — белый TPU (слот 2), гнутся. Спинка — прозрачный PETG (слот 3).
-В спинке заподлицо светящийся PETG (слот 4): Аят аль-Курси по кругу с каймой-фестонами и «Аллах» справа от камеры.
-Светятся только буквы и Аллах — на всю толщину спинки, 250°, 17 мм/с, поток 105 %, обдув 27 %. Слот 1 (белый PETG) не используется."""
+В спинке заподлицо светящийся PETG (слот 1): Аят аль-Курси по кругу с каймой-фестонами и «Аллах» справа от камеры.
+Светятся только буквы и Аллах — на всю толщину спинки, 250°, 17 мм/с, поток 105 %, обдув 27 %."""
 import math, pickle, sys, os, numpy as np, trimesh
 from shapely.geometry import Polygon, LineString
 from shapely.ops import unary_union
@@ -11,8 +11,8 @@ sys.path.insert(0, D + '/../../3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 import skimage.measure as skm
 import art
-WPETG, TPU, CLEAR, GLOW = 0, 1, 2, 3
-TEMP = {WPETG: 240, TPU: 230, CLEAR: 245, GLOW: 250}
+GLOW, TPU, CLEAR = 0, 1, 2                      # слот 1 — светящийся PETG, 2 — белый TPU, 3 — прозрачный PETG
+TEMP = {GLOW: 250, TPU: 230, CLEAR: 245}
 W = 0.45
 def K(w, h): return w * h / (0.75 * 0.3)
 SRC = D + '/../chehol_pautinka'
@@ -124,6 +124,6 @@ gs = ",".join("%.2f" % (e * kk) for e in o.et)
 head = HEAD.replace("S236", "S245").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow Ayat al-Kursi")
 out = D + "/S23_Ultra_ayat_svet.gcode"
 with open(out, "w") as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="2,3,4", t=CLEAR))
-    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("PETG;PETG;PETG;PETG", "PETG;TPU;PETG;PETG"))
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=CLEAR))
+    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("PETG;PETG;PETG;PETG", "PETG;TPU;PETG;PETG").replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM140 S0"))
 print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d" % (out, t // 3600, t % 3600 // 60, g, gs, o.L, o.ch))
