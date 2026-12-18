@@ -1,7 +1,7 @@
 """Чехол Galaxy S23 Ultra: спинка вниз на столе.
 Борта, губки и кромка спинки — белый TPU (слот 2), гнутся. Спинка — прозрачный PETG (слот 3).
 В спинке заподлицо светящийся PETG (слот 4): Аят аль-Курси по кругу с каймой-фестонами и «Аллах» справа от камеры.
-Светятся только буквы и кайма — на всю толщину спинки, 250°, 17 мм/с, поток 105 %, обдув 27 %. Слот 1 (белый PETG) не используется."""
+Светятся только буквы и Аллах — на всю толщину спинки, 250°, 17 мм/с, поток 105 %, обдув 27 %. Слот 1 (белый PETG) не используется."""
 import math, pickle, sys, os, numpy as np, trimesh
 from shapely.geometry import Polygon, LineString
 from shapely.ops import unary_union
@@ -56,7 +56,7 @@ def path(coords, z, f, k):
     c = list(coords)
     if len(c) < 2: return
     d = math.hypot(c[0][0] - o.x, c[0][1] - o.y)
-    if d > 4: o.mv(c[0][0], c[0][1], z)
+    if d > 15: o.mv(c[0][0], c[0][1], z)
     else: o.b.append("G0 X%.3f Y%.3f F12000" % (c[0][0], c[0][1])); o.t += d / 200 + 0.05; o.x, o.y = c[0][0], c[0][1]
     for x, y in c[1:]: o.ex(x, y, z, f, k)
 def rings(g, z, f, k):
@@ -108,14 +108,14 @@ for i, z in enumerate(zs):
         gl = G.intersection(S.buffer(-2.6, join_style=1))
         cl = core.difference(gl.buffer(0.05)) if not gl.is_empty else core
         jobs = {TPU: lambda: concentric(rim, z, 900 if slow else 1200, k),
-                CLEAR: lambda: fill(cl, z, 900 if slow else 2400, k, ang),
+                CLEAR: lambda: fill(cl, z, 900 if slow else 3600, k, ang),
                 GLOW: (lambda: glow_fill(gl, z, slow, k, ang)) if not gl.is_empty else None}
         order = [t for t in (TPU, CLEAR, GLOW) if jobs[t]]
         if o.tool in order: order.remove(o.tool); order.insert(0, o.tool)
         for t in order: tool(t, z); jobs[t]()
     else:                                                               # борта и губки — TPU целиком
         if not PREV.is_empty: S = S.intersection(PREV.buffer(0.35, join_style=1)).buffer(0)   # губка растёт внутрь не больше 0,35 мм за слой — без провисания
-        tool(TPU, z); concentric(S, z, 1200, k)
+        tool(TPU, z); concentric(S, z, 1500, k)
     PREV = S
     L += 1
 o.et[o.tool] += o.e - o.e0

@@ -10,8 +10,8 @@ AYAT = ("الله لا إله إلا هو الحي القيوم لا تأخذه 
         "من ذا الذي يشفع عنده إلا بإذنه يعلم ما بين أيديهم وما خلفهم ولا يحيطون بشيء من علمه إلا بما شاء "
         "وسع كرسيه السماوات والأرض ولا يئوده حفظهما وهو العلي العظيم")
 FONT = D + '/Amiri-Bold.ttf'
-CX, CY, R = 0.0, -30.0, 35.0                      # медальон
-RINGS = [(25.0, 32.0), (16.0, 23.0)]              # полосы текста (r внутр, r наруж)
+CX, CY, R = 0.0, -32.0, 36.5                      # медальон
+RINGS = [(27.5, 36.0), (17.5, 26.0)]              # полосы текста (r внутр, r наруж)
 
 def strip(text, hpx=400):
     f = ImageFont.truetype(FONT, hpx, layout_engine=ImageFont.Layout.RAQM)
@@ -50,16 +50,13 @@ def build():
     lens = [math.pi * (a + b) for a, b in RINGS]
     for (r0, r1), t in zip(RINGS, split(words, lens)): ring_text(m, t, r0, r1, start=-90.0)
     X, Y = grid(); dx, dy = X - CX, Y - CY; r = np.hypot(dx, dy); th = np.arctan2(dy, dx)
-    m |= np.abs(r - (33.9 + 0.9 * np.abs(np.sin(18 * th)))) < 0.45          # кайма: фестоны
-    m |= np.abs(r - 32.7) < 0.4                                              # внутренняя линия каймы
-    m |= np.abs(r - 14.6) < 0.4                                              # круг вокруг середины
     def place(text, cx, cy, hmm, wmax):                                      # надпись прямо, по центру
         s = strip(text); h, w = s.shape; sc = min(hmm / h, wmax / w)        # мм на пиксель полосы
         u = ((X - cx) / sc + w / 2); v = ((cy - Y) / sc + h / 2)
         ok = (u >= 0) & (u < w) & (v >= 0) & (v < h)
         m[ok] |= s[v[ok].astype(int), u[ok].astype(int)]
-    place("آية الكرسي", CX, CY, 11.0, 24.0)
-    place("الله", 19.0, 52.0, 24.0, 30.0)                                   # справа от камеры
+    place("آية الكرسي", CX, CY, 15.0, 31.0)
+    place("الله", 19.0, 51.0, 36.0, 33.0)                                   # справа от камеры
     # печатаемость: убрать крошки тоньше сопла, тонкие черты утолщить до ~0,8 мм
     m = ndimage.binary_dilation(m, iterations=3)                             # +0,1 мм с каждой стороны
     lab, n = ndimage.label(m); sz = ndimage.sum(m, lab, range(1, n + 1))
