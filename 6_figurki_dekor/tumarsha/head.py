@@ -9,12 +9,22 @@ def star(cx, cy, R, r, n=5, rot=90):
         a = math.radians(rot + i * 180 / n); rr = R if i % 2 == 0 else r
         pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
     return Polygon(pts)
+def make2(ax, ay, motif=None):
+    """навершие: на вершине рамки звезда (светится, по центру, с отверстием для крепления на стену),
+    над ней стоит полумесяц (рога вправо) — чёрный с золотым кантом и зелёной полосой, как рамка."""
+    SR, sr = 15.0, 6.4
+    sc = ay + SR * 0.81 - 2.5                                   # нижние лучи звезды врастают в вершину на 2,5 мм
+    st = star(ax, sc, SR, sr)
+    hole = Point(ax, sc).buffer(2.4, 64)
+    R = 21.0; cyM = sc + SR + R - 3.5                           # полумесяц опирается на верхний луч
+    moon = Point(ax, cyM).buffer(R, 160).difference(Point(ax + 8.5, cyM + 1.0).buffer(17.5, 160))
+    moon = moon.union(Point(ax, sc + SR - 1.0).buffer(2.2, 32))   # шейка между лучом и луной
+    rim = moon.difference(moon.buffer(-1.6))
+    band = moon.buffer(-2.8).difference(moon.buffer(-4.4))
+    st_edge = st.difference(st.buffer(-1.2))
+    gold = unary_union([rim, st_edge.difference(hole.buffer(0.6))])
+    black = moon.difference(rim).difference(band)
+    return dict(black=black, gold=gold.difference(hole), green=band, glow=st.buffer(-1.2).difference(hole.buffer(0.6)), hole=hole,
+                all=unary_union([moon, st]).difference(hole), moon=moon, star=st)
 def make(ax, ay):
-    """ax, ay — вершина рамки (лица); полумесяц врастает в борт на 3 мм"""
-    R = 20.0; cy = ay + R - 3.0
-    moon = Point(ax, cy).buffer(R, 128).difference(Point(ax, cy + 8.5).buffer(17.0, 128))
-    sc = cy + 13.0
-    st = star(ax, sc, 11.0, 4.8)
-    hole = Point(ax, sc).buffer(2.2, 64)
-    bridge = box(ax - 1.6, cy - R + 2, ax + 1.6, sc - 4)                       # ножка звезды
-    return moon.union(bridge).difference(st.buffer(0.01)), st.difference(hole), hole
+    d = make2(ax, ay); return d['gold'], d['glow'], d['hole']
