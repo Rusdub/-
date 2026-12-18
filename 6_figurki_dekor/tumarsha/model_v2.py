@@ -47,7 +47,7 @@ mir = lambda g: affinity.scale(g, -1, 1, origin=(CX, 0))
 def decor(m):
     f = (lambda g: mir(g).intersection(LID.buffer(-0.2))) if m else (lambda g: g)
     glow = f(P['04']); gold = f(P['03']).difference(glow); green = f(P['02']).difference(f(P['03'])).difference(glow)
-    pad = unary_union(glow.buffer(1.5, join_style=1)).buffer(-0.5).intersection(POCKET.buffer(-1.0))   # подложка за буквами
+    pad = glow                                   # буквы на 2,4 мм вглубь (без отдельной подложки — не висит над карманом)
     gold = gold.union(H['moon'].difference(H['moon'].buffer(-1.6))).union(H['star'].difference(H['star'].buffer(-1.2)).difference(H['hole'].buffer(0.01)))
     green = green.union(H['green'])
     glow_h = H['star'].buffer(-1.2).difference(H['hole'].buffer(0.6))
