@@ -40,23 +40,66 @@ IM = np.asarray(Image.open(D + '/src_shit.jpg').convert('L')).astype(float)
 U0, U1, V0, V1 = 179, 679, 76, 1077                    # чехол на фото, пиксели
 _o = unary_union([sec(m, 6.0) for m in shell]).buffer(0)   # контур чехла в середине высоты
 BX0, BY0, BX1, BY1 = _o.bounds
+UP = 4                                                   # рисуем в 4 раза мельче пикселя фото
 def topoly(mask):
     g = Polygon()
     for c in skm.find_contours(np.pad(mask, 1).astype(float), 0.5):
         if len(c) < 4: continue
         pts = []
         for v, u in c:
-            u = u - 1 + U0; v = v - 1 + V0
-            X = (u - U0) / (U1 - U0)                       # 0..1 слева направо на виде снаружи
-            pts.append((BX1 - X * (BX1 - BX0), BY1 - (v - V0) / (V1 - V0) * (BY1 - BY0)))   # стол: зеркально по x
+            u = (u - 1) / UP; v = (v - 1) / UP
+            pts.append((BX1 - u / (U1 - U0) * (BX1 - BX0), BY1 - v / (V1 - V0) * (BY1 - BY0)))   # стол: зеркально по x
         g = g.symmetric_difference(Polygon(pts).buffer(0))
     return g.buffer(0)
+from PIL import ImageDraw, ImageFont
 A = ndimage.gaussian_filter(IM[V0:V1, U0:U1], 0.7)
-blk = ndimage.binary_opening(A < 110, iterations=1)
-gry = ndimage.binary_opening((A >= 135) & (A < 212), iterations=1)   # серое без утолщения; тени рендера (>212) — белое
+A = ndimage.zoom(A, UP, order=1)
+blk = A < 110
+gry = (A >= 135) & (A < 212)
+# соты щита: надписи с фото размыты — вычищаем и пишем шрифтом
+PXMM = (U1 - U0) * UP / (BX1 - BX0)                     # пикселей на мм
+HC = (430 - U0, 667 - V0); HD = 121.0                    # центр щита и шаг сот, пиксели фото
+CELLS = [((0, 0), ["الله", "لا إله إلا هو"]),
+         ((-0.5, -0.866), ["الحي", "القيوم"]), ((0.5, -0.866), ["لا تأخذه", "سنة ولا نوم"]),
+         ((-1, 0), ["له ما في", "السماوات"]), ((1, 0), ["وما في", "الأرض"]),
+         ((-0.5, 0.866), ["ولا يؤوده", "حفظهما"]), ((0.5, 0.866), ["وهو العلي", "العظيم"])]
+FNT = D + '/Amiri-Bold.ttf'
+yy, xx = np.mgrid[0:A.shape[0], 0:A.shape[1]]
+def hexmask(cx, cy, ap):                                 # шестиугольник «остриём вверх», ap — до боковой грани
+    dx = np.abs(xx - cx); dy = np.abs(yy - cy) / 1.12
+    return (dx <= ap) & (dx * 0.5 + dy * 0.866 <= ap)
+TXT = np.zeros_like(blk)
+for (i, j), lines in CELLS:
+    cx = (HC[0] + i * HD) * UP; cy = (HC[1] + j * HD) * UP
+    hm = hexmask(cx, cy, 51 * UP)
+    gry &= ~hm; blk |= hm
+    TW = 2 * 7.0 * PXMM; TH = 2 * 7.2 * PXMM                       # поле текста ~14×14 мм
+    wt = [1.7, 1.0] if i == 0 and j == 0 else [1.0] * len(lines)    # в центре «الله» крупно
+    lh = TH / len(lines) * 0.92
+    ims = []
+    for t, w8 in zip(lines, wt):
+        f = ImageFont.truetype(FNT, int(lh * 0.62 * w8 * len(lines) / sum(wt)), layout_engine=ImageFont.Layout.RAQM)
+        bb = f.getbbox(t, direction='rtl'); im = Image.new('L', (bb[2] - bb[0] + 4, bb[3] - bb[1] + 4), 0)
+        ImageDraw.Draw(im).text((2 - bb[0], 2 - bb[1]), t, font=f, fill=255, direction='rtl')
+        ims.append(im)
+    scs = [min(1.0, TW * 0.92 / im.size[0]) for im in ims]
+    hh = sum(im.size[1] * c for im, c in zip(ims, scs)) + (len(ims) - 1) * lh * 0.12
+    y = cy - hh / 2
+    for im, sc in zip(ims, scs):
+        w_ = max(1, int(im.size[0] * sc)); h_ = max(1, int(im.size[1] * sc)); im = im.resize((w_, h_))
+        x0 = int(cx - w_ / 2); y0 = int(y)
+        TXT[y0:y0 + h_, x0:x0 + w_] |= np.asarray(im) > 110
+        y += h_ + lh * 0.12
+TXT = ndimage.binary_dilation(TXT, iterations=int(0.18 * PXMM))      # штрих не тоньше ~0,8 мм
+gry |= TXT; blk &= ~TXT
+gry = ndimage.binary_opening(gry, iterations=2)
+lab, n = ndimage.label(gry); ar = ndimage.sum(gry, lab, range(1, n + 1))
+small = np.isin(lab, 1 + np.where(ar < 2.5 * PXMM ** 2)[0]) & ~TXT   # обрывки старых надписей
+gry &= ~small; blk |= small & (A < 160)
 G = topoly(gry).simplify(0.03)
 C = topoly(blk).difference(G).buffer(-0.1).buffer(0.1).simplify(0.03)
 G = unary_union([p for p in geoms(G) if p.area > 0.4]); C = unary_union([p for p in geoms(C) if p.area > 0.6])
+Image.fromarray((gry * 200 + blk * 40).astype(np.uint8)).resize((A.shape[1] // 2, A.shape[0] // 2)).save(D + '/mask_shit.png')
 print('свет %.0f мм² (%d), прозрачный %.0f мм² (%d)' % (G.area, len(geoms(G)), C.area, len(geoms(C))))
 
 o = Out(); o.tool = GLOW; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
@@ -167,6 +210,7 @@ for i, z in enumerate(zs):
         for t in order: tool(t, z); jobs[t]()
         tower(z, 13); TOWER_ON[0] = False                               # башня — сплошной квадрат каждый слой
     else:                                                               # борта и губки — TPU целиком
+        if not o.__dict__.get('bed_low'): o.b.append("M140 S50 ; спинка готова: дальше только TPU — стол 50, TPU не плывёт"); o.bed_low = True
         if 4.0 < zc < 10.2:                                             # вырезы под кнопки в правом борту — закрыть TPU (кнопки жмутся через TPU)
             from shapely.geometry import box
             for y0, y1, ya in ((9.0, 24.5, 6.5), (29.5, 54.5, 57.0)):
@@ -180,7 +224,7 @@ for i, z in enumerate(zs):
 o.et[o.tool] += o.e - o.e0
 t = int(o.t + 240); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.24; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
-head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S250").replace("M140 S85", "M140 S70").replace("M190 S85", "M190 S70").replace("star weave (vaza kally)", "S23 Ultra case: glow shield")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S250").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "S23 Ultra case: glow shield")
 out = D + "/S23_Ultra_shit_svet.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3", t=GLOW))
