@@ -78,12 +78,12 @@ for (i, j), lines in CELLS:                              # новые рамки
 gry &= ~CLN; blk |= CLN
 for (i, j), lines in CELLS:
     cx = (HC[0] + i * HD) * UP; cy = (HC[1] + j * HD) * UP
-    TW = 2 * 7.0 * PXMM; TH = 2 * 7.2 * PXMM                       # поле текста ~14×14 мм
-    wt = [1.7, 1.0] if i == 0 and j == 0 else [1.0] * len(lines)    # в центре «الله» крупно
+    TW = 14.6 * PXMM; TH = 12.0 * PXMM                       # поле текста — во всю соту, с зазором до рамки
+    wt = [2.2, 1.0] if i == 0 and j == 0 else [1.0] * len(lines)    # в центре «الله» крупно
     lh = TH / len(lines) * 0.92
     ims = []
     for t, w8 in zip(lines, wt):
-        f = ImageFont.truetype(FNT, int(lh * 0.62 * w8 * len(lines) / sum(wt)), layout_engine=ImageFont.Layout.RAQM)
+        f = ImageFont.truetype(FNT, int(lh * 0.95 * w8 * len(lines) / sum(wt)), layout_engine=ImageFont.Layout.RAQM)
         bb = f.getbbox(t, direction='rtl'); im = Image.new('L', (bb[2] - bb[0] + 4, bb[3] - bb[1] + 4), 0)
         ImageDraw.Draw(im).text((2 - bb[0], 2 - bb[1]), t, font=f, fill=255, direction='rtl')
         ims.append(im)
@@ -96,6 +96,7 @@ for (i, j), lines in CELLS:
         TXT[y0:y0 + h_, x0:x0 + w_] |= np.asarray(im) > 110
         y += h_ + lh * 0.12
 TXT = ndimage.binary_dilation(TXT, iterations=int(0.18 * PXMM))      # штрих не тоньше ~0,8 мм
+print("надпись касается рамки, пикс:", int((ndimage.binary_dilation(TXT, iterations=int(0.4 * PXMM)) & FR).sum()))
 gry |= TXT | FR; blk &= ~(TXT | FR)
 gry = ndimage.binary_opening(gry, iterations=2)
 lab, n = ndimage.label(gry); ar = ndimage.sum(gry, lab, range(1, n + 1))
