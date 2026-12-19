@@ -9,19 +9,21 @@ SP = '/tmp/claude-0/s/129253375569/scratchpad/tum/'
 P0 = pickle.load(open(SP + 'proj.pkl', 'rb'))
 def big(g): return max(getattr(g, 'geoms', [g]), key=lambda p: p.area)
 FR0 = unary_union([P0['02'], P0['03']]); L0 = Polygon(big(FR0).exterior)
-CX = L0.centroid.x; S = 0.97
+CX = L0.centroid.x; S = 1.0
 sc = lambda g: affinity.scale(g, S, S, origin=(CX, 0))
 P = {k: sc(v).buffer(0) for k, v in P0.items()}
 LID = sc(L0); YT = LID.bounds[3]
-H = head.make2(CX, YT + 2.0 * S)
+# петля для подвеса: встроенный полукруг на вершине, чёрный (цвет борта)
+_yc = YT + 5.0; _loop = Point(CX, _yc).buffer(8.0, 96).intersection(box(CX - 20, _yc - 3.0, CX + 20, _yc + 20))
+H = {'all': _loop, 'hole': Point(CX, _yc).buffer(3.2, 64), 'moon': Polygon(), 'star': Polygon(), 'green': Polygon()}
 H = {k: sc(affinity.translate(v, 0, 0)) if False else v for k, v in H.items()}
-OUT = unary_union([LID.buffer(3.0), H['all']]).buffer(0)
+OUT = unary_union([LID.buffer(3.0), H['all']]).buffer(2.5, join_style=1).buffer(-2.5, join_style=1).difference(H['hole'])
 OUT = Polygon(OUT.exterior, [i for i in OUT.interiors])                 # отверстие звезды остаётся
 T, PL, ZC = 8.0, 1.4, 4.0                  # толщина, пластина, плоскость стыка
 SKIN, RB, PITCH = 0.6, 0.9, 16.0
 RIM = 2.6
 POCKET = OUT.buffer(-RIM).intersection(LID.buffer(0.8))
-HZ = H['all'].difference(LID.buffer(2.0)).buffer(0)                 # луна и звезда — целиком светящиеся, насквозь                 # карман только в треугольнике
+HZ = Polygon()                                                       # (луны/звезды нет)                 # карман только в треугольнике
 def ex(poly, z0, z1):
     out = []
     for p in getattr(poly, 'geoms', [poly]):

@@ -9,7 +9,7 @@ GLOW, GREEN, GOLD, BLACK = 0, 1, 2, 3
 TEMP = {GLOW: 245, GREEN: 240, GOLD: 240, BLACK: 240}; IDLE = 200   # свет: верх нормы катушки — лучше спекается, прозрачнее
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
-T = 8.0; DX, DY = 14.3, 252.4
+T = 8.0; DX, DY = 19.0, 3.0           # на столе боком: X = y + DX, Y = x + DY (вершина справа)
 def load(n):
     m = trimesh.load('lico_%s.stl' % n); v = m.vertices.copy()
     m.vertices = np.c_[v[:, 0] + DX, DY - v[:, 1], T - v[:, 2]]
@@ -17,7 +17,7 @@ def load(n):
 _src = open('model_v2.py').read().split("def half(")[0]
 MV = {}; exec(_src, MV)
 from shapely import affinity as _af
-def _tb(g): return _af.affine_transform(g, [1, 0, 0, -1, DX, DY]).buffer(0)     # x+DX, DY-y (поворот 180° вокруг X)
+def _tb(g): return _af.affine_transform(g, [0, 1, 1, 0, DX, DY]).buffer(0)     # лицом вниз + поворот 90° (без зеркала в 3D)
 _glow, _pad, _gold, _green, _glow_h = MV['decor'](False)
 G = {k: _tb(v) for k, v in dict(OUT=MV['OUT'], POCKET=MV['POCKET'], HOLE=MV['H']['hole'], glow=_glow, gold=_gold, green=_green, glow_h=_glow_h,
                                   GRID=MV['grid'](MV['POCKET']), TG=MV['TG'], SNAP=unary_union(MV['SNAP'])).items()}
@@ -50,8 +50,8 @@ def geoms(g):
     return [x for x in (g.geoms if hasattr(g, 'geoms') else [g]) if not x.is_empty]
 FOOT = SOLID
 print('габарит на столе', [round(v, 1) for v in FOOT.bounds])
-TX, TY, TS = 40.0, 14.0, 12.0
-PURGE = box(195, 6, 245, 32)
+TX, TY, TS = 222.0, 12.0, 12.0
+PURGE = box(200, 218, 248, 246)
 assert FOOT.distance(box(TX, TY, TX + TS, TY + TS)) > 5 and FOOT.distance(PURGE) > 4, 'башня/сброс задевают деталь'
 assert FOOT.bounds[0] >= 20 and PURGE.bounds[0] >= 20 and TX >= 20, 'головка 3 левее X20 не достаёт'
 o = Out(); o.tool = BLACK; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
@@ -95,7 +95,7 @@ def tower(z, n):
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
-    n = o.ch; px = 198 + (n % 8) * 5.5; py = 9 + (n // 8 % 4) * 5.5
+    n = o.ch; px = 203 + (n % 8) * 5.5; py = 222 + (n // 8 % 4) * 5.5
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, IDLE, o.tool, t, TEMP[t], t))
     e1, e2 = (6.0, 4.3) if t == GLOW else (3.5, 2.5)          # на свет — промывка x1,7: чистый люминофор
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E%.1f F1200\nG1 E%.1f F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, e1, e2, px + 4, py, px - 2, py))
