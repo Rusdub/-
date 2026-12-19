@@ -23,7 +23,7 @@ def circ(r): return Point(CX, CY).buffer(r, 720)
 # --- буквы: без крошек (крошки уходят в фон), чуть жирнее
 gl = D['glow'].buffer(0.2, join_style=1)
 gl = unary_union([p for p in getattr(gl, 'geoms', [gl]) if p.area > 1.2])
-D = dict(D); D['black_cal'] = D['black_cal'].difference(gl); D['glow'] = gl
+D = dict(D); D['black_cal'] = D['black_cal'].union(D['glow']).difference(gl); D['glow'] = gl   # крошки букв — в фон, без пустот
 # --- решётка над-под (верх)
 bA = [affinity.rotate(box(-40, off - 2.5, 40, off + 2.5), 45, origin=(0, 0)) for off in (-8.6, 0.0, 8.6)]
 bB = [affinity.rotate(box(-40, off - 2.5, 40, off + 2.5), -45, origin=(0, 0)) for off in (-8.6, 0.0, 8.6)]
@@ -96,7 +96,7 @@ def tool(t, z):
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E%.1f F1200\nG1 E%.1f F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, e1, e2, px + 4, py, px - 2, py))
     o.b.append('G1 E1.1 F1800'); o.t += 45; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
     if TOWER_ON[0]: tower(z, 4)
-REC = [None]
+REC = [None]; LB = [0]
 _ex0 = o.ex
 def _ex(x, y, z, f, k=1.0):
     if REC[0] is not None: REC[0].append(((o.x, o.y), (x, y)))
@@ -104,8 +104,16 @@ def _ex(x, y, z, f, k=1.0):
 o.ex = _ex
 def patch(reg, z, k):
     """заплатки: места области, куда не легла ни одна нить (крошки у букв и завитков)"""
-    if not REC[0]: return
-    cov = unary_union([LineString(s_).buffer(0.23, cap_style=2) for s_ in REC[0] if s_[0] != s_[1]])
+    import re as _re
+    sg = []; px_ = py_ = None
+    for ln in '\n'.join(o.b[LB[0]:]).split('\n'):                  # покрытие — по самому G-code слоя
+        m_ = _re.match(r'G([01]) X([\d.]+) Y([\d.]+)(.*)', ln)
+        if m_:
+            nx_, ny_ = float(m_[2]), float(m_[3])
+            if m_[1] == '1' and ' E' in m_[4] and px_ is not None and (nx_, ny_) != (px_, py_): sg.append(LineString([(px_, py_), (nx_, ny_)]))
+            px_, py_ = nx_, ny_
+    if not sg: return
+    cov = unary_union([q_.buffer(0.23, cap_style=2) for q_ in sg])
     left = reg.buffer(-0.05).difference(cov)
     for p in geoms(left):
         if p.geom_type != 'Polygon' or p.area < 0.3 or p.buffer(-0.18).is_empty: continue
@@ -159,10 +167,11 @@ for i, z in enumerate(zs):
         bottom = zc < ZB
         reg, topb = face(EXB if bottom else EXT, 0.0 if bottom else ZT, zc, i, z, k, ang, not bottom)
         order = [BROWN, GOLD, CLEAR, GLOW] if i % 2 == 0 else [GLOW, CLEAR, GOLD, BROWN]
+        REC[0] = None; DONE = []; LB[0] = len(o.b)
         for t in order:
             R = reg[t]
             if R.is_empty or R.area < 0.3: continue
-            go(t); REC[0] = [] if bottom and i < 2 else None; f1 = (2400 if t in (BROWN, GOLD) else 1500) if i == 0 else None; COLLECT[0] = []
+            go(t); REC[0] = (REC[0] if REC[0] is not None else []) if bottom and i < 2 else None; DONE.append(R); f1 = (2400 if t in (BROWN, GOLD) else 1500) if i == 0 else None; COLLECT[0] = []
             if t == GLOW: o.b.append('M106 S64'); fill(R, z, 1500 if i == 0 else 2400, k * 1.05, ang)
             elif t == BROWN:
                 tp = R.intersection(topb) if not topb.is_empty else Polygon()
@@ -174,7 +183,7 @@ for i, z in enumerate(zs):
             else: fill(R, z, f1 or 5400, k, ang)
             if t == GLOW: o.b.append("M106 S64")
             flush()
-            if REC[0] is not None: patch(R, z, k); REC[0] = None
+            if REC[0] is not None: patch(R.buffer(0.3).intersection(unary_union(DONE)), z, k)
             if t == GLOW: o.b.append("M106 S90")
     elif zc < ZC:                                                 # корпус: всё коричневым
         go(BROWN); band = int((zc - ZB) // 3.0); hw = slot_hw(zc); sl = hw > 0
