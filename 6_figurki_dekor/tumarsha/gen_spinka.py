@@ -21,7 +21,7 @@ from shapely import affinity as _af
 def _tb(g): return _af.affine_transform(g, [0, -1, 1, 0, DX, DY]).buffer(0)
 _glow, _pad, _gold, _green, _glow_h = MV['decor'](True)
 G = {k: _tb(v) for k, v in dict(OUT=MV['OUT'], POCKET=MV['POCKET'], HOLE=MV['H']['hole'], glow=_glow, gold=_gold, green=_green, glow_h=_glow_h,
-                                  GRID=MV['grid'](MV['POCKET']), GR=MV['GR'], SNAPH=unary_union(MV['SNAPH'])).items()}
+                                  GRID=MV['grid'](MV['POCKET']), GR=MV['GR'], SNAPH=unary_union(MV['SNAPH']), OUTI=MV['OUT'].buffer(-0.65)).items()}
 SKIN, PL, ZF, TGH = MV['SKIN'], MV['PL'], MV['T'] - MV['ZC'], MV['TGH']
 SOLID = G['OUT'].difference(G['HOLE'])
 def regions(zc):
@@ -36,7 +36,9 @@ def regions(zc):
         return {GLOW: G['glow'], BLACK: SOLID.difference(G['POCKET']), GOLD: Polygon(), GREEN: Polygon()}
     rim = SOLID.difference(G['POCKET'])
     if zc > MV['ZC'] - TGH - 0.2: rim = rim.difference(G['GR'])                       # паз замка
-    if MV['ZC'] - TGH + 0.25 <= zc <= MV['ZC'] - TGH + 0.95: rim = rim.difference(G['SNAPH'])   # ямки защёлок
+    z0 = MV['ZC'] - TGH
+    if z0 + 0.25 <= zc <= z0 + 0.75: rim = rim.difference(G['SNAPH'])                    # ямки защёлок
+    elif z0 + 0.75 < zc <= z0 + 0.95: rim = rim.difference(G['SNAPH'].intersection(G['OUTI']))   # верх ямки ступенькой — без нависания
     return {BLACK: rim.buffer(0), GLOW: Polygon(), GOLD: Polygon(), GREEN: Polygon()}
 HZt = _tb(MV['HZ'])
 _regions0 = regions
