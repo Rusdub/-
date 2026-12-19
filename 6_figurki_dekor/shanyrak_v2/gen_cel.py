@@ -4,7 +4,7 @@
           (лента до 10 мм) по стенке r104; стойки r81 и r37 держат потолок; щель 12×10 мм внизу — ввод ленты и провод;
 16,8–17,4  потолок — паутинка от стенок, 2 редких креста (прозрачный — свет проходит; над ободом коричневый);
 17,4–21,4  верхнее лицо уровнями (как превью): коричневый верх «чешуёй», решётка над-под, золото выше."""
-import math, sys, pickle, numpy as np
+import math, sys, pickle, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, box, Point, MultiLineString
 from shapely.ops import unary_union
 from shapely import affinity
@@ -58,8 +58,11 @@ for r_, n_ in ((81.3, 24), (37.0, 12)):
         a = 2 * math.pi * (k_ + 0.5) / n_
         POSTS.append(Point(CX + r_ * math.cos(a), CY + r_ * math.sin(a)).buffer(1.6, 24))
 POSTS = unary_union(POSTS)
-SLOT = box(CX - 6, CY - 120, CX + 6, CY - 95)    # щель внизу обода (под нижним орнаментом)
-SLOTZ = (5.0, 15.0)
+SLOTZ = (5.0, 15.6)
+def slot_hw(zc):                                 # щель внизу обода: 6 мм шириной, сверху «домиком» 45° — без мостов
+    if not (SLOTZ[0] <= zc < SLOTZ[1]): return 0.0
+    hw = 3.0 if zc < 12.8 else 3.0 - (zc - 12.8)
+    return hw if hw > 0.3 else 0.0
 GAP = circ(115.0 - 3.0).difference(circ(RIN + 0.9))   # пустота внутри обода
 PITCH, DEPTH = 3.9, 2.2
 def star_loop(r, band):
@@ -102,10 +105,10 @@ o.ex = _ex
 def patch(reg, z, k):
     """заплатки: места области, куда не легла ни одна нить (крошки у букв и завитков)"""
     if not REC[0]: return
-    cov = unary_union([LineString(s_).buffer(0.24, cap_style=1) for s_ in REC[0] if s_[0] != s_[1]])
+    cov = unary_union([LineString(s_).buffer(0.23, cap_style=2) for s_ in REC[0] if s_[0] != s_[1]])
     left = reg.buffer(-0.05).difference(cov)
     for p in geoms(left):
-        if p.geom_type != 'Polygon' or p.area < 0.1: continue
+        if p.geom_type != 'Polygon' or p.area < 0.3 or p.buffer(-0.18).is_empty: continue
         q = p.buffer(-0.08, join_style=1); q = max(geoms(q), key=lambda g: g.area) if not q.is_empty else p
         if q.geom_type != 'Polygon' or q.exterior.length < 0.3: continue
         _path0(list(q.exterior.coords), z, 900, k * min(1.2, p.area / (q.exterior.length * W)) * 1.3)
@@ -123,6 +126,7 @@ def web(N, P, z, k):                              # паутинка: кольц
                 if q.geom_type == 'LineString' and q.length > 0.4: path(list(q.coords), z, f, k)
         flush()
         d += 0.42
+FCACHE = {}
 def face(EX, zc0, zc, i, z, k, ang, levels):
     """слой лица: области по инструментам"""
     reg = {t: [] for t in range(4)}; topb = []
@@ -131,7 +135,11 @@ def face(EX, zc0, zc, i, z, k, ang, levels):
         if zc0 <= zc < zc0 + hh and not g.is_empty:
             reg[TL[name]].append(g)
             if TL[name] == BROWN and levels and zc0 + hh - 0.4 <= zc: topb.append(g)
-    reg = {t: unary_union(v).buffer(0) if v else Polygon() for t, v in reg.items()}
+    key = (id(EX), tuple(sorted(id(g) for t_ in reg for g in reg[t_])), tuple(sorted(id(g) for g in topb)))
+    if key in FCACHE: return FCACHE[key]
+    reg = {t: unary_union([g.buffer(0.005) for g in v]) if v else Polygon() for t, v in reg.items()}
+    FCACHE[key] = (reg, (unary_union([g.buffer(0.005) for g in topb]) if topb else Polygon()))
+    return FCACHE[key]
     return reg, (unary_union(topb) if topb else Polygon())
 zs = [round(0.2 * (i + 1), 3) for i in range(6)]
 while zs[-1] < ZC - 0.01: zs.append(round(zs[-1] + 0.3, 3))          # корпус слоем 0,3
@@ -140,7 +148,7 @@ HS = [zs[0]] + [round(zs[j] - zs[j - 1], 3) for j in range(1, len(zs))]
 TOWER_ON[0] = True; cst = 0; TL_ = []
 for i, z in enumerate(zs):
     h = HS[i]; zc = z - h / 2; k = K(W, h); ang = math.radians(45 + 60 * i)
-    TL_.append((z, o.t)); o.layer(z); o.L = i + 1
+    TL_.append((z, o.t)); o.layer(z); o.L = i + 1; print("слой", i, z, flush=True)
     if i == 1: o.b.append("M106 S90")
     TOW[0] = 0; done_tower = False
     def go(t):
@@ -169,7 +177,8 @@ for i, z in enumerate(zs):
             if REC[0] is not None: patch(R, z, k); REC[0] = None
             if t == GLOW: o.b.append("M106 S90")
     elif zc < ZC:                                                 # корпус: всё коричневым
-        go(BROWN); band = int((zc - ZB) // 3.0); sl = SLOTZ[0] <= zc < SLOTZ[1]
+        go(BROWN); band = int((zc - ZB) // 3.0); hw = slot_hw(zc); sl = hw > 0
+        SLOT = box(CX - hw, CY - 120, CX + hw, CY - 95)
         P = star_loop(115.0, band); Ls = LineString(P)
         inner = [circ(115.0 - DEPTH - W * 1.5).exterior, WALL_IN.buffer(-W / 2).exterior, circ(RIN + W / 2).exterior]
         segs = [Ls] + inner
@@ -177,13 +186,20 @@ for i, z in enumerate(zs):
         for s in segs:
             for q in geoms(s):
                 if q.geom_type in ('LineString', 'LinearRing'): path(list(q.coords), z, 1500, k)
-        if True:                                                  # стенки-щёки щели (по всей высоте — опора себе)
-            for x_ in (CX - 6 - W / 2, CX + 6 + W / 2):
+        if zc < SLOTZ[0] or sl:                                   # щёки щели (снизу — опора себе)
+            for x_ in ((CX - 3 - W / 2, CX + 3 + W / 2) if zc < SLOTZ[0] else (CX - hw - W / 2, CX + hw + W / 2)):
                 path([(x_, CY - 115 + 0.6), (x_, CY - RIN + 0.2)], z, 1200, k)
         extra = POSTS
         if zc < 5.0: extra = extra.union(SHELF)
         v = visor(zc)
-        if not v.is_empty: extra = extra.union(v)
+        if not v.is_empty:                                        # козырёк: кольца с шагом 0,42 от стенки внутрь
+            w_ = 1.5 - (circ(RIN - 1.5).area > 0) * 0 if False else max(0.0, min(1.5, zc - 15.15))
+            r_ = RIN - w_ + W / 2
+            while r_ < RIN - 0.04:
+                ring_ = LineString(list(circ(r_).exterior.coords))
+                for q in geoms(ring_.difference(SLOT) if sl else ring_):
+                    if q.geom_type in ('LineString', 'LinearRing'): path(list(q.coords), z, 1500, k)
+                r_ += 0.42
         if sl: extra = extra.difference(SLOT)
         COLLECT[0] = []; fill(extra, z, 2400, k, ang); flush()
     else:                                                         # потолок: паутинка, 2 креста
