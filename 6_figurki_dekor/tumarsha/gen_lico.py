@@ -122,6 +122,28 @@ def glow_fill(reg, z, k, ang):
     o.b.append("M106 S64"); kg = k * 1.05                 # обдув 25 %
     fg = 1500 if z < 0.3 else 2400                         # 40 мм/с
     rest = concentric(reg, z, fg, kg, n=2); lines(rest.buffer(-W * 0.45), z, ang, fg, kg); o.b.append("M106 S90")
+
+def gaps(reg, z, f, k):
+    """узкие места тоньше линии: обводка по центру с объёмом по площади — без обрывов"""
+    core = reg.buffer(-W / 2, join_style=1).buffer(W / 2 + 0.02, join_style=1)
+    for p in geoms(reg.difference(core)):
+        if p.geom_type != 'Polygon' or p.area < 0.12: continue
+        q = p.buffer(-0.05, join_style=1)
+        q = max(geoms(q), key=lambda g: g.area) if not q.is_empty else p
+        if q.geom_type != 'Polygon': continue
+        Lr = q.exterior.length
+        if Lr < 0.6: continue
+        path(list(q.exterior.coords), z, min(f, 1800), k * min(1.0, p.area / (Lr * W)) * 1.6)
+_fill0 = fill
+def fill(reg, z, f, k, ang):
+    _fill0(reg, z, f, k, ang); gaps(reg, z, f, k)
+_glow0 = glow_fill
+def glow_fill(reg, z, k, ang):
+    _glow0(reg, z, k, ang); gaps(reg, z, 1500, k * 1.05)
+RIMB = SOLID.difference(G['OUT'].buffer(-3.2, join_style=1))
+_scales0 = scales
+def scales(reg, z, f, k):
+    fill(reg.intersection(RIMB), z, f, k, math.radians(45 + 60 * o.L)); _scales0(reg.difference(RIMB), z, f, k)
 zs = [round(0.2 * (i + 1), 3) for i in range(27)]
 LAST_CH = max(i for i, z in enumerate(zs) if not regions(z - 0.1)[GLOW].is_empty)
 print('слоёв', len(zs), 'последний слой со светом', LAST_CH)
