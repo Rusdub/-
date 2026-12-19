@@ -88,11 +88,11 @@ def tool(t, z):
 def scales(reg, z, f, k, P=5.0, A=1.3):
     """чешуя: ряды дуг (|sin|), через каждые ~A мм ряд сдвигается на полшага — видны чешуйки"""
     if reg.is_empty: return
-    rest = concentric(reg, z, f, k, n=1).buffer(-W * 0.45)
+    rest = concentric(reg, z, f, k, n=1).buffer(-W * 0.3)
     if rest.is_empty: return
     x0, y0, x1, y1 = rest.bounds; yy = y0 - A; n = 0
     while yy <= y1 + A:
-        ph = (P / 2) * (int((yy - y0) / (A * 1.0)) % 2)
+        ph = (P / 2) * (o.L % 2)
         xs = np.arange(x0 - P, x1 + P, 0.4)
         line = LineString([(x, yy + A * abs(math.sin(math.pi * (x + ph) / P))) for x in xs])
         fr = [list(g.coords) for g in geoms(rest.intersection(line)) if g.geom_type == 'LineString' and g.length >= 0.5]
@@ -104,6 +104,9 @@ def glow_fill(reg, z, k, ang):
     o.b.append("M106 S64"); kg = k * 1.05                 # обдув 25 %
     fg = 1500 if z < 0.3 else 2400                         # 40 мм/с
     rest = concentric(reg, z, fg, kg, n=2); lines(rest.buffer(-W * 0.45), z, ang, fg, kg); o.b.append("M106 S90")
+def gaps(reg, z, f, k): pass
+def fill(reg, z, f, k, ang):                   # кольцо + нити с нахлёстом на кольцо (без щели между ними)
+    rest = concentric(reg, z, f, k, n=1); lines(rest.buffer(-W * 0.3), z, ang, f, k); gaps(reg, z, f, k)
 zs = [round(0.2 * (i + 1), 3) for i in range(60)]
 for i, z in enumerate(zs):
     zc = z - 0.1; k = K(W, 0.2); ang = math.radians(45 + 90 * i)

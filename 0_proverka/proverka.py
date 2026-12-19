@@ -1,0 +1,31 @@
+"""Проверка G-code перед отправкой: NaN, рамка стола (как в приложении), висящие места (aircheck),
+дыры в заливке первого слоя (картинка красным). Запуск: python3 -I proverka.py файл.gcode [слой=0]"""
+import re, sys, subprocess
+from shapely.geometry import LineString
+from shapely.ops import unary_union
+from PIL import Image, ImageDraw
+F = sys.argv[1]; LL = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+txt = open(F).read(); bad = []
+if 'nan' in txt.lower(): bad.append('NaN в координатах')
+st = False; b = [1e9, 1e9, -1e9, -1e9]; L = -1; x = y = 0; segs = []
+for l in txt.split('\n'):
+    if 'start_gcode end' in l: st = True
+    if l.startswith(';LAYER:'): L = int(l[7:])
+    m = re.match(r'G([01]) (?:F\d+ )?X([\d.]+) Y([\d.]+)(.*)', l)
+    if m:
+        nx, ny = float(m[2]), float(m[3]); ext = m[1] == '1' and ' E' in m[4]
+        if st and ext: b = [min(b[0], nx), min(b[1], ny), max(b[2], nx), max(b[3], ny)]
+        if L == LL and ext and (nx, ny) != (x, y): segs.append(LineString([(x, y), (nx, ny)]))
+        x, y = nx, ny
+if not (b[0] >= 2 and b[1] >= 2 and b[2] <= 254 and b[3] <= 254) or (b[2] > 206 and b[1] < 14): bad.append('рамка стола %s' % [round(v, 1) for v in b])
+cov = unary_union([s.buffer(0.23, cap_style=2) for s in segs])
+outer = cov.buffer(0.5).buffer(-0.5)   # контур слоя
+holes = [p for p in getattr(outer.difference(cov), 'geoms', []) if p.geom_type == 'Polygon' and p.area > 0.5 and not p.buffer(-0.25).is_empty]   # дыра шире 0,5 мм
+S = 4; im = Image.new('RGB', (256 * S, 256 * S), 'white'); d = ImageDraw.Draw(im)
+for s in segs: d.line([(a * S, (256 - c) * S) for a, c in s.coords], fill=(60, 60, 60), width=1)
+for p in holes: d.polygon([(a * S, (256 - c) * S) for a, c in p.exterior.coords], fill=(220, 0, 0))
+png = F.rsplit('.', 1)[0] + '_proverka.png'; im.save(png)
+if holes: bad.append('дыр в слое %d шире 0,5 мм: %d (см. %s)' % (LL, len(holes), png))
+air = subprocess.run([sys.executable, '-I', '/home/user/-/2_svetilniki/jaryq/aircheck.py', F], capture_output=True, text=True).stdout.strip().split('\n')[-1]
+if not air.endswith(': 0'): bad.append('висит: ' + air)
+print('OK' if not bad else 'ОШИБКИ:\n- ' + '\n- '.join(bad))
