@@ -13,7 +13,8 @@ T = 8.0; DX, DY = 19.0, 11.2           # на столе боком: X = y + DX,
 _src = open('model_v2.py').read().split("def half(")[0]
 MV = {}; exec(_src, MV)
 from shapely import affinity as _af
-CX = MV['CX']; TT = MV['T']; DX, DY = 128.0 - CX, 128.0
+CX = MV['CX']; TT = MV['T'] + 9.0;   # с LED-спинкой толщина 17 мм
+DX, DY = 128.0 - CX, 128.0
 FOOTS, BLKS = [], []
 for dx in (-42, 42):
     f_ = box(CX + dx - 11, -30, CX + dx + 11, 30).buffer(3, join_style=1)

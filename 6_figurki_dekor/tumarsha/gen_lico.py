@@ -128,7 +128,7 @@ def gaps(reg, z, f, k):
     core = reg.buffer(-W / 2, join_style=1).buffer(W / 2 + 0.02, join_style=1)
     for p in geoms(reg.difference(core)):
         if p.geom_type != 'Polygon' or p.area < 0.12: continue
-        q = p.buffer(-0.05, join_style=1)
+        q = p.buffer(-0.18, join_style=1)
         q = max(geoms(q), key=lambda g: g.area) if not q.is_empty else p
         if q.geom_type != 'Polygon': continue
         Lr = q.exterior.length
