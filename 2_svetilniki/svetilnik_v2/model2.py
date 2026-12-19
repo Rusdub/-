@@ -1,6 +1,5 @@
 """Светильник V2 «как на фото», 24 см. Подставка: тонкая стойка Ø30 с раструбом под плафон, 3 ноги-капсулы Ø34 под 33°.
-Ноги 1 и 2: по батарее 18650 (гнездо Ø19,2 ×70 вдоль ноги, вставлять снизу через стопу). Нога 3: отсек 26×12×48 под модуль
-зарядки + вырез под провод в стопе. Провода — каналы Ø6 по ногам к стойке и Ø8 по стойке к патрону.
+Без батареи: провод 220 В идёт от патрона по стойке (Ø8) и по 3-й ноге (Ø8), выходит в вырез стопы.
 Наверху воротник Ø65 с гнездом патрона E27 (внутри плафона) и байонетный паз; плафон — дно 2,4 мм с отверстием R33 и 3 язычками."""
 import math, numpy as np, trimesh, manifold3d as mf
 SC = 240 / 225.0
@@ -46,18 +45,11 @@ st = st - cyl(4.0, J - 14 - CUT, ZP + 1)                     # канал про
 for k, (F, Jp) in enumerate(legs):
     F = np.array(F); Jp = np.array(Jp); v = (Jp - F) / np.linalg.norm(Jp - F)
     B0 = F - v * (RL + 2)                                     # ниже стола — гнездо открыто снизу
-    if k < 2:   # 18650: Ø19,2, глубина 70 от стопы + конус в конце
-        st = st - seg(B0, F + v * 52, 9.6, cap=False) - seg(F + v * 52, F + v * 60, 9.6, 3.0, cap=False)
-        st = st - seg(F + v * 58, Jp + np.array([0, 0, -2]), 3.0, cap=False)
-        for q in range(3):                                    # 3 ребра-зажима
-            ang = math.radians(q * 120); w = np.cross(v, [0, 0, 1.0]); w /= np.linalg.norm(w); u = np.cross(v, w)
-            off = (math.cos(ang) * w + math.sin(ang) * u) * 9.3
-            st = st + seg(F + off, F + v * 50 + off, 0.7, cap=False)
-    else:       # модуль зарядки 26×12×48 + вырез под провод в стопе наружу
-        st = st - seg(B0, F + v * 34, 8.0, cap=False) - seg(F + v * 34, F + v * 40, 8.0, 3.0, cap=False)
-        st = st - seg(F + v * 38, Jp + np.array([0, 0, -2]), 3.0, cap=False)
+    if k == 2:  # провод 220 В: канал Ø8 от стопы по ноге к стойке + вырез наружу в стопе
+        st = st - seg(B0, Jp + np.array([0, 0, -2]), 4.0, cap=False)
         a = math.atan2(F[1] - 128, F[0] - 128)
-        st = st - mf.Manifold.cube([30, 9, 6.5]).translate([0, -4.5, -1]).rotate([0, 0, math.degrees(a)]).translate([F[0], F[1], 0])
+        notch = mf.Manifold.cube([30, 9, 4.0]).translate([0, -4.5, -1]) + mf.Manifold.cube([30, 6.364, 6.364]).translate([0, -3.182, -3.182]).rotate([45, 0, 0]).translate([0, 0, 3.0])
+        st = st - notch.rotate([0, 0, math.degrees(a)]).translate([F[0], F[1], 0])   # вырез с потолком «домиком» 45°
 print('плечо %.1f, верх воротника %.1f, ok=%s' % (ZS, ZTOP, st.status() == mf.Error.NoError))
 T = tm(st); print('объём %.0f см3, габарит %s' % (T.volume / 1000, T.extents.round(1)))
 T.export('podstavka2.stl'); pl.export('plafon_scaled.stl'); np.save('lock2.npy', np.array([ZS, PL_T, RC, RG]))

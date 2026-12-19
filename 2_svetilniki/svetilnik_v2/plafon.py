@@ -9,10 +9,7 @@ from gen3 import Out, HEAD, TAIL, FIL
 SLOT = int(sys.argv[1]) if len(sys.argv) > 1 else 0
 W = 0.45; TPU = -1; BAND = 3.0; H = 0.3; WS = 0.75; DEP = 2.2; PITCH = 3.9
 def K(w, h): return w * h / (0.75 * 0.3)
-s = trimesh.load('Svetilnik-V2-Sborka.glb')
-T_, g_ = s.graph['01_Plafon']; P = s.geometry[g_].copy(); P.apply_transform(T_); P.apply_scale(1000)
-P.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))   # Y вверх → Z вверх
-P.apply_translation([128 - P.bounds[:, 0].mean(), 128 - P.bounds[:, 1].mean(), -P.bounds[0][2]])
+P = trimesh.load('plafon_scaled.stl')                    # модель ×240/225, центр 128,128 (из model2.py)
 HT = P.bounds[1][2]
 def sec(z):
     q = P.section([0, 0, 1], [0, 0, z])
@@ -29,11 +26,12 @@ zs = [round(H * (i + 1), 3) for i in range(int((HT - 0.2) / H))]
 prof = np.array([sec(z - H / 2)[1] for z in zs])
 for i in range(1, len(prof)): prof[i] = min(prof[i], prof[i - 1] + 0.42)
 for i in range(len(prof) - 2, -1, -1): prof[i] = min(prof[i], prof[i + 1] + 0.42)
-g2, _ = sec(2.0)
-KEY = unary_union([Polygon(h) for p in getattr(g2, 'geoms', [g2]) for h in p.interiors if Polygon(h).area < 3000])   # отверстие с 3 вырезами
-BASE_TOP = 3.9
-LUGZ = [z for z in zs if z > BASE_TOP and sum(1 for p in getattr(sec(z - 0.15)[0], 'geoms', [sec(z - 0.15)[0]]) if p.area > 1 and Point(128, 128).distance(p) < 30) > 0]
-LUG_TOP = max(LUGZ) if LUGZ else BASE_TOP
+ZS_, PL_T, RC, RG = np.load('lock2.npy')
+TABS = unary_union([Polygon([(RG + 0.4, -5.5), (36, -5.5), (36, 5.5), (RG + 0.4, 5.5)]) for _ in range(1)])
+from shapely import affinity as _af
+TABS = unary_union([_af.translate(_af.rotate(TABS, 60 + 120 * k, origin=(0, 0)), 128, 128) for k in range(3)])
+KEY = Point(128, 128).buffer(RC + 0.5, 256).difference(TABS)      # отверстие Ø66 (лампа проходит) + 3 язычка замка
+BASE_TOP = PL_T + 0.01; LUG_TOP = BASE_TOP
 print('высота %.1f, дно до %.1f, упоры до %.1f, отверстие %.0f мм2, Rmax %.1f' % (HT, BASE_TOP, LUG_TOP, KEY.area, prof.max()))
 o = Out(); o.tool = SLOT; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 exec('\n'.join(open('/home/user/-/5_chehly/s23_ayat/gen_shit.py').read().split('\n')[163:219]).replace('c = reg.centroid; R = 100;', 'c = reg.centroid; R = math.hypot(reg.bounds[2] - reg.bounds[0], reg.bounds[3] - reg.bounds[1]) / 2 + 2;'))
@@ -63,7 +61,7 @@ for i, z in enumerate(zs):
     path(pts, z, f, K(WS, H))
 tt = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = o.e * kk
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "Svetilnik V2 plafon, star weave planar")
-out = "Svetilnik_V2_plafon_zvezda.gcode"
+out = "Svetilnik_V2_plafon_24sm.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot=str(SLOT + 1), t=SLOT))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g))
