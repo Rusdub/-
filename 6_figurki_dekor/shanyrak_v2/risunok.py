@@ -35,13 +35,27 @@ orn = unary_union([half, affinity.scale(half, -1, 1, origin=(c2mm(475, 0)[0], 0)
 orn = affinity.translate(orn, -c2mm(475, 0)[0], 0)
 ORN = unary_union([affinity.rotate(orn, a, origin=(0, 0)) for a in (0, 90, 180, 270)])
 # --- волна «бегущая собака»
-def wave(r0, r1, n=34, wl=2.0):
-    rm, A = (r0 + r1) / 2, (r1 - r0) / 2 * 0.62; pts = []
-    for i in range(n * 120 + 1):
-        t = i / 120.0; u = t - 0.30 * math.sin(2 * math.pi * t); v = A * math.cos(2 * math.pi * t)
-        th = 2 * math.pi * u / n; r_ = rm + v
-        pts.append((r_ * math.cos(th), r_ * math.sin(th)))
-    return LineString(pts).buffer(wl / 2, cap_style=1, join_style=1)
+def wave(r0, r1, n=32, wl=1.9):
+    """«Бегущая волна»: завиток (1,2 оборота внутрь) + хвост к следующему, по кругу."""
+    rm = (r0 + r1) / 2; H = (r1 - r0) / 2; P = 2 * math.pi * rm / n; A = min(H * 0.78, P * 0.36)
+    pts = []
+    for k in range(n):
+        c = k * P
+        for s_ in np.linspace(0, 1, 24, endpoint=False):              # хвост: от низа предыдущего завитка вверх-вперёд
+            x = c - 0.62 * P + 0.62 * P * s_; y = -H * 0.9 + (H * 0.9 - A) * 0 + (-A + H * 0.9) * (0.5 - 0.5 * math.cos(math.pi * s_)) * 0
+            y = -H * 0.85 * (1 - s_) + (-A) * s_ - 0.35 * H * math.sin(math.pi * s_)
+            pts.append((x, y))
+        for s_ in np.linspace(0, 1, 70):                                # завиток против часовой, внутрь
+            th = -math.pi / 2 + 2.4 * math.pi * s_; r = A * (1 - 0.72 * s_)
+            pts.append((c + r * math.cos(th), r * math.sin(th)))
+        segs = LineString(pts).buffer(wl / 2, cap_style=1, join_style=1); pts_all = segs
+        WAVES.append(pts_all); pts = []
+    U = unary_union(WAVES)
+    def bend(g):
+        from shapely.ops import transform
+        return transform(lambda x, y, z=None: ((rm + np.asarray(y)) * np.cos(np.asarray(x) / rm), (rm + np.asarray(y)) * np.sin(np.asarray(x) / rm)), g.segmentize(0.4))
+    return bend(U).buffer(0)
+WAVES = []
 # --- радиусы (мм)
 R_DISC, R_G1, R_CAL, R_W, R_WIN, R_RIM = 36.6, 40.0, 64.8, 81.3, 105.0, 115.0
 WAVE = wave(R_CAL + 2.4, R_W - 2.4).intersection(ring(R_CAL + 1.2, R_W - 1.2))
@@ -49,11 +63,11 @@ GLINES = ring(R_CAL, R_CAL + 1.2).union(ring(R_W - 1.2, R_W))
 SPK = []
 for c in (45, 135, 225, 315):
     for d in (-12, 0, 12):
-        a = math.radians(c + d); SPK.append(affinity.rotate(box(R_W - 1, -3.0, R_WIN + 1, 3.0), c + d, origin=(0, 0)))
+        a = math.radians(c + d); SPK.append(affinity.rotate(box(R_W - 1, -3.6, R_WIN + 1, 3.6), c + d, origin=(0, 0)))
 SPOKES = unary_union(SPK).intersection(ring(R_W, R_WIN))
 BARS = []
 for ang in (45, -45):
-    for off in (-7.5, 0.0, 7.5): BARS.append(affinity.rotate(box(-R_DISC - 1, off - 1.8, R_DISC + 1, off + 1.8), ang, origin=(0, 0)))
+    for off in (-7.5, 0.0, 7.5): BARS.append(affinity.rotate(box(-R_DISC - 1, off - 2.3, R_DISC + 1, off + 2.3), ang, origin=(0, 0)))
 BARS = unary_union(BARS).intersection(circ(R_DISC))
 P2 = pickle.load(open('parts2d.pkl', 'rb'))
 def tr(g): return affinity.scale(g, 1, -1, origin=(0, 0))
