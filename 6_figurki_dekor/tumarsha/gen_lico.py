@@ -50,9 +50,11 @@ def geoms(g):
     return [x for x in (g.geoms if hasattr(g, 'geoms') else [g]) if not x.is_empty]
 FOOT = SOLID
 print('габарит на столе', [round(v, 1) for v in FOOT.bounds])
-TX, TY, TS = 222.0, 12.0, 12.0
-PURGE = box(200, 218, 248, 246)
+TX, TY, TS = 228.0, 226.0, 12.0                  # правый задний угол
+PURGE = box(200, 28, 248, 52)                      # выше линии прочистки (она X216-256, Y0)
 assert FOOT.distance(box(TX, TY, TX + TS, TY + TS)) > 5 and FOOT.distance(PURGE) > 4, 'башня/сброс задевают деталь'
+assert box(TX, TY, TX + TS, TY + TS).distance(box(210, 0, 256, 15)) > 10 and PURGE.distance(box(210, 0, 256, 15)) > 10, 'у линии прочистки'
+assert TY + TS <= 248 and FOOT.bounds[3] <= 248, 'за край стола'
 assert FOOT.bounds[0] >= 20 and PURGE.bounds[0] >= 20 and TX >= 20, 'головка 3 левее X20 не достаёт'
 o = Out(); o.tool = BLACK; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 TOW = [0]; TOWER_ON = [False, 0.2]
@@ -95,7 +97,7 @@ def tower(z, n):
 def tool(t, z):
     if t == o.tool: return
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e
-    n = o.ch; px = 203 + (n % 8) * 5.5; py = 222 + (n // 8 % 4) * 5.5
+    n = o.ch; px = 203 + (n % 8) * 5.5; py = 31 + (n // 8 % 4) * 5.5
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, IDLE, o.tool, t, TEMP[t], t))
     e1, e2 = (6.0, 4.3) if t == GLOW else (3.5, 2.5)          # на свет — промывка x1,7: чистый люминофор
     o.b.append('G0 X%.3f Y%.3f F9000\nG1 E%.1f F1200\nG1 E%.1f F300\nG4 P500\nG1 E-1.2 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, e1, e2, px + 4, py, px - 2, py))
