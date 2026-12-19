@@ -13,7 +13,7 @@ gy, gx = np.gradient(Hs); L = np.array([-0.6, 0.6, 0.55]); L /= np.linalg.norm(L
 nx, ny, nz = -gx * 3, gy * 3, np.ones_like(gx); nn = np.sqrt(nx**2 + ny**2 + nz**2)
 sh = np.clip((nx * L[0] + ny * L[1] + nz * L[2]) / nn, 0, 1)
 r = np.hypot(X, Y)
-base = {'K': (38, 36, 38), 'Y': (196, 158, 82), 'W': (250, 232, 196), 'G': (40, 200, 255)}
+base = {'K': (88, 58, 40), 'Y': (196, 158, 82), 'W': (250, 232, 196), 'G': (40, 200, 255)}
 img = np.zeros((N, N, 3)); 
 for c, v in base.items():
     m = C == c; img[m] = np.array(v) * (0.55 + 0.6 * sh[m, None]) if c in 'KY' else np.array(v)

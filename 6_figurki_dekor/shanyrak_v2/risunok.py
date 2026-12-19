@@ -23,43 +23,42 @@ def stroke(P, r0, r1):
     Q = smooth(P); n = len(Q)
     return unary_union([Point(*c2mm(*q)).buffer((r0 + (r1 - r0) * i / (n - 1)) * PX / 3.0, 24) for i, q in enumerate(Q)])
 half = unary_union([
-    stroke([(500, 215), (560, 190), (640, 185), (705, 215), (735, 265), (720, 325), (670, 365), (605, 365), (560, 325), (560, 275), (595, 250), (640, 265), (650, 300), (625, 318)], 26, 11),
-    stroke([(690, 207), (760, 200), (820, 190), (858, 176)], 22, 5),
-    stroke([(712, 318), (755, 340), (798, 354)], 15, 4),
-    stroke([(475, 400), (515, 408), (556, 422)], 15, 5),
-    stroke([(475, 175), (475, 472)], 30, 30),
-    stroke([(475, 150), (475, 120), (475, 88)], 42, 5),
-    Point(*c2mm(475, 140)).buffer(44 * PX / 3, 48)])
+    stroke([(490, 222), (560, 188), (645, 182), (712, 212), (742, 265), (726, 330), (672, 372), (602, 370), (552, 328), (552, 272), (592, 242), (645, 255), (660, 300), (628, 322)], 31, 13),
+    stroke([(680, 215), (750, 205), (812, 190), (850, 172), (862, 160)], 26, 6),
+    stroke([(705, 300), (740, 322), (775, 345), (800, 356)], 20, 5),
+    stroke([(475, 175), (475, 440)], 32, 32),
+    stroke([(475, 395), (510, 410), (545, 430), (560, 445)], 22, 6),
+    Polygon([c2mm(430, 470), c2mm(520, 470), c2mm(500, 420), c2mm(450, 420)]),
+    stroke([(475, 150), (475, 118), (475, 86)], 40, 5),                    # бутон: капля
+    affinity.scale(Point(*c2mm(475, 150)).buffer(36 * PX / 3, 48), 1, 1.35),
+    Point(*c2mm(505, 190)).buffer(15 * PX / 3, 24)])
 half = half.intersection(box(c2mm(475, 0)[0], -500, 500, 500))
 orn = unary_union([half, affinity.scale(half, -1, 1, origin=(c2mm(475, 0)[0], 0))]).buffer(0.2).buffer(-0.2).simplify(0.05)
 orn = affinity.translate(orn, -c2mm(475, 0)[0], 0)
 ORN = unary_union([affinity.rotate(orn, a, origin=(0, 0)) for a in (0, 90, 180, 270)])
 # --- волна «бегущая собака»
-def wave(r0, r1, n=32, wl=1.9):
-    """«Бегущая волна»: завиток (1,2 оборота внутрь) + хвост к следующему, по кругу."""
-    rm = (r0 + r1) / 2; H = (r1 - r0) / 2; P = 2 * math.pi * rm / n; A = min(H * 0.78, P * 0.36)
-    pts = []
+def wave(r0, r1, n=44, wl=1.6):
+    """Витрувианская волна: гребень загибается вперёд и внутрь, к следующему — плавная впадина."""
+    rm = (r0 + r1) / 2; H = (r1 - r0) / 2; P = 2 * math.pi * rm / n; A = min(H - wl / 2, P * 0.44)
+    def bez(p0, d0, p1, d1, m=30):
+        p0, p1 = np.array(p0), np.array(p1); c0 = p0 + np.array(d0); c1 = p1 - np.array(d1)
+        t = np.linspace(0, 1, m)[:, None]; return (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * c0 + 3 * (1 - t) * t * t * c1 + t ** 3 * p1
+    rb = A * (1 - 0.62 * (270 / 450))
+    G = []
     for k in range(n):
         c = k * P
-        for s_ in np.linspace(0, 1, 24, endpoint=False):              # хвост: от низа предыдущего завитка вверх-вперёд
-            x = c - 0.62 * P + 0.62 * P * s_; y = -H * 0.9 + (H * 0.9 - A) * 0 + (-A + H * 0.9) * (0.5 - 0.5 * math.cos(math.pi * s_)) * 0
-            y = -H * 0.85 * (1 - s_) + (-A) * s_ - 0.35 * H * math.sin(math.pi * s_)
-            pts.append((x, y))
-        for s_ in np.linspace(0, 1, 70):                                # завиток против часовой, внутрь
-            th = -math.pi / 2 + 2.4 * math.pi * s_; r = A * (1 - 0.72 * s_)
-            pts.append((c + r * math.cos(th), r * math.sin(th)))
-        segs = LineString(pts).buffer(wl / 2, cap_style=1, join_style=1); pts_all = segs
-        WAVES.append(pts_all); pts = []
-    U = unary_union(WAVES)
-    def bend(g):
-        from shapely.ops import transform
-        return transform(lambda x, y, z=None: ((rm + np.asarray(y)) * np.cos(np.asarray(x) / rm), (rm + np.asarray(y)) * np.sin(np.asarray(x) / rm)), g.segmentize(0.4))
-    return bend(U).buffer(0)
+        th = np.radians(np.linspace(180, -270, 120)); rr = A * (1 - 0.62 * (180 - np.degrees(th)) / 450)
+        sp = np.c_[c + rr * np.cos(th), rr * np.sin(th)]
+        con = bez((c - P, -A * (1 - 0.62 * 270 / 450)), (P * 0.35, 0), (c - A, 0), (0, A * 0.6))
+        G.append(LineString(np.vstack([con, sp])).buffer(wl / 2, cap_style=1, join_style=1))
+    U = unary_union(G)
+    from shapely.ops import transform
+    return transform(lambda x, y, z=None: ((rm + np.asarray(y)) * np.cos(-np.asarray(x) / rm), (rm + np.asarray(y)) * np.sin(-np.asarray(x) / rm)), U.segmentize(0.4)).buffer(0)
 WAVES = []
 # --- радиусы (мм)
 R_DISC, R_G1, R_CAL, R_W, R_WIN, R_RIM = 36.6, 40.0, 64.8, 81.3, 105.0, 115.0
-WAVE = wave(R_CAL + 2.4, R_W - 2.4).intersection(ring(R_CAL + 1.2, R_W - 1.2))
-GLINES = ring(R_CAL, R_CAL + 1.2).union(ring(R_W - 1.2, R_W))
+WAVE = wave(R_CAL + 2.0, R_W - 2.0).intersection(ring(R_CAL + 1.2, R_W - 1.2))
+GLINES = ring(R_CAL, R_CAL + 1.8).union(ring(R_W - 1.8, R_W))
 SPK = []
 for c in (45, 135, 225, 315):
     for d in (-12, 0, 12):
@@ -67,7 +66,7 @@ for c in (45, 135, 225, 315):
 SPOKES = unary_union(SPK).intersection(ring(R_W, R_WIN))
 BARS = []
 for ang in (45, -45):
-    for off in (-7.5, 0.0, 7.5): BARS.append(affinity.rotate(box(-R_DISC - 1, off - 2.3, R_DISC + 1, off + 2.3), ang, origin=(0, 0)))
+    for off in (-8.6, 0.0, 8.6): BARS.append(affinity.rotate(box(-R_DISC - 1, off - 2.5, R_DISC + 1, off + 2.5), ang, origin=(0, 0)))
 BARS = unary_union(BARS).intersection(circ(R_DISC))
 P2 = pickle.load(open('parts2d.pkl', 'rb'))
 def tr(g): return affinity.scale(g, 1, -1, origin=(0, 0))
@@ -82,7 +81,7 @@ def radmap(g):
 CAL = radmap(cal).buffer(0)
 ros = tr(P2['Relief lid 2']); ros = unary_union([p for p in getattr(ros, 'geoms', [ros]) if p.centroid.distance(Point(0, 0)) < 6 and p.area < 60])
 _rb = max(math.hypot(*xy) for p in getattr(ros, 'geoms', [ros]) for xy in p.exterior.coords)
-KNOT = affinity.scale(ros, 11.0 / _rb, 11.0 / _rb, origin=(0, 0)).buffer(0.3).buffer(-0.3)
+KNOT = unary_union([affinity.translate(ring(5.0, 7.8), dx, dy) for dx, dy in ((10.5, 0), (-10.5, 0), (0, 10.5), (0, -10.5))] + [ring(2.6, 4.8)])
 D = dict(
     white=unary_union([ring(R_W, R_WIN).difference(SPOKES), circ(R_DISC).difference(BARS)]).difference(ORN),
     glow=CAL,
