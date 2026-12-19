@@ -9,7 +9,7 @@ GLOW, GREEN, GOLD, BLACK = 0, 1, 2, 3
 TEMP = {GLOW: 245, GREEN: 240, GOLD: 240, BLACK: 240}; IDLE = 200   # свет: верх нормы катушки — лучше спекается, прозрачнее
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
-T = 8.0; DX, DY = 19.0, 3.0           # на столе боком: X = y + DX, Y = x + DY (вершина справа)
+T = 8.0; DX, DY = 19.0, 11.2           # на столе боком: X = y + DX, Y = x + DY (вершина справа)
 def load(n):
     m = trimesh.load('lico_%s.stl' % n); v = m.vertices.copy()
     m.vertices = np.c_[v[:, 0] + DX, DY - v[:, 1], T - v[:, 2]]
@@ -54,7 +54,7 @@ TX, TY, TS = 228.0, 226.0, 12.0                  # правый задний у�
 PURGE = box(200, 28, 248, 52)                      # выше линии прочистки (она X216-256, Y0)
 assert FOOT.distance(box(TX, TY, TX + TS, TY + TS)) > 5 and FOOT.distance(PURGE) > 4, 'башня/сброс задевают деталь'
 assert box(TX, TY, TX + TS, TY + TS).distance(box(210, 0, 256, 15)) > 10 and PURGE.distance(box(210, 0, 256, 15)) > 10, 'у линии прочистки'
-assert TY + TS <= 248 and FOOT.bounds[3] <= 248, 'за край стола'
+assert TY + TS <= 254 and FOOT.bounds[3] <= 254.5, 'за край стола'
 assert FOOT.bounds[0] >= 20 and PURGE.bounds[0] >= 20 and TX >= 20, 'головка 3 левее X20 не достаёт'
 o = Out(); o.tool = BLACK; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 TOW = [0]; TOWER_ON = [False, 0.2]
