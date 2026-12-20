@@ -137,8 +137,8 @@ def face(EX, zc0, zc, i, z, k, ang, levels):
     return reg, (unary_union(topb) if topb else Polygon())
 
 # --- уступы: (r_in, r_out, высота низа плиты). Плита зоны: чёрный +0,6, зелёный +1,2, свет +1,5, золото +1,8
-ZONES = [(0.0, 39.9, 17.1), (39.9, 66.4, 14.1), (66.4, 80.7, 11.1), (80.7, 115.0, 8.1)]
-REL = {BROWN: 0.6, CLEAR: 1.2, GLOW: 1.5, GOLD: 1.8}
+ZONES = [(0.0, 39.9, 6.0), (39.9, 66.4, 6.0), (66.4, 80.7, 6.0), (80.7, 115.0, 6.0)]   # как на фото: основа ровная 6 мм
+REL = {BROWN: 0.6, CLEAR: 1.8, GLOW: 2.4, GOLD: 3.0}   # высота по цвету: чёрный < зелёный < белый < золото
 R_STAR_IN = 115.0 - DEPTH - W * 1.5
 def zone_ring(k):
     a, b, H = ZONES[k]; return circ(b).difference(circ(a)) if a > 0 else circ(b)
