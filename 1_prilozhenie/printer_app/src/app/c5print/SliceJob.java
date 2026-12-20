@@ -290,6 +290,11 @@ public final class SliceJob {
                 .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
                 .replace("{initial_extruder_nr}", String.valueOf(used[0]));
         if (o.noTower) g.put("prime_tower_enable", false);
+        {   // опоры (деревом/обычные) — той же головкой, что модель, если головка одна; иначе движок кладёт их нулевой (T0) — лишние смены сопла
+            int se = o.supExt >= 0 ? o.supExt : used.length == 1 ? used[0] : -1;
+            if (se >= 0 && !o.supOther) for (String k : new String[]{"support_extruder_nr", "support_infill_extruder_nr", "support_extruder_nr_layer_0",
+                    "support_interface_extruder_nr", "support_roof_extruder_nr", "support_bottom_extruder_nr"}) g.put(k, se);
+        }
         if (o.fabric > 0) {                                    // на ткани: без юбки и башни, первый слой толще, медленно, без обдува — вплавить в волокна
             g.put("adhesion_type", "none"); g.put("prime_tower_enable", false);
             g.put("layer_height_0", 0.3); g.put("speed_layer_0", 10); g.put("speed_print_layer_0", 10); g.put("speed_travel_layer_0", 60);
