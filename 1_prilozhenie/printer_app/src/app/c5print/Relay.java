@@ -134,7 +134,7 @@ public final class Relay {
         // Бесплатный сервер-посредник рвёт связь, если слать быстрее ~25 КБ/с (см. кадры камеры) —
         // поэтому куски по 16 КБ и ровная скорость ~20 КБ/с. Мост (любой версии с 11.12) не меняется.
         final int CH = 16384, RATE = 20000, TRIES = 5;
-        IOException last = null;
+        IOException last = null; long best = 0; int bestAt = 0;
         for (int attempt = 0; attempt < TRIES; attempt++) {
             if (attempt > 0) {
                 long until = System.currentTimeMillis() + 90000;   // ждём, пока связь с мостом восстановится
@@ -162,9 +162,11 @@ public final class Relay {
                 h.put("hdr", hj);
                 return call(h, new byte[0], 180000);
             } catch (org.json.JSONException e) { throw new IOException(e); }
-            catch (java.net.SocketTimeoutException | java.net.ConnectException e) { last = e; }   // кусок потерялся — заново с начала
+            catch (java.net.SocketTimeoutException | java.net.ConnectException e) { last = e; if (sent >= best) { best = sent; bestAt = idx; } }   // кусок потерялся — заново с начала
         }
-        throw new java.net.SocketTimeoutException("связь с мостом рвётся (" + TRIES + " попыток)" + (last != null ? ": " + last.getMessage() : ""));
+        int total = (int) ((size + CH - 1) / CH);
+        throw new java.net.SocketTimeoutException("связь с мостом рвётся (" + TRIES + " попыток, дальше всего — кусок " + bestAt + " из " + total + ", "
+                + (best * 100 / Math.max(1, size)) + "%)" + (last != null ? ": " + last.getMessage() : ""));
     }
 
     private Object[] call(JSONObject h, byte[] body, int timeoutMs) throws IOException {

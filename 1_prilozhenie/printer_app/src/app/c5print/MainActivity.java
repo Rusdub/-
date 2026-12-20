@@ -467,6 +467,9 @@ public class MainActivity extends Activity {
         bLive.setOnClickListener(v -> openLive());
         LinearLayout.LayoutParams lvp = new LinearLayout.LayoutParams(-1, -2); lvp.setMargins(0, px(8), 0, 0);
         pc.addView(bLive, lvp);
+        Button bOnP = button("🖨  Файлы на принтере — печать снова", T.btn);   // что уже лежит на принтере: запустить без новой отправки
+        bOnP.setOnClickListener(v -> storedFiles());
+        pc.addView(bOnP, new LinearLayout.LayoutParams(lvp));
         pg.addView(pc);
         tempWidget(pg);
         LinearLayout sc = ncard("Катушки и расход", "layers");
@@ -1221,6 +1224,9 @@ public class MainActivity extends Activity {
         bLive.setOnClickListener(v -> openLive());
         LinearLayout.LayoutParams olv = new LinearLayout.LayoutParams(-1, -2); olv.setMargins(0, px(8), 0, 0);
         hero.addView(bLive, olv);
+        Button bOnP = button("🖨  Файлы на принтере — печать снова", T.btn);   // что уже лежит на принтере: запустить без новой отправки
+        bOnP.setOnClickListener(v -> storedFiles());
+        hero.addView(bOnP, new LinearLayout.LayoutParams(olv));
         LivePrint.inlKey = "";                                    // экран пересобран — объём заново в новое место
         pg.addView(hero);
 
