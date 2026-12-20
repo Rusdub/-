@@ -14,19 +14,13 @@ def bulge(z0, rb, R, rt, Ht):
     h1 = R - rb; h3 = R - rt; mid = Ht - h1 - h3
     assert mid > 0, (rb, R, rt, Ht)
     return [(z0, rb), (z0 + h1, R), (z0 + h1 + mid, R), (z0 + Ht, rt)]
-# шары круглые, как трубы плафона: r = прямая(r0→r1) + A·sin(πt), наклон ≤ 45°
-BALLS = [(0.0, 49.0, 56.0, 53.0, 14.5), (53.5, 96.5, 53.0, 47.0, 13.0), (101.0, 141.0, 47.0, 22.0, 5.0)]
-RINGS = [(49.0, 53.5), (96.5, 101.0)]
-ZTOP = 141.0 + 30.5
-zz = np.arange(0, ZTOP + 0.01, 0.05); rr = np.zeros_like(zz)
-for i, z in enumerate(zz):
-    for z0, z1, r0, r1, A in BALLS:
-        if z0 <= z <= z1:
-            t = (z - z0) / (z1 - z0); rr[i] = r0 + (r1 - r0) * t + A * math.sin(math.pi * t); break
-    else:
-        if z < 101 and z > 49: rr[i] = 53.0 if z < 53.5 else 47.0
-        elif z > 141: rr[i] = 22.0 + (z - 141.0)
-for _ in range(30):
+# «камни» как на фото: широкие плоские камни, между ними утопленные розовые пояса; низ и верх камней ≤ 45°
+PTS = [(0, 70), (11, 81), (20, 81), (50, 50), (53, 47.5), (64, 47.5), (67, 50), (81, 64), (89, 64), (106, 47),
+       (109, 45.5), (118, 45.5), (121, 48), (130, 57), (137, 57), (160, 34), (168, 26), (178, 24), (186, 28), (210.5, 52.5)]
+RINGS = [(52.0, 65.0), (108.0, 119.5)]
+ZTOP = PTS[-1][0]
+zz = np.arange(0, ZTOP + 0.01, 0.05); rr = np.interp(zz, [p[0] for p in PTS], [p[1] for p in PTS])
+for _ in range(400):
     rr[1:-1] = 0.25 * rr[:-2] + 0.5 * rr[1:-1] + 0.25 * rr[2:]
 slope = np.abs(np.diff(rr)) / 0.05; print('макс. наклон стенки %.2f (1.0 = 45°)' % slope.max())
 def rad(z): return float(np.interp(z, zz, rr))
