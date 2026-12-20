@@ -1,4 +1,4 @@
-"""Шанырак-мандала цельный Ø230 × 21,4 мм (рисунок risunok_mandala.py). Слоты: 1 свет (T0), 2 золото (T1), 3 зелёный (T2), 4 чёрный (T3), всё PETG.
+"""Шанырак-мандала цельный Ø230 × 21,4 мм (рисунок с фото: risunok_foto.py). Слоты: 1 зелёный (T0), 2 золото (T1), 3 свет (T2), 4 чёрный (T3), всё PETG.
 Низ — плоское лицо (зеркально), обод — звёздное плетение, потолок — паутинка, верх — уровни."""
 import math, sys, pickle, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, box, Point, MultiLineString
@@ -6,7 +6,7 @@ from shapely.ops import unary_union
 from shapely import affinity
 sys.path.insert(0, '/home/user/-/3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
-GLOW, GOLD, CLEAR, BROWN = 0, 1, 2, 3
+GLOW, GOLD, CLEAR, BROWN = 2, 1, 0, 3          # CLEAR = зелёный
 TEMP = {GLOW: 245, GOLD: 240, CLEAR: 240, BROWN: 240}; IDLE = 200
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
@@ -64,8 +64,8 @@ PURGE = box(222, 26, 252, 40)
 assert FOOT.distance(box(TX, TY, TX + TS, TY + TS)) > 5 and FOOT.distance(PURGE) > 4, 'башня/сброс задевают деталь'
 assert box(TX, TY, TX + TS, TY + TS).distance(box(210, 0, 256, 15)) > 10 and PURGE.distance(box(210, 0, 256, 15)) > 10, 'у линии прочистки'
 assert FOOT.bounds[1] >= 14 and FOOT.bounds[3] <= 254 and FOOT.bounds[0] >= 2 and FOOT.bounds[2] <= 254, 'за край стола'
-CLEAR_ALL = unary_union([g for n, g, h in EXT + EXB if TL[n] == CLEAR] + [circ(RIN)])
-assert CLEAR_ALL.bounds[0] >= 20 and PURGE.bounds[0] >= 20 and TX >= 20, 'головка 3 (прозрачный) левее X20 не достаёт'
+CLEAR_ALL = unary_union([g for n, g, h in EXT + EXB if TL[n] == GLOW])
+assert CLEAR_ALL.bounds[0] >= 20 and PURGE.bounds[0] >= 20 and TX >= 20, 'головка 3 (свет) левее X20 не достаёт'
 o = Out(); o.tool = BROWN; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 TOW = [0]; TOWER_ON = [False, 0.2]
 exec('\n'.join(open('/home/user/-/5_chehly/s23_ayat/gen_shit.py').read().split('\n')[163:219]).replace('c = reg.centroid; R = 100;', 'c = reg.centroid; R = math.hypot(reg.bounds[2] - reg.bounds[0], reg.bounds[3] - reg.bounds[1]) / 2 + 2;'))
@@ -221,6 +221,6 @@ out = "Shanyrak_mandala_230.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2,3,4", t=BROWN))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
-print("%s: %d ч %d мин, %.1f г (свет/зол/зел/чёрн %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
+print("%s: %d ч %d мин, %.1f г (T0 зел/T1 зол/T2 свет/T3 чёрн %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
 TL_.append((99, o.t)); dt = [(TL_[j][0], TL_[j + 1][1] - TL_[j][1]) for j in range(len(TL_) - 1)]
 print('по слоям, мин:', ' '.join('%.1f:%d' % (z_, t_ / 60) for z_, t_ in dt))
