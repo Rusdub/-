@@ -48,14 +48,14 @@ for i, z in enumerate(zs):
     if i == 1: o.b.append("M106 S200")   # PLA — обдув сильнее
     r0 = prof[i]; zin = z; band = int((zin - 1e-6) / BAND); ph = 0.5 * (band & 1)
     if band > 0 and zin - band * BAND < H * 0.99: ph = 0.25
-    f = 600 if i == 0 else 1440
+    f = 600 if i == 0 else (1800 if i < 4 else 2700)   # PLA — быстрее, чтобы уложиться в 5 ч
     if z <= BASE_TOP + 1e-6:
         dno = Point(128, 128).buffer(r0 - DEP - WS * 0.6, 256) if z <= 1.2 + 1e-6 else Point(128, 128).buffer(RC + 4, 256)   # дно 1,2 мм (4 слоя), толстое только узким кольцом у замка
-        fill(dno.difference(KEY), z, 1200 if i == 0 else 2400, K(W, H), math.radians(45 + 90 * i))
+        fill(dno.difference(KEY), z, 1200 if i == 0 else 3600, K(W, H), math.radians(45 + 90 * i))
     elif z <= LUG_TOP + 1e-6:
         g, _ = sec(z - 0.15)
         lug = unary_union([p for p in geoms(g) if Point(128, 128).distance(p) < 30])
-        if not lug.is_empty: fill(lug, z, 1800, K(W, H), math.radians(45 + 90 * i))
+        if not lug.is_empty: fill(lug, z, 3000, K(W, H), math.radians(45 + 90 * i))
     j = len(zs) - 1 - i
     if j < 3:                                   # кромка: 3 слоя гладких колец поверх зубцов, сужаются — скруглённый верх
         m0 = j; nr = int((DEP + WS) / W) + 1
