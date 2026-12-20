@@ -7,6 +7,15 @@ from shapely.geometry import Polygon, Point
 from shapely.ops import unary_union
 L = np.load('foto_labels.npy'); H, W_ = L.shape; c = (H - 1) / 2.0; RPX = 306.0 * 4
 yy, xx = np.mgrid[0:H, 0:W_]; rr = np.hypot(xx - c, yy - c) / RPX
+# внешняя зона: узор на фото 12-кратный и зеркальный (ростки через 30°). Фото нарисовано не идеально ровно,
+# поэтому берём один самый чистый полусектор (0..15°, правый росток) и повторяем его по кругу.
+from scipy.ndimage import map_coordinates
+Lw = L.copy(); Lw[L == 2] = 3                      # блики на золоте — золото
+X0, Y0 = xx - c, c - yy; th = np.degrees(np.arctan2(Y0, X0))
+phi = th % 30; phi = np.where(phi > 15, 30 - phi, phi); t = np.radians(phi); r_ = np.hypot(X0, Y0)
+Ls = map_coordinates(Lw, [c - r_ * np.sin(t), c + r_ * np.cos(t)], order=0)
+L = np.where((rr > 0.685) & (rr <= 1), Ls, L)
+gz = (L == 3) & (rr > 0.685) & (rr < 0.975); L[nd.binary_dilation(gz, iterations=3) & (rr > 0.685) & (rr < 0.975)] = 3   # тонкие каймы толще
 wh = (L == 2) & ((rr < 0.30) | (rr > 0.60))
 # белое вне каллиграфии: в золото (рядом золото) иначе в соседний цвет
 L2 = L.copy(); L2[wh] = 3

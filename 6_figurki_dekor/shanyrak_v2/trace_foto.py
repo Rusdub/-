@@ -15,13 +15,13 @@ d = np.maximum(mx - mn, 1e-6)
 hue = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60
 L = np.zeros(v.shape, np.uint8)                        # 0 чёрный, 1 зелёный, 2 белый, 3 золото
 green = (hue > 90) & (hue < 200) & (s > 0.25) & (v > 0.18)
-gold = (hue > 25) & (hue < 75) & (s > 0.28) & (v > 0.30)
+gold = (hue > 25) & (hue < 75) & (((s > 0.28) & (v > 0.30)) | ((s > 0.12) & (v > 0.55)))
 white = (s < 0.22) & (v > 0.62)
 L[green] = 1; L[white] = 2; L[gold] = 3
 # чистка: мода в окне
 out = np.zeros_like(L); best = np.zeros(L.shape)
 for k in range(4):
-    cnt = nd.uniform_filter((L == k).astype(float), 9)
+    cnt = nd.uniform_filter((L == k).astype(float), 5)
     sel = cnt > best; out[sel] = k; best[sel] = cnt[sel]
 L = out
 H, W_ = L.shape; yy, xx = np.mgrid[0:H, 0:W_]
