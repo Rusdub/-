@@ -67,14 +67,14 @@ def draw(pts, z, f, k, cut=None):
 # ---- верх: замок (как пробник) + держатель патрона E27 ----
 SX = 156 / 124.5; _z, PL_T, RC, RG = np.load('../lock3.npy')   # замок как в напечатанном плафоне (lock3: Ø101); язычки плафона шириной 11×1,253
 LOCK_DR = 0.45                   # по примерке пробника Ø81,4: свободно ~1 мм → воротник шире
-RC += 0.25; RG += 0.2           # зазор: воротник 0,3 мм до края отверстия (Ø101,5), шейка 0,2 мм до язычков
+RC += 0.04; RG += 0.0           # зазоры с запасом на «слоновью ногу» плафона: воротник 0,45 мм до отверстия, шейка 0,4 мм до язычков
 RI = RG - 1.2; SH = 0.6; GT = PL_T + 0.6; TOPL = SH + GT + (RC - RG) + 0.6
 RT = RI + 0.6                    # трубка-опора
 R_HOLE, NFIN = 5.25, 36                 # отверстие Ø10,5 под трубку патрона и провод
-R_CUP, CUP_T, CUP_D, FLOOR = 20.4, 1.8, 15.0, 1.5   # гнездо E27: внутри Ø40,8, стенка 1,8, глубина 15, дно 1,5
+R_CUP, CUP_T, CUP_D, FLOOR = 22.5, 1.8, 15.0, 1.5   # гнездо E27: внутри Ø40,8, стенка 1,8, глубина 15, дно 1,5
 from shapely.ops import unary_union as _uu
 def _ring(a_, b_): return Point(CX, CY).buffer(b_, 256).difference(Point(CX, CY).buffer(a_, 256))
-ENT = _uu([affinity.rotate(box(CX + RG - 0.2, CY - 6.5 * SX, CX + RC + 3, CY + 6.5 * SX), k * 120, origin=(CX, CY)) for k in range(3)])
+ENT = _uu([affinity.rotate(box(CX + RG - 0.2, CY - 7.3 * SX, CX + RC + 3, CY + 7.3 * SX), k * 120, origin=(CX, CY)) for k in range(3)])
 def lock_region(zl):
     if zl < SH: return _ring(RI, ZR_TOP - 0.2)          # заплечик Ø104,6 лежит на зубцах плетения
     z_ = zl - SH
@@ -109,6 +109,10 @@ for i, z in enumerate(zs):
         for m in range(4):                                       # стенка гнезда: кольцо — только когда под ним уже есть концы рёбер
             rm = R_CUP + W / 2 + m * W
             if RI - zl <= rm + 0.25: draw(circle(rm), z, 1800, K(W, H))
+        if zl >= ZFIN + FLOOR:                                   # 6 пружинящих рёбер: держат патрон Ø40…44
+            for k_ in range(6):
+                a0 = 2 * math.pi * k_ / 6; a1 = a0 + 0.17
+                draw([(CX + (R_CUP + 0.1) * math.cos(a0), CY + (R_CUP + 0.1) * math.sin(a0)), (CX + 19.9 * math.cos(a1), CY + 19.9 * math.sin(a1))], z, 1200, K(W, H))
         if ZFIN - 0.01 <= zl < ZFIN + 0.29:                      # дно гнезда, 1-й слой — паутинка от стенки внутрь
             rho = R_CUP - 0.05
             while rho > R_HOLE + 0.2:
