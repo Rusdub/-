@@ -83,5 +83,5 @@ head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").re
 out = "Svetilnik_V2_plafon_191_PLA_kromka.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot=str(SLOT + 1), t=SLOT))
-    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g))
+    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g).replace("PETG", "PLA"))
 print("%s: %d ч %d мин, %.1f г, слоёв %d, зубцов %d" % (out, tt // 3600, tt % 3600 // 60, g, o.L, N))

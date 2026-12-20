@@ -862301,5 +862301,5 @@ M140 S0
 M106 S0
 ; filament used [g] = 156.52
 ; total filament used [g] = 156.52
-; filament_type = PETG;PETG;PETG;PETG
+; filament_type = PLA;PLA;PLA;PLA
 ; printer_model = Flashforge Creator 5 Pro
