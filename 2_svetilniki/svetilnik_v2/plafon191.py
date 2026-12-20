@@ -48,7 +48,12 @@ for i, z in enumerate(zs):
     if i == 1: o.b.append("M106 S200")   # PLA — обдув сильнее
     r0 = prof[i]; zin = z; band = int((zin - 1e-6) / BAND); ph = 0.5 * (band & 1)
     if band > 0 and zin - band * BAND < H * 0.99: ph = 0.25
-    f = 600 if i == 0 else (1800 if i < 4 else 2700)   # PLA — быстрее, чтобы уложиться в 5 ч
+    f = 600 if i == 0 else (1800 if i < 4 else 3300)   # PLA — быстрее, чтобы уложиться в 5 ч
+    # опасные места — медленнее: наклон стенки (100 % до 0,5 мм/мм, 50 % от 1,2), 3 слоя над дном, кромка
+    sl = max(abs(prof[i] - prof[i - 1]) if i > 0 else 0, abs(prof[min(i + 1, len(prof) - 1)] - prof[i])) / H
+    kf = 1.0 if sl <= 0.5 else (0.5 if sl >= 1.2 else 1.0 - 0.5 * (sl - 0.5) / 0.7)
+    if BASE_TOP < z <= BASE_TOP + 0.9 + 1e-6: kf = min(kf, 0.5)
+    if i > 0: f = int(f * kf)
     if z <= BASE_TOP + 1e-6:
         dno = Point(128, 128).buffer(r0 - DEP - WS * 0.6, 256) if z <= 1.2 + 1e-6 else Point(128, 128).buffer(RC + 4, 256)   # дно 1,2 мм (4 слоя), толстое только узким кольцом у замка
         fill(dno.difference(KEY), z, 1200 if i == 0 else 3600, K(W, H), math.radians(45 + 90 * i))
@@ -62,7 +67,7 @@ for i, z in enumerate(zs):
         for m in range(m0, nr - m0):
             rr = prof[len(zs) - 3] - W / 2 - m * W + 0.05    # все 3 слоя кромки на одном радиусе
             pts = [(128 + rr * math.cos(2 * math.pi * k / 720), 128 + rr * math.sin(2 * math.pi * k / 720)) for k in range(721)]
-            path(pts, z, 1500, K(W, H))
+            path(pts, z, 1350, K(W, H))
         continue
     pts = []
     for k in range(SEG + 1):
