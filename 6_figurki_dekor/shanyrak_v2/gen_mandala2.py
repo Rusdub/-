@@ -1,4 +1,4 @@
-"""Шанырак-мандала уступами к середине (как слоёная мандала), внутри пусто. Цельный Ø230 × 21,4 мм (рисунок с фото: risunok_foto.py). Слоты: 1 зелёный (T0), 2 золото (T1), 3 свет (T2), 4 чёрный (T3), всё PETG.
+"""Шанырак-мандала как на фото: ровная основа 6 мм, высота по цвету, лепестки ступенями; внутри пусто. Цельный Ø230 × 9 мм (рисунок с фото: risunok_foto.py). Слоты: 1 зелёный (T0), 2 золото (T1), 3 свет (T2), 4 чёрный (T3), все PETG.
 Низ — плоское лицо (зеркально), обод — звёздное плетение, потолок — паутинка, верх — уровни."""
 import math, sys, pickle, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, box, Point, MultiLineString
@@ -153,6 +153,7 @@ for k in range(len(ZONES)):
     for name, g, h in EXT:                         # EXT уже взаимоисключающие
         t = TL[name]; reg[t] = reg[t].union(g.intersection(Z))
     ZREG[k] = {t: v.buffer(0) for t, v in reg.items()}
+_G = ZREG[len(ZONES) - 1][CLEAR]; PBAND = _G.difference(_G.buffer(-0.9, join_style=2)).buffer(0)   # внешний зелёный кант лепестков
 HTOP = max(H + max(REL.values()) for _, _, H in ZONES)
 zs = [round(0.2 * (i + 1), 3) for i in range(6)]
 while zs[-1] < HTOP - 0.01: zs.append(round(zs[-1] + 0.3, 3))
@@ -201,7 +202,12 @@ for i, z in enumerate(zs):
         elif H - 0.3 <= zc < H:                                   # 2-й слой: редкие линии поперёк
             COLLECT[0] = []; lines(hollow(kk).buffer(0.3), z, ang, 3000, K(0.5, h), step=2.5); flush()
         for t in range(4):
-            if H <= zc < H + REL[t] and not ZREG[kk][t].is_empty: plates[t].append(ZREG[kk][t])
+            R0 = ZREG[kk][t]
+            if R0.is_empty: continue
+            if t == CLEAR and kk == nk:                           # лепестки ступенями: середина 1,2, кант 1,8
+                if H <= zc < H + 1.2: plates[t].append(R0)
+                elif H + 1.2 <= zc < H + REL[t]: plates[t].append(PBAND)
+            elif H <= zc < H + REL[t]: plates[t].append(R0)
     for t in [BROWN, CLEAR, GOLD, GLOW]:
         if not plates[t]: continue
         R = unary_union(plates[t])
