@@ -7,22 +7,11 @@ from shapely.geometry import Polygon, Point
 from shapely.ops import unary_union
 L = np.load('foto_labels.npy'); H, W_ = L.shape; c = (H - 1) / 2.0; RPX = 306.0 * 4
 yy, xx = np.mgrid[0:H, 0:W_]; rr = np.hypot(xx - c, yy - c) / RPX
-# внешняя зона: узор на фото 12-кратный и зеркальный (ростки через 30°). Фото нарисовано не идеально ровно,
-# поэтому берём один самый чистый полусектор (0..15°, правый росток) и повторяем его по кругу.
-from scipy.ndimage import map_coordinates
-Lw = L.copy(); Lw[L == 2] = 3                      # блики на золоте — золото
-X0, Y0 = xx - c, c - yy; th = np.degrees(np.arctan2(Y0, X0))
-phi = th % 30; phi = np.where(phi > 15, 30 - phi, phi); t = np.radians(phi); r_ = np.hypot(X0, Y0)
-Ls = map_coordinates(Lw, [c - r_ * np.sin(t), c + r_ * np.cos(t)], order=0)
-L = np.where((rr > 0.685) & (rr <= 1), Ls, L)
-gz = (L == 3) & (rr > 0.685) & (rr < 0.975); L[nd.binary_dilation(gz, iterations=3) & (rr > 0.685) & (rr < 0.975)] = 3   # тонкие каймы толще
-wh = (L == 2) & ((rr < 0.30) | (rr > 0.60))
-# белое вне каллиграфии: в золото (рядом золото) иначе в соседний цвет
-L2 = L.copy(); L2[wh] = 3
-L2[(rr > 0.975) & (rr <= 1)] = 0
-edge = (rr > 0.92) & (L2 == 3); keep = nd.binary_opening(edge, np.ones((15, 15)))   # блик по краю (тонкая дуга) — в чёрный
-L2[edge & ~keep] = 0
-L = L2
+# попиксельно как на фото: белые полосы по контурам — белые (свет). Край диска — чёрный (там блик).
+L = L.copy(); L[(rr > 0.975) & (rr <= 1)] = 0
+edge = (rr > 0.92) & ((L == 3) | (L == 2)); keep = nd.binary_opening(edge, np.ones((11, 11)))
+L[edge & ~keep & (rr > 0.95)] = 0                                    # тонкие блики по самому краю — в чёрный
+W2 = nd.binary_dilation(L == 2, iterations=2) & (rr <= 0.975); L[W2] = 2   # тонкие белые полосы толще (~+0,4 мм), чтобы печатались
 MM = 115.0 / RPX
 def poly(mask, minarea=0.5):
     m = np.pad(mask, 2).astype(float)
@@ -38,8 +27,8 @@ DISC = Point(0, 0).buffer(115.0, 720)
 green = poly(L == 1).intersection(DISC); white = poly(L == 2).intersection(DISC); gold = poly(L == 3).intersection(DISC)
 gold_out = gold.difference(Point(0, 0).buffer(0.60 * 115))
 LAY = [('frame', DISC, 1.2, 'K'), ('black_cal', Polygon(), 1.2, 'K'),
-       ('green', green, 2.2, 'W'), ('glow', white, 2.8, 'G'),
-       ('gold_lo', gold.difference(gold_out), 3.6, 'Y'), ('orn', gold_out, 4.0, 'Y')]
+       ('green', green, 2.2, 'W'), ('gold_lo', gold.difference(gold_out), 3.6, 'Y'), ('orn', gold_out, 4.0, 'Y'),
+       ('glow', white, 2.8, 'G')]
 if __name__ == '__main__':
     for n_, g, h, cc in LAY: print(n_, round(g.area), h, cc)
     pickle.dump(LAY, open('risunok_mandala.pkl', 'wb'))

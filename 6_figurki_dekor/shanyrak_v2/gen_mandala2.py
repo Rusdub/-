@@ -11,7 +11,7 @@ TEMP = {GLOW: 245, GOLD: 240, CLEAR: 240, BROWN: 240}; IDLE = 200
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
 LAY = pickle.load(open('risunok_mandala.pkl', 'rb')); D = {n_: g_ for n_, g_, h_, c_ in LAY}
-CX, CY = 130.0, 134.0          # зелёный (головка 3) не левее X20
+CX, CY = 135.0, 134.0          # белые полосы у края: головка 3 (свет) не левее X20
 def tb(g, mirror=False):
     if mirror: g = affinity.scale(g, -1, 1, origin=(0, 0))
     return affinity.translate(g, CX, CY).buffer(0)
