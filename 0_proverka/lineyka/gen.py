@@ -1,9 +1,9 @@
 """Линейка 0–255 мм (для замера размеров). Полоска 15×0,9 мм, деления выпуклые 0,6 мм: 1 мм / 5 мм / 10 мм, цифры — сантиметры.
-Лежит по диагонали стола (по прямой 255 мм не влезает в рамку). PLA 225°/стол 60, слот 2 (T1)."""
+Лежит по диагонали стола (по прямой 255 мм не влезает в рамку). PLA 225°/стол 60, слот 4 (T3)."""
 import math, sys
 sys.path.insert(0, '/home/user/-/2_svetilniki/lampa_plisse')
 import gen as G                                    # O, write
-G.T = 1
+G.T = 3
 L0, LEN, WID, M = 0.0, 255.0, 15.0, 2.0          # линейка: 0…255, поля 2 мм
 A = math.radians(45); ux, uy = math.cos(A), math.sin(A); vx, vy = -uy, ux
 X0 = 128 - ux * (LEN / 2) ; Y0 = 128 - uy * (LEN / 2)      # точка «0» на нижнем крае
@@ -37,4 +37,7 @@ for i in range(2):                                   # деления и циф�
             x += 3.0
     z = round(z + 0.3, 3)
 o.b.append("G1 E-0.8 F2400"); o.b.append("G0 Z%.3f F1200" % (o.z + 10))
-G.write(o, "Lineyka_255mm.gcode", "Lineyka 255 mm")
+G.write(o, "Lineyka_255mm_slot4_PLA.gcode", "Lineyka 255 mm")
+import gen3
+_h = G.gen3.HEAD; G.gen3.HEAD = _h.replace("S236", "S2XX")   # PETG: write() меняет 236→225, вернём 240
+G.write(o, "Lineyka_255mm_slot4_PETG.gcode", "Lineyka 255 mm")
