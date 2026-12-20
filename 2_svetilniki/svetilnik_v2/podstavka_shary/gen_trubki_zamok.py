@@ -68,7 +68,8 @@ LOCK_DR = 0.45                   # по примерке пробника Ø81,4
 RC += LOCK_DR; RG += LOCK_DR
 RI = RG - 1.2; SH = 0.6; GT = PL_T + 0.6; TOPL = SH + GT + (RC - RG) + 0.6
 RT = RI + 0.6                    # трубка-опора
-R_SOCK, R_LEDGE, NFIN = 20.6, 17.0, 24
+R_HOLE, R_HUB, HUB_T, NFIN = 5.25, 11.0, 3.0, 24      # втулка: отверстие Ø10,5 под трубку M10 (2 патрона: вверх и вниз)
+R_LEDGE = R_HOLE
 from shapely.ops import unary_union as _uu
 def _ring(a_, b_): return Point(CX, CY).buffer(b_, 256).difference(Point(CX, CY).buffer(a_, 256))
 ENT = _uu([affinity.rotate(box(CX + RG - 0.2, CY - 6.5 * SX, CX + RC + 3, CY + 6.5 * SX), k * 120, origin=(CX, CY)) for k in range(3)])
@@ -80,7 +81,7 @@ def lock_region(zl):
     return None
 ZR_TOP = 44.4
 ZFIN = RI - R_LEDGE              # высота рёбер над ZTOP
-ZEND = ZTOP + ZFIN + 10.0        # кольцо патрона 10 мм
+ZEND = ZTOP + ZFIN + HUB_T       # втулка 3 мм
 zs = [round(H * (i + 1), 3) for i in range(int(ZEND / H))]
 for i, z in enumerate(zs):
     o.layer(z); o.L = i + 1
@@ -104,7 +105,8 @@ for i, z in enumerate(zs):
                         o.b.append('G0 X%.3f Y%.3f F12000' % q0); o.t += dd / 200; o.x, o.y = q0
                     o.ex(q1[0], q1[1], z, 2400, K(W, H))
         if zl >= ZFIN - 0.01:
-            for rr_ in (R_SOCK + W / 2, R_SOCK + W * 1.5, R_SOCK + W * 2.5): draw(circle(rr_), z, 1500, K(W, H))
+            hub = _ring(R_HOLE, R_HUB)
+            rest = concentric(hub, z, 1500, K(W, H)); lines(rest.buffer(-W * 0.3), z, math.radians(45 + 90 * i), 1500, K(W, H))
         continue
     r = rad(zc); band = int(zc // BAND)
     pink = any(a <= zc < b for a, b in RINGS)
@@ -136,7 +138,7 @@ tt = int(o.t + 240)
 ZTOP = ZEND; kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = o.e * kk
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "Svetilnik V2 stand 3 balls")
 head = head.replace("M104 S240 T{t}", "M104 S240 T{t}\nM104 S200 T0")
-out = "Podstavka_trubki_s_zamkom.gcode"
+out = "Podstavka_trubki_2_patrona.gcode"
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2", t=BROWN))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM140 S0"))
