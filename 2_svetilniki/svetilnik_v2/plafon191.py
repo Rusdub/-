@@ -28,7 +28,7 @@ zs = [round(H * (i + 1), 3) for i in range(int((HT - 0.2) / H))]
 prof = np.array([sec(z - H / 2)[1] for z in zs])
 for i in range(1, len(prof)): prof[i] = min(prof[i], prof[i - 1] + 0.42)
 for i in range(len(prof) - 2, -1, -1): prof[i] = min(prof[i], prof[i + 1] + 0.42)
-ZS_, PL_T, RC, RG = np.load('lock3.npy')
+ZS_, PL_T, RC, RG = np.load('lock2.npy'); PL_T, RC, RG = PL_T * SX, RC * SX, RG * SX   # замок как у напечатанного (×1,253): отверстие Ø83
 TABS = unary_union([Polygon([(RG + 0.4, -5.5 * SX), (RC + 6, -5.5 * SX), (RC + 6, 5.5 * SX), (RG + 0.4, 5.5 * SX)]) for _ in range(1)])
 from shapely import affinity as _af
 TABS = unary_union([_af.translate(_af.rotate(TABS, 60 + 120 * k, origin=(0, 0)), 128, 128) for k in range(3)])
