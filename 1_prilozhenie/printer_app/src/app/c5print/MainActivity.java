@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume(); resumed = true; PhoneBridge.link(this); poll();
+        ui.postDelayed(this::showSendResult, 600);
         if (bridgeView != null && PhoneBridge.on(this)) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
         if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
             prefs.edit().putBoolean("aiMig1", true).putBoolean("aiOn", true).putBoolean("aiPause", true).apply();
@@ -4599,6 +4600,17 @@ public class MainActivity extends Activity {
 
     private boolean swapping;
 
+    private boolean alive() { return !isFinishing() && !(android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()); }
+    private static void safeDismiss(android.app.Dialog d) { try { if (d != null && d.isShowing()) d.dismiss(); } catch (Throwable ignored) { } }
+
+    /** Итог отправки, который пришёл, пока приложение было закрыто. */
+    private void showSendResult() {
+        String r = prefs.getString("sendResult", "");
+        if (r.isEmpty() || !alive()) return;
+        prefs.edit().remove("sendResult").apply();
+        new AlertDialog.Builder(this).setTitle("Отправка файла").setMessage(r).setPositiveButton("Понятно", null).show();
+    }
+
     private void start(File f, String name, boolean lev, boolean flow, boolean lapse, JSONArray maps) {
         if (f != null && !swapping && last != null && busy(last) && name.toLowerCase(Locale.ROOT).endsWith(".gcode")) { swapAsk(f, name, lapse, maps); return; }
         swapping = false;
@@ -4632,12 +4644,16 @@ public class MainActivity extends Activity {
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
                         (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
-                prefs.edit().putString("speedMode", "normal").apply();
-                ui.post(() -> { dlg.dismiss(); toast("Печать запущена"); showTab(0); poll(); });
+                prefs.edit().putString("speedMode", "normal").putString("sendResult", "✅ Печать «" + name + "» запущена").apply();
+                ui.post(() -> { safeDismiss(dlg); if (!alive()) return; prefs.edit().remove("sendResult").apply(); toast("Печать запущена"); showTab(0); poll(); });
             } catch (Throwable e) {
                 final String s0 = stage[0];
+                final String why = "Не получилось: " + s0 + "\n\n" + FfClient.explain(e) + (s0.equals("запуск печати") ? "\n\nФайл уже лежит на принтере — его можно запустить с экрана принтера или из «Файлы на принтере»." : "");
+                prefs.edit().putString("sendResult", why).apply();                    // приложение закрыли во время отправки — покажем, когда откроют
                 ui.post(() -> {
-                    dlg.dismiss();
+                    safeDismiss(dlg);
+                    if (!alive()) return;
+                    prefs.edit().remove("sendResult").apply();
                     new AlertDialog.Builder(this).setTitle("Не получилось: " + s0)
                             .setMessage(FfClient.explain(e) + (s0.equals("запуск печати") ? "\n\nФайл уже лежит на принтере — его можно запустить с экрана принтера или из «Файлы на принтере»." : ""))
                             .setPositiveButton("Понятно", null).show();
