@@ -163,6 +163,26 @@ RIMB = SOLID.difference(G['OUT'].buffer(-3.2, join_style=1))
 _scales0 = scales
 def scales(reg, z, f, k):
     fill(reg.intersection(RIMB), z, f, k, math.radians(45 + 60 * o.L)); _scales0(reg.difference(RIMB), z, f, k)
+
+import re as _re
+def patch_left(R, z, f, k, b0, x0, y0):
+    """лицевые слои: что осталось незалитым в своём цвете (щели между цветами) — дозалить тем же цветом"""
+    segs = []; x_, y_ = x0, y0
+    for l in '\n'.join(o.b[b0:]).split('\n'):
+        m = _re.match(r'G([01]) X([\d.]+) Y([\d.]+)(.*)', l)
+        if m:
+            nx, ny = float(m[2]), float(m[3])
+            if m[1] == '1' and ' E' in m[4] and (nx, ny) != (x_, y_): segs.append(LineString([(x_, y_), (nx, ny)]).buffer(0.23, cap_style=2))
+            x_, y_ = nx, ny
+    cov = unary_union(segs) if segs else Polygon()
+    for p in geoms(R.difference(cov)):
+        if p.geom_type != 'Polygon' or p.area < 0.25 or p.buffer(-0.16).is_empty: continue
+        q = p.buffer(-0.12, join_style=1)
+        for g_ in geoms(q):
+            if g_.geom_type != 'Polygon': continue
+            Lr = g_.exterior.length
+            if Lr < 0.5: continue
+            _path0(list(g_.exterior.coords), z, min(f, 1500), k * min(1.2, max(0.5, p.area / (Lr * W / 2))))
 def fill(reg, z, f, k, ang):                   # кольцо + нити с нахлёстом на кольцо (без щели между ними)
     rest = concentric(reg, z, f, k, n=1); lines(rest.buffer(-W * 0.3), z, ang, f, k); gaps(reg, z, f, k)
 zs = [round(0.2 * (i + 1), 3) for i in range(int(round(ZCB / 0.2)))]   # спинка 13 мм
@@ -182,13 +202,14 @@ for i, z in enumerate(zs):
         tool(t, z)
         if i <= LAST_CH and not done_tower: tower(z, 13); done_tower = True
         f1 = (2100 if t == BLACK else 1500) if i == 0 else None
-        COLLECT[0] = []
+        COLLECT[0] = []; _b0, _x0, _y0 = len(o.b), o.x, o.y
         if t == GLOW: glow_fill(R, z, k, ang)
         elif t == BLACK and i < 3: scales(R, z, f1 or 4200, k)
         elif t == BLACK: fill(R, z, f1 or 4800, k, ang)
         else: fill(R, z, f1 or 3000, k, ang)
         if t == GLOW: o.b.append("M106 S64")
         flush()
+        if i < 2: patch_left(R, z, f1 or 1800, k, _b0, _x0, _y0)
         if t == GLOW: o.b.append("M106 S90")
     if i <= LAST_CH and not done_tower: tower(z, 13)
 o.et[o.tool] += o.e - o.e0
