@@ -16,7 +16,9 @@ G.T = 1; CX = CY = 128.0
 K = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
 H, H0, W = 0.25, 0.3, 0.5
 PITCH, D = 5.0, 5.0                     # шаг складок и глубина наружу (физика печати — одинаковые при любом масштабе)
-ZS = 16.0 * K                           # верх подошвы (стелька)
+import os
+ZS = float(os.environ.get('ZS', 16.0 * K))   # верх подошвы (стелька)
+ZMAX = float(os.environ.get('ZMAX', 1e9))     # короткий пробник: верх только до этой высоты
 sc = trimesh.load('/home/user/-/8_krossovki/Krossovok_EU40.glb')
 def conv(g):
     m = g.copy(); V = m.vertices * 1000; m.vertices = np.c_[V[:, 0], -V[:, 2], V[:, 1]]; return m
@@ -108,7 +110,8 @@ def lines(Pin, z, h, across):
         t += step; j += 1
 
 # ---------------- ПОДОШВА ----------------
-cav0 = cavity(ZS + 2.0)
+ZC0 = 18.0 * K if ZS < 15.0 * K else 0.0      # тонкая подошва пробника: ниже — полость как на 18 мм модели (стенка вертикальная)
+cav0 = cavity(max(ZS + 2.0, ZC0))
 z = H0; i = 0
 while z <= ZS + 1e-6:
     o.layer(z); h = H0 if i == 0 else H
@@ -138,10 +141,10 @@ def resample(C, step=0.4):
     r = LinearRing(C.exterior.coords); L = r.length; n = max(30, int(L / step))
     return r, L
 while True:
-    C = cavity(z)
+    C = cavity(max(z, ZC0)) if z <= ZMAX else None
     if C is None: C = Clast; break
     if Clast is not None:                                               # крыша носка: полость сужается не быстрее 0,4 мм за слой
-        C = C.union(Clast.buffer(-0.4, join_style=1)).buffer(0.3, join_style=1).buffer(-0.3, join_style=1)
+        C = C.union(Clast.buffer(-0.35, join_style=1)).buffer(0.3, join_style=1).buffer(-0.3, join_style=1)
         C = max(getattr(C, 'geoms', [C]), key=lambda q: q.area); C = Polygon(C.exterior).simplify(0.08)
     if not C.exterior.is_ccw: C = Polygon(list(C.exterior.coords)[::-1])
     r, L = resample(C)
@@ -197,7 +200,7 @@ for j in range(12):
         o.run(list(C.exterior.coords), W, H, 15)
     z = round(z + H, 4)
 o.b.append("G1 E-0.8 F2400"); o.b.append("G0 Z%.3f F1200" % (o.z + 10))
-name = "Krossovok_EU40_TPU%s.gcode" % ("" if K == 1 else "_proba%d" % round(K * 100))
+name = "Krossovok_EU40_TPU%s.gcode" % ("" if K == 1 else "_proba%d" % round(K * 100) + ("_nosok" if ZMAX < 1e8 else ""))
 tt = int(o.t + 240); g_ = o.e * G.AF / 1000 * 1.21
 head = gen3.HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").replace("M140 S85", "M140 S50").replace("M190 S85", "M190 S50").replace("star weave (vaza kally)", "Krossovok TPU")
 with open(name, "w") as fh:
