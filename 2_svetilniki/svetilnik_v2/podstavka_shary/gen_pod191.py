@@ -3,7 +3,7 @@
  Полая оболочка: снаружи звёздное плетение, изнутри гладкое кольцо.
 Шары — коричневый PETG (слот 2), 2 пояса между шарами — розовый PETG (слот 1). Низ шаров «луковкой» 45°, верх — не круче 45°
 (стенка оболочки нигде не висит). Снизу сзади вырез под провод «домиком». Замок и площадка под патрон — потом, сверху (ZTOP)."""
-import math, sys, numpy as np
+import math, re, sys, numpy as np
 from shapely.geometry import Point, LineString, box
 sys.path.insert(0, '/home/user/-/3_vazy/vaza_kally')
 from shapely import affinity
@@ -153,8 +153,14 @@ ZTOP = ZEND; kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = o.e * kk
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").replace("M140 S85", "M140 S60").replace("M190 S85", "M190 S60").replace("star weave (vaza kally)", "Svetilnik V2 stand E27")
 head = head.replace("M104 S225 T{t}", "M104 S225 T{t}\nM104 S180 T0")
 out = "Podstavka_pod_plafon191_2xE27.gcode"
+GT = [0.0, 0.0]; _t = None                     # расход по головам (слот 1, слот 2) — иначе приложение пишет 0 г у второго
+for _l in o.b:
+    if _l[:1] == 'T' and _l[1:2].isdigit(): _t = int(_l[1])
+    elif _l.startswith('G1') and _t is not None and ' E' in _l:
+        _m = re.search(r' E(-?[\d.]+)', _l)
+        if _m and _t < 2: GT[_t] += float(_m.group(1))
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2", t=BROWN))
-    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM140 S0").replace("PETG", "PLA"))
+    fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % (e * math.pi * (FIL / 2) ** 2 / 1000 * 1.27) for e in GT), gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM140 S0").replace("PETG", "PLA"))
 print("%s: %d ч %d мин, %.1f г, высота %.1f, слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, ZTOP, o.L, o.ch))
 np.save('profil_trubki.npy', np.c_[zz, rr])  # для вида

@@ -1881362,7 +1881362,7 @@ M104 S0 T0
 M104 S0 T1
 M140 S0
 M106 S0
-; filament used [g] = 115.62
+; filament used [g] = 5.30,110.32
 ; total filament used [g] = 115.62
 ; filament_type = PLA;PLA;PLA;PLA
 ; printer_model = Flashforge Creator 5 Pro
