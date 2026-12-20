@@ -176,6 +176,9 @@ public class WatchService extends Service {
                 bridgeSound(act && !paused, now, file);
                 boolean sane = p >= 0 && p <= 1 && !(p != 0 && Math.abs(p) < 1e-12);
                 int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
+                int back = LivePrint.critDone(prefs, d, act);                    // критичное место пройдено — прежняя скорость
+                if (back > 0) { try { client().speed(back); } catch (Throwable ignored) { } }
+                boolean critHold = prefs.getInt("critEnd", -1) >= 0;             // на критичном месте «Авто» скорость не трогает
 
                 if (act) { wasPrinting = true; idleSince = now; int du = (int) d.optDouble("printDuration", 0); if (du > prefs.getInt("costDur", 0)) prefs.edit().putInt("costDur", du).apply(); }
                 TempHold.enforce(prefs, d, act, client());                       // ручные температуры — до конца печати
@@ -206,7 +209,7 @@ public class WatchService extends Service {
                     }
                     if (layer != lastLayer) { lastLayer = layer; lastLayerAt = now; }
                     boolean aiSpeed = prefs.getBoolean("aiOn", true) && !prefs.getString("aiKey", "").isEmpty();
-                    if ("auto".equals(prefs.getString("speedMode", "normal")) && !aiSpeed && layerSec > 0 && layer > 3) {
+                    if ("auto".equals(prefs.getString("speedMode", "normal")) && !aiSpeed && layerSec > 0 && layer > 3 && !critHold) {
                         int want = layerSec < 15 ? 80 : layerSec > 45 ? 120 : 100;
                         if (speed == 80 && layerSec < 18) want = 80;          // без дёрганья на границе
                         if (speed == 120 && layerSec > 40) want = 120;
@@ -239,7 +242,7 @@ public class WatchService extends Service {
                                         String.format(Locale.ROOT, "%.0f%%, слой %d из %d, скорость %d%%, файл %s", p * 100, layer, totalLayers, speed, file));
                                 aiErrShown = false; busyRun[0] = 0;
                                 // «Авто» по камере: совет нейросети шагом 10 %, в пределах 60–130 %
-                                if ("auto".equals(prefs.getString("speedMode", "normal")) && !r.problem) {
+                                if ("auto".equals(prefs.getString("speedMode", "normal")) && !r.problem && !critHold) {
                                     int want = speed + ("slower".equals(r.speed) ? -10 : "faster".equals(r.speed) ? 10 : 0);
                                     want = Math.max(60, Math.min(130, want));
                                     if (want != speed) { try { client().speed(want); } catch (Throwable ignored) { } }

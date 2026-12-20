@@ -41,10 +41,13 @@ public final class LivePrint {
     long[] rawStart = new long[0]; long[][] ev = new long[0][]; int t0;
     String[] names = {"", "", "", ""}; int[] slotNo = {1, 2, 3, 4};
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, zMax;
+    byte[] crit = new byte[0];      // 1 — нить в длинном куске без опоры (мост, паутинка) — красным
+    int[][] zones = new int[0][];   // критичные участки {первый слой, последний} (Krit)
 
     static LivePrint load(File f, int cap) throws Exception {
         LivePrint p = new LivePrint();
-        float[] s = new float[cap * 6]; byte[] tl = new byte[cap]; int[] ly = new int[cap];
+        float[] s = new float[cap * 6]; byte[] tl = new byte[cap]; int[] ly = new int[cap]; byte[] cr = new byte[cap];
+        Krit kr = new Krit();
         int n = 0, step = 1, skip = 0, L = -1, t = 0, t0 = -1; long raw = 0;
         java.util.ArrayList<long[]> ev = new java.util.ArrayList<>();   // смены сопла: {номер нити в файле, сопло}
         java.util.ArrayList<Long> lr = new java.util.ArrayList<>();
@@ -58,7 +61,7 @@ public final class LivePrint {
                 if (len == 0) continue;
                 char c0 = l.charAt(0);
                 if (c0 == ';') {
-                    if (l.startsWith(";LAYER:")) { L++; lt.add(lastT); lr.add(raw); wantT = true; }
+                    if (l.startsWith(";LAYER:")) { L++; lt.add(lastT); lr.add(raw); wantT = true; kr.layer(); }
                     else if (l.startsWith(";TIME_ELAPSED:")) {
                         double v = PrintPreview.num(l, 14, len);
                         if (!Double.isNaN(v)) { lastT = v; if (wantT && L >= 0) { lt.set(L, v); wantT = false; } }
@@ -92,28 +95,30 @@ public final class LivePrint {
                     if (!hx && !hz && de > 0.3 && l.contains(" F200")) rad = 1.5f;                         // бусина: выдавливание на месте
                     else if (!hx && hz && de > 3 && l.charAt(3) == 'Z') rad = 2.5f;                        // жемчужина: растёт с подъёмом сопла
                     boolean line = hx && sl > 0 && (sl < 2 || de / sl > 0.008);     // протирка — не деталь
+                    boolean cri = false;
+                    if (rad > 0) kr.dot(x, y, rad); else if (line) cri = kr.line(x, y, nx, ny);
                     if (rad > 0 || line) {
                         raw++;
                         if (++skip >= step) {
                             skip = 0;
                             if (n == cap) {
-                                for (int k = 0; k < cap / 2; k++) { System.arraycopy(s, k * 12, s, k * 6, 6); tl[k] = tl[k * 2]; ly[k] = ly[k * 2]; }
+                                for (int k = 0; k < cap / 2; k++) { System.arraycopy(s, k * 12, s, k * 6, 6); tl[k] = tl[k * 2]; ly[k] = ly[k * 2]; cr[k] = (byte) (cr[k * 2] | cr[k * 2 + 1]); }
                                 n = cap / 2; step *= 2;
                             }
                             int o = n * 6;
                             float zz = (float) (rad > 0 && hz ? z : nz);
                             s[o] = (float) x; s[o + 1] = (float) y; s[o + 2] = (float) (rad > 0 ? x : nx); s[o + 3] = (float) (rad > 0 ? y : ny);
-                            s[o + 4] = zz; s[o + 5] = rad; tl[n] = (byte) t; ly[n] = L; n++;
+                            s[o + 4] = zz; s[o + 5] = rad; tl[n] = (byte) t; ly[n] = L; cr[n] = (byte) (cri ? 1 : 0); n++;
                             p.x0 = (float) Math.min(p.x0, Math.min(x, nx)); p.x1 = (float) Math.max(p.x1, Math.max(x, nx));
                             p.y0 = (float) Math.min(p.y0, Math.min(y, ny)); p.y1 = (float) Math.max(p.y1, Math.max(y, ny));
                             p.zMax = Math.max(p.zMax, zz + rad);
                         }
                     }
-                }
+                } else if (hx) kr.brk();                                    // переезд — нить прервалась
                 x = nx; y = ny; z = nz;
             }
         }
-        p.n = n; p.seg = java.util.Arrays.copyOf(s, n * 6); p.tool = java.util.Arrays.copyOf(tl, n); p.lay = java.util.Arrays.copyOf(ly, n);
+        p.n = n; p.seg = java.util.Arrays.copyOf(s, n * 6); p.tool = java.util.Arrays.copyOf(tl, n); p.lay = java.util.Arrays.copyOf(ly, n); p.crit = java.util.Arrays.copyOf(cr, n); p.zones = kr.zones();
         p.nL = Math.max(1, L + 1);
         p.layStart = new int[p.nL + 1];
         int k = 0;
@@ -205,6 +210,7 @@ public final class LivePrint {
         int w = W, h = H;
         int o = i * 6;
         int base = isDone ? colors[Math.max(0, Math.min(colors.length - 1, tool[i]))] : GHOST;
+        if (i < crit.length && crit[i] != 0) base = isDone ? mix(base, 0xFFFF2A2A, 0.6) : 0xFFC03028;   // критичное место — красным
         float bias = isDone ? 0.05f : 0f;                                   // напечатанное ложится поверх своего призрака
         int[] P = isDone ? pd : pg; float[] Z = isDone ? zd : zg;
         double ax = seg[o] - cx, ay = seg[o + 1] - cy, bx = seg[o + 2] - cx, by = seg[o + 3] - cy, z = seg[o + 4], r = seg[o + 5];
@@ -312,7 +318,7 @@ public final class LivePrint {
     LivePrint share() {
         LivePrint q = new LivePrint();
         q.seg = seg; q.tool = tool; q.lay = lay; q.n = n; q.nL = nL; q.layStart = layStart; q.layT = layT; q.totalT = totalT;
-        q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; q.zMax = zMax; q.rawStart = rawStart; q.ev = ev; q.t0 = t0;
+        q.x0 = x0; q.y0 = y0; q.x1 = x1; q.y1 = y1; q.zMax = zMax; q.rawStart = rawStart; q.ev = ev; q.t0 = t0; q.crit = crit; q.zones = zones;
         return q;
     }
 
@@ -345,7 +351,7 @@ public final class LivePrint {
         if (printing && d != null) { idleShown = false; p.update(d); }
         else if (!idleShown) {
             idleShown = true; p.live = false; p.lastLayer = -1;
-            p.info.setText("Последний файл: " + f.getName() + " · слоёв " + p.nL + (p.totalT > 0 ? " · по файлу " + SliceInfo.hms((int) p.totalT) : ""));
+            p.info.setText("Последний файл: " + f.getName() + " · слоёв " + p.nL + (p.totalT > 0 ? " · по файлу " + SliceInfo.hms((int) p.totalT) : "") + p.zonesText());
             p.view.redraw();
         }
     }
@@ -426,7 +432,42 @@ public final class LivePrint {
             double tn = layT[Ln] + (layT[Ln + 1] - layT[Ln]) * fn;
             sb.append("\nДальше через ~" + SliceInfo.hms((int) Math.max(0, (tn - tNow) * speedK)) + " (слой " + (Ln + 1) + "): "); swatch(sb, nx);
         } else sb.append("\nСмен пластика больше не будет");
+        for (int[] z : zones) {                                                  // критичное место впереди / сейчас
+            if (L > z[1] || L < z[0] - 3) continue;
+            int a = sb.length();
+            sb.append(L >= z[0] ? "\n⚠ Сейчас критичное место: слои " + (z[0] + 1) + "–" + (z[1] + 1) + " (нити без опоры)"
+                    : "\n⚠ Через " + (z[0] - L) + " сл. критичное место: слои " + (z[0] + 1) + "–" + (z[1] + 1));
+            sb.setSpan(new android.text.style.ForegroundColorSpan(0xFFFF6A5A), a, sb.length(), 0);
+            if (this == inl && !heating && L >= z[0] - 2 && asked.add(z[0]) && kritAsk != null) kritAsk.ask(z[0], z[1], nL);
+            break;
+        }
         info.setText(sb);
+    }
+
+    // ---------- критичные места: предложить снизить скорость ----------
+    interface KritAsk { void ask(int first, int last, int nL); }
+    static KritAsk kritAsk;
+    final java.util.HashSet<Integer> asked = new java.util.HashSet<>();
+
+    String zonesText() {
+        if (zones.length == 0) return "\nКритичных мест нет";
+        StringBuilder b = new StringBuilder("\n⚠ Критичные места (красным): слои ");
+        for (int i = 0; i < zones.length && i < 6; i++) b.append(i > 0 ? ", " : "").append(zones[i][0] + 1).append(zones[i][1] > zones[i][0] ? "–" + (zones[i][1] + 1) : "");
+        if (zones.length > 6) b.append(" и ещё ").append(zones.length - 6);
+        return b.toString();
+    }
+
+    /** Медленный участок пройден (или печать кончилась): вернуть прежнюю скорость. −1 — ничего не делать. */
+    static int critDone(android.content.SharedPreferences prefs, JSONObject d, boolean printing) {
+        int end = prefs.getInt("critEnd", -1);
+        if (end < 0 || d == null) return -1;
+        if (!printing) { prefs.edit().remove("critEnd").apply(); return -1; }
+        int nL = prefs.getInt("critNL", 0), pl = d.optInt("printLayer", 0), tgt = d.optInt("targetPrintLayer", 0);
+        if (pl <= 0) return -1;
+        int L = tgt > 0 && nL > 0 && tgt != nL ? (int) Math.round((pl - 1) * (nL / (double) tgt)) : pl - 1;
+        if (L <= end) return -1;
+        prefs.edit().remove("critEnd").apply();
+        return prefs.getInt("critPrev", 100);
     }
 
     static final class LiveView extends View {

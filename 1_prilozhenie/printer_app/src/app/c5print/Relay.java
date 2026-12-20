@@ -126,28 +126,45 @@ public final class Relay {
     public Object[] upload(String url, java.util.Map<String, String> hdr, byte[] head, InputStream file, long size, byte[] tail,
                            Prog progress) throws IOException {
         if (!connected) throw new java.net.ConnectException("нет связи с мостом через интернет");
-        String uid = Long.toHexString(rnd.nextLong());
-        byte[] b = new byte[65536];
-        long sent = 0; int idx = 0;
-        try {
-            while (sent < size) {
-                int n = 0, r;
-                while (n < b.length && (r = file.read(b, n, b.length - n)) > 0) n += r;
-                if (n <= 0) break;
-                byte[] chunk = java.util.Arrays.copyOf(b, n);
-                Object[] res = call(new JSONObject().put("t", "chunk").put("uid", uid).put("i", idx++), chunk, 30000);
-                if ((int) res[0] != 200) throw new IOException("мост не принял часть файла");
-                sent += n;
-                if (progress != null) progress.on(sent, size);
+        if (size > 120L * 1024 * 1024) throw new IOException("Файл больше 120 МБ — через мост не отправить");
+        byte[] all = new byte[(int) size];                    // целиком в память: при обрыве отправка начинается заново
+        int off = 0, r;
+        while (off < size && (r = file.read(all, off, (int) size - off)) > 0) off += r;
+        if (off != size) throw new IOException("Файл изменился во время отправки");
+        // Бесплатный сервер-посредник рвёт связь, если слать быстрее ~25 КБ/с (см. кадры камеры) —
+        // поэтому куски по 16 КБ и ровная скорость ~20 КБ/с. Мост (любой версии с 11.12) не меняется.
+        final int CH = 16384, RATE = 20000, TRIES = 5;
+        IOException last = null;
+        for (int attempt = 0; attempt < TRIES; attempt++) {
+            if (attempt > 0) {
+                long until = System.currentTimeMillis() + 90000;   // ждём, пока связь с мостом восстановится
+                while (!connected && System.currentTimeMillis() < until) try { Thread.sleep(500); } catch (InterruptedException e) { throw new IOException("прервано"); }
+                if (!connected) break;
+                if (progress != null) progress.on(0, size);
             }
-            if (sent != size) throw new IOException("Файл изменился во время отправки");
-            JSONObject h = new JSONObject().put("t", "up").put("uid", uid).put("url", url).put("size", size)
-                    .put("head", new String(head, StandardCharsets.ISO_8859_1)).put("tail", new String(tail, StandardCharsets.ISO_8859_1));
-            JSONObject hj = new JSONObject();
-            for (Map.Entry<String, String> e : hdr.entrySet()) hj.put(e.getKey(), e.getValue());
-            h.put("hdr", hj);
-            return call(h, new byte[0], 180000);
-        } catch (org.json.JSONException e) { throw new IOException(e); }
+            String uid = Long.toHexString(rnd.nextLong());           // новый файл на мосту: кусок 0 начинает его заново
+            long sent = 0, t0 = System.currentTimeMillis(); int idx = 0;
+            try {
+                while (sent < size) {
+                    int n = (int) Math.min(CH, size - sent);
+                    byte[] chunk = java.util.Arrays.copyOfRange(all, (int) sent, (int) sent + n);
+                    Object[] res = call(new JSONObject().put("t", "chunk").put("uid", uid).put("i", idx++), chunk, 20000);
+                    if ((int) res[0] != 200) throw new IOException("мост не принял часть файла");
+                    sent += n;
+                    if (progress != null) progress.on(sent, size);
+                    long ahead = sent * 1000 / RATE - (System.currentTimeMillis() - t0);
+                    if (ahead > 0) try { Thread.sleep(ahead); } catch (InterruptedException e) { throw new IOException("прервано"); }
+                }
+                JSONObject h = new JSONObject().put("t", "up").put("uid", uid).put("url", url).put("size", size)
+                        .put("head", new String(head, StandardCharsets.ISO_8859_1)).put("tail", new String(tail, StandardCharsets.ISO_8859_1));
+                JSONObject hj = new JSONObject();
+                for (Map.Entry<String, String> e : hdr.entrySet()) hj.put(e.getKey(), e.getValue());
+                h.put("hdr", hj);
+                return call(h, new byte[0], 180000);
+            } catch (org.json.JSONException e) { throw new IOException(e); }
+            catch (java.net.SocketTimeoutException | java.net.ConnectException e) { last = e; }   // кусок потерялся — заново с начала
+        }
+        throw new java.net.SocketTimeoutException("связь с мостом рвётся (" + TRIES + " попыток)" + (last != null ? ": " + last.getMessage() : ""));
     }
 
     private Object[] call(JSONObject h, byte[] body, int timeoutMs) throws IOException {

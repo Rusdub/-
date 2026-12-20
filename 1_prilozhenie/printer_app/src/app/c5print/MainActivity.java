@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        LivePrint.kritAsk = (a, z, nL) -> askKrit(a, z, nL);
         final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         final java.io.File crashF = new java.io.File(getFilesDir(), "crash.txt");
         Thread.setDefaultUncaughtExceptionHandler((th, ex) -> {                // причину падения — в файл, показать при следующем запуске
@@ -1183,7 +1184,7 @@ public class MainActivity extends Activity {
             oDial.fg = FG; oDial.dim = NeonViews.alpha(FG, 0.6f);
             oDial.on = new LiveViews.Dial.On() {
                 @Override public void pct(int pc) {
-                    prefs.edit().putString("speedMode", "normal").apply();
+                    prefs.edit().putString("speedMode", "normal").remove("critEnd").apply();
                     send(c -> c.speed(pc), "Скорость " + pc + "%");
                     renderModes(last);
                 }
@@ -2372,9 +2373,24 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
+    /** Впереди критичное место (мост, паутинка): предложить 50 % до его конца, потом скорость вернётся сама. */
+    private void askKrit(int a, int z, int nL) {
+        if (isFinishing() || prefs.getInt("critEnd", -1) >= 0) return;
+        int cur = last == null ? 100 : (int) Math.round(last.optDouble("printSpeedAdjust", 100));
+        if (cur <= 50) return;
+        new AlertDialog.Builder(this).setTitle("⚠ Впереди критичное место")
+                .setMessage("Слои " + (a + 1) + (z > a ? "–" + (z + 1) : "") + ": нити без опоры (мост, паутинка) — красным на 3D.\n\n"
+                        + "Снизить скорость до минимума (50 %) на этом участке? После него вернётся " + cur + " %.")
+                .setPositiveButton("ОК", (dd, w) -> {
+                    prefs.edit().putInt("critEnd", z).putInt("critNL", nL).putInt("critPrev", cur).apply();
+                    send(c -> c.speed(50), "Скорость 50 % до конца слоя " + (z + 1));
+                })
+                .setNegativeButton("Не надо", null).show();
+    }
+
     // ------------------------------------------------------------------ режим печати и слежение
     private void setMode(int k) {
-        prefs.edit().putString("speedMode", MODES[k]).apply();
+        prefs.edit().putString("speedMode", MODES[k]).remove("critEnd").apply();   // выбрали сами — своё снижение отменяем
         if (MODE_SPEED[k] > 0) send(c -> c.speed(MODE_SPEED[k]), null);
         else if (!prefs.getBoolean("watch", true)) { prefs.edit().putBoolean("watch", true).apply(); renderWatch(); }
         ensureWatch();
@@ -2887,6 +2903,8 @@ public class MainActivity extends Activity {
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
         if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); return; }
         if (d == null) return;
+        int back = LivePrint.critDone(prefs, d, printing);                      // критичное место пройдено — прежняя скорость
+        if (back > 0) send(c -> c.speed(back), "Критичное место пройдено — скорость " + back + "%");
         refreshLive(d, printing);
 
         tvSub.setText(d.optString("ipAddr", prefs.getString("ip", Defaults.IP)) + (d.optString("firmwareVersion", "").isEmpty() ? "" : " · прошивка " + d.optString("firmwareVersion", "")));

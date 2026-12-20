@@ -138,7 +138,7 @@ final class SmartPrint {
             else { speed = MID; st.append(longRun ? "до смены " + ToolTimeline.shortText(n.toChange / 60) + " — мало для разгона" : "сопло только начало — разгон через " + ToolTimeline.shortText(Math.max(0, v(prefs, "sm_on") * 60 - n.sinceChange) / 60)); }
         } else st.append("до смены ").append(ToolTimeline.shortText(n.toChange / 60));
         int curSpeed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
-        if (speed > 0 && curSpeed != speed && now - speedAt > 5000 && d.optDouble("printDuration", 0) > 0) { speedAt = now; try { cl.speed(speed); } catch (Throwable ignored) { } }
+        if (speed > 0 && curSpeed != speed && prefs.getInt("critEnd", -1) < 0 && now - speedAt > 5000 && d.optDouble("printDuration", 0) > 0) { speedAt = now; try { cl.speed(speed); } catch (Throwable ignored) { } }
         status = st.toString();
     }
 }

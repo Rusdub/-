@@ -201,7 +201,7 @@ public class FfClient {
             Object[] r;
             try { r = Relay.link.upload(base + "uploadGcode", hd, head, file, size, tail, progress == null ? null : progress::onProgress); }
             catch (java.net.ConnectException e) { throw new IOException("Мост: " + e.getMessage() + ". Если мост старой версии — обновите на нём приложение «C5 Мост»."); }
-            catch (java.net.SocketTimeoutException e) { throw new IOException("Мост не ответил. Скорее всего, на нём старая версия — обновите «C5 Мост» на телефоне у принтера."); }
+            catch (java.net.SocketTimeoutException e) { throw new IOException("Файл через мост не дошёл: " + e.getMessage() + ". Проверьте интернет на телефоне у принтера и попробуйте ещё раз."); }
             parse((int) r[0], new String((byte[]) r[2], StandardCharsets.UTF_8));
             return;
         }
