@@ -209,9 +209,11 @@ public final class Item {
                 lv[i * 3 + 1] = (float) (pre[4] * X + pre[5] * Y + pre[6] * Z + pre[7] - cy);
                 lv[i * 3 + 2] = (float) (pre[8] * X + pre[9] * Y + pre[10] * Z + pre[11] - zmin);
             }
-            int target = (int) Math.max(400, PREVIEW_TRIS * m.tris() / Math.max(1, total));
+            int floor = (int) Math.min(400, Math.max(12, PREVIEW_TRIS / Math.max(1, parts.size())));   // много деталей — не по 400 на каждую
+            int target = (int) Math.max(floor, PREVIEW_TRIS * m.tris() / Math.max(1, total));
             Object[] r;
             r = preview(lv, m.t, m.tc, target);
+            if (((int[]) r[1]).length / 3 > 3L * target + 2000) r = simplify(lv, m.t, target);   // упрощение не справилось — грубо по ячейкам
             float[] sv = (float[]) r[0];
             int[] st = (int[]) r[1];
             int base = fv.n / 3;

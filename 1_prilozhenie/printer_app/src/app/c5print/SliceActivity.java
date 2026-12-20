@@ -4001,7 +4001,9 @@ public class SliceActivity extends Activity {
         boolean orbit, two;
         float lx, ly;
         double startDist, startAng, startScale, startRot;
-        float[] vbuf = new float[0], dbuf = new float[0];
+        float[] vbuf = new float[0], dbuf = new float[0], sbuf = new float[0];
+        int[] colbuf = new int[0];
+        float[] svbuf = new float[0];
         int[] cbuf = new int[0];
         long[] keys = new long[0];
 
@@ -4156,9 +4158,15 @@ public class SliceActivity extends Activity {
                 if (it.cav == null) { it.cavShow = null; it.hide = null; }
                 if (it.cavShow != null) for (MeshIO.Mesh cm : it.cavShow.meshes) n += cm.t.length / 3;
             }
-            if (vbuf.length < n * 6) { vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; }
-            float[] sxy = new float[n * 6];
-            int[] col = new int[n * 3];
+            // очень тяжёлая модель (100 МБ и больше): на экран не больше ~400 тыс. треугольников, буферы не создаём каждый кадр
+            final int LIM = 400_000, stride = Math.max(1, (n + LIM - 1) / LIM);
+            n = Math.min(n, LIM + 1024);
+            if (vbuf.length < n * 6) {
+                vbuf = null; cbuf = null; sbuf = null; colbuf = null; dbuf = null; keys = null;
+                vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; sbuf = new float[n * 6]; colbuf = new int[n * 3];
+            }
+            float[] sxy = sbuf;
+            int[] col = colbuf;
             float[] depth = dbuf;
             int k = 0;
             // свет — слева сверху от зрителя
@@ -4171,7 +4179,8 @@ public class SliceActivity extends Activity {
                 float[] v = it.pv;
                 int[] t = it.pt;
                 int nv = v.length / 3;
-                float[] sv = new float[nv * 3];
+                if (svbuf.length < nv * 3) { svbuf = null; svbuf = new float[nv * 3]; }
+                float[] sv = svbuf;
                 float x0 = Float.MAX_VALUE, y0 = Float.MAX_VALUE, x1 = -Float.MAX_VALUE, y1 = -Float.MAX_VALUE;
                 for (int i = 0; i < nv; i++) {
                     double px = v[i * 3] * sc, py = v[i * 3 + 1] * sc, pz = v[i * 3 + 2] * sc;
@@ -4185,6 +4194,8 @@ public class SliceActivity extends Activity {
                 it.sx0 = x0; it.sy0 = y0; it.sx1 = x1; it.sy1 = y1;
                 boolean[] hd = it.hide != null && it.hide.length == t.length / 3 ? it.hide : null;
                 for (int j = 0; j < t.length; j += 3) {
+                    if (stride > 1 && (j / 3) % stride != 0) continue;
+                    if (k >= n) break;
                     if (hd != null && hd[j / 3]) continue;                    // крышка над полостью — видно внутрь
                     int a = t[j], b = t[j + 1], d = t[j + 2];
                     int bc = ok ? base[it.pp[j / 3]] : 0xFFE05050;
@@ -4213,6 +4224,7 @@ public class SliceActivity extends Activity {
                         float[] cvv = cm.v;
                         int[] ct = cm.t;
                         for (int j = 0; j < ct.length; j += 3) {
+                            if (stride > 1 && (j / 3) % stride != 0) continue;
                             float[][] P = new float[3][];
                             for (int q = 0; q < 3; q++) {
                                 int w = ct[j + q] * 3;
