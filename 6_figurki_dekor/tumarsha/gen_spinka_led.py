@@ -53,7 +53,7 @@ def regions(zc):
     rim = SOLID.difference(G['POCKET'])
     if zc > ZCB - 6.0: rim = rim.difference(G['NOTCH'])
     rim = rim.union(ins)
-    if zc > ZCB - TGH - 0.2: rim = rim.difference(G['GR'])                       # паз замка
+    if zc > ZCB - TGH - 0.5: rim = rim.difference(G["GR"])                       # паз замка
     z0 = ZCB - TGH
     if z0 + 0.25 <= zc <= z0 + 0.75: rim = rim.difference(G['SNAPH'])                    # ямки защёлок
     elif z0 + 0.75 < zc <= z0 + 0.95: rim = rim.difference(G['SNAPH'].intersection(G['OUTI']))   # верх ямки ступенькой — без нависания

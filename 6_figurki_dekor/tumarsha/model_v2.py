@@ -57,7 +57,7 @@ def decor(m):
     return glow, pad, gold.difference(glow_h), green, glow_h
 # --- замок по всему контуру: у передней половинки гребень вниз, у спинки паз; 10 бугорков-защёлок
 TG = OUT.buffer(-0.95).difference(OUT.buffer(-1.75))          # гребень 0,8
-GR = OUT.buffer(-0.85).difference(OUT.buffer(-1.9))           # паз: снаружи зазор 0,1 до гребня, бугорок 0,25 → натяг 0,15
+GR = OUT.buffer(-0.75).difference(OUT.buffer(-2.05))           # паз 1,3 под гребень 0,8: по 0,2–0,3 зазора (старый 0,1 не заходил)
 TGH = 1.4
 pts = [OUT.exterior.interpolate(i / 10, normalized=True) for i in range(10)]
 SNAP = [Point(p.x, p.y).buffer(3.5).intersection(OUT.buffer(-0.7).difference(OUT.buffer(-0.96))) for p in pts]   # бугорок 0,25 наружу на гребне

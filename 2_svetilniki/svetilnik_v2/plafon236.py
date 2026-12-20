@@ -60,7 +60,7 @@ for i, z in enumerate(zs):
     if j < 3:                                   # кромка: 3 слоя гладких колец поверх зубцов, сужаются — скруглённый верх
         m0 = j; nr = int((DEP + WS) / W) + 1
         for m in range(m0, nr - m0):
-            rr = r0 - W / 2 - m * W - 0.1
+            rr = prof[len(zs) - 3] - W / 2 - m * W + 0.05    # все 3 слоя кромки на одном радиусе
             pts = [(128 + rr * math.cos(2 * math.pi * k / 720), 128 + rr * math.sin(2 * math.pi * k / 720)) for k in range(721)]
             path(pts, z, 1500, K(W, H))
         continue
@@ -70,6 +70,9 @@ for i, z in enumerate(zs):
         rr = r0 - WS / 2 - DEP * (1 - abs(2 * fr - 1))
         pts.append((128 + rr * math.cos(a), 128 + rr * math.sin(a)))
     path(pts, z, f, K(WS, H))
+import re as _re
+DY = 4.5                         # сдвиг по Y: иначе приложение не примет (X>206 при Y<14)
+o.b = [_re.sub(r'Y(-?[\d.]+)', lambda m_: 'Y%.3f' % (float(m_.group(1)) + DY), l) if l.startswith(('G0', 'G1')) else l for l in o.b]
 tt = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = o.e * kk
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "Svetilnik V2 plafon, star weave planar")
 out = "Svetilnik_V2_plafon_236_kromka.gcode"
