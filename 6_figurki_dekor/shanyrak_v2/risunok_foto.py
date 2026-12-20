@@ -8,7 +8,27 @@ from shapely.ops import unary_union
 L = np.load('foto_labels.npy'); H, W_ = L.shape; c = (H - 1) / 2.0; RPX = 306.0 * 4
 yy, xx = np.mgrid[0:H, 0:W_]; rr = np.hypot(xx - c, yy - c) / RPX
 # попиксельно как на фото: белые полосы по контурам — белые (свет). Край диска — чёрный (там блик).
-L = L.copy(); L[(rr > 0.975) & (rr <= 1)] = 0
+L = L.copy()
+# --- выравнивание по симметрии фото: убирает обрывы нитей (голосование по повторам узора)
+TH = np.arctan2(-(yy - c), xx - c)
+def vote(n, mirror, band):
+    cnt = np.zeros((4,) + L.shape, np.uint8); r_ = rr[band] * RPX; t_ = TH[band]
+    for k in range(n):
+        for s in ((1, -1) if mirror else (1,)):
+            a = s * t_ + 2 * np.pi * k / n
+            v = nd.map_coordinates(L, [c - r_ * np.sin(a), c + r_ * np.cos(a)], order=0)
+            for q in range(4): cnt[q][band] += (v == q)
+    return cnt.argmax(0)[band]
+def rings(band):                                     # кольца: по радиусу один цвет по всему кругу
+    rb = np.round(rr[band] * RPX).astype(int); out = np.zeros(rb.size, np.int8)
+    tab = np.zeros((rb.max() + 1, 4), int); np.add.at(tab, (rb, L[band]), 1)
+    return tab.argmax(1)[rb]
+B12 = (rr >= 0.665) & (rr <= 0.975); B44 = (rr >= 0.578) & (rr < 0.665)
+R1 = (rr >= 0.30) & (rr < 0.357); R2 = (rr >= 0.535) & (rr < 0.578)
+L[B12] = vote(12, True, B12); L[B44] = vote(44, False, B44); L[R1] = rings(R1); L[R2] = rings(R2)
+OTH = (rr < 0.30) | ((rr >= 0.357) & (rr < 0.535))     # центр и каллиграфия — как на фото, только сгладить
+oh = np.stack([nd.uniform_filter((L == q).astype(float), 5) for q in range(4)]); L[OTH] = oh.argmax(0)[OTH]
+L[(rr > 0.975) & (rr <= 1)] = 0
 edge = (rr > 0.92) & ((L == 3) | (L == 2)); keep = nd.binary_opening(edge, np.ones((11, 11)))
 L[edge & ~keep & (rr > 0.95)] = 0                                    # тонкие блики по самому краю — в чёрный
 W2 = nd.binary_dilation(L == 2, iterations=2) & (rr <= 0.975); L[W2] = 2   # тонкие белые полосы толще (~+0,4 мм), чтобы печатались
