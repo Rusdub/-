@@ -5,7 +5,7 @@ from shapely.strtree import STRtree
 L = -1; x = y = 0; lay = {}; pid = 0; PID = {}
 for l in open(sys.argv[1]):
     if l.startswith(';LAYER:'): L = int(l[7:]); continue
-    m = re.match(r'G1 X([\d.]+) Y([\d.]+) E([\d.]+)', l)
+    m = re.match(r'G1 X([\d.]+) Y([\d.]+)(?: Z[\d.]+)? E([\d.]+)', l)
     if m:
         nx, ny = float(m[1]), float(m[2])
         if (nx, ny) != (x, y):
