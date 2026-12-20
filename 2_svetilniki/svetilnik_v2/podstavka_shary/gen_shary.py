@@ -14,14 +14,10 @@ def bulge(z0, rb, R, rt, Ht):
     h1 = R - rb; h3 = R - rt; mid = Ht - h1 - h3
     assert mid > 0, (rb, R, rt, Ht)
     return [(z0, rb), (z0 + h1, R), (z0 + h1 + mid, R), (z0 + Ht, rt)]
-# «камни» как на фото: широкие плоские камни, между ними утопленные розовые пояса; низ и верх камней ≤ 45°
-PTS = [(0, 70), (11, 81), (20, 81), (50, 50), (53, 47.5), (64, 47.5), (67, 50), (81, 64), (89, 64), (106, 47),
-       (109, 45.5), (118, 45.5), (121, 48), (130, 57), (137, 57), (160, 34), (168, 26), (178, 24), (186, 28), (210.5, 52.5)]
-RINGS = [(52.0, 65.0), (108.0, 119.5)]
-ZTOP = PTS[-1][0]
-zz = np.arange(0, ZTOP + 0.01, 0.05); rr = np.interp(zz, [p[0] for p in PTS], [p[1] for p in PTS])
-for _ in range(400):
-    rr[1:-1] = 0.25 * rr[:-2] + 0.5 * rr[1:-1] + 0.25 * rr[2:]
+# профиль снят с модели владельца «Плетёная ваза 240» (внешний край рельефа), места круче 45° сглажены (до 7 мм)
+_pv = np.load('profil_vaza.npy'); zz, rr = _pv[:, 0], _pv[:, 1]
+RINGS = [(76.0, 83.0), (138.0, 143.5)]
+ZTOP = float(zz[-1])
 slope = np.abs(np.diff(rr)) / 0.05; print('макс. наклон стенки %.2f (1.0 = 45°)' % slope.max())
 def rad(z): return float(np.interp(z, zz, rr))
 def star_loop(r, band):
@@ -78,4 +74,4 @@ with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2", t=BROWN))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g="%.2f" % g, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM140 S0"))
 print("%s: %d ч %d мин, %.1f г, высота %.1f, слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, ZTOP, o.L, o.ch))
-np.save('profil.npy', np.c_[zz, rr])
+np.save('profil.npy', np.c_[zz, rr])  # для вида
