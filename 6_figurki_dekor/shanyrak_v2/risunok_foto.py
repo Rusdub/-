@@ -1,5 +1,5 @@
 """Рисунок мандалы прямо с фото (foto_labels.npy из trace_foto.py) → полигоны в мм, уровни по цвету.
-Белый оставлен только у каллиграфии (буквы и 2 кольца); белые блики-кромки у золота и лепестков → золото."""
+Белые полосы по контурам — свет. Надпись — «Бисмилля» шрифтом Amiri (tekst.py), 4 раза по кругу."""
 import numpy as np, pickle
 from scipy import ndimage as nd
 from skimage import measure
@@ -32,6 +32,7 @@ L[(rr > 0.975) & (rr <= 1)] = 0
 edge = (rr > 0.92) & ((L == 3) | (L == 2)); keep = nd.binary_opening(edge, np.ones((11, 11)))
 L[edge & ~keep & (rr > 0.95)] = 0                                    # тонкие блики по самому краю — в чёрный
 W2 = nd.binary_dilation(L == 2, iterations=2) & (rr <= 0.975); L[W2] = 2   # тонкие белые полосы толще (~+0,4 мм), чтобы печатались
+L[(rr > 0.348) & (rr < 0.558) & (L == 2)] = 0                      # надпись с фото (нечитаемая) убрана — ставится шрифтом ниже
 MM = 115.0 / RPX
 def poly(mask, minarea=0.5):
     m = np.pad(mask, 2).astype(float)
@@ -45,6 +46,8 @@ def poly(mask, minarea=0.5):
     return unary_union([p for p in getattr(G, 'geoms', [G]) if p.area >= minarea])
 DISC = Point(0, 0).buffer(115.0, 720)
 green = poly(L == 1).intersection(DISC); white = poly(L == 2).intersection(DISC); gold = poly(L == 3).intersection(DISC)
+import tekst
+TXT, _s = tekst.krug(); white = white.union(TXT.buffer(0.15, join_style=1))   # «Бисмилля» ×4, Amiri Bold, штрихи ≥0,5 мм
 gold_out = gold.difference(Point(0, 0).buffer(0.60 * 115))
 LAY = [('frame', DISC, 1.2, 'K'), ('black_cal', Polygon(), 1.2, 'K'),
        ('green', green, 2.2, 'W'), ('gold_lo', gold.difference(gold_out), 3.6, 'Y'), ('orn', gold_out, 4.0, 'Y'),
