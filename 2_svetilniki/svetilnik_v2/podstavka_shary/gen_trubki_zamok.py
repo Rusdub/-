@@ -115,13 +115,18 @@ for i, z in enumerate(zs):
         from shapely import affinity
         cut = affinity.translate(affinity.rotate(cut, math.degrees(NOTCH_DIR) + 90, origin=(0, 0)), CX, CY)
     fw = 600 if i == 0 else 1440
-    draw(star_loop(r, band), z, fw, K(WS, H), cut)
+    _sl = star_loop(r, band)[:-1]; _n = len(_sl); _N = max(8, round(2 * math.pi * r / PITCH))
+    _sh = ((i * 37) % _N) * (_n // _N)                 # начало слоя каждый раз в другом зубце — нет вертикального шва
+    _sl = np.roll(_sl, -_sh, axis=0); _sl = np.vstack([_sl, _sl[:1]])
+    draw(_sl, z, fw, K(WS, H), cut)
+    _a0 = 2 * math.pi * _sh / _n
     if zc > 120:                   # опора замка: кольца от RT до внутренней стенки раструба, каждое встаёт на стенку
         rin_w = r - DEPTH - WS * 0.5 - W * 0.45
         rho = RT
         while rho <= rin_w - 0.3:
             draw(circle(rho), z, 2400, K(W, H)); rho += 0.45
-    draw(circle(r - DEPTH - WS * 0.5 - W * 0.45), z, 900 if i == 0 else 2400, K(W, H), cut)
+    _c = circle(r - DEPTH - WS * 0.5 - W * 0.45)[:-1]; _c = np.roll(_c, -int(_a0 / (2 * math.pi) * len(_c)), axis=0); _c = np.vstack([_c, _c[:1]])
+    draw(_c, z, 900 if i == 0 else 2400, K(W, H), cut)
     if cut is not None:                                       # щёки выреза
         for s_ in (-1, 1):
             a = NOTCH_DIR; ex, ey = math.cos(a), math.sin(a); nx_, ny_ = -ey, ex; off = s_ * (hw + W / 2)
