@@ -1,12 +1,12 @@
 """Линейка 0–255 мм (для замера размеров). Полоска 15×0,9 мм, деления выпуклые 0,6 мм: 1 мм / 5 мм / 10 мм, цифры — сантиметры.
-Лежит по диагонали стола (по прямой 255 мм не влезает в рамку). PLA 225°/стол 60, слот 4 (T3)."""
+Лежит по X от центра: «0» на X=0,5, «255» на X=255,5 — проверка, сколько стол даёт. PLA 225°/стол 60, слот 4 (T3)."""
 import math, sys
 sys.path.insert(0, '/home/user/-/2_svetilniki/lampa_plisse')
 import gen as G                                    # O, write
 G.T = 3
-L0, LEN, WID, M = 0.0, 255.0, 15.0, 2.0          # линейка: 0…255, поля 2 мм
-A = math.radians(45); ux, uy = math.cos(A), math.sin(A); vx, vy = -uy, ux
-X0 = 128 - ux * (LEN / 2) ; Y0 = 128 - uy * (LEN / 2)      # точка «0» на нижнем крае
+L0, LEN, WID, M = 0.0, 255.0, 15.0, 0.25          # линейка 0…255 без полей: проверка, сколько стол даёт по X
+A = 0.0; ux, uy = math.cos(A), math.sin(A); vx, vy = -uy, ux
+X0 = 128 - LEN / 2; Y0 = 128 - WID / 2      # точка «0» на нижнем крае
 def P(s, t): return (X0 + ux * s + vx * t, Y0 + uy * s + vy * t)   # s — вдоль, t — поперёк от края с делениями
 SEG = {0: "abcfed", 1: "bc", 2: "abged", 3: "abgcd", 4: "fgbc", 5: "afgcd", 6: "afgedc", 7: "abc", 8: "abcdefg", 9: "abcdfg"}
 def digit(d, s0, t0, w=2.2, h=3.6):      # 7 сегментов; читаются, если смотреть с края делений
@@ -31,13 +31,13 @@ for i in range(2):                                   # деления и циф�
         pts = [P(mm, 0.6), P(mm, 0.6 + ln)]
         o.run(pts if mm % 2 == 0 else pts[::-1], W, 0.3, 25)
     for cm in range(0, 26):
-        s = cm * 10.0; ds = str(cm); x = s - (len(ds) * 3.0 - 0.8) / 2
+        s = cm * 10.0; ds = str(cm); x = s - (len(ds) * 3.0 - 0.8) / 2 if cm else 1.0   # «0» правее риски, чтобы не уйти за край стола
         for ch in ds:
             for seg in digit(int(ch), x, 7.6): o.run(seg, W, 0.3, 20)
             x += 3.0
     z = round(z + 0.3, 3)
 o.b.append("G1 E-0.8 F2400"); o.b.append("G0 Z%.3f F1200" % (o.z + 10))
-G.write(o, "Lineyka_255mm_slot4_PLA.gcode", "Lineyka 255 mm")
+G.write(o, "Lineyka_255mm_X_slot4_PLA.gcode", "Lineyka 255 mm")
 import gen3
 _h = G.gen3.HEAD; G.gen3.HEAD = _h.replace("S236", "S2XX")   # PETG: write() меняет 236→225, вернём 240
-G.write(o, "Lineyka_255mm_slot4_PETG.gcode", "Lineyka 255 mm")
+G.write(o, "Lineyka_255mm_X_slot4_PETG.gcode", "Lineyka 255 mm")
