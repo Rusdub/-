@@ -22,7 +22,7 @@ def bulge(z0, rb, R, rt, Ht):
 # «трубы» как у плафона: 3 мягких кольца, сужаются кверху; между ними розовые пояса; шейка и воротник под замок
 TUBES = [(0.0, 45.0, 68.0, 61.0, 12.0), (45.0, 85.0, 61.0, 52.0, 10.0), (85.0, 120.0, 52.0, 42.0, 9.0)]
 RINGS = [(42.5, 47.5), (82.5, 87.5), (117.5, 122.5)]
-NECK = [(120.0, 42.0), (132.0, 31.0), (150.0, 30.0), (172.5, 52.5)]
+NECK = [(120.0, 42.0), (132.0, 31.0), (150.0, 30.0), (164.4, 44.4)]
 ZTOP = NECK[-1][0]
 zz = np.arange(0, ZTOP + 0.01, 0.05); rr = np.zeros_like(zz)
 for i, z in enumerate(zz):
@@ -63,8 +63,8 @@ def draw(pts, z, f, k, cut=None):
         if d > 2: o.mv(c[0][0], c[0][1], z)
         for x, y in c[1:]: o.ex(x, y, z, f, k)
 # ---- верх: замок (как пробник) + держатель патрона E27 ----
-ZS_, PL_T, RC, RG = np.load('../lock3.npy'); SX = 236 / 152.6
-LOCK_DR = 0.0                    # поправка по примерке пробника (+ шире, − уже), мм
+SX = 156 / 124.5; _z, PL_T, RC, RG = np.load('../lock2.npy'); PL_T, RC, RG = PL_T * SX, RC * SX, RG * SX   # плафон увеличен ровно ×1,253 (отверстие Ø83)
+LOCK_DR = 0.45                   # по примерке пробника Ø81,4: свободно ~1 мм → воротник шире
 RC += LOCK_DR; RG += LOCK_DR
 RI = RG - 1.2; SH = 0.6; GT = PL_T + 0.6; TOPL = SH + GT + (RC - RG) + 0.6
 RT = RI + 0.6                    # трубка-опора
@@ -73,11 +73,12 @@ from shapely.ops import unary_union as _uu
 def _ring(a_, b_): return Point(CX, CY).buffer(b_, 256).difference(Point(CX, CY).buffer(a_, 256))
 ENT = _uu([affinity.rotate(box(CX + RG - 0.2, CY - 6.5 * SX, CX + RC + 3, CY + 6.5 * SX), k * 120, origin=(CX, CY)) for k in range(3)])
 def lock_region(zl):
-    if zl < SH: return _ring(RI, 52.3)          # заплечик Ø104,6 лежит на зубцах плетения
+    if zl < SH: return _ring(RI, ZR_TOP - 0.2)          # заплечик Ø104,6 лежит на зубцах плетения
     z_ = zl - SH
     if z_ < GT: return _ring(RI, RG)
     if zl < TOPL: return _ring(RI, min(RC, RG + (z_ - GT))).difference(ENT).union(_ring(RI, RG))
     return None
+ZR_TOP = 44.4
 ZFIN = RI - R_LEDGE              # высота рёбер над ZTOP
 ZEND = ZTOP + ZFIN + 10.0        # кольцо патрона 10 мм
 zs = [round(H * (i + 1), 3) for i in range(int(ZEND / H))]
@@ -115,7 +116,7 @@ for i, z in enumerate(zs):
         cut = affinity.translate(affinity.rotate(cut, math.degrees(NOTCH_DIR) + 90, origin=(0, 0)), CX, CY)
     fw = 600 if i == 0 else 1440
     draw(star_loop(r, band), z, fw, K(WS, H), cut)
-    if zc > 150:                   # опора замка: кольца от RT до внутренней стенки раструба, каждое встаёт на стенку
+    if zc > 140:                   # опора замка: кольца от RT до внутренней стенки раструба, каждое встаёт на стенку
         rin_w = r - DEPTH - WS * 0.5 - W * 0.45
         rho = RT
         while rho <= rin_w - 0.3:
