@@ -17,7 +17,8 @@ for l in txt.split('\n'):
         if st and ext: b = [min(b[0], nx), min(b[1], ny), max(b[2], nx), max(b[3], ny)]
         if L == LL and ext and (nx, ny) != (x, y): segs.append(LineString([(x, y), (nx, ny)]))
         x, y = nx, ny
-if not (b[0] >= 2 and b[1] >= 2 and b[2] <= 254 and b[3] <= 254) or (b[2] > 206 and b[1] < 14): bad.append('рамка стола %s' % [round(v, 1) for v in b])
+tools = set(re.findall(r'^T([0-3])\s*$', txt, re.M)); mg = 2 if len(tools) > 1 else 0.4   # без башни (одна головка) стол берёт 255 мм — проверено линейкой
+if not (b[0] >= mg and b[1] >= mg and b[2] <= 256 - mg and b[3] <= 256 - mg) or (b[2] > 206 and b[1] < 14): bad.append('рамка стола %s (край %.1f мм)' % ([round(v, 1) for v in b], mg))
 cov = unary_union([s.buffer(0.23, cap_style=2) for s in segs])
 outer = cov.buffer(0.5).buffer(-0.5)   # контур слоя
 holes = [p for p in getattr(outer.difference(cov), 'geoms', []) if p.geom_type == 'Polygon' and p.area > 0.5 and not p.buffer(-0.25).is_empty]   # дыра шире 0,5 мм

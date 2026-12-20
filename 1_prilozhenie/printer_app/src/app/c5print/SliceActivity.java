@@ -1024,7 +1024,16 @@ public class SliceActivity extends Activity {
     boolean fits(Item it) {
         double[] b = it.box();
         boolean purge = b[2] > 206 && b[1] < 14;               // линия прочистки сопла в правом переднем углу
-        return b[0] >= 2 && b[1] >= 2 && b[2] <= BED - 2 && b[3] <= BED - 2 && it.h * it.scale <= MAX_H && !purge;
+        double m = towerLikely() ? 2 : 0.4;                    // без башни стол берёт 255 мм (проверено линейкой), с башней — запас 2 мм
+        return b[0] >= m && b[1] >= m && b[2] <= BED - m && b[3] <= BED - m && it.h * it.scale <= MAX_H && !purge;
+    }
+
+    /** Будет ли башня очистки: больше одной головки и башню не отключили. */
+    boolean towerLikely() {
+        if (opt.noTower) return false;
+        java.util.Set<Integer> ex = new java.util.HashSet<>();
+        for (Item it : items) if (it.plan != null) for (ColorPlan.Group g : it.plan.groups) if (g.ext >= 0) ex.add(g.ext);
+        return ex.size() > 1;
     }
 
     private boolean overlaps(double[] a, double[] b, double gap) {
