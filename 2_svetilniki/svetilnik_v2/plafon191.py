@@ -55,7 +55,7 @@ for i, z in enumerate(zs):
     if BASE_TOP < z <= BASE_TOP + 0.9 + 1e-6: kf = min(kf, 0.5)
     if i > 0: f = int(f * kf)
     if z <= BASE_TOP + 1e-6:
-        dno = Point(128, 128).buffer(r0 - DEP - WS * 0.6, 256) if z <= 1.2 + 1e-6 else Point(128, 128).buffer(RC + 4, 256)   # дно 1,2 мм (4 слоя), толстое только узким кольцом у замка
+        dno = Point(128, 128).buffer(r0 - DEP - WS * 0.6, 256) if z <= 1.5 + 1e-6 else Point(128, 128).buffer(RC + 4, 256)   # дно 1,5 мм (5 слоёв), толстое только узким кольцом у замка
         fill(dno.difference(KEY), z, 1200 if i == 0 else 3600, K(W, H), math.radians(45 + 90 * i))
     elif z <= LUG_TOP + 1e-6:
         g, _ = sec(z - 0.15)
