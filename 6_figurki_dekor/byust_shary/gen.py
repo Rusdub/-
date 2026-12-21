@@ -15,6 +15,7 @@ PART = sys.argv[1]
 K = 250.0 / 1.76
 GAP, SPL, SUP = 0.2, 6.0, 4.0            # зазор замка, длина буртика, опорный пояс под буртиком
 RIN = 2.55                               # внутреннее кольцо от поверхности (на кончиках зубцов)
+PLINTH = 5.0 if PART == 'tul' else 0.6          # у туловища низ скруглён — первые 5 мм ровный цоколь
 
 m = trimesh.load('/home/user/-/6_figurki_dekor/byust_shary/byust.glb', force='mesh')
 A = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1.0]])    # (x, y↑, z к лицу) → (X, Y = −z, Z = y): лицо к −Y
@@ -63,11 +64,11 @@ def layers(mesh, ztop, z0=None):
     """контуры по слоям с ограничением сдвига 0,25 мм/слой"""
     out = []; prev = None; z = H
     while z <= ztop - 0.05:
-        E = contour(mesh, max(z - H / 2, 0.6))
+        E = contour(mesh, max(z - H / 2, PLINTH))
         if E is None and prev is not None: E = prev
         if E is None: z = round(z + H, 3); continue
         if prev is not None:
-            E = E.union(prev.buffer(-0.25, join_style=1)).intersection(prev.buffer(0.25, join_style=1)).buffer(0)
+            E = (E if PART == 'tul' else E.union(prev.buffer(-0.25, join_style=1))).intersection(prev.buffer(0.25, join_style=1)).buffer(0)
             E = E.buffer(2.0, join_style=1).buffer(-2.0, join_style=1)
             gs = [g for g in (E.geoms if hasattr(E, 'geoms') else [E]) if g.geom_type == 'Polygon']
             E = Polygon(max(gs, key=lambda g: g.area).exterior)
@@ -141,9 +142,29 @@ def fill_between(o, outer, inner_pts, z, f):
         for l in ls: G.draw(o, l, z, f)
         d += W * 0.9
 
+def web(o, N, P, z, f):
+    """паутинка: кольца от опоры P внутрь области N, каждое ложится на соседнее"""
+    d = 0.05
+    while d < 8:
+        Gp = P.buffer(d, join_style=1)
+        if N.difference(Gp.buffer(0.2)).area < 0.3: break
+        for g in (Gp.boundary.intersection(N).geoms if hasattr(Gp.boundary.intersection(N), 'geoms') else [Gp.boundary.intersection(N)]):
+            for q in (g.geoms if hasattr(g, 'geoms') else [g]):
+                if q.geom_type == 'LineString' and q.length > 0.6: G.draw(o, np.array(q.coords), z, 600 if d < 2 else 900)
+        d += 0.5
+RSTEP = 6.0
 o = Out(); o.ch = 0; o.tool = 0; o.et = [0.0] * 4; o.e0 = 0.0
 Ls = layers(mf, ZTOP)
 nL = len(Ls)
+if PART == 'tul':
+    F0 = Ls[3][1]; ztn = ZN - m.bounds[0][2]
+    NK = min_band(Ls, ztn - 1.0, ztn).buffer(-1.0)                 # проекция шеи: тут колец нет
+    RINGS = []
+    for kq in range(1, 40):
+        g = F0.buffer(-RSTEP * kq, join_style=1)
+        if g.is_empty: break
+        RINGS += [Polygon(x.exterior) for x in (g.geoms if hasattr(g, 'geoms') else [g])]
+    INN = [E.buffer(-RIN, join_style=1) for z, E in Ls]
 for i, (z, E) in enumerate(Ls):
     o.layer(z); band = int(z // G.BAND); f = 900 if i < 2 else 1500; k = 1.12 if i == 0 else 1.0
     if i == 1: o.b.append("M106 S170")
@@ -156,6 +177,18 @@ for i, (z, E) in enumerate(Ls):
             for l in ls: G.draw(o, l, z, f, k)
             d += W * 0.92
         continue
+    if PART == 'tul' and i > 3:                                  # кольца под плечами + крыша плеч паутинкой
+        IN = INN[i].buffer(-0.3)
+        RB = []
+        for rg in RINGS:
+            cut = rg.exterior.intersection(IN).difference(NK)
+            for q in (cut.geoms if hasattr(cut, 'geoms') else [cut]):
+                if q.geom_type == 'LineString' and q.length > 3: G.draw(o, np.array(q.coords), z, f); RB.append(q.buffer(W / 2))
+        cap = INN[max(0, i - 3)].difference(INN[i].buffer(-0.2)).difference(NK)   # крыша: 3 слоя толщиной
+        if cap.area > 1:
+            prevIN = INN[i - 1]
+            sup = unary_union(RB + [unary_union([q for q in [Polygon(E.exterior).buffer(5)]]).difference(prevIN)] + ([INN[max(0, i - 4)].difference(prevIN)] if i > 4 else []))
+            web(o, cap, sup, z, f)
     S = star_pts(E, z, band, smooth)
     for r in runs(S, keep(to_model(S, z))): G.draw(o, r, z, f, k)
     # внутреннее кольцо: у концов детали (8 мм)
