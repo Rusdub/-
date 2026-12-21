@@ -12,9 +12,10 @@ from gen3 import Out, HEAD, TAIL, FIL, BX, BY
 G.SYM = False
 H, W = G.H, G.W
 PART = sys.argv[1]
+SMOOTH = len(sys.argv) > 2 and sys.argv[2] == 'glad'   # гладкая стенка в 2 нити вместо звезды
 K = 250.0 / 1.76
 GAP, SPL, SUP = 0.2, 6.0, 4.0            # зазор замка, длина буртика, опорный пояс под буртиком
-RIN = 2.55                               # внутреннее кольцо от поверхности (на кончиках зубцов)
+RIN = 1.45 * W if SMOOTH else 2.55                               # внутреннее кольцо от поверхности (на кончиках зубцов)
 PLINTH = 5.0 if PART == 'tul' else 0.6          # у туловища низ скруглён — первые 5 мм ровный цоколь
 
 m = trimesh.load('/home/user/-/6_figurki_dekor/byust_shary/byust.glb', force='mesh')
@@ -97,6 +98,7 @@ def runs(P, ok, closed=True):
     return [r for r in res if len(r) > 1 and np.linalg.norm(np.diff(r, axis=0), axis=1).sum() > 2.0]
 
 def ring_curve(poly):
+    if hasattr(poly, 'geoms'): poly = max(poly.geoms, key=lambda g: g.area)
     pts, _ = G.ring_pts(poly.exterior, 0.3); return pts
 
 # --- замки: опорные контуры
@@ -189,7 +191,7 @@ for i, (z, E) in enumerate(Ls):
             prevIN = INN[i - 1]
             sup = unary_union(RB + [unary_union([q for q in [Polygon(E.exterior).buffer(5)]]).difference(prevIN)] + ([INN[max(0, i - 4)].difference(prevIN)] if i > 4 else []))
             web(o, cap, sup, z, f)
-    S = star_pts(E, z, band, smooth)
+    S = ring_curve(E.buffer(-W / 2, join_style=1)) if SMOOTH else star_pts(E, z, band, smooth)
     for r in runs(S, keep(to_model(S, z))): G.draw(o, r, z, f, k)
     # внутреннее кольцо: у концов детали (8 мм)
     I = E.buffer(-RIN, join_style=1)
@@ -200,6 +202,7 @@ for i, (z, E) in enumerate(Ls):
     if PART == 'kor': near_end = z < 8 or (to_model(Ipts, z) @ N1 - D1).min() < 10 * np.linalg.norm(N1)
     if PART == 'gol': near_end = z < 10 or (to_model(Ipts, z)[:, 2] - ZN).min() < 10
     if PART == 'tul': near_end = z < 8 or z > (ZN - m.bounds[0][2]) - 10
+    if SMOOTH: near_end = True                                   # гладкая стенка — всегда 2 нити
     special = False
     if PART == 'gol' and z < SPL + 0.6:                          # гнездо под буртик короны (голова на столе этим срезом)
         B = J['kg'].buffer(-RIN, join_style=1); bp = ring_curve(B)
@@ -236,7 +239,7 @@ for i, (z, E) in enumerate(Ls):
     if near_end and not special:
         for r in runs(Ipts, keep(to_model(Ipts, z))): G.draw(o, r, z, f, k)
 t = int(o.t + 120); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = o.e * kk
-name = {'kor': 'Byust_korona_shary', 'gol': 'Byust_golova', 'tul': 'Byust_tulovishe'}[PART]
+name = {'kor': 'Byust_korona_shary', 'gol': 'Byust_golova', 'tul': 'Byust_tulovishe'}[PART] + ('_gladko' if SMOOTH else '')
 out = '/home/user/-/6_figurki_dekor/byust_shary/%s.gcode' % name
 with open(out, 'w') as fh:
     fh.write(HEAD.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1", t=0))
