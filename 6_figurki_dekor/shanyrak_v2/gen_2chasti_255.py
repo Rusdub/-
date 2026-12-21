@@ -9,7 +9,7 @@ from shapely import affinity
 sys.path.insert(0, '/home/user/-/3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 S = 127.5 / 115.0; RO = 115.0 * S          # Ø255 (голова 3 достаёт весь стол — проверено)
-GLOW, GOLD, CLEAR, BROWN = 2, 1, 0, 3          # CLEAR = зелёный
+GLOW, GOLD, CLEAR, BROWN = 2, 3, 0, 1          # как заправлено: 1 зелёный, 2 чёрный, 3 свет, 4 золото          # CLEAR = зелёный
 TEMP = {GLOW: 245, GOLD: 240, CLEAR: 240, BROWN: 240}; IDLE = 200
 W = 0.45; TPU = -1
 def K(w, h): return w * h / (0.75 * 0.3)
@@ -116,7 +116,7 @@ def web(N, P, z, k):                              # паутинка: кольц
     while d < 120:
         Gp = P.buffer(d, join_style=1)
         if N.difference(Gp.buffer(0.2)).area < 0.3: break
-        f = 600 if d < 4 else (900 if d < 10 else 1200)
+        f = 900 if d < 1.0 else 1800                  # пролёты теперь короткие (кольца через ≤7 мм) — можно быстрее
         COLLECT[0] = []
         for g in geoms(Gp.boundary.intersection(N)):
             for q in (g.geoms if hasattr(g, 'geoms') else [g]):
@@ -216,7 +216,7 @@ for i, z in enumerate(zs):
     if PART == 'kryshka':
         for kk in range(len(ZONES)):
             if zc < ZONES[kk][2]:
-                for rr_ in SR[kk]: path(list(circ(rr_).exterior.coords), z, 1800, k)
+                for rr_ in SR[kk]: path(list(circ(rr_).exterior.coords), z, 3600, k)   # кольца внутри, не видны — быстро
     for kk in range(nk):
         if zc < ZONES[kk][2]:
             b = ZONES[kk][1]
@@ -249,11 +249,11 @@ o.et[o.tool] += o.e - o.e0
 tt = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = (o.e + 6 * o.ch) * kk
 gs = ",".join("%.2f" % (e * kk) for e in o.et)
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "Shanyrak mandala")
-head = head.replace("M104 S240 T{t}", "M104 S240 T{t}\nM104 S%d T0\nM104 S%d T1\nM104 S%d T2" % (IDLE, IDLE, IDLE))
+head = head.replace("M104 S240 T{t}", "M104 S240 T{t}\n" + "\n".join("M104 S%d T%d" % (IDLE, t_) for t_ in range(4) if t_ != BROWN))
 out = "Shanyrak255_%s.gcode" % PART
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2,3,4", t=BROWN))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
-print('BORE %.3f SPIG %s SR %s' % (BORE, SPIG, {k_: [round(r_, 1) for r_ in v_] for k_, v_ in SR.items()})); print("%s: %d ч %d мин, %.1f г (T0 зел/T1 зол/T2 свет/T3 чёрн %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
+print('BORE %.3f SPIG %s SR %s' % (BORE, SPIG, {k_: [round(r_, 1) for r_ in v_] for k_, v_ in SR.items()})); print("%s: %d ч %d мин, %.1f г (T0 зел/T1 чёрн/T2 свет/T3 зол %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
 TL_.append((99, o.t)); dt = [(TL_[j][0], TL_[j + 1][1] - TL_[j][1]) for j in range(len(TL_) - 1)]
 print('по слоям, мин:', ' '.join('%.1f:%d' % (z_, t_ / 60) for z_, t_ in dt))
