@@ -171,6 +171,7 @@ for kk_, (a_, b_, H_) in enumerate(ZONES):
     n_ = max(1, math.ceil((hi - lo) / 7.0))
     rr = [lo + j * (hi - lo) / n_ for j in range(1, n_)] + ([hi] if last else [])
     SR[kk_] = [r_ for r_ in rr if r_ > 3.0]
+SR[0] = [2.0] + SR[0]                             # в центре тоже кольцо: пролёт ≤ 3 мм
 def ringband(r): return circ(r + W / 2).difference(circ(r - W / 2))
 zs = [round(0.2 * (i + 1), 3) for i in range(6)]
 while zs[-1] < HTOP - 0.01: zs.append(round(zs[-1] + 0.3, 3))

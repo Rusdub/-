@@ -48,6 +48,12 @@ DISC = Point(0, 0).buffer(115.0, 720)
 green = poly(L == 1).intersection(DISC); white = poly(L == 2).intersection(DISC); gold = poly(L == 3).intersection(DISC)
 import tekst
 TXT, _s = tekst.krug2(n=3); white = white.union(TXT.buffer(0.15, join_style=1))   # надпись с картинки владельца ×3, штрихи ≥0,5 мм
+from shapely import affinity
+R_MOON = 35.0                                           # внутри золотого кольца: луна со звездой (лучи вокруг одинаковые)
+def stand(g):                                           # луну со звездой ставим стоя: открыта вправо (было — лёжа, открыта вверх)
+    c = Point(0, 0).buffer(R_MOON, 720)
+    return g.difference(c).union(affinity.rotate(g.intersection(c), -90, origin=(0, 0))).buffer(0)
+green, white, gold = stand(green), stand(white), stand(gold)
 gold_out = gold.difference(Point(0, 0).buffer(0.60 * 115))
 LAY = [('frame', DISC, 1.2, 'K'), ('black_cal', Polygon(), 1.2, 'K'),
        ('green', green, 2.2, 'W'), ('gold_lo', gold.difference(gold_out), 3.6, 'Y'), ('orn', gold_out, 4.0, 'Y'),
