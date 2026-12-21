@@ -47,7 +47,7 @@ def poly(mask, minarea=0.5):
 DISC = Point(0, 0).buffer(115.0, 720)
 green = poly(L == 1).intersection(DISC); white = poly(L == 2).intersection(DISC); gold = poly(L == 3).intersection(DISC)
 import tekst
-TXT, _s = tekst.krug(); white = white.union(TXT.buffer(0.15, join_style=1))   # «Бисмилля» ×4, Amiri Bold, штрихи ≥0,5 мм
+TXT, _s = tekst.krug2(n=3); white = white.union(TXT.buffer(0.15, join_style=1))   # надпись с картинки владельца ×3, штрихи ≥0,5 мм
 gold_out = gold.difference(Point(0, 0).buffer(0.60 * 115))
 LAY = [('frame', DISC, 1.2, 'K'), ('black_cal', Polygon(), 1.2, 'K'),
        ('green', green, 2.2, 'W'), ('gold_lo', gold.difference(gold_out), 3.6, 'Y'), ('orn', gold_out, 4.0, 'Y'),
