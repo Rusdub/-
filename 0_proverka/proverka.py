@@ -7,18 +7,20 @@ from PIL import Image, ImageDraw
 F = sys.argv[1]; LL = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 txt = open(F).read(); bad = []
 if 'nan' in txt.lower(): bad.append('NaN в координатах')
-st = False; b = [1e9, 1e9, -1e9, -1e9]; L = -1; x = y = 0; segs = []
+st = False; purge = 0; b = [1e9, 1e9, -1e9, -1e9]; L = -1; x = y = 0; segs = []
 for l in txt.split('\n'):
     if 'start_gcode end' in l: st = True
     if l.startswith(';LAYER:'): L = int(l[7:])
     m = re.match(r'G([01]) (?:F\d+ )?X([\d.]+) Y([\d.]+)(.*)', l)
     if m:
         nx, ny = float(m[2]), float(m[3]); ext = m[1] == '1' and ' E' in m[4]
-        if st and ext: b = [min(b[0], nx), min(b[1], ny), max(b[2], nx), max(b[3], ny)]
+        if st and ext:
+            b = [min(b[0], nx), min(b[1], ny), max(b[2], nx), max(b[3], ny)]
+            if nx > 206 and ny < 14: purge += 1          # зона линии прочистки — по точкам, не по габариту
         if L == LL and ext and (nx, ny) != (x, y): segs.append(LineString([(x, y), (nx, ny)]))
         x, y = nx, ny
-tools = set(re.findall(r'^T([0-3])\s*$', txt, re.M)); mg = 2 if len(tools) > 1 else 0.4   # без башни (одна головка) стол берёт 255 мм — проверено линейкой
-if not (b[0] >= mg and b[1] >= mg and b[2] <= 256 - mg and b[3] <= 256 - mg) or (b[2] > 206 and b[1] < 14): bad.append('рамка стола %s (край %.1f мм)' % ([round(v, 1) for v in b], mg))
+tools = set(re.findall(r'^T([0-3])\s*$', txt, re.M)); mg = 0.4   # стол берёт 0,5–255,5 (линейки слотами 3 и 4); башня в G-code проверяется так же, по точкам
+if not (b[0] >= mg and b[1] >= mg and b[2] <= 256 - mg and b[3] <= 256 - mg) or purge: bad.append('рамка стола %s (край %.1f мм)%s' % ([round(v, 1) for v in b], mg, ', в зоне прочистки точек %d' % purge if purge else ''))
 cov = unary_union([s.buffer(0.23, cap_style=2) for s in segs])
 outer = cov.buffer(0.5).buffer(-0.5)   # контур слоя
 holes = [p for p in getattr(outer.difference(cov), 'geoms', []) if p.geom_type == 'Polygon' and p.area > 0.5 and not p.buffer(-0.25).is_empty]   # дыра шире 0,5 мм
