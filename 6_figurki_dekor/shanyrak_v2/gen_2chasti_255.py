@@ -163,6 +163,15 @@ GAPL = 0.2                                        # зазор замка на �
 SPIG = [BORE - GAPL - W / 2 - j * W for j in range(3)]   # центры колец буртика
 SPH = 4.0                                         # высота буртика над дном
 if PART == 'dno': HTOP = 1.2 + SPH
+# опорные кольца в пустоте крышки: пролёт паутинки не больше 7 мм (иначе потолок провисает — фото 21.12)
+SR = {}
+for kk_, (a_, b_, H_) in enumerate(ZONES):
+    last = kk_ == len(ZONES) - 1
+    lo = a_; hi = (SPIG[-1] - W / 2 - 0.6 - 0.9) if last else b_ - 0.9   # у края — канал под буртик
+    n_ = max(1, math.ceil((hi - lo) / 7.0))
+    rr = [lo + j * (hi - lo) / n_ for j in range(1, n_)] + ([hi] if last else [])
+    SR[kk_] = [r_ for r_ in rr if r_ > 3.0]
+def ringband(r): return circ(r + W / 2).difference(circ(r - W / 2))
 zs = [round(0.2 * (i + 1), 3) for i in range(6)]
 while zs[-1] < HTOP - 0.01: zs.append(round(zs[-1] + 0.3, 3))
 HS = [zs[0]] + [round(zs[j] - zs[j - 1], 3) for j in range(1, len(zs))]
@@ -203,6 +212,10 @@ for i, z in enumerate(zs):
     if zc < ZONES[nk][2]:                                         # внешний обод — звёздное плетение
         band = int((zc - ZB) // 3.0); P = star_loop(RO, band); path(list(P), z, 1500, k)
         path(list(circ(R_STAR_IN).exterior.coords), z, 1500, k)
+    if PART == 'kryshka':
+        for kk in range(len(ZONES)):
+            if zc < ZONES[kk][2]:
+                for rr_ in SR[kk]: path(list(circ(rr_).exterior.coords), z, 1800, k)
     for kk in range(nk):
         if zc < ZONES[kk][2]:
             b = ZONES[kk][1]
@@ -210,6 +223,7 @@ for i, z in enumerate(zs):
     plates = {t: [] for t in range(4)}
     for kk, (a, b, H) in enumerate(ZONES):
         sup = unary_union([circ(RO).difference(circ(b - 0.95 if kk < nk else R_STAR_IN - 0.3))] + ([circ(a).difference(circ(a - 0.95))] if a > 0 else []))
+        if PART == 'kryshka' and SR[kk]: sup = unary_union([sup] + [ringband(r_) for r_ in SR[kk]])
         if H - 0.6 <= zc < H - 0.3:                               # 1-й слой потолка: паутинка от стенок
             o.b.append("M106 S255"); web(hollow(kk).buffer(-0.01), sup, z, k); o.b.append("M106 S90")
         elif H - 0.3 <= zc < H:                                   # 2-й слой: редкие линии поперёк
@@ -239,6 +253,6 @@ out = "Shanyrak255_%s.gcode" % PART
 with open(out, "w") as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (tt // 3600, tt % 3600 // 60, tt % 60), slot="1,2,3,4", t=BROWN))
     fh.write("\n".join(o.b) + "\n"); fh.write(TAIL.format(t=o.tool, g=gs, gt=g).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
-print('BORE %.3f SPIG %s' % (BORE, SPIG)); print("%s: %d ч %d мин, %.1f г (T0 зел/T1 зол/T2 свет/T3 чёрн %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
+print('BORE %.3f SPIG %s SR %s' % (BORE, SPIG, {k_: [round(r_, 1) for r_ in v_] for k_, v_ in SR.items()})); print("%s: %d ч %d мин, %.1f г (T0 зел/T1 зол/T2 свет/T3 чёрн %s), слоёв %d, смен %d" % (out, tt // 3600, tt % 3600 // 60, g, gs, o.L, o.ch))
 TL_.append((99, o.t)); dt = [(TL_[j][0], TL_[j + 1][1] - TL_[j][1]) for j in range(len(TL_) - 1)]
 print('по слоям, мин:', ' '.join('%.1f:%d' % (z_, t_ / 60) for z_, t_ in dt))
