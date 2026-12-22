@@ -15,11 +15,11 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '1.9.0';
+const VERSION = '2.0.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6, lampH: 8, petalMode: 'edge',   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
+  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6, lampH: 8,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -244,7 +244,7 @@ function studio(el) {
     stage.setModel(d, !animate && !!shownKey);
     stage.setPose(pose.ang, 0, 0, 1);
     shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx ? d.idx.slice() : null }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mode: d.carve ? 'carve' : 'mask', mask: d.mask.slice(), region: d.region ? d.region.slice() : null, rowLimit: d.rowLimit, R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
-    if (animate && d.birth) {         // рост: ствол → ветки к буквам → крона → лепестки; тень проявляется в конце
+    if (animate && d.birth) {         // рост: ствол → ветки к буквам → крона → листья; тень проявляется в конце
       stage.setGrow(0); paint(new Uint8Array(d.view.W * d.view.H), null, 0);
       const t0 = performance.now(), dur = 2600;
       const step = (now) => {
@@ -496,8 +496,6 @@ function openSettings(onChange) {
     <div class="sl"><div class="row"><span>Лампа — стена</span><b id="dV">${P.Dcm} см</b></div><input type="range" id="dd" min="50" max="200" step="5" value="${P.Dcm}"></div>
     <div class="sl"><div class="row"><span>Объект от стены</span><b id="pV">${Math.round(g.objToWall / 10)} см</b></div><input type="range" id="pp" min="0" max="1" step="0.05" value="${1 - P.pos}"></div>
     <div class="sl"><div class="row"><span>Высота лампы (стойка основания)</span><b id="hV">${P.lampH ?? 8} см</b></div><input type="range" id="lh" min="4" max="30" step="1" value="${P.lampH ?? 8}"></div>
-    ${['tree', 'bush', 'bonsai', 'branch'].includes(P.style) ? `<div class="label">Лепестки</div>
-    <div class="menu"><div class="seg"><button data-pm="edge" class="${(P.petalMode || 'edge') === 'edge' ? 'on' : ''}">Почти ребром — лёгкие</button><button data-pm="face" class="${P.petalMode === 'face' ? 'on' : ''}">Лицом к свету — тень полнее</button></div></div>` : ''}
     <div class="label">Лампа</div>
     <div class="menu"><div class="seg"><button data-l="point" class="${P.lamp === 'point' ? 'on' : ''}">Точечная — чёткая</button><button data-l="soft" class="${P.lamp === 'soft' ? 'on' : ''}">Обычная — мягкая</button></div></div>
     <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mk" ${P.marks !== 'remove' ? 'checked' : ''}> Точки и огласовки — на тонких ножках</label>
@@ -514,7 +512,6 @@ function openSettings(onChange) {
   bind('dd', v => { upd({ Dcm: v }); $('#dV', m).textContent = v + ' см'; $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
   bind('pp', v => { upd({ pos: Math.round((1 - v) * 20) / 20 }); $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
   bind('lh', v => { upd({ lampH: v }); $('#hV', m).textContent = v + ' см'; });
-  $$('[data-pm]', m).forEach(b => b.onclick = () => { upd({ petalMode: b.dataset.pm }); $$('[data-pm]', m).forEach(x => x.classList.toggle('on', x === b)); });
   bind('thr', v => { upd({ imgThreshold: v }); $('#tV', m).textContent = v; });
   $$('[data-l]', m).forEach(b => b.onclick = () => { upd({ lamp: b.dataset.l }); $$('[data-l]', m).forEach(x => x.classList.toggle('on', x === b)); });
   $('#mk', m).onchange = (e) => upd({ marks: e.target.checked ? 'rods' : 'remove' });
@@ -544,7 +541,7 @@ async function compute(prog) {
   const g = m.geom;
   if (!genWorker) genWorker = new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' });
   const id = ++jobId;
-  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, petalMode: P.petalMode || 'edge' };
+  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM};
   return new Promise((resolve, reject) => {
     genWorker.onmessage = (e) => {
       const d = e.data; if (d.id !== jobId) return;
@@ -605,13 +602,13 @@ function exportScreen(el, opts) {
         <div class="swatches">${parts.map(p => `<span title="${p.name}"><i style="background:rgb(${p.color.join(',')})"></i>${p.name} · ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
         ${files.map(f => `<div class="file">${I(f.p ? 'fileLines' : 'file')}<div>${f.n}<small>${f.p ? `${f.p.name} · ≈ ${partGrams(f.p.soup, si.k)} г PETG` : f.sub || `≈ ${gr.all} г PETG`}</small></div></div>`).join('')}
       </div></div>
-      <label class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 2px 10px"><input type="checkbox" id="split" ${expSplit ? 'checked' : ''}> Разделить по цветам (ствол, ветви, лепестки, подставка)</label>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 2px 10px"><input type="checkbox" id="split" ${expSplit ? 'checked' : ''}> Разделить по цветам (ствол, ветви, листья, подставка)</label>
       <div class="inforow">
         <div>${I('ruler')}<div><small>Размер</small><b>${sizeStr(si).replace(' см', '')}<br>см</b></div></div>
         <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>
         <div>${I('bed')}<div><small>Стол</small><b>${bed} × ${bed}<br>мм</b></div></div>
       </div>
-      ${d.sc ? `<p class="hint">${d.metrics.form === 'bush' ? `Куст: ${d.metrics.trunks} стеблей (L-система)` : `Дерево: ствол ⌀${(d.metrics.rTrunk * 2 * si.k).toFixed(1)} мм + ${d.metrics.limbs} ветви`} · ${d.metrics.nodes} узлов · ${d.metrics.nLeaves} лепестков · совпадение тени ${Math.round(d.metrics.iou * 100)} %</p>` : ''}
+      ${d.sc ? `<p class="hint">${d.metrics.form === 'bush' ? `Куст: ${d.metrics.limbs} стеблей` : `Дерево: ствол ⌀${(d.metrics.rTrunk * 2 * si.k).toFixed(1)} мм + ${d.metrics.limbs} ветви`} · ${d.metrics.branches} веток · ${d.metrics.nLeaves} листьев · совпадение тени ${Math.round(d.metrics.iou * 100)} %</p>` : ''}
       <div class="label">Стол принтера${si.k < 1 ? `<b>масштаб ${Math.round(si.k * 100)}%</b>` : '<b>1:1</b>'}</div>
       <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
       <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>

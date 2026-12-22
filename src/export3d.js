@@ -1,4 +1,4 @@
-/* Экспорт для 3D-печати: STL, OBJ (+MTL), 3MF — сразу разделено по цветам (ствол, ветви, лепестки, подставка).
+/* Экспорт для 3D-печати: STL, OBJ (+MTL), 3MF — сразу разделено по цветам (ствол, ветви, листья, подставка).
    Мир: y вверх → файл: z вверх, стол z = 0, центр подставки в начале координат, мм. */
 import { binaryStl } from './stl.js';
 
@@ -21,7 +21,7 @@ export function colorParts(d) {
     parts.push({ key: 'stvol', name: 'Ствол', color: [91, 58, 34], soup: body.subarray(0, nT) });
     parts.push({ key: 'vetki', name: 'Ветви', color: [138, 90, 51], soup: cat([body.subarray(nT), d.twigs]) });
   } else parts.push({ key: 'telo', name: 'Тело', color: [138, 90, 51], soup: cat([body, d.twigs]) });
-  if (d.leaves.length) parts.push({ key: 'listya', name: d.sc ? 'Лепестки' : 'Листья', color: [201, 146, 90], soup: d.leaves });
+  if (d.leaves.length) parts.push({ key: 'listya', name: 'Листья', color: [201, 146, 90], soup: d.leaves });
   if (d.ped.length) parts.push({ key: 'podstavka', name: 'Подставка', color: [43, 33, 26], soup: d.ped });
   return parts.filter(p => p.soup.length);
 }

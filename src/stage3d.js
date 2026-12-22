@@ -113,16 +113,23 @@ export class Stage3D {
   }
   /** кадр: модель, лампа и пятно тени на стене */
   frame(d) {
-    // фронтальный вид в открытую сторону куба: задняя стена с тенью, модель на полу, лампа сбоку
-    const b = this.box; if (!b) return;
-    const cx = (b.x0 + b.x1) / 2, w = b.x1 - b.x0;
-    const vf = THREE.MathUtils.degToRad(this.camera.fov) / 2, hf = Math.atan(Math.tan(vf) * this.camera.aspect);
-    const dist = Math.max((w / 2) / Math.tan(hf), (b.height / 2) / Math.tan(vf)) * 1.02;
-    this.maxDist = dist * 1.6;
-    const target = new THREE.Vector3(cx, b.height * 0.36, b.depth * 0.3);
-    this.controls.target.copy(target);
-    this.camera.position.set(cx, b.height * 0.5, dist * 0.95);
-    this.camera.near = 10; this.camera.far = dist * 6; this.camera.updateProjectionMatrix(); this.controls.update();
+    // вид в три четверти со стороны лампы: лампа, модель и слово на стене встают рядом, и всё крупнее;
+    // расстояние подбирается так, чтобы ключевые точки сцены вошли в кадр
+    const v = this.view, L = this.lampPos, cM = this.center, side = L.x >= cM.x ? 1 : -1, az = 0.6 * side, el = 0.13;
+    const bb = new THREE.Box3().setFromObject(this.inner), top = this.Wb + v.v1 - v.H * v.px * 0.16;
+    const keys = [[v.u0 + v.W * v.px * 0.2, top, 0], [v.u0 + v.W * v.px * 0.8, top, 0], [v.u0 + v.W * v.px * 0.2, 0, 0], [L.x + 40, 0, L.z], [L.x - 40, 0, L.z], [L.x, L.y + 45, L.z], [bb.min.x, 0, cM.z], [bb.max.x, bb.max.y, cM.z]].map(q => new THREE.Vector3(...q));
+    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+    const target = new THREE.Vector3(); for (const k of keys) target.addScaledVector(k, 1 / keys.length);
+    this.camera.near = 10; this.camera.far = 20000;
+    let dist = 1200;
+    for (let it = 0; it < 24; it++) {
+      this.camera.position.copy(target).addScaledVector(dir, dist); this.camera.lookAt(target); this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true);
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const k of keys) { const q = k.clone().project(this.camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      const h = dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2), e = this.camera.matrixWorld.elements;
+      target.addScaledVector(new THREE.Vector3(e[0], e[1], e[2]), (x0 + x1) / 2 * h * this.camera.aspect * 0.8).addScaledVector(new THREE.Vector3(e[4], e[5], e[6]), (y0 + y1) / 2 * h * 0.8);
+      dist = Math.max(300, dist * (0.4 + 0.6 * Math.max((x1 - x0) / 1.84, (y1 - y0) / 1.6)));
+    }
+    this.controls.target.copy(target); this.maxDist = dist * 2.2; this.controls.update();
     this.framed = true;
   }
   /** лампа: основание на полу в (x, z), стойка до высоты y, свет — в головке */

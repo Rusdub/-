@@ -1,19 +1,37 @@
-// Дерево «скелет сначала»: ≤100 узлов, 80–120 лепестков, совпадение тени и время; дерево и куст (L-система).
+// Дерево «сначала листья»: совпадение тени ≥ 90 %, вся модель — один кусок, замкнутые сетки, повторяемость сида.
 import { generate } from '../src/engine/generator.js';
 const R = 140, C = 240, cell = 3.2, ink = new Uint8Array(R * C);
 const seg = (x0, y0, x1, y1, w) => { for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((c - x0) * dx + (r - y0) * dy) / (dx * dx + dy * dy))); if (Math.hypot(c - x0 - t * dx, r - y0 - t * dy) < w) ink[r * C + c] = 1; } };
 seg(40, 125, 40, 25, 5); seg(75, 125, 75, 30, 5); seg(30, 125, 120, 125, 5); seg(140, 125, 170, 60, 5); seg(170, 60, 200, 125, 5); seg(215, 125, 215, 40, 6);
 for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) if (Math.hypot(c - 160, r - 22) < 7) ink[r * C + c] = 1;
 let fail = 0;
-for (const [style, lush] of [['tree', 0], ['tree', 0.5], ['tree', 1], ['bush', 0.5], ['bonsai', 0.5]]) {
-  const d = generate({ params: { style, lush, seed: 11, s0: 0.42, D: 900, lampX: 200, lampY: 15, Wb: 15, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, R, C, cell, ink }).msg;
+const badEdges = (S) => {   // каждое ребро должно встретиться столько же раз в обратную сторону
+  const e = new Map(), k = (i) => Math.round(S[i] * 1e3) + ',' + Math.round(S[i + 1] * 1e3) + ',' + Math.round(S[i + 2] * 1e3);
+  for (let j = 0; j < S.length; j += 9) { const v = [k(j), k(j + 3), k(j + 6)]; for (let q = 0; q < 3; q++) { const a = v[q], b = v[(q + 1) % 3]; if (a === b) continue; const s = a < b ? 1 : -1, id = a < b ? a + '|' + b : b + '|' + a; e.set(id, (e.get(id) || 0) + s); } }
+  let n = 0; for (const v of e.values()) if (v) n++; return n;
+};
+// Цельность для печати: всё тело (с подставкой) по вокселям 0,7 мм должно быть одним куском.
+const islands = (...soups) => {
+  const h = 0.7, set = new Set(), K = (x, y, z) => (x + 1024) * 4194304 + (y + 1024) * 2048 + z + 1024;
+  for (const S of soups) for (let j = 0; j < S.length; j += 9) {
+    const L = (a, b) => Math.hypot(S[j + a] - S[j + b], S[j + a + 1] - S[j + b + 1], S[j + a + 2] - S[j + b + 2]), n = Math.max(1, Math.ceil(Math.max(L(0, 3), L(3, 6), L(0, 6)) / 0.6));
+    for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) { const u = a / n, v = b / n, w = 1 - u - v; set.add(K(...[0, 1, 2].map(k => Math.floor((S[j + k] * w + S[j + 3 + k] * u + S[j + 6 + k] * v) / h)))); }
+  }
+  let n = 0; const D = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) D.push(x * 4194304 + y * 2048 + z);
+  for (const s of set) { n++; const st = [s]; set.delete(s); while (st.length) { const v = st.pop(); for (const d of D) if (set.delete(v + d)) st.push(v + d); } }
+  return n;
+};
+for (const [style, lush] of [['tree', 0], ['tree', 0.5], ['tree', 1], ['bush', 0.5], ['bonsai', 0.5], ['branch', 0.5]]) {
+  const d = generate({ params: { style, lush, seed: 11, s0: 0.42, D: 900, lampX: 900, lampY: 80, Wb: 220, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, R, C, cell, ink }).msg;
   const m = d.metrics;
-  console.log(`${style} lush ${lush}: ${m.ms} мс, совпадение ${(m.iou * 100).toFixed(1)} %, лишняя ${(m.extra * 100).toFixed(1)} %, узлов ${m.nodes}, лепестков ${m.nLeaves}, ветки ${(d.pos.length / 9) | 0} тр., лепестки ${(d.leaves.length / 9) | 0} тр.`);
-  if (m.nLeaves < 80 || m.nLeaves > 120 || m.nodes > 100 || m.iou < 0.7 || m.extra > 0.12) fail = 1;
+  const bad = badEdges(d.pos) + badEdges(d.leaves);
+  const parts = islands(d.pos, d.leaves, d.twigs, d.ped);
+  console.log(`${style} lush ${lush}: ${m.ms} мс, совпадение ${(m.iou * 100).toFixed(1)} %, лишняя ${(m.extra * 100).toFixed(1)} %, веток ${m.branches}, листьев ${m.nLeaves} (не поставлено ${m.lost}), кусков ${parts}, плохих рёбер ${bad}, ветки ${(d.pos.length / 9) | 0} тр., листья ${(d.leaves.length / 9) | 0} тр.`);
+  if (m.iou < 0.9 || m.extra > 0.08 || m.lost > 3 || parts !== 1 || bad || m.nLeaves < 30) fail = 1;
 }
 // сид фиксирован → одна и та же модель
 {
-  const job = () => ({ params: { style: 'bush', lush: 0.5, seed: 11, s0: 0.42, D: 900, lampX: 200, lampY: 15, Wb: 15, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, R, C, cell, ink });
+  const job = () => ({ params: { style: 'bush', lush: 0.5, seed: 11, s0: 0.42, D: 900, lampX: 900, lampY: 80, Wb: 220, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, R, C, cell, ink });
   const a = generate(job()).msg, b = generate(job()).msg;
   const same = a.pos.length === b.pos.length && a.leaves.length === b.leaves.length && a.pos.every((v, i) => v === b.pos[i]);
   console.log('сид повторяем:', same); if (!same) fail = 1;
