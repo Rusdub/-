@@ -1,10 +1,10 @@
-"""Мюля-хамелеон по картинке. X — поперёк, Y — к носку, Z — вверх, мм. Стопа EU40: 252×98.
+"""Мюля-хамелеон по картинке. X — поперёк, Y — к носку, Z — вверх, мм. Стопа владельца: длина 255, ширина принята 100.
 Верх = пологий скат (разворачиваемая поверхность, рёбра прямые) + крутая стенка носка высотой HWALL с зубцами."""
 import math, numpy as np
 import maski2
 ALF = math.radians(29.0); TA = math.tan(ALF); P = 10.0; HR = 8.0
 ZF = 10.0; ZR = 25.0; HWALL = 18.0; TW = 3.5              # стелька, верх борта, стенка носка, толщина основы верха
-HW = 56.0; LU = 112.0; HA = LU * TA; YT = 137.0; Y0 = YT - LU; NC = 6
+FOOT = 255.0; HW = 57.0; LU = 113.0; HA = LU * TA; YT = 137.0; Y0 = YT - LU; NC = 6
 AX = np.array([0, math.cos(ALF), -math.sin(ALF)]); ex = 2.6
 th = np.linspace(0, math.pi / 2, 4000); ax_ = np.r_[HW * np.sin(th) ** (2 / ex), HW]; az_ = np.r_[HA * np.cos(th) ** (2 / ex), -90.0]
 sl = np.r_[0, np.cumsum(np.hypot(np.diff(ax_), np.diff(az_) * math.cos(ALF)))]
@@ -43,7 +43,7 @@ def path(s, nm=300, nw=70):
     N = n1[:, None] * (1 - k) + n2[:, None] * k; N /= np.linalg.norm(N, axis=-1, keepdims=True); return X, N, wl, (yy, y0, y1)
 def foot():
     """грубая стопа EU40 с носком: (отступ от кончика пальцев, полуширина, высота)"""
-    T = np.array([(2, 18, 17), (8, 30, 24), (20, 41, 27), (40, 47, 33), (60, 49, 42), (75, 49, 49), (90, 47, 57), (105, 44, 65), (112, 42, 68)], float); return T
+    T = np.array([(2, 18, 17), (8, 30, 24), (20, 41, 27), (40, 48, 33), (60, 50, 42), (75, 50, 49), (90, 48, 57), (105, 44, 65), (112, 42, 68)], float); return T
 def check():
     tip = YT - TW - 6.0; r = []; g = np.linspace(-HW * 1.4, HW * 1.4, 4001); 
     for d, w, h in foot():
