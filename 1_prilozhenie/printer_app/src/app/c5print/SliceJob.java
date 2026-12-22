@@ -149,7 +149,7 @@ public final class SliceJob {
 
     /** Головка жёсткого ядра для чехла TPU: первая с PETG (к TPU хорошо приваривается), иначе PLA. */
     static int caseCore(Options o, int[] used) {
-        if (o.tpuCase < 2 || o.mats == null) return -1;
+        if (!tpuOn(o) || o.tpuCase < 2 || o.mats == null) return -1;
         boolean tpu = false;
         for (int e : used) if (o.mats[e] != null && o.mats[e].startsWith("TPU")) tpu = true;
         if (!tpu) return -1;
@@ -160,7 +160,7 @@ public final class SliceJob {
     /**
      * Чехол из TPU, чтобы не растягивался (вид снаружи не меняется):
      * 1 — сплошной: 4 стенки, заполнение 100 % кольцами вдоль контура (кольца держат растяжение по периметру, как обод),
-     *     верх/низ кольцами; поток +5 % — без пустот между нитями;
+     *     верх/низ кольцами, без пустот между нитями;
      * 2 — ещё и жёсткое ядро: наружная стенка, верх и низ — TPU, а внутренние стенки и заполнение — PETG (как гибридные чехлы
      *     «твёрдый каркас + мягкий бампер»). Ядро внутри стенки, снаружи его не видно; в тонкой губе, где помещается только
      *     наружная стенка, остаётся мягкий TPU — телефон вставляется.
@@ -174,15 +174,35 @@ public final class SliceJob {
         g.put("wall_line_count", 1); g.put("infill_sparse_density", 100); g.put("infill_line_distance", 0.7); g.put("infill_sparse_thickness", 0.1);   // нарезчик смотрит на расстояние, а не на проценты
         g.put("infill_pattern", "zigzag"); g.put("infill_angles", "[0]");
         g.put("top_bottom_pattern", "zigzag"); g.put("top_bottom_pattern_0", "zigzag"); g.put("skin_angles", "[0]");
-        g.put("infill_overlap", 15); g.put("bottom_layers", 3);
+        g.put("infill_overlap_mm", 0.105); g.put("bottom_layers", 3);
         for (String k : new String[]{"speed_print", "speed_infill", "speed_wall", "speed_wall_0", "speed_wall_x", "speed_topbottom", "speed_roofing", "speed_layer_0", "speed_print_layer_0"}) g.put(k, 20);
         g.put("material_bed_temperature", 70); g.put("material_bed_temperature_layer_0", 70);
+    }
+
+    /** Режимы, которые спорят между собой: сильнее «ваза», потом прозрачный, чехол TPU, монолит, потом «облегчить» и скорость. */
+    static boolean solidOn(Options o) { return !o.spiral && ("solid".equals(o.shell) || o.infill >= 100); }
+    static boolean clearOn(Options o) { return o.clear && !o.spiral; }
+    static boolean tpuOn(Options o) { return o.tpuCase > 0 && !o.spiral && !o.clear; }
+    static boolean lightOn(Options o) { return o.light > 0 && !o.spiral && !o.clear && o.tpuCase == 0 && !solidOn(o); }
+    static boolean slowOn(Options o) { return o.slowSmall && !clearOn(o); }
+    static boolean fastOn(Options o) { return o.fast && !o.slowSmall && !clearOn(o); }
+
+    /** Что из включённого не применится и почему (null — всё применится). */
+    public static String conflicts(Options o) {
+        List<String> off = new ArrayList<>();
+        String why = o.spiral ? "ваза" : o.clear ? "прозрачный" : o.tpuCase > 0 ? "чехол TPU" : "монолит";
+        if (o.clear && !clearOn(o)) off.add("прозрачный");
+        if (o.tpuCase > 0 && !tpuOn(o)) off.add("чехол TPU");
+        if (o.light > 0 && !lightOn(o)) off.add("облегчить");
+        if (o.spiral && !"std".equals(o.shell)) off.add("оболочка");
+        if (o.clear && !o.spiral && (o.slowSmall || o.fast)) off.add(o.slowSmall ? "медленно" : "быстро");
+        return off.isEmpty() ? null : "не применено: " + String.join(", ", off) + " — не сочетается с режимом «" + why + "»";
     }
 
     static void tpuCase(JSONObject g, Options o, int[] used) throws org.json.JSONException {
         g.put("wall_line_count", 4); g.put("infill_sparse_density", 100); g.put("infill_line_distance", 0.45); g.put("infill_pattern", "concentric");
         g.put("top_bottom_pattern", "concentric"); g.put("top_bottom_pattern_0", "concentric");
-        g.put("infill_overlap", 15); g.put("material_flow", 105);
+        g.put("infill_overlap_mm", 0.07);
         int core = caseCore(o, used);
         if (core >= 0) {
             int soft = -1;
@@ -191,8 +211,8 @@ public final class SliceJob {
             g.put("wall_0_extruder_nr", soft); g.put("top_bottom_extruder_nr", soft); g.put("roofing_extruder_nr", soft); g.put("flooring_extruder_nr", soft);
             g.put("wall_x_extruder_nr", core); g.put("infill_extruder_nr", core);
             g.put("wall_line_width_0", 0.5);                 // наружная нить TPU толще — ядро не просвечивает и не проступает точками
-            g.put("infill_overlap", 5); g.put("material_flow", 100);   // без лишнего пластика — ровная стенка
-            g.put("outer_inset_first", false); g.put("z_seam_type", "sharpest_corner");   // после смены головки начинать изнутри, шов в угол
+            g.put("infill_overlap_mm", 0.02);   // без лишнего пластика — ровная стенка
+            g.put("inset_direction", "inside_out"); g.put("z_seam_type", "sharpest_corner");   // после смены головки начинать изнутри, шов в угол
             g.put("retraction_combing", "infill");
         }
     }
@@ -206,7 +226,7 @@ public final class SliceJob {
         g.put("top_layers", 5); g.put("top_thickness", 1.0);
         g.put("bridge_settings_enabled", true); g.put("bridge_skin_support_threshold", 60); g.put("bridge_enable_more_layers", true);
         g.put("bridge_skin_speed", 15); g.put("bridge_fan_speed", 100); g.put("bridge_skin_material_flow", 80);
-        g.put("skin_overlap", 15);
+        g.put("skin_overlap_mm", 0.07);
     }
 
     /** Гибрид (tpuCase 3): спинка чехла целиком из PETG, борта — TPU с ядром PETG. Верх спинки — высота самой большой
@@ -285,11 +305,6 @@ public final class SliceJob {
         boolean clean = clean(o, used);
         if (clean) cleanGlobal(g, o, used);
         JSONObject ex = extruder(pack, o, used[0], clean);     // температура первого слоя — уже с поправками чистой печати
-        String start = pack.getString("start")
-                .replace("{pa}", pa)
-                .replace("{material_bed_temperature_layer_0}", num(g.get("material_bed_temperature_layer_0")))
-                .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
-                .replace("{initial_extruder_nr}", String.valueOf(used[0]));
         if (o.noTower) g.put("prime_tower_enable", false);
         {   // опоры (деревом/обычные) — той же головкой, что модель, если головка одна; иначе движок кладёт их нулевой (T0) — лишние смены сопла
             int se = o.supExt >= 0 ? o.supExt : used.length == 1 ? used[0] : -1;
@@ -299,7 +314,7 @@ public final class SliceJob {
         if (o.fabric > 0) {                                    // на ткани: без юбки и башни, первый слой толще, медленно, без обдува — вплавить в волокна
             g.put("adhesion_type", "none"); g.put("prime_tower_enable", false);
             g.put("layer_height_0", 0.3); g.put("speed_layer_0", 10); g.put("speed_print_layer_0", 10); g.put("speed_travel_layer_0", 60);
-            g.put("cool_fan_speed_0", 0); g.put("cool_fan_full_layer", 3); g.put("material_flow_layer_0", 115);
+            g.put("cool_fan_speed_0", 0); g.put("cool_fan_full_layer", 3); for (String k : new String[]{"material_flow_layer_0", "wall_0_material_flow_layer_0", "wall_x_material_flow_layer_0", "skin_material_flow_layer_0", "infill_material_flow_layer_0"}) g.put(k, 115);
             g.put("retraction_hop_enabled", true); g.put("retraction_hop", 0.6);
         }
         if (o.supportParts) {                                  // опоры только там, где выбрал человек
@@ -325,13 +340,17 @@ public final class SliceJob {
                 g.put("support_interface_height", 0.8); g.put("support_infill_rate", 15);
             }
         }
-        if (o.clear) clearPetg(g);
-        if (o.tpuCase > 0) tpuCase(g, o, used);
-        if (o.light > 0) light(g, o);
+        if ("lightning".equals(o.pattern) && !solidOn(o) && o.infill > 0) {   // в пакете профилей «молнии» нет — раньше молча печаталась сетка 15 %
+            g.put("infill_pattern", "lightning"); g.put("infill_sparse_density", o.infill); g.put("infill_line_distance", 45.0 / o.infill);
+        } else if ("lightning".equals(o.pattern) && !"solid".equals(o.shell) && d.has("infill:lines:" + o.infill)) put(g, d.getJSONObject("infill:lines:" + o.infill));
+        if (clearOn(o)) clearPetg(g);
+        if (tpuOn(o)) tpuCase(g, o, used);
+        if (lightOn(o)) light(g, o);
         if (!o.spiral) airBridges(g, o, used);              // «печать по воздуху»: потолки без опоры — натянутыми нитями
-        shell(g, o, Double.parseDouble(L));
-        if (o.slowSmall) slowGlobal(g);
-        if (o.fast && !o.slowSmall) fastGlobal(g, used.length > 1, petgUsed(o, used));
+        if (!o.spiral) shell(g, o, Double.parseDouble(L)); else if (o.seam != null && !o.seam.isEmpty()) g.put("z_seam_type", o.seam);
+        if (lightOn(o)) g.put("bridge_sparse_infill_max_density", 20);   // верх над редкими рёбрами — тоже мост (иначе ложился на полной скорости и провисал)
+        if (slowOn(o)) slowGlobal(g);
+        if (fastOn(o)) fastGlobal(g, used.length > 1, petgUsed(o, used));
         texture(g, o);
         // мелкие сечения (ось спиннера, шейка пробки, ножки, тонкие колонны) — сплошные: при 2 стенках и 15 % заполнения
         // ось Ø4,6 мм выходила трубкой с пустотой внутри и отламывалась вместе с верхушкой
@@ -341,7 +360,12 @@ public final class SliceJob {
             g.put("meshfix_maximum_deviation", 0.01);
             g.put("minimum_polygon_circumference", 0.2);
         }
-        g.put("machine_start_gcode", ";C5MODE:" + (o.slowSmall ? "slow" : o.fast ? "fast" : "normal") + "\n" + start);   // режим нарезки — для спидометра в приложении
+        String start = pack.getString("start")
+                .replace("{pa}", pa)
+                .replace("{material_bed_temperature_layer_0}", num(g.get("material_bed_temperature_layer_0")))
+                .replace("{material_print_temperature_layer_0, initial_extruder_nr}", num(ex.get("material_print_temperature_layer_0")))
+                .replace("{initial_extruder_nr}", String.valueOf(used[0]));
+        g.put("machine_start_gcode", ";C5MODE:" + (slowOn(o) ? "slow" : fastOn(o) ? "fast" : "normal") + "\n" + start);   // режим нарезки — для спидометра в приложении
         g.put("machine_end_gcode", pack.getString("end"));
         return g;
     }
@@ -350,7 +374,7 @@ public final class SliceJob {
     static void shell(JSONObject g, Options o, double layer) throws org.json.JSONException {
         switch (o.shell) {
             case "outer":                                   // наружная стенка первой: точный размер и ровная поверхность
-                g.put("outer_inset_first", true);
+                g.put("inset_direction", "outside_in");               // ключ этого движка; прежний outer_inset_first он не знал
                 g.put("travel_retract_before_outer_wall", true);
                 g.put("wall_0_wipe_dist", 0.2);
                 break;
@@ -448,7 +472,8 @@ public final class SliceJob {
 
     /** PETG: башню очистки НЕ уменьшаем — с 12 мм³ подтёк после стоянки летел на деталь паутиной и каплями. */
     static void fastGlobal(JSONObject g, boolean multi, boolean petg) throws org.json.JSONException {
-        g.put("infill_sparse_density", Math.min(g.optDouble("infill_sparse_density", 15), 10));
+        double den = g.optDouble("infill_sparse_density", 15), dist = g.optDouble("infill_line_distance", 0);
+        if (den > 10 && den <= 20 && dist > 0) { g.put("infill_sparse_density", 10); g.put("infill_line_distance", dist * den / 10); }   // движок смотрит на расстояние; выбрано больше 20 % — не трогаем
         g.put("speed_infill", 250); g.put("speed_wall_x", 200);
         if (multi && !petg) g.put("prime_tower_min_volume", 12);
         g.put("retraction_combing", "noskin");                    // в обход верха — без подъёмов не царапает
@@ -607,15 +632,40 @@ public final class SliceJob {
         x.put("machine_extruder_start_code", "SET_PRESSURE_ADVANCE ADVANCE=" + pack.getJSONObject("pa").get(o.mats[e]));
         x.put("machine_extruder_end_code", "");
         x.put("extruder_nr", e);
-        if (o.clear && "PETG".equals(o.mats[e])) { x.put("material_print_temperature", 265); x.put("material_print_temperature_layer_0", 265); for (String k : new String[]{"material_flow", "material_flow_layer_0", "infill_material_flow", "skin_material_flow", "roofing_material_flow", "flooring_material_flow", "wall_material_flow", "wall_0_material_flow", "wall_x_material_flow"}) x.put(k, 110); }   // поток 1,1 — как в видео
-        if (o.slowSmall) slowExtruder(x, o.mats[e]);
-        if (clean) cleanExtruder(x, o.mats[e], o.slowSmall);
-        if (o.fast && !o.slowSmall) fastExtruder(x);
-        if (o.clear && "PETG".equals(o.mats[e])) {                // прозрачный: обдув выключен совсем, иначе нити мутнеют
-            x.put("cool_fan_enabled", false); x.put("cool_fan_speed", 0); x.put("cool_fan_speed_min", 0); x.put("cool_fan_speed_max", 0);
+        if (slowOn(o)) slowExtruder(x, o.mats[e]);
+        if (clean) cleanExtruder(x, o.mats[e], slowOn(o));
+        if (fastOn(o)) fastExtruder(x);
+        if (o.fabric > 0) {                                      // горячее первый слой — пластик входит в ткань (здесь, чтобы попало и в стартовый нагрев)
+            double t0 = x.optDouble("material_print_temperature_layer_0", x.optDouble("material_print_temperature", 240));
+            x.put("material_print_temperature_layer_0", Math.max(t0, Math.min("PETG".equals(o.mats[e]) ? 255 : 260, t0 + 10)));
+        }
+        if (clearOn(o) && "PETG".equals(o.mats[e])) {                // прозрачный: обдув выключен совсем, иначе нити мутнеют
+            for (String k : new String[]{"material_print_temperature", "material_print_temperature_layer_0", "material_initial_print_temperature", "material_final_print_temperature", "cool_min_temperature"}) x.put(k, 265);
+            for (String k : new String[]{"material_flow", "material_flow_layer_0", "infill_material_flow", "infill_material_flow_layer_0", "skin_material_flow", "skin_material_flow_layer_0", "roofing_material_flow", "flooring_material_flow",
+                    "wall_material_flow", "wall_0_material_flow", "wall_x_material_flow", "wall_0_material_flow_layer_0", "wall_x_material_flow_layer_0"}) x.put(k, 110);   // поток 1,1 — как в видео
+            x.put("cool_fan_enabled", false); x.put("cool_fan_speed", 0); x.put("cool_fan_speed_0", 0); x.put("cool_fan_speed_min", 0); x.put("cool_fan_speed_max", 0);
             x.put("bridge_fan_speed", 0); x.put("bridge_fan_speed_2", 0); x.put("bridge_fan_speed_3", 0);
         }
         return x;
+    }
+
+    /** Кнопка меняет общую настройку, а в профиле головки лежит та же настройка со старым значением — движок берёт головку,
+     *  и кнопка не действует. Поэтому всё, что кнопки изменили, переносим и в головку (кроме того, что головка меняет сама). */
+    public static void toHead(JSONObject pack, Options o, int[] used, JSONObject gl, JSONObject x, int e) throws org.json.JSONException {
+        String first = o.mats[used[0]];
+        for (int u : used) if (o.mats[u] != null && o.mats[u].startsWith("TPU")) first = o.mats[u];
+        JSONObject b = new JSONObject(); put(b, pack.getJSONObject("base").getJSONObject(o.layer)); put(b, pack.getJSONObject("matg").getJSONObject(o.layer).getJSONObject(first));
+        JSONObject r = pack.getJSONObject("ext").getJSONObject(o.layer).getJSONObject(o.mats[e]);
+        for (Iterator<String> it = gl.keys(); it.hasNext(); ) {
+            String k = it.next();
+            if (k.startsWith("machine_") || k.startsWith("material_") || k.endsWith("extruder_nr") || !x.has(k) || !r.has(k)) continue;
+            if (!same(gl.get(k), b.opt(k)) && same(x.get(k), r.get(k))) x.put(k, gl.get(k));
+        }
+    }
+
+    private static boolean same(Object a, Object b) {
+        if (a instanceof Number && b instanceof Number) return Math.abs(((Number) a).doubleValue() - ((Number) b).doubleValue()) < 1e-9;
+        return String.valueOf(a).equals(String.valueOf(b));
     }
 
     private static void writeSettings(JSONObject s, File f) throws IOException, org.json.JSONException {
@@ -637,7 +687,8 @@ public final class SliceJob {
         for (int t = 0; ; t++) {
             try {
                 Result r = run1(engine, pack, o, parts, work, outName, progress, holder);
-                r.note = note;
+                String cf = conflicts(o);
+                r.note = note == null ? cf : cf == null ? note : note + "; " + cf;
                 return r;
             } catch (IOException e) {
                 String m = String.valueOf(e.getMessage());
@@ -671,10 +722,7 @@ public final class SliceJob {
         for (int e = 0; e < 4; e++) {
             File ef = new File(work, "e" + e + ".json");
             JSONObject xe = extruder(pack, o, e, clean(o, used));
-            if (o.fabric > 0) {                                  // горячее первый слой — пластик входит в ткань
-                double t0 = xe.optDouble("material_print_temperature_layer_0", xe.optDouble("material_print_temperature", 240));
-                xe.put("material_print_temperature_layer_0", Math.min("PETG".equals(o.mats[e]) ? 255 : 260, t0 + 10));
-            }
+            toHead(pack, o, used, gl, xe, e);
             if (o.supportParts || o.supBridge > 0) for (java.util.Iterator<String> it = gl.keys(); it.hasNext(); ) {   // настройки опор — и в головки: движок берёт их оттуда
                 String k = it.next();
                 if (k.startsWith("support_") && !k.endsWith("extruder_nr") && !k.equals("support_meshes_present") && !k.equals("support_enable")) xe.put(k, gl.get(k));
