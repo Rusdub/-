@@ -1,18 +1,21 @@
-/* Дерево / куст / бонсай / ветка: «СНАЧАЛА ЛИСТЬЯ, ПОТОМ ДЕРЕВО, КОТОРОЕ ИХ ДЕРЖИТ».
+/* Дерево / куст / бонсай / ветка, которые ПЕЧАТАЮТСЯ БЕЗ ПОДДЕРЖЕК.
 
    Точка P = L + s·(W − L) даёт одну и ту же тень W при любом s. Отсюда:
-   1. ЛИСТ — ЭТО КУСОЧЕК СЛОВА. На стене буквы выкладываются силуэтами листьев (от крупных к мелким), край листа
-      подрезается по контуру буквы. Затем каждая вершина уходит по своему лучу на глубину s(вдоль, поперёк):
-      лист наклонён, выгнут, сложен по жилке — а его тень остаётся точно той же. Толщина тоже отложена вдоль луча.
-   2. ГЛУБИНА — «голубой шум» внутри кроны: листья равномерно заполняют объём, спереди это пышная крона.
-   3. ВЕТВИ — дерево кратчайших путей (Прим — Дейкстра) по случайным точкам внутри лучей букв и свободной зоны
-      под словом: сначала главные ветви к дальним листьям, затем остальные ответвляются от ближайшей ветки.
-      Ни одной ветки без листа на конце и ни одного висящего листа.
-   4. Толщина по да Винчи (2,1), в буквах — не толще штриха; ветви сглажены и вытянуты гладкими трубками.
+   0. ВСЁ РАСТЁТ СНИЗУ ВВЕРХ. Ни ветка, ни лист, ни стебель не наклонены больше чем на TH от вертикали, и у каждого
+      внизу есть, на чём стоять. Поэтому сначала считаем, до каких мест буквы можно дорасти снизу (reach); туда, куда
+      нельзя (точки, перекладины, петли), ставим СТЕБЛИ-ОПОРЫ — они начинаются на нижней ветке и держат верхнюю.
+      Стебель плоский, ребром к лампе: в тени тонкий, а вдоль луча широкий и крепкий.
+   1. ЛИСТ — ЭТО КУСОЧЕК СЛОВА, растёт от основания вверх. Край подрезан по контуру буквы, каждая вершина уходит по
+      своему лучу на любую глубину — тень от этого не меняется.
+   2. ВЕТВИ — направленный граф (рёбра только вверх, внутри конуса TH), Прим — Дейкстра от ствола. Если крона шире,
+      чем достаёт один ствол, с подставки поднимаются дополнительные.
+   3. РАСПОРКИ между соседними ветвями — ветви опираются друг на друга и не качаются при печати.
+   4. Толщина по да Винчи, но не тоньше минимума для печати; в узком штрихе сечение вытянуто вдоль луча.
    Единицы: мм. Мир: y вверх, стена z = 0, лампа (Lx, Ly, D). */
 import { edt } from './grid.js';
+import { printCheck } from './printcheck.js';
 
-const ALPHA = 2.1, PED_H = 9;
+const ALPHA = 2.3, PED_H = 9, TH = 48 * Math.PI / 180, TT = Math.tan(TH);
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -34,18 +37,16 @@ class Heap {
   get size() { return this.k.length; }
 }
 
-/** Гладкая трубка по точкам с радиусами: замкнутая, рамка переносится параллельно; bark — рельеф коры. */
-function tube(out, pts, rad, sides, bark = 0, ph = 0) {
+/** Гладкая трубка по точкам: замкнутая. ry — полуразмер вдоль луча лампы, rad — поперёк (его видно в тени); bark — кора. */
+function tube(out, pts, rad, sides, bark = 0, ph = 0, L = null, ry = rad) {
   const n = pts.length; if (n < 2) return;
-  const rings = []; let x = null;
+  const rings = [];
   for (let i = 0; i < n; i++) {
-    const d = norm(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]));
-    if (!x) x = norm(cross(Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], d));
-    else { const k = x[0] * d[0] + x[1] * d[1] + x[2] * d[2]; x = norm([x[0] - k * d[0], x[1] - k * d[1], x[2] - k * d[2]]); }
-    const y = cross(d, x), ring = [];
+    const d = norm(sub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)])), e = L ? norm(sub(pts[i], L)) : [0, 0, 1], k = e[0] * d[0] + e[1] * d[1] + e[2] * d[2];
+    const y = norm([e[0] - k * d[0], e[1] - k * d[1], e[2] - k * d[2]]), x = cross(y, d), ring = [];
     for (let j = 0; j < sides; j++) {
-      const t = j / sides * TAU, r = rad[i] * (1 + bark * (0.6 * Math.sin(5 * t + ph + i * 0.35) + 0.4 * Math.sin(3 * t - i * 0.6))), c = Math.cos(t) * r, s = Math.sin(t) * r;
-      ring.push([pts[i][0] + x[0] * c + y[0] * s, pts[i][1] + x[1] * c + y[1] * s, pts[i][2] + x[2] * c + y[2] * s]);
+      const t = j / sides * TAU, q = 1 + bark * (0.6 * Math.sin(5 * t + ph + i * 0.35) + 0.4 * Math.sin(3 * t - i * 0.6)), c = Math.cos(t) * rad[i] * q, s = Math.sin(t) * ry[i] * q;
+      ring.push([pts[i][0] + x[0] * c + y[0] * s, Math.max(0.4, pts[i][1] + x[1] * c + y[1] * s), pts[i][2] + x[2] * c + y[2] * s]);
     }
     rings.push(ring);
   }
@@ -67,6 +68,10 @@ export function growCrown(ctx, progress = () => {}) {
   const rayLen = (r, c) => Math.hypot(U(c) - Lx, Wb + V(r) - Ly, D);
   const plane = (z) => Ly + (1 - z / D) * (Wb - Ly);
 
+  // масштаб, в котором модель встанет на стол: толщины считаем так, чтобы минимум остался минимумом ПОСЛЕ уменьшения
+  const cosA = clamp(D / Math.hypot(ux - Lx, D), 0.55, 1), kp = clamp(((p.bed || 256) - 8) / Math.max(1, W3(minRow, cx0, s0)[1]), 0.5, 1);
+  const T = (mm) => mm / kp, KW = TT / Math.max(cosA, 0.78);            // KW — на сколько клеток вбок можно уйти за строку
+  const up3 = (A, B) => { const dy = B[1] - A[1]; return dy > 0 && Math.hypot(B[0] - A[0], B[2] - A[2]) <= TT * dy; };
   // ── расстояние со знаком до края буквы (клетки, субпиксельно). sdL — для листьев; sdB — для ветвей:
   //    под нижней линией слова «можно всё», поэтому вход ветки снизу не сужается.
   //    Буквы редко стоят на одной строке точно: если низ штриха выше общей линии на пару клеток, вход тоже открыт.
@@ -98,9 +103,148 @@ export function growCrown(ctx, progress = () => {}) {
     return [mid, Math.max(9 / rayLen(r, c), half * st.depth * prof)];
   };
 
-  // ── 1. ЛИСТЬЯ: выкладываем слово силуэтами листьев ─────────────────────────────────────────────
-  progress(0.12, 'Листья по контуру букв');
+  // ── 0. ОПОРА: куда можно дорасти снизу, и стебли туда, куда нельзя ─────────────────────────────
+  const mmc = 1 / (cell * s0), reach = new Uint8Array(R * C), kRow = (r) => Math.floor(KW * (r + 1)) - Math.floor(KW * r);
+  const climb = (seed, r0) => {               // заливка вверх внутри буквы: строка за строкой, вбок не больше kRow
+    let cur = seed; const res = [];
+    for (let r = r0; r >= 0; r--) {
+      const k = kRow(r), nx = []; const was = new Uint8Array(C);
+      for (const c of cur) for (let q = -k; q <= k; q++) { const x = c + q; if (x >= 0 && x < C && !was[x] && mask[r * C + x]) { was[x] = 1; nx.push(x); if (!reach[r * C + x]) res.push(r * C + x); } }
+      if (!nx.length) break; cur = nx;
+    }
+    return res;
+  };
+  for (let r = Math.min(R - 1, maxRow); r >= 0; r--) { const k = kRow(r); for (let c = 0; c < C; c++) { const i = r * C + c; if (!mask[i]) continue; if (r > maxRow - 1 || r >= foot[c]) { reach[i] = 1; continue; } for (let q = -k; q <= k; q++) if (c + q >= 0 && c + q < C && (reach[i + C + q] || r + 1 > foot[c + q])) { reach[i] = 1; break; } } }
+  const stems = [], drop = (r, c, m) => {      // вниз от точки до первой опоры: доступный штрих или свободная зона
+    for (let q = 1, bg = 0; ; q++) { const y = r + q, x = Math.round(c + m * q); if (x < 1 || x >= C - 1) return null; if (y > maxRow || y > foot[x] || reach[y * C + x]) return { y, x, bg }; if (!mask[y * C + x]) bg++; }
+  };
+  {
+    const total = mask.reduce((a, v) => a + v, 0), minGain = Math.max(5 * mmc * mmc, total * 0.0025), wStem = T(1.6) * mmc;
+    for (let it = 0; it < 60; it++) {
+      const un = []; for (let i = 0; i < R * C; i++) if (mask[i] && !reach[i] && (i + C >= R * C || !mask[i + C] || rnd() < 0.04)) un.push(i);
+      if (!un.length) break;
+      let best = null, bs = 0.6;
+      for (let t = 0; t < 90; t++) {
+        const i = un[(rnd() * un.length) | 0], r = (i / C) | 0, c = i % C, m = (rnd() * 2 - 1) * KW * 0.8 * rnd(), f = drop(r, c, m); if (!f) continue; const { y, x, bg } = f;
+        const add = climb([c - 1, c, c + 1], r); if (add.length < minGain) continue;
+        const sc = add.length / ((bg + 3 * mmc) * wStem); if (sc > bs) { bs = sc; best = { r, c, y, x, add, bg }; }
+      }
+      if (!best) break;
+      for (const i of best.add) reach[i] = 1; stems.push(best);
+    }
+  }
+  const sdR = (r, c) => { const y = Math.round(r), x = Math.round(c); return y > maxRow || (x >= 0 && x < C && y > foot[x]) ? 1 : y >= 0 && x >= 0 && x < C ? reach[y * C + x] : 0; };
+
   const mm = 1 / (cell * s0);                 // мм объекта → клетки стены
+  let sw = 0; for (const i of ink) sw = Math.max(sw, sdL((i / C) | 0, i % C)); const half = sw / mm;   // мм объекта
+  // ЧИСТАЯ ПОЛОСА под строкой: сквозь неё идут только отдельные ветви-ножки с просветами — слово не сливается с деревом
+  const CLR = 17, legs = [];
+  for (let c = 0; c < C;) {
+    if (foot[c] > maxRow) { c++; continue; }
+    let e = c; while (e + 1 < C && foot[e + 1] <= maxRow) e++;
+    const w = e - c + 1, n = Math.max(1, Math.round(w / (13 * mm))); for (let k = 0; k < n; k++) legs.push(Math.round(c + (k + 0.5) * w / n - 0.5));
+    c = e + 1;
+  }
+  const clear = (r, c) => { if (r <= maxRow + 0.6 || r > maxRow + CLR * mm) return true; for (const x of legs) if (Math.abs(x - c) < 1.1 * mm) return true; return false; };
+
+  // ── 1. ГРАФ точек внутри лучей букв и в свободной зоне ─────────────────────────────────────────
+  progress(0.35, 'Ветви к листьям');
+  const H0 = plane(zc) - PED_H, bush = st.form === 'bush';
+  const Rp = clamp(Rb * 0.8, 36, 100), yCrotch = PED_H + (bush ? Math.min(7, H0 * 0.1) : clamp(H0 - Rin * 0.75 / TT, H0 * 0.14, H0 * st.crotch));
+  const N = [], free = [], fixed = [];
+  const isFree = (P) => { const [r] = proj(P); return r > maxRow + 0.6; };
+  const add = (P, fx = false) => { N.push(P); free.push(isFree(P)); fixed.push(fx); return N.length - 1; };
+  // ствол: плавный изгиб от подставки до развилки
+  const phS = rnd() * TAU, hT = yCrotch - PED_H, amp = Math.min(Rin * 0.3, hT * 0.11 * st.sway);
+  const trunkAt = (t) => { const u = Math.min(1, t * 2.2), k = u * u * (3 - 2 * u) * (Math.sin(Math.PI * t) * amp + Math.sin(TAU * t) * amp * 0.45);   // у пола ствол стоит прямо
+    return [xc + Math.cos(phS) * k, PED_H - 3 + (yCrotch - PED_H + 3) * t, zc + Math.sin(phS) * k]; };
+  // ствол невысок, если крона широкая: ветвям нужно место, чтобы подняться под своим углом
+  const root = add(trunkAt(0), true), scaffold = [];
+  for (let i = 1, up = root; i <= 9; i++) { const n = add(trunkAt(i / 9), true); scaffold.push([n, up]); up = n; }
+  const nPts = Math.round(clamp(nInk * 0.6, 2800, 5200));
+  for (let k = 0, g = 0; k < nPts && g < nPts * 4; g++) {
+    const i = ink[(rnd() * nInk) | 0], r = ((i / C) | 0) + rnd() - 0.5, c = (i % C) + rnd() - 0.5, d = sdB(r, c);
+    if (d < 0.7 || !sdR(r, c) || (d < sw * 0.35 && rnd() < 0.5)) continue;
+    const [m, h] = span(r, c); add(W3(r, c, m + h * (rnd() * 2 - 1))); k++;
+  }
+  for (let k = 0; k < 1100; k++) {
+    const a = rnd() * TAU, q = Math.sqrt(rnd()) * Rin * 0.95, P = [xc + Math.cos(a) * q, 0, zc + Math.sin(a) * q], hi = plane(P[2]) - 3, lo = PED_H + 6 + (bush ? 0 : 0.2 * q);
+    if (hi <= lo) continue; P[1] = lo + (hi - lo) * rnd(); add(P);
+  }
+  // ножки: столбики точек под каждым входом, на разной глубине
+  for (const c of legs) for (let k = 0; k < 5; k++) {
+    const f = Math.min(foot[c], maxRow), [m, h] = span(maxRow, c), q = m + h * 0.8 * ((k + rnd()) / 2.5 - 1);
+    for (const r of [f - Math.min(2, Math.max(0.6, sdB(f - 2, c))), maxRow + 2 * mm, maxRow + 7 * mm, maxRow + 12 * mm, maxRow + (CLR + 3) * mm]) add(W3(r, c + (rnd() - 0.5) * 0.5 * mm, q));
+  }
+  // запасные стволы: точки на подставке (дороже основного ствола — вырастают, только если он не достаёт)
+  const feet = []; for (let k = 0; k < 40; k++) { const a = k * 2.39996, q = Math.sqrt((k + 0.5) / 40) * Math.min(Rin, Math.max(12, Rp - 4 - T(9))); feet.push(add([xc + Math.cos(a) * q, PED_H - 3, zc + Math.sin(a) * q], true)); }
+  const nGraph = N.length, gaps = [];
+  const segOk = (A, B) => { const n = Math.ceil(dist3(A, B) / 1.6); for (let i = 1; i < n; i++) { const [r, c] = proj(lerp(A, B, i / n)); if (r <= maxRow + 0.6 ? sdB(r, c) < 0.45 : !clear(r, c)) return false; } return true; };
+  const HS = 13, hash = new Map(), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512;
+  for (let i = 0; i < nGraph; i++) { const P = N[i], k = key(Math.floor(P[0] / HS), Math.floor(P[1] / HS), Math.floor(P[2] / HS)); let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i); }
+  const adj = Array.from({ length: N.length }, () => []), grow = (P) => { const i = add(P, true); adj.push([]); dst.push(1e18); prev.push(-1); par.push(-1); inT.push(0); PL.push(0); return i; };
+  const dst = N.map(() => 1e18), prev = N.map(() => -1), par = N.map(() => -1), inT = N.map(() => 0), PL = N.map(() => 0);
+  const link = (i, j, w) => { if (N[i][1] < N[j][1]) adj[i].push(j, w); else adj[j].push(i, w); };        // только вверх
+  const near = (P, rad, self) => { const q = Math.ceil(rad / HS), x = Math.floor(P[0] / HS), y = Math.floor(P[1] / HS), z = Math.floor(P[2] / HS), res = []; for (let a = -q; a <= q; a++) for (let b = -q; b <= q; b++) for (let c = -q; c <= q; c++) for (const j of hash.get(key(x + a, y + b, z + c)) || []) if (j !== self) { const d = dist3(P, N[j]); if (d < rad) res.push([d, j]); } return res.sort((u, v) => u[0] - v[0]); };
+  const weight = (i, j, d) => { const [r, c] = proj(lerp(N[i], N[j], 0.5)); return d * Math.sqrt(1 + d / 6) * (r > maxRow + 0.6 ? 2.6 : 1 + 0.9 / (0.6 + Math.max(0, sdB(r, c)) / mm)); };
+  const seen = new Set();
+  const join = (i, rad, kMax) => {              // поровну связей вверх и вниз, только внутри конуса
+    let up = 0, dn = 0; const h = kMax / 2;
+    for (const [d, j] of near(N[i], rad, i)) {
+      if (up >= h && dn >= h) break; const hi = N[j][1] > N[i][1]; if (hi ? up >= h : dn >= h) continue; if (!(hi ? up3(N[i], N[j]) : up3(N[j], N[i]))) continue;
+      const id = i < j ? i * 65536 + j : j * 65536 + i; if (!seen.has(id)) { if (!segOk(N[i], N[j])) continue; seen.add(id); link(i, j, weight(i, j, d)); } if (hi) up++; else dn++;
+    }
+    return up + dn;
+  };
+  for (let i = 0; i < nGraph; i++) if (!fixed[i]) join(i, free[i] ? 28 : 22, free[i] ? 18 : 20);
+  for (let i = bush ? 0 : 4; i < 9; i++) join(scaffold[i][0], Math.max(45, Math.min(H0, 80)), i === 8 ? 80 : 24);
+  for (const f of feet) join(f, 45, 14);
+
+  // ── 3. ДЕРЕВО: Прим — Дейкстра (новая ветка отходит от ближайшей уже выросшей) ─────────────────
+  const hp = new Heap();
+  const relax = () => { while (hp.size) { const [k, v] = hp.pop(); if (k > dst[v]) continue; const a = adj[v]; for (let q = 0; q < a.length; q += 2) { const w = a[q]; if (inT[w]) continue; const up = (N[w][1] - N[v][1]) / (dist3(N[v], N[w]) || 1), nd = k + a[q + 1] * (1 + 0.9 * Math.max(0, -up)); if (nd < dst[w] - 1e-9) { dst[w] = nd; prev[w] = v; if (adj[w].length) hp.push(nd, w); } } } };
+  inT[root] = 1; dst[root] = 0; hp.push(0, root);
+  for (const [n, up] of scaffold) { inT[n] = 1; par[n] = up; PL[n] = PL[up] + dist3(N[n], N[up]); dst[n] = bush ? 0 : PL[n] * st.merge; hp.push(dst[n], n); }
+  for (const f of feet) { inT[f] = 1; dst[f] = 90 + 1.2 * Math.hypot(N[f][0] - xc, N[f][2] - zc); hp.push(dst[f], f); }
+  relax();
+  const attach = (t) => {
+    if (inT[t] || prev[t] < 0) return; const path = []; let v = t; while (!inT[v]) { path.push(v); v = prev[v]; }
+    let up = v; for (const q of path.reverse()) { par[q] = up; inT[q] = 1; PL[q] = PL[up] + dist3(N[q], N[up]); dst[q] = PL[q] * st.merge; if (adj[q].length) hp.push(dst[q], q); up = q; }
+    relax();
+  };
+  // опора для точки (r, c): уже доступные ветви под ней в пределах конуса; возвращает варианты глубины
+  let RS = null; const scan = () => { RS = []; for (let i = 0; i < N.length; i++) if ((prev[i] >= 0 || inT[i]) && N[i][1] > PED_H + 2) { const q = proj(N[i]); RS.push([q[0], q[1], 1 - N[i][2] / D, i]); } };
+  const anchors = (r, c, far, want) => {
+    const res = [], n = RS.length, o = (rnd() * n) | 0, w = far * mm;
+    for (let q = 0; q < n && res.length < want; q++) {
+      const e = RS[(q + o) % n], dr = e[0] - r; if (dr < 0.3 * mm || dr > w * 1.25 || Math.abs(e[1] - c) > w * 1.5) continue;
+      const J = N[e[3]], RL = rayLen(r, c); for (const k of [(rnd() * 2 - 1) * 0.7 * dr / mm / RL, 0]) { const P = W3(r, c, e[2] + k); if (up3(J, P) && dist3(J, P) <= far && segOk(J, P)) { res.push({ s: e[2] + k, P, j: e[3] }); break; } }
+    }
+    return res;
+  };
+  // СТЕБЛИ-ОПОРЫ: низ — на доступной ветке, верх врастает в штрих; дальше от него растут ветви этой части слова
+  scan();
+  for (let todo = stems, pass = 0; todo.length && pass < 9; pass++) {
+    const no = [];
+    for (const q of todo) {
+      const inn = Math.min(2.2 * mm, 3), A = [q.y + (q.y > maxRow ? (CLR + 2) * mm : inn), q.x], B = [q.r - inn * 0.6, q.c], [mb, hb] = span(B[0], B[1]); let b = null, bd = 1e9;
+      for (const a of anchors(A[0], A[1], q.y > maxRow ? 45 : 20, 30)) for (let t = 0; t < 8; t++) {
+        const PB = W3(B[0], B[1], mb + hb * (rnd() * 2 - 1)), dy = PB[1] - a.P[1], h = Math.hypot(PB[0] - a.P[0], PB[2] - a.P[2]); if (h > TT * dy) continue;
+        const k = h / dy + 0.2 * rnd(); if (k < bd) { bd = k; b = [a, PB]; }
+      }
+      if (!b) { let f = null; for (let t = 0; t < 9 && !f; t++) f = drop(q.r, q.c, (rnd() * 2 - 1) * KW * 0.85); no.push(f ? { ...q, ...f } : q); continue; }        // не вышло — тот же верх, другой наклон
+      const a = grow(b[0].P), e = grow(b[1]), j = b[0].j; adj[j].push(a, dist3(N[j], N[a])); adj[a].push(e, dist3(N[a], N[e]) * 1.6);
+      prev[a] = j; dst[a] = dst[j] + dist3(N[j], N[a]); prev[e] = a; dst[e] = dst[a] + dist3(N[a], N[e]) * 1.6; join(e, 26, 30); hp.push(dst[e], e); relax();
+      gaps.push({ a, b: e, r: T(0.6), ry: T(2.8) }); scan();
+    }
+    todo = no;
+  }
+  const nBase = N.length;
+  // где лист может начаться: чуть выше любой доступной ветки
+  const anc = new Uint8Array((R + 60) * C); for (const [r, c] of RS) for (let d = 0; d <= 9 * mm; d++) { const y = Math.round(r - d), w = d * KW * 0.7; if (y < 0 || y >= R + 60) continue; for (let x = Math.max(0, Math.round(c - w)); x <= Math.min(C - 1, Math.round(c + w)); x++) anc[y * C + x] = 1; }
+
+  // ── 2. ЛИСТЬЯ: выкладываем слово силуэтами листьев ─────────────────────────────────────────────
+  progress(0.12, 'Листья по контуру букв');
   const cov = new Uint8Array(R * C), NA = 9;
   const profile = (a) => Math.pow(Math.sin(Math.PI * Math.pow(a, st.shape)), 0.85);
   const outline = (r, c, ang, Lc, Wc, bend) => {   // лист: жилка-дуга, полуширины слева/справа подрезаны буквой
@@ -109,13 +253,21 @@ export function growCrown(ctx, progress = () => {}) {
     for (let i = 0; i <= NA; i++) {
       const a = i / NA, th = ang + bend * (a - 0.5), dy = -Math.sin(th), dx = Math.cos(th);
       if (i) { y += dy * Lc / NA; x += dx * Lc / NA; }
-      if (sdL(y, x) < 0.35) return null;
+      if (sdB(y, x) < 0.35 || y > maxRow + 0.4 * mm || (!i && !anc[Math.round(y) * C + Math.round(x)])) return null;
       const w = Math.max(0.12, Wc * profile(a)), ny = dx, nx = -dy;     // нормаль «вправо» от жилки
-      const march = (sg) => { let t = 0; while (t < w) { const d = sdL(y + sg * ny * t, x + sg * nx * t); if (d <= 0.02) break; t += Math.max(0.15, d * 0.9); } return Math.min(w, t); };
+      const march = (sg) => { let t = 0; while (t < w) { const d = sdB(y + sg * ny * t, x + sg * nx * t); if (d <= 0.02) break; t += Math.max(0.15, d * 0.9); } return Math.min(w, t); };
       const a1 = march(1), a2 = march(-1);
       mid.push([y, x]); nr.push([ny, nx]); wr.push(a1); wl.push(a2); full += 2 * w; trunc += 2 * w - a1 - a2;
     }
     for (const w of [wl, wr]) for (let k = 0; k < 2; k++) for (let i = 1; i < NA; i++) w[i] = Math.min(w[i], (w[i - 1] + 2 * w[i] + w[i + 1]) / 4 + 0.35);   // без «зубцов»
+    // нижний край листа расширяется не положе предела — иначе он повиснет в воздухе
+    for (const [w, sg] of [[wr, 1], [wl, -1]]) {
+      w[0] = Math.min(w[0], 0.6 * mm);
+      for (let i = 1; i <= NA; i++) for (let g = 0; g < 12; g++) {
+        const dy = (mid[i - 1][0] + sg * nr[i - 1][0] * w[i - 1]) - (mid[i][0] + sg * nr[i][0] * w[i]), dx = (mid[i][1] + sg * nr[i][1] * w[i]) - (mid[i - 1][1] + sg * nr[i - 1][1] * w[i - 1]);
+        if (dx * sg * nr[i][1] <= 0 || Math.abs(dx) <= KW * dy) break; w[i] *= 0.86;
+      }
+    }
     return { mid, wl, wr, nr, trunc: trunc / full };
   };
   const cells = (o) => {                      // клетки под листом
@@ -130,14 +282,22 @@ export function growCrown(ctx, progress = () => {}) {
     }
     return res;
   };
-  const leaves = [];
+  const leaves = [], upAng = () => Math.PI / 2 + Math.atan(Math.tan(0.74) / cosA) * (rnd() * 2 - 1), bendOf = () => (rnd() - 0.5) * 0.4;
+  const at0 = (i, ang, Lc, at) => [((i / C) | 0) + Math.sin(ang) * Lc * at, (i % C) - Math.cos(ang) * Lc * at];
   // средняя толщина штриха задаёт рост листа: в жирных буквах листья крупнее
-  let sw = 0; for (const i of ink) sw = Math.max(sw, sdL((i / C) | 0, i % C)); const half = sw / mm;   // мм объекта
   const big = clamp(half / 7, 0.8, 1.45);
   const cap = Math.round(st.maxLeaves * (0.75 + 0.5 * lush));
-  let left = nInk;
+  let left = nInk; const placed = [];
   const stages = [[1, 0.42], [0.72, 0.34], [0.5, 0.26], [0.34, 0.16]];   // размер, минимальная доля новой тени
-  for (const [k, need] of stages) {
+  const settle = (list) => { for (const lf of list) {
+    const [r, c] = lf.o.mid[0], RL = rayLen(r, c); let bs = -1, b = null; lf.node = -1;
+    for (const a of anchors(r, c, 15, 9)) { let d = 60; for (const q of placed) d = Math.min(d, dist3(a.P, q)); if (d > bs) { bs = d; b = a; } }
+    if (!b) continue;
+    const [m] = span(r, c); lf.out = Math.sign(b.s - m) || 1; lf.slopeA = lf.out * (0.15 + 0.55 * rnd()) * Math.min(1, st.tilt); lf.s = b.s + lf.slopeA * lf.Lc / mm / 2 / RL;
+    lf.node = grow(b.P); const w = dist3(N[b.j], b.P); adj[b.j].push(lf.node, w); prev[lf.node] = b.j; dst[lf.node] = dst[b.j] + w; placed.push(b.P);
+  } return list.filter(l => l.node >= 0); };
+  for (let round = 0; round < 3; round++) { const from = leaves.length;
+  for (const [k, need] of round ? stages.slice(1) : stages) {
     let fails = 0;
     while (leaves.length < cap && left > 0.012 * nInk && fails < 26) {
       let best = null, bs = 0;
@@ -146,9 +306,9 @@ export function growCrown(ctx, progress = () => {}) {
       if (!open.length) break;
       const Lmm = (st.leafLen[0] + (st.leafLen[1] - st.leafLen[0]) * rnd()) * big * k;
       for (const i of open) for (let q = 0; q < 16; q++) {
-        const ang = (q + rnd()) / 16 * TAU, Lc = Math.max(4, Lmm * mm), Wc = Lc * st.aspect * (0.42 + 0.14 * rnd()), at = 0.3 + 0.4 * rnd();
-        const o = outline(((i / C) | 0) + Math.sin(ang) * Lc * at, (i % C) - Math.cos(ang) * Lc * at, ang, Lc, Wc, (rnd() - 0.5) * 0.9);
-        if (!o || o.trunc > 0.45) continue;
+        const ang = upAng(), Lc = Math.max(4, Lmm * mm), Wc = Lc * st.aspect * (0.42 + 0.14 * rnd()), at = 0.15 + 0.6 * rnd();
+        const o = outline(((i / C) | 0) + Math.sin(ang) * Lc * at, (i % C) - Math.cos(ang) * Lc * at, ang, Lc, Wc, bendOf());
+        if (!o || o.trunc > 0.6) continue;
         const cs = cells(o); if (!cs.length) continue; let nw = 0; for (const v of cs) if (!cov[v]) nw++;
         const f = nw / cs.length; if (f < need) continue;
         const sc = nw * (0.4 + f) * (1 - 0.7 * o.trunc) * (1 + 0.25 * Math.sin(ang)) * (0.85 + 0.3 * rnd());   // чуть охотнее вверх
@@ -159,186 +319,88 @@ export function growCrown(ctx, progress = () => {}) {
       leaves.push(best);
     }
   }
+  // глубина листа — там, где под ним есть ветка; из вариантов берём самый далёкий от соседей
+  const got = settle(leaves.splice(from)); leaves.push(...got); cov.fill(0); for (const l of leaves) for (const v of l.cs) if (mask[v]) cov[v] = 1; left = 0; for (const v of ink) if (!cov[v]) left++;
+  }
   // ПЫШНОСТЬ: лист целиком внутри буквы не портит тень, сколько бы их ни было, — крону можно сделать сколь угодно густой
   {
     const cnt = new Uint8Array(R * C); for (const l of leaves) for (const v of l.cs) cnt[v]++;
-    const more = Math.round(leaves.length * 1.1 * lush);
+    const extra = [], more = Math.round(leaves.length * 2 * lush);
     for (let q = 0, g = 0; q < more && g < more * 3; g++) {
       let best = null, bs = 0;
       for (let t = 0; t < 14; t++) {
-        const i = ink[(rnd() * nInk) | 0], ang = rnd() * TAU, Lc = Math.max(4, (st.leafLen[0] + (st.leafLen[1] - st.leafLen[0]) * rnd()) * big * (0.6 + 0.4 * rnd()) * mm), at = 0.3 + 0.4 * rnd();
-        const o = outline(((i / C) | 0) + Math.sin(ang) * Lc * at, (i % C) - Math.cos(ang) * Lc * at, ang, Lc, Lc * st.aspect * (0.42 + 0.14 * rnd()), (rnd() - 0.5) * 0.9);
-        if (!o || o.trunc > 0.35) continue;
+        const i = ink[(rnd() * nInk) | 0], ang = upAng(), Lc = Math.max(4, (st.leafLen[0] + (st.leafLen[1] - st.leafLen[0]) * rnd()) * big * (0.6 + 0.4 * rnd()) * mm), at = 0.3 + 0.4 * rnd();
+        const o = outline(((i / C) | 0) + Math.sin(ang) * Lc * at, (i % C) - Math.cos(ang) * Lc * at, ang, Lc, Lc * st.aspect * (0.42 + 0.14 * rnd()), bendOf());
+        if (!o || o.trunc > 0.5) continue;
         const cs = cells(o); let sc = 0; for (const v of cs) sc += 1 / (1 + cnt[v] * cnt[v]); sc *= (1 - o.trunc) * (1 + 0.25 * Math.sin(ang)) / Math.sqrt(cs.length + 1);
         if (sc > bs) { bs = sc; best = { o, cs, Lc, Wc: Lc * st.aspect * 0.5 }; }
       }
-      if (best) { for (const v of best.cs) cnt[v]++; leaves.push(best); q++; }
+      if (best) { for (const v of best.cs) cnt[v]++; extra.push(best); q++; }
     }
+    leaves.push(...settle(extra));
   }
-  // глубина каждого листа — «голубой шум» по объёму кроны
-  const placed = [];
-  for (const lf of leaves) {
-    const [r, c] = lf.o.mid[NA >> 1], [m, h] = span(r, c);
-    let bs = -1, sv = m;
-    for (let t = 0; t < 14; t++) {
-      const s = m + h * (rnd() * 2 - 1), P = W3(r, c, s); let d = 60; for (const q of placed) d = Math.min(d, dist3(P, q));
-      if (d > bs) { bs = d; sv = s; }
-    }
-    lf.s = sv; lf.out = Math.sign(sv - m) || 1; placed.push(W3(r, c, sv));
-  }
-
-  // ── 2. ГРАФ точек внутри лучей букв и в свободной зоне ─────────────────────────────────────────
-  progress(0.35, 'Ветви к листьям');
-  const H0 = plane(zc) - PED_H, bush = st.form === 'bush';
-  const yCrotch = PED_H + H0 * (bush ? 0.06 : st.crotch);
-  const N = [], free = [], fixed = [];
-  const isFree = (P) => { const [r] = proj(P); return r > maxRow + 0.6; };
-  const add = (P, fx = false) => { N.push(P); free.push(isFree(P)); fixed.push(fx); return N.length - 1; };
-  // ствол: плавный изгиб от подставки до развилки
-  const phS = rnd() * TAU, hT = yCrotch - PED_H, amp = Math.min(Rin * 0.3, hT * 0.11 * st.sway);
-  const trunkAt = (t) => { const u = Math.min(1, t * 2.2), k = u * u * (3 - 2 * u) * (Math.sin(Math.PI * t) * amp + Math.sin(TAU * t) * amp * 0.45);   // у пола ствол стоит прямо
-    return [xc + Math.cos(phS) * k, PED_H - 3 + (yCrotch - PED_H + 3) * t, zc + Math.sin(phS) * k]; };
-  // скелет в свободной зоне: у дерева — ствол, у куста — веер из 5–6 стеблей от общего корня
-  const root = add(trunkAt(0), true), scaffold = [];
-  if (bush) {
-    const k = 5 + (rnd() * 2 | 0), a0 = rnd() * TAU, top = plane(zc) - 12;
-    for (let q = 0; q < k; q++) {
-      const a = a0 + (q + 0.5 * rnd()) / k * TAU, R1 = Rin * (0.4 + 0.3 * rnd()); let up = root;
-      for (let i = 1; i <= 4; i++) { const t = i / 4, d = 3 + R1 * Math.pow(t, 1.5), P = [xc + Math.cos(a + 0.4 * t) * d, 0, zc + Math.sin(a + 0.4 * t) * d]; P[1] = Math.min(PED_H + (top - PED_H) * t * (0.75 + 0.25 * rnd()), plane(P[2]) - 6); const n = add(P, true); scaffold.push([n, up]); up = n; }
-    }
-  } else for (let i = 1, up = root; i <= 9; i++) { const n = add(trunkAt(i / 9), true); scaffold.push([n, up]); up = n; }
-  const nPts = Math.round(clamp(nInk * 0.5, 2200, 4200));
-  for (let k = 0, g = 0; k < nPts && g < nPts * 4; g++) {
-    const i = ink[(rnd() * nInk) | 0], r = ((i / C) | 0) + rnd() - 0.5, c = (i % C) + rnd() - 0.5, d = sdB(r, c);
-    if (d < 0.7 || (d < sw * 0.35 && rnd() < 0.5)) continue;
-    const [m, h] = span(r, c); add(W3(r, c, m + h * (rnd() * 2 - 1))); k++;
-  }
-  for (let k = 0; k < 700; k++) {
-    const a = rnd() * TAU, q = Math.sqrt(rnd()) * Rin * 0.95, P = [xc + Math.cos(a) * q, 0, zc + Math.sin(a) * q], hi = plane(P[2]) - 3, lo = bush ? PED_H + (plane(P[2]) - PED_H) * 0.45 : yCrotch + 2 + 0.35 * q;
-    if (hi <= lo) continue; P[1] = lo + (hi - lo) * rnd(); add(P);
-  }
-  // соединения через фон: буквы и точки, не стоящие на линии, — одним коротким тонким стеблем
-  //   Тонкий стебель «растворяется» в полутени: его темнота ≈ толщина / полутень < 0,3. Поэтому тяжёлую часть
-  //   держат несколько тонких стеблей в разных местах, а не один толстый, который был бы виден в слове.
-  const gaps = [], rThin = clamp(0.135 * p.lampDiam * (1 - s0), 0.6, 0.9);
-  {
-    const area = new Int32Array(ncomp + 1), on = new Uint8Array(ncomp + 1); let todo = 0;
-    for (const i of ink) { area[lab[i]]++; if (((i / C) | 0) >= maxRow - band) on[lab[i]] = 1; }
-    for (let k = 1; k <= ncomp; k++) if (area[k] && !on[k]) todo++;
-    const inside = (i) => {      // от края — вглубь штриха, чтобы стебель врастал в ветку
-      let r = (i / C) | 0, c = i % C;
-      for (let t = 0; t < 6; t++) { let br = r, bc = c, bd = sdB(r, c); for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const d = sdB(r + a, c + b); if (d > bd + 0.05 && r + a >= 0 && c + b >= 0 && r + a < R && c + b < C) { bd = d; br = r + a; bc = c + b; } } r = br; c = bc; }
-      return [r, c];
-    };
-    const bridge = (only, ban, maxLen) => {    // кратчайший путь через фон от связанного к несвязанному (или к части only)
-      const src = new Int32Array(R * C).fill(-1), dc = new Float32Array(R * C).fill(1e9), h = new Heap();
-      for (const i of ink) if (on[lab[i]] && lab[i] !== only) { src[i] = i; dc[i] = 0; h.push(0, i); }
-      for (let c = 0; c < C; c++) { const i = maxRow * C + c; if (!mask[i]) { src[i] = -2 - c; dc[i] = 1; h.push(1, i); } }
-      while (h.size) {
-        const [k, v] = h.pop(); if (k > dc[v]) continue; if (k > maxLen) return null;
-        if (lab[v] && (only ? lab[v] === only : !on[lab[v]])) { if (ban.every(b => Math.hypot(((v / C) | 0) - b[0], v % C - b[1]) > 13 * mm)) return [src[v], v]; continue; }
-        const vc = v % C; for (const o of [-C - 1, -C, -C + 1, -1, 1, C - 1, C, C + 1]) { const w = v + o; if (w < 0 || w >= R * C || Math.abs(w % C - vc) > 1) continue; const nd = k + (Math.abs(o) === 1 || Math.abs(o) === C ? 1 : 1.414); if (nd < dc[w]) { dc[w] = nd; src[w] = src[v]; h.push(nd, w); } }
-      }
-      return null;
-    };
-    const stem = ([s, hit], extra) => {
-      const B = inside(hit), A = s <= -2 ? [maxRow + 8 * mm, -2 - s] : inside(s), [ma, ha] = span(Math.min(maxRow, A[0]), A[1]), [mb, hb] = span(B[0], B[1]), k = extra ? rnd() - 0.5 : -0.25;
-      gaps.push({ a: add(W3(A[0], A[1], ma + ha * k), true), b: add(W3(B[0], B[1], mb + hb * k), true), r: rThin, extra });
-    };
-    while (todo-- > 0) {
-      const g = bridge(0, [], 1e9); if (!g) break; const k = lab[g[1]]; on[k] = 1; stem(g, false);
-      const ban = [[(g[1] / C) | 0, g[1] % C]];
-      for (let q = 0; q < (area[k] > 0.2 * nInk ? 3 : area[k] > 0.06 * nInk ? 1 : 0); q++) { const x = bridge(k, ban, 75 * mm); if (!x) break; ban.push([(x[1] / C) | 0, x[1] % C]); stem(x, true); }
-    }
-  }
-  // гарантированный вход снизу в каждую букву, стоящую на строке: самое широкое место у её подошвы
-  const doors = [];
-  for (let k = 1; k <= ncomp; k++) {
-    let bc = -1, bd = 0; for (let c = 0; c < C; c++) { if (foot[c] > maxRow || lab[foot[c] * C + c] !== k) continue; const d = sdB(foot[c] - 2, c); if (d > bd) { bd = d; bc = c; } }
-    if (bc < 0) continue; const [m, h] = span(maxRow, bc), s = m - h * 0.2;
-    doors.push([add(W3(foot[bc] - Math.min(2, bd), bc, s), true), add(W3(maxRow + 1 + 5 * mm, bc, s), true)]);
-  }
-  const nGraph = N.length;
-  for (const lf of leaves) { const [r, c] = lf.o.mid[0]; lf.slopeA = lf.out * (0.35 + 0.9 * rnd()) * st.tilt; lf.node = add(W3(r, c, lf.s - lf.slopeA * lf.Lc / mm / 2 / rayLen(r, c)), true); }
-  const segOk = (A, B) => { const n = Math.ceil(dist3(A, B) / 1.6); for (let i = 1; i < n; i++) { const [r, c] = proj(lerp(A, B, i / n)); if (r <= maxRow + 0.6 && sdB(r, c) < 0.45) return false; } return true; };
-  const HS = 13, hash = new Map(), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512;
-  for (let i = 0; i < nGraph; i++) { const P = N[i], k = key(Math.floor(P[0] / HS), Math.floor(P[1] / HS), Math.floor(P[2] / HS)); let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i); }
-  const adj = Array.from({ length: N.length }, () => []);
-  const link = (i, j, w) => { adj[i].push(j, w); adj[j].push(i, w); };
-  const near = (P, rad, self) => { const q = Math.ceil(rad / HS), x = Math.floor(P[0] / HS), y = Math.floor(P[1] / HS), z = Math.floor(P[2] / HS), res = []; for (let a = -q; a <= q; a++) for (let b = -q; b <= q; b++) for (let c = -q; c <= q; c++) for (const j of hash.get(key(x + a, y + b, z + c)) || []) if (j !== self) { const d = dist3(P, N[j]); if (d < rad) res.push([d, j]); } return res.sort((u, v) => u[0] - v[0]); };
-  const weight = (i, j, d) => { const [r, c] = proj(lerp(N[i], N[j], 0.5)); return d * Math.sqrt(1 + d / 6) * (r > maxRow + 0.6 ? 0.9 : 1 + 0.9 / (0.6 + Math.max(0, sdB(r, c)) / mm)); };
-  const seen = new Set();
-  const join = (i, rad, kMax) => { let k = 0; for (const [d, j] of near(N[i], rad, i)) { if (k >= kMax) break; const id = i < j ? i * 65536 + j : j * 65536 + i; if (seen.has(id)) { k++; continue; } if (!segOk(N[i], N[j])) continue; seen.add(id); link(i, j, weight(i, j, d)); k++; } return k; };
-  for (let i = 0; i < nGraph; i++) if (!fixed[i]) join(i, free[i] ? 26 : HS, free[i] ? 16 : 12);
-  if (bush) for (const [n] of scaffold.filter((_, i) => i % 4 > 1)) join(n, 34, 24); else join(scaffold[8][0], Math.max(45, H0, Rin), 60);
-  for (const g of gaps) { join(g.a, 30, 14); join(g.b, 30, 14); if (!g.extra) link(g.a, g.b, dist3(N[g.a], N[g.b]) * 1.4); }
-  for (const [a, b] of doors) { link(a, b, dist3(N[a], N[b]) * 1.1); join(a, 34, 14); if (!join(b, 45, 14)) join(b, 400, 6); }
-  for (const lf of leaves) if (!join(lf.node, 14, 8)) join(lf.node, 40, 4);
-
-  // ── 3. ДЕРЕВО: Прим — Дейкстра (новая ветка отходит от ближайшей уже выросшей) ─────────────────
-  const dst = new Float64Array(N.length).fill(1e18), prev = new Int32Array(N.length).fill(-1), par = new Int32Array(N.length).fill(-1), inT = new Uint8Array(N.length), PL = new Float64Array(N.length);
-  const hp = new Heap();
-  const relax = () => { while (hp.size) { const [k, v] = hp.pop(); if (k > dst[v]) continue; const a = adj[v]; for (let q = 0; q < a.length; q += 2) { const w = a[q]; if (inT[w]) continue; const up = (N[w][1] - N[v][1]) / (dist3(N[v], N[w]) || 1), nd = k + a[q + 1] * (1 + 0.9 * Math.max(0, -up)); if (nd < dst[w] - 1e-9) { dst[w] = nd; prev[w] = v; if (w < nGraph) hp.push(nd, w); } } } };
-  inT[root] = 1; dst[root] = 0; hp.push(0, root);
-  for (const [n, up] of scaffold) { inT[n] = 1; par[n] = up; PL[n] = PL[up] + dist3(N[n], N[up]); dst[n] = bush ? 0 : PL[n] * st.merge; hp.push(dst[n], n); }
-  relax();
-  const attach = (t) => {
-    if (inT[t] || prev[t] < 0) return; const path = []; let v = t; while (!inT[v]) { path.push(v); v = prev[v]; }
-    let up = v; for (const q of path.reverse()) { par[q] = up; inT[q] = 1; PL[q] = PL[up] + dist3(N[q], N[up]); dst[q] = PL[q] * st.merge; if (q < nGraph) hp.push(dst[q], q); up = q; }
-    relax();
-  };
-  let rest = leaves.map(l => l.node).filter(i => prev[i] >= 0);
+  let rest = leaves.map(l => l.node).filter(i => i >= 0 && prev[i] >= 0);
   const main = [];                              // скелет: самые далёкие друг от друга концы кроны
   for (let k = 0; k < Math.min(7, rest.length); k++) { let b = -1, bs = -1; for (const i of rest) { if (main.includes(i)) continue; let d = dst[i] * 0.4; for (const m of main) d = Math.min(d, dist3(N[i], N[m])); if (d > bs) { bs = d; b = i; } } if (b >= 0) main.push(b); }
   for (const i of main) attach(i);
   rest = rest.filter(i => !inT[i]);
   while (rest.length) { let b = 0; for (let k = 1; k < rest.length; k++) if (dst[rest[k]] < dst[rest[b]]) b = k; attach(rest[b]); rest.splice(b, 1); }
-  const alive = leaves.filter(l => inT[l.node]);
-  for (const g of gaps) if (g.extra) { attach(g.a); attach(g.b); g.ok = inT[g.a] && inT[g.b]; }
-  { const has = new Uint8Array(N.length); for (const l of alive) has[l.node] = 1; for (const g of gaps) if (g.extra && g.ok) has[g.a] = has[g.b] = 1; const all = []; for (let i = 0; i < N.length; i++) if (inT[i]) all.push(i); all.sort((a, b) => PL[b] - PL[a]); for (const i of all) { if (!has[i]) inT[i] = i === root ? 1 : 0; else if (par[i] >= 0) has[par[i]] = 1; } }   // стебель без листьев не нужен
+  { const deg = N.map(() => 0); for (let i = 0; i < N.length; i++) if (inT[i] && par[i] >= 0) deg[par[i]]++;       // одинокий лист на длинном пруте не нужен
+    for (const l of leaves) if (l.node >= 0 && inT[l.node]) { let v = l.node, d = 0; while (par[v] >= 0 && (v === l.node || deg[v] < 2) && !fixed[v] | (v === l.node)) { d += dist3(N[v], N[par[v]]); v = par[v]; } if (d > 42) { inT[l.node] = 0; deg[par[l.node]]--; } } }
+  const alive = leaves.filter(l => l.node >= 0 && inT[l.node]);
+  for (const g of gaps) { attach(g.a); attach(g.b); g.ok = inT[g.a] && inT[g.b]; }
+  { const has = new Uint8Array(N.length); for (const l of alive) has[l.node] = 1; for (const g of gaps) if (g.ok) has[g.a] = has[g.b] = 1; const all = []; for (let i = 0; i < N.length; i++) if (inT[i]) all.push(i); all.sort((a, b) => PL[b] - PL[a]); for (const i of all) { if (!has[i]) inT[i] = i === root ? 1 : 0; else if (par[i] >= 0) has[par[i]] = 1; } }   // стебель без листьев не нужен
 
   // ── 4. ТОЛЩИНА и СГЛАЖИВАНИЕ ───────────────────────────────────────────────────────────────────
   progress(0.55, 'Толщина ветвей');
   const order = []; for (let i = 0; i < N.length; i++) if (inT[i]) order.push(i); order.sort((a, b) => PL[b] - PL[a]);
   const kids = Array.from({ length: N.length }, () => []); for (const i of order) if (par[i] >= 0) kids[par[i]].push(i);
-  const acc = new Float64Array(N.length), rad = new Float32Array(N.length), rLeaf = 0.75;
+  const acc = new Float64Array(N.length), rad = new Float32Array(N.length), rLeaf = T(1.05);
   for (const i of order) { const r = Math.pow(acc[i] || rLeaf ** ALPHA, 1 / ALPHA); rad[i] = r; if (par[i] >= 0) acc[par[i]] += r ** ALPHA; }
-  const rTrunk = clamp(rad[root] * (bush ? 0.62 : 1), bush ? 3 : 4.8, 9.5), fat = bush ? 1 : rTrunk / Math.max(rad[root], 1e-6);
-  const room = (P) => { const [r, c] = proj(P); if (r > maxRow + 0.6) return 99; const s = 1 - P[2] / D; return Math.max(0.55, (sdB(r, c) - 0.1) * cell * s * D / rayLen(r, c) * 0.94); };
+  const rTrunk = clamp(rad[root], T(bush ? 4.5 : 5), T(8.5)), fat = Math.min(1.45, rTrunk / Math.max(rad[root], 1e-6));
+  const room = (P) => { const [r, c] = proj(P); if (r > maxRow + 0.6) { const d = (r - maxRow) / mm; return d < CLR ? T(1.6) : T(1.7) + (d - CLR) * 0.3; } const s = 1 - P[2] / D; return Math.max(T(0.75), (sdB(r, c) - 0.1) * cell * s * D / rayLen(r, c) * 0.94); };
   for (let it = 0; it < 5; it++) for (const i of order) {
     if (fixed[i] || par[i] < 0 || !kids[i].length) continue;
     let m = kids[i][0]; for (const k of kids[i]) if (rad[k] > rad[m]) m = k;
     const Q = lerp(N[i], lerp(N[par[i]], N[m], 0.5), 0.55);
-    if (segOk(N[par[i]], Q) && kids[i].every(k => segOk(Q, N[k])) && room(Q) > 0.7) N[i] = Q;
+    if (up3(N[par[i]], Q) && kids[i].every(k => up3(Q, N[k])) && segOk(N[par[i]], Q) && kids[i].every(k => segOk(Q, N[k])) && room(Q) > 0.7) N[i] = Q;
   }
   const maxPL = Math.max(1, ...order.map(i => PL[i])), T0 = 0.22;           // рост: ствол → ветви → листья
   const birthOf = (i) => T0 + (0.85 - T0) * PL[i] / maxPL;
   const trunk = [], trunkB = [], wood = [], woodB = [], gapW = [], gapB = [];
-  const gapEdge = new Map(); for (const g of gaps) if (!g.extra) { gapEdge.set(g.a + ',' + g.b, g.r); gapEdge.set(g.b + ',' + g.a, g.r); }
+  const gapEdge = new Map(); for (const g of gaps) if (g.ok) gapEdge.set(g.a + ',' + g.b, g);
   let nBranches = 0, sGap = 0, nG = 0;
-  const emit = (ids, b0, b1) => {               // цепочка узлов → сплайн Катмулла — Рома → трубка
+  const emit = (ids, b0, b1, taper) => {               // цепочка узлов → сплайн Катмулла — Рома → трубка
     const n = ids.length; if (n < 2) return; nBranches++;
-    const P = ids.map(i => N[i]), r0 = ids.map((i, k) => k === 0 && i !== root ? Math.min(rad[ids[1]] * 1.5, rad[i] * 0.85) : rad[i]), pts = [], rs = [];
+    const P = ids.map(i => N[i]), r0 = ids.map((i, k) => k === 0 && par[i] >= 0 ? Math.min(rad[ids[1]], rad[i] * 0.7) : rad[i]), pts = [], rs = [];
     for (let i = 0; i + 1 < n; i++) {
       const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(n - 1, i + 2)], m = Math.max(1, Math.round(dist3(b, c) / 3));
-      for (let q = 0; q < m; q++) { const t = q / m, t2 = t * t, t3 = t2 * t; let S = [0, 1, 2].map(k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t3)); if (!isFree(S)) { const [r, cc] = proj(S); if (sdB(r, cc) < 0.45) S = lerp(b, c, t); } pts.push(S); rs.push(r0[i] + (r0[i + 1] - r0[i]) * t); }
+      for (let q = 0; q < m; q++) { const t = q / m, t2 = t * t, t3 = t2 * t; let S = [0, 1, 2].map(k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t3)); if (!isFree(S)) { const [r, cc] = proj(S); if (sdB(r, cc) < 0.45) S = lerp(b, c, t); } if (pts.length && !up3(pts[pts.length - 1], S)) S = lerp(b, c, t); pts.push(S); rs.push(r0[i] + (r0[i + 1] - r0[i]) * t); }
     }
     pts.push(P[n - 1]); rs.push(r0[n - 1]);
-    for (let i = 0; i < pts.length; i++) { const y = Math.max(0, pts[i][1] - PED_H); rs[i] = Math.min(rs[i] * (1 + (fat - 1) * Math.min(1, rs[i] / rad[root])) * (y < H0 && isFree(pts[i]) ? 1 + 0.5 * Math.exp(-y / (rTrunk * 1.4)) : 1), room(pts[i])); }
-    for (let i = 1; i < rs.length; i++) rs[i] = Math.min(room(pts[i]), Math.max(rs[i], rs[i - 1] * 0.9));   // плавное сужение без ступенек
+    for (let i = 0; i < pts.length; i++) { const y = Math.max(0, pts[i][1] - PED_H); rs[i] = Math.min(rs[i] * (1 + (fat - 1) * Math.min(1, rs[i] / rad[root])) * (y < H0 && isFree(pts[i]) ? 1 + 0.3 * Math.exp(-y / (rTrunk * 1.4)) : 1), room(pts[i])); }
+    if (ids[0] === root) for (let i = 0; i < rs.length; i++) rs[i] = Math.min(room(pts[i]), Math.max(rs[i], rTrunk * Math.exp(-i * 3 / Math.max(12, H0 * 0.8))));
+    if (taper) for (let i = 0; i < rs.length; i++) { const u = (i + 1) / rs.length, e = T(1.7); if (rs[i] > e) rs[i] = e + (rs[i] - e) * Math.min(1, 1.25 * (1 - u)) ; }     // к стеблю ветвь сходит на нет, а не обрывается пнём
+    else for (let i = 1; i < rs.length; i++) rs[i] = Math.min(room(pts[i]), Math.max(rs[i], rs[i - 1] * 0.9));   // плавное сужение без ступенек
+    if (par[ids[0]] >= 0) { rs[0] = Math.min(rs[0], Math.max(T(0.8), rad[ids[0]] * 0.7)); for (let i = 1; i < rs.length; i++) rs[i] = Math.min(rs[i], rs[i - 1] + 0.1 * dist3(pts[i], pts[i - 1])); }   // начало спрятано в родителе
     for (let k = 0; k < 2; k++) for (let i = 1; i + 1 < rs.length; i++) rs[i] = Math.min(rs[i], (rs[i - 1] + 2 * rs[i] + rs[i + 1]) / 4 + 0.05);
+    // узкий штрих: недостающую толщину добираем вдоль луча — в тени её не видно, а ветка крепкая
+    const want = pts.map((_, i) => { const t = i / Math.max(1, pts.length - 1) * (n - 1), a = Math.min(n - 1, t | 0), b = Math.min(n - 1, a + 1); return r0[a] + (r0[b] - r0[a]) * (t - a); }), ry = rs.map((v, i) => Math.max(v, Math.min(v * 2.6, Math.max(want[i], T(1.2)))));
     const thick = Math.max(...rs), big = rs[0] > 2.4, out = big ? trunk : wood, B = big ? trunkB : woodB, f = out.length / 3;
-    tube(out, pts, rs, thick > 4 ? 18 : thick > 2 ? 11 : thick > 1.2 ? 8 : 6, thick > 3 ? 0.06 : 0, rnd() * TAU);
+    tube(out, pts, rs, thick > 4 ? 18 : thick > 2 ? 11 : thick > 1.2 ? 8 : 6, thick > 3 ? 0.06 : 0, rnd() * TAU, L, ry);
     const m = out.length / 3 - f; for (let q = 0; q < m; q++) B.push(b0 + (b1 - b0) * q / m);
   };
-  for (const g of gaps) if (g.extra && g.ok) { const f = gapW.length / 3; tube(gapW, [N[g.a], lerp(N[g.a], N[g.b], 0.5), N[g.b]], [g.r, g.r, g.r], 6); for (let q = f; q < gapW.length / 3; q++) gapB.push(0.86); sGap += 1 - N[g.b][2] / D; nG++; }
-  const sideQ = [...kids[root]].sort((a, b) => rad[a] - rad[b]).map(k => [root, k]);
+  const blade = (g, bt) => {                    // стебель: плоский, ребром к лампе, к концам расширяется
+    const f = gapW.length / 3, u = clamp(g.ry * 1.1 / dist3(N[g.a], N[g.b]), 0.12, 0.45), P = [0, u, 0.5, 0.82, 1].map(t => lerp(N[g.a], N[g.b], t));
+    tube(gapW, P, [1.35, 1, 1, 1, 1.35].map(k => g.r * k), 10, 0, 0, L, [0.35, 1, 1, 1, 0.9].map(k => g.ry * k)); for (let q = f; q < gapW.length / 3; q++) gapB.push(bt); sGap += 1 - N[g.b][2] / D; nG++; g.done = true;
+  };
+  const sideQ = []; for (const f of [...feet, root]) if (inT[f]) for (const k of [...kids[f]].sort((a, b) => rad[a] - rad[b])) sideQ.push([f, k]);
   // боковые ветви: каждая — своя цепочка от узла родителя
   while (sideQ.length) {
     const [s, k] = sideQ.pop(); let prevN = s, v = k, ids = [s];
     for (;;) {
       const g = gapEdge.get(prevN + ',' + v);
-      if (g) { emit(ids, birthOf(ids[0]), birthOf(prevN)); const f = gapW.length / 3; tube(gapW, [N[prevN], lerp(N[prevN], N[v], 0.5), N[v]], [g, g, g], 6); for (let q = f; q < gapW.length / 3; q++) gapB.push(birthOf(v)); sGap += 1 - N[v][2] / D; nG++; ids = [v]; } else ids.push(v);
+      if (g) { emit(ids, birthOf(ids[0]), birthOf(prevN), kids[prevN].length === 1); blade(g, birthOf(v)); ids = [v]; } else ids.push(v);
       if (!kids[v].length) break;
       let m = kids[v][0]; for (const q of kids[v]) if (rad[q] > rad[m]) m = q;
       for (const q of kids[v]) if (q !== m) sideQ.push([v, q]);
@@ -346,21 +408,51 @@ export function growCrown(ctx, progress = () => {}) {
     }
     emit(ids, birthOf(ids[0]), birthOf(ids[ids.length - 1]));
   }
+  for (const g of gaps) if (g.ok && !g.done) blade(g, 0.86);
+  // РАСПОРКИ: соседние ветви, далёкие друг от друга по дереву, соединяем наклонным стеблем — они держат друг друга
+  let nBraces = 0;
+  {
+    const top = (i) => { const a = new Map(); let k = 0; for (let v = i; v >= 0; v = par[v]) a.set(v, k++); return a; }, ids = order.filter(i => par[i] >= 0 && i < nBase && kids[i].length && rad[i] > rLeaf * 1.15), cand = [];
+    for (let t = 0; t < 6000 && ids.length > 8; t++) {
+      const i = ids[(rnd() * ids.length) | 0], j = ids[(rnd() * ids.length) | 0], d = dist3(N[i], N[j]); if (d < 9 || d > 34 || !up3(N[i], N[j]) || !segOk(N[i], N[j]) || isFree(N[j]) && rnd() < 0.8) continue;
+      const a = top(i); let v = j, k = 0; while (v >= 0 && !a.has(v)) { v = par[v]; k++; } const loop = v < 0 ? 300 : PL[i] + PL[j] - 2 * PL[v]; if (loop < 2.6 * d) continue;
+      cand.push([loop / d - 0.05 * d, i, j]);
+    }
+    cand.sort((a, b) => b[0] - a[0]); const mids = [], max = Math.round(10 + 10 * lush);
+    for (const [, i, j] of cand) {
+      if (nBraces >= max) break; const M = lerp(N[i], N[j], 0.5); if (mids.some(m => dist3(m, M) < 15)) continue; mids.push(M);
+      const P = [0, 0.25, 0.5, 0.75, 1].map(t => lerp(N[i], N[j], t)), rs = P.map((q, k) => Math.min(room(q), T(k === 0 || k === 4 ? 1.7 : 1.25))), f = wood.length / 3;
+      tube(wood, P, rs, 8, 0, 0, L, rs.map(v => Math.max(v, T(1.25)))); for (let q = f; q < wood.length / 3; q++) woodB.push(0.84); nBraces++;
+    }
+  }
   // корневые лапы на подставке
-  const base = trunkAt(0), nR = bush ? 6 : 7;
+  const base = trunkAt(0), nR = 7;
   for (let q = 0; q < nR; q++) {
     const a = (q + 0.6 * rnd()) / nR * TAU, Lr = rTrunk * (2.2 + 1.4 * rnd()), bend = (rnd() - 0.5) * 0.9, pts = [], rs = [];
     for (let i = 0; i <= 6; i++) { const t = i / 6, an = a + bend * t, d = rTrunk * 0.2 + Lr * t; pts.push([base[0] + Math.cos(an) * d, PED_H + rTrunk * 0.75 * (1 - t) ** 2 - 0.3, base[2] + Math.sin(an) * d]); rs.push(rTrunk * (0.52 * (1 - t) + 0.12)); }
     const f = trunk.length / 3; tube(trunk, pts, rs, 8); for (let k = f; k < trunk.length / 3; k++) trunkB.push(0);
   }
 
+  // ── 6. ПОДСТАВКА: точёный диск ─────────────────────────────────────────────────────────────────
+  let Rq = Rp; for (let k = 0; k < trunk.length; k += 3) if (trunk[k + 1] < PED_H + 2) Rq = Math.max(Rq, Math.hypot(trunk[k] - xc, trunk[k + 2] - zc) + 6);   // все стволы целиком на подставке
+  const ped = { cx: xc, cz: zc, rx: Rq, rz: Rq, hMin: PED_H, hMax: PED_H }, pedT = [], SEG = 72;
+  const prof = [[Rq - 0.8, 0], [Rq, 1.2], [Rq, 4], [Rq - 1.6, 5.2], [Rq - 2.2, 6.4], [Rq - 3.4, 8.2], [Rq - 5.5, PED_H]];
+  const ring = (R0, y) => Array.from({ length: SEG }, (_, i) => { const a = i / SEG * TAU; return [xc + Math.cos(a) * R0, y, zc - Math.sin(a) * R0]; }), rg = prof.map(q => ring(q[0], q[1]));
+  for (let k = 0; k + 1 < rg.length; k++) for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; tri(pedT, rg[k][i], rg[k][j], rg[k + 1][j]); tri(pedT, rg[k][i], rg[k + 1][j], rg[k + 1][i]); }
+  for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; tri(pedT, [xc, 0, zc], rg[0][j], rg[0][i]); tri(pedT, [xc, PED_H, zc], rg[rg.length - 1][i], rg[rg.length - 1][j]); }
+
+  const F = (...a) => { let n = 0; for (const x of a) n += x.length; const o = new Float32Array(n); let k = 0; for (const x of a) { o.set(x, k); k += x.length; } return o; };
   // ── 5. МЕШ ЛИСТЬЕВ: каждая вершина — на своём луче, глубина свободна ───────────────────────────
   progress(0.65, 'Листья');
-  const petals = [], petB = [], ribs = [], ribB = [], X = [-1, -0.55, 0, 0.55, 1];
-  for (const lf of alive) {
-    const o = lf.o, len = lf.Lc / mm, wid = lf.Wc / mm, sA = lf.slopeA, sB = (rnd() - 0.5) * 1.7 * st.tilt, fold = 0.35 + 0.35 * rnd(), curl = (0.12 + 0.25 * rnd()) * len * lf.out;
-    const RL = rayLen(o.mid[0][0], o.mid[0][1]), th = 1.2 * Math.sqrt(1 + sA * sA + sB * sB) / RL, side = rnd() < 0.5 ? 1 : -1;
-    const depth = (a, x) => lf.s + (sA * len * (a - 0.5) + curl * (a * a - a) + sB * x + side * fold * Math.abs(x)) / RL;
+  const X = [-1, -0.55, 0, 0.55, 1];
+  const mesh = (lf) => {
+    const petals = [], petB = [], ribs = [], ribB = [], q0 = lf.rnd || (lf.rnd = [rnd(), rnd(), rnd(), rnd()]), tm = lf.tame || 0, calm = [1, 0.4, 0][tm] ?? 0;
+    const o = { ...lf.o, wl: lf.o.wl.map(w => w * [1, 0.75, 0.5][tm]), wr: lf.o.wr.map(w => w * [1, 0.75, 0.5][tm]) }, len = lf.Lc / mm, wid = lf.Wc / mm, sA = lf.slopeA * calm, sB = -(ux - Lx) / Math.hypot(ux - Lx, D) * 0.8 + (q0[0] - 0.5) * 0.7 * st.tilt * calm, fold = (0.12 + 0.2 * q0[1]) * calm, curl = (0.05 + 0.12 * q0[2]) * len * lf.out * calm;
+    const RL = rayLen(o.mid[0][0], o.mid[0][1]), th = T(1.3) * Math.sqrt(1 + sA * sA + sB * sB) / RL, side = q0[3] < 0.5 ? 1 : -1;
+    const depth = (a, x) => lf.s - lf.slopeA * len / 2 / RL + (sA * len * a + curl * (a * a - a) + sB * x + side * fold * Math.abs(x)) / RL;
+    // край листа в объёме: расширяется вверх не положе предела, и каждая точка стоит на предыдущей
+    const at = (i, q) => { const w = q < 0 ? o.wl[i] : o.wr[i]; return W3(o.mid[i][0] + o.nr[i][0] * w * q, o.mid[i][1] + o.nr[i][1] * w * q, depth(i / NA, w * q / mm)); };
+    for (const q of [-1, 1]) { const w = q < 0 ? o.wl : o.wr; for (let i = 1; i <= NA; i++) for (let g = 0; g < 16; g++) { const A = at(i - 1, q), B = at(i, q), dy = B[1] - A[1], h = Math.hypot(B[0] - A[0], B[2] - A[2]); if (dy > 0 && h <= TT * 0.94 * dy || w[i] < w[i - 1] * 0.8 || w[i] < 0.15) break; w[i] *= 0.86; } }
     const top = [], bot = [];
     for (let i = 0; i <= NA; i++) {
       const a = i / NA, T = [], B = [];
@@ -375,25 +467,28 @@ export function growCrown(ctx, progress = () => {}) {
     }
     for (let j = 0; j < m; j++) { quad(top[0][j], bot[0][j], bot[0][j + 1], top[0][j + 1]); quad(top[NA][j], top[NA][j + 1], bot[NA][j + 1], bot[NA][j]); }
     const b = 0.86 + 0.13 * PL[lf.node] / maxPL; for (let k = f; k < petals.length / 3; k++) petB.push(b);
-    const rp = [], rr = []; for (let i = 0; i <= 6; i++) { const [r, c] = o.mid[i]; rp.push(W3(r, c, depth(i / NA, 0))); rr.push(Math.min(0.85 - 0.08 * i, room(rp[i]))); }   // жилка держит лист
-    const g = ribs.length / 3; tube(ribs, rp, rr, 5); for (let k = g; k < ribs.length / 3; k++) ribB.push(b);
-    lf.wid = wid;
+    const rp = [], rr = []; for (let i = 0; i <= 6; i++) { const [r, c] = o.mid[i]; rp.push(W3(r, c, depth(i / NA, 0))); rr.push(Math.min(T(1.05 - 0.09 * i), room(rp[i]))); }   // жилка держит лист
+    const g = ribs.length / 3; tube(ribs, rp, rr, 6, 0, 0, L); for (let k = g; k < ribs.length / 3; k++) ribB.push(b);
+    // ориентация супа листьев: наружу (знак объёма)
+    { let v = 0; for (let j = 0; j < Math.min(petals.length, 9 * 184); j += 9) v += petals[j] * (petals[j + 4] * petals[j + 8] - petals[j + 5] * petals[j + 7]) - petals[j + 1] * (petals[j + 3] * petals[j + 8] - petals[j + 5] * petals[j + 6]) + petals[j + 2] * (petals[j + 3] * petals[j + 7] - petals[j + 4] * petals[j + 6]); if (v < 0) for (let j = 0; j < petals.length; j += 9) for (let k = 0; k < 3; k++) { const t = petals[j + 3 + k]; petals[j + 3 + k] = petals[j + 6 + k]; petals[j + 6 + k] = t; } }
+
+    return { petals, petB, ribs, ribB };
+  };
+  // самопроверка печати: лист, который где-то повис, сужаем и выпрямляем; не помогло — убираем
+  const woodF = F(trunk, wood, gapW), pedF = F(pedT); let bad = null, keep = alive;
+  for (const lf of keep) lf.m = mesh(lf);
+  for (let it = 0; it < 6; it++) {
+    bad = printCheck([woodF, F(...keep.map(l => l.m.petals)), F(...keep.map(l => l.m.ribs)), pedF]); if (!bad.spots.length) break;
+    const hit = new Set();
+    for (const q of bad.spots) { let b = null, bd = 9; for (const l of keep) for (const S of [l.m.petals, l.m.ribs]) for (let k = 0; k < S.length; k += 9) { const d = Math.abs(S[k] - q.x) + Math.abs(S[k + 1] - q.y) + Math.abs(S[k + 2] - q.z); if (d < bd) { bd = d; b = l; } } if (b) hit.add(b); }
+    if (!hit.size) break; for (const l of hit) { l.tame = (l.tame || 0) + 1; if (l.tame < 3) l.m = mesh(l); } keep = keep.filter(l => !(l.tame > 2));
   }
-  // ориентация супа листьев: наружу (знак объёма)
-  { let v = 0; for (let j = 0; j < Math.min(petals.length, 9 * 184); j += 9) v += petals[j] * (petals[j + 4] * petals[j + 8] - petals[j + 5] * petals[j + 7]) - petals[j + 1] * (petals[j + 3] * petals[j + 8] - petals[j + 5] * petals[j + 6]) + petals[j + 2] * (petals[j + 3] * petals[j + 7] - petals[j + 4] * petals[j + 6]); if (v < 0) for (let j = 0; j < petals.length; j += 9) for (let k = 0; k < 3; k++) { const t = petals[j + 3 + k]; petals[j + 3 + k] = petals[j + 6 + k]; petals[j + 6 + k] = t; } }
+  const petals = F(...keep.map(l => l.m.petals)), petB = F(...keep.map(l => l.m.petB)), ribs = F(...keep.map(l => l.m.ribs)), ribB = F(...keep.map(l => l.m.ribB));
 
-  // ── 6. ПОДСТАВКА: точёный диск ─────────────────────────────────────────────────────────────────
-  const Rp = clamp(Rb * 0.72, 34, 90), ped = { cx: xc, cz: zc, rx: Rp, rz: Rp, hMin: PED_H, hMax: PED_H }, pedT = [], SEG = 72;
-  const prof = [[Rp - 1.5, 0], [Rp, 1.2], [Rp, 4], [Rp - 1.6, 5.2], [Rp - 2.2, 6.4], [Rp - 3.4, 8.2], [Rp - 5.5, PED_H]];
-  const ring = (R0, y) => Array.from({ length: SEG }, (_, i) => { const a = i / SEG * TAU; return [xc + Math.cos(a) * R0, y, zc - Math.sin(a) * R0]; }), rg = prof.map(q => ring(q[0], q[1]));
-  for (let k = 0; k + 1 < rg.length; k++) for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; tri(pedT, rg[k][i], rg[k][j], rg[k + 1][j]); tri(pedT, rg[k][i], rg[k + 1][j], rg[k + 1][i]); }
-  for (let i = 0; i < SEG; i++) { const j = (i + 1) % SEG; tri(pedT, [xc, 0, zc], rg[0][j], rg[0][i]); tri(pedT, [xc, PED_H, zc], rg[rg.length - 1][i], rg[rg.length - 1][j]); }
-
-  const F = (...a) => { let n = 0; for (const x of a) n += x.length; const o = new Float32Array(n); let k = 0; for (const x of a) { o.set(x, k); k += x.length; } return o; };
   return {
-    woodMain: F(trunk, wood), wood: F(trunk, wood, gapW), woodBirth: F(trunkB, woodB, gapB), trunkTris: trunk.length / 9,
+    woodMain: F(trunk, wood), wood: woodF, woodBirth: F(trunkB, woodB, gapB), trunkTris: trunk.length / 9,
     gap: F(gapW), sGap: nG ? sGap / nG : s0,
-    petals: F(petals), petBirth: F(petB), stalks: F(ribs), stalkBirth: F(ribB), ped: F(pedT), pedInfo: ped,
-    stats: { form: st.form, leaves: alive.length, lost: leaves.length - alive.length, branches: nBranches, nodes: order.length, stems: gaps.length, limbs: bush ? kids[root].length : Math.max(1, ...order.filter(i => rad[i] > 2.4).map(i => kids[i].filter(k => rad[k] > 1.8).length)), rTrunk, cover: 1 - left / nInk },
+    petals, petBirth: petB, stalks: ribs, stalkBirth: ribB, ped: pedF, pedInfo: ped,
+    stats: { form: st.form, leaves: keep.length, lost: 0, air: bad.islands, over: bad.over, minT: 1.2, branches: nBranches, nodes: order.length, stems: gaps.length, braces: nBraces, trunks: 1 + feet.filter(f => inT[f] && kids[f].length).length, limbs: bush ? kids[root].length : Math.max(1, ...order.filter(i => rad[i] > 2.4).map(i => kids[i].filter(k => rad[k] > 1.8).length)), rTrunk, cover: 1 - left / nInk },
   };
 }

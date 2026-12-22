@@ -14,7 +14,7 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -312,6 +312,7 @@ function studio(el, opts = {}) {
       return `<div class="seg3 fmt">${['stl', 'obj', '3mf'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
         <div class="swatches">${parts.map(p => `<span><i style="background:rgb(${p.color.join(',')})"></i>${p.name} ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
         <div class="facts3"><div><small>Размер, см</small><b>${sizeStr(si).replace(' см', '')}</b></div><div><small>Вес PETG</small><b>≈ ${gr.all} г</b></div><div><small>Масштаб</small><b>${Math.round(si.k * 100)} %</b></div></div>
+        <p class="prt ${last.d.metrics.air || last.d.metrics.over > 2 ? 'wn' : 'ok'}">${printNote(last.d.metrics)}</p>
         <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
         ${chk('split', expSplit, 'Разделить по цветам')}
         <div class="pr"><button class="btn moss sm" id="save">${I('download')} Сохранить ${expFmt.toUpperCase()}</button><button class="btn ghost sm" id="share">${I('share')} Поделиться</button></div>
@@ -362,7 +363,7 @@ function studio(el, opts = {}) {
     print: () => {
       if (!last || !si) return;
       $$('[data-f]', panel).forEach(b => b.onclick = () => { expFmt = b.dataset.f; drawPanel(); });
-      $$('[data-b]', panel).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); si = sizeInfo(last.d); stage.setPlate(bed / si.k); drawPanel(); });
+      $$('[data-b]', panel).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); si = sizeInfo(last.d); stage.setPlate(bed / si.k); drawPanel(); lastKey = null; schedule(0); });   // толщина ветвей считается под этот стол
       $('#split', panel).onchange = (e) => { expSplit = e.target.checked; };
       $('#save', panel).onclick = () => doSave(); $('#share', panel).onclick = () => doShare();
       $('#order', panel)?.addEventListener('click', () => openOrder({
@@ -592,7 +593,7 @@ async function compute(prog) {
   const g = m.geom;
   if (!genWorker) genWorker = new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' });
   const id = ++jobId;
-  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM};
+  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, bed };
   return new Promise((resolve, reject) => {
     genWorker.onmessage = (e) => {
       const d = e.data; if (d.id !== jobId) return;
@@ -619,6 +620,10 @@ function grams(d, k) {   // 3 стенки 1,2 мм + 15 % заполнения,
   const trunk = shellOf(m.vol * k3, m.area * k2) + shellOf(m.pedVol * k3, soupArea(d.ped) / 100 * k2) + m.twigVol * k3;
   const leaves = m.leafVol * k3;
   return { trunk: Math.round(trunk * 1.27), leaves: Math.round(leaves * 1.27), all: Math.round((trunk + leaves) * 1.27) };
+}
+function printNote(m) {   // честная сводка самопроверки: есть ли места, которым не на что лечь
+  if (!m.air && !(m.over > 2)) return '✓ Печатается без поддержек' + (m.over ? ` · мелких нависаний ${m.over}` : '') + (m.braces ? ` · распорок ${m.braces}` : '') + (m.nMarks ? ` · стеблей-опор ${m.nMarks}` : '');
+  return `Нужны поддержки: ${m.air ? `в воздухе ${m.air}` : ''}${m.air && m.over ? ', ' : ''}${m.over ? `крутых нависаний ${m.over}` : ''}`;
 }
 const cm = (mm) => Math.round(mm / 10);
 const sizeStr = (si) => `${cm(si.x * si.k)}×${cm(si.z * si.k)}×${cm(si.y * si.k)} см`;

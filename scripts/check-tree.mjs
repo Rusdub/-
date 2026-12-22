@@ -1,4 +1,5 @@
-// Дерево «сначала листья»: совпадение тени ≥ 90 %, вся модель — один кусок, замкнутые сетки, повторяемость сида.
+// Дерево «сначала листья»: совпадение тени ≥ 80 %, печать без поддержек, вся модель — один кусок, замкнутые сетки, повторяемость сида.
+import { printCheck } from '../src/engine/printcheck.js';
 import { generate } from '../src/engine/generator.js';
 const R = 140, C = 240, cell = 3.2, ink = new Uint8Array(R * C);
 const seg = (x0, y0, x1, y1, w) => { for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((c - x0) * dx + (r - y0) * dy) / (dx * dx + dy * dy))); if (Math.hypot(c - x0 - t * dx, r - y0 - t * dy) < w) ink[r * C + c] = 1; } };
@@ -26,8 +27,9 @@ for (const [style, lush] of [['tree', 0], ['tree', 0.5], ['tree', 1], ['bush', 0
   const m = d.metrics;
   const bad = badEdges(d.pos) + badEdges(d.leaves);
   const parts = islands(d.pos, d.leaves, d.twigs, d.ped);
-  console.log(`${style} lush ${lush}: ${m.ms} мс, совпадение ${(m.iou * 100).toFixed(1)} %, лишняя ${(m.extra * 100).toFixed(1)} %, веток ${m.branches}, листьев ${m.nLeaves} (не поставлено ${m.lost}), кусков ${parts}, плохих рёбер ${bad}, ветки ${(d.pos.length / 9) | 0} тр., листья ${(d.leaves.length / 9) | 0} тр.`);
-  if (m.iou < 0.9 || m.extra > 0.08 || m.lost > 3 || parts !== 1 || bad || m.nLeaves < 30) fail = 1;
+  const pc = printCheck([d.pos, d.leaves, d.twigs, d.ped]);
+  console.log(`в воздухе ${pc.islands}, нависаний ${pc.over} (${pc.area.toFixed(0)} мм²) · ${style} lush ${lush}: ${m.ms} мс, совпадение ${(m.iou * 100).toFixed(1)} %, лишняя ${(m.extra * 100).toFixed(1)} %, веток ${m.branches}, листьев ${m.nLeaves} (не поставлено ${m.lost}), кусков ${parts}, плохих рёбер ${bad}, ветки ${(d.pos.length / 9) | 0} тр., листья ${(d.leaves.length / 9) | 0} тр.`);
+  if (pc.islands || pc.over > 2 || m.iou < 0.8 || m.lost > 3 || parts !== 1 || bad || m.nLeaves < 30) fail = 1;
 }
 // сид фиксирован → одна и та же модель
 {

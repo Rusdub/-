@@ -733,14 +733,14 @@ function generateCarve(job, word, S, progress, t0) {
 }
 
 /* ───────── Дерево Space Colonization ───────── */
-/* Страховка: редкий неудачный номер варианта (тень хуже 90 % или потеряна часть слова) — пробуем соседние
-   и берём лучший. Перебор всегда один и тот же, поэтому один номер — одна и та же модель. */
+/* Страховка: редкий неудачный номер варианта (тень хуже 80 % или что-то повисло в воздухе) — пробуем
+   ещё один и берём лучший. Перебор всегда один и тот же, поэтому один номер — одна и та же модель. */
 function generateSC(job, ctx, progress, t0) {
   let best = null;
-  for (const add of [0, 4001, 8009]) {
+  for (const add of [0, 4001]) {
     const out = buildSC({ ...ctx, p: { ...ctx.p, seed: (ctx.p.seed || 0) + add }, mask: new Uint8Array(ctx.mask) }, progress, t0), m = out.msg.metrics;
-    if (!best || m.lost < best.msg.metrics.lost || m.lost === best.msg.metrics.lost && m.iou > best.msg.metrics.iou) best = out;
-    if (best.msg.metrics.iou >= 0.9 && !best.msg.metrics.lost) break;
+    if (!best || m.air < best.msg.metrics.air || m.air === best.msg.metrics.air && m.iou > best.msg.metrics.iou) best = out;
+    if (best.msg.metrics.iou >= 0.8 && !best.msg.metrics.air) break;
   }
   return best;
 }
@@ -770,7 +770,7 @@ function buildSC(ctx, progress, t0) {
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: soupVolume(tr.wood) / 1000, area: soupArea(tr.wood) / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, cover: st.cover, parts: 1, removed: 0, stray: 0,
+      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, trunks: st.trunks, cover: st.cover, parts: 1, removed: 0, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };
