@@ -2,7 +2,7 @@
    Тень на стене — НЕ теневая карта three.js, а растр из того же расчёта, что и процент совпадения:
    каждая грань модели спроецирована из точки лампы (см. engine/raster.js). Единицы — мм. */
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { LightFx } from './fx.js';
 import { blurBox } from './engine/raster.js';
 
 export class Stage3D {
@@ -15,17 +15,21 @@ export class Stage3D {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b0d0a);
     this.camera = new THREE.PerspectiveCamera(38, 1, 5, 20000);
-    this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.enableDamping = true; this.controls.enablePan = false;
-    this.controls.minPolarAngle = 0.15; this.controls.maxPolarAngle = Math.PI * 0.47;
-    this.controls.minAzimuthAngle = -1.2; this.controls.maxAzimuthAngle = 1.2;
-    this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: null };   // два пальца — наши жесты (поворот/размер модели)
+    // свободная камера вокруг точки t: азимут, наклон, расстояние + инерция и плавные перелёты между видами
+    this.cam = { t: new THREE.Vector3(0, 200, 300), r: 1200, az: 0.6, pol: 1.45, va: 0, vp: 0, fov: 38 }; this.fly = null; this.view3 = null;
+    this.pad = { top: 120, bottom: 90, left: 0, right: 0 }; this.busyT = 0;
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap; this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.localClippingEnabled = true;
     // свет — только от лампы (без ambient): точечный/мягкий — PointLight, направленный — узкий SpotLight
     this.lampLight = new THREE.PointLight(0xffdcae, 1, 0, 2); this.scene.add(this.lampLight);
     this.spot = new THREE.SpotLight(0xffe2b8, 1, 0, 0.42, 0.45, 2); this.scene.add(this.spot, this.spot.target); this.spot.visible = false;
+    for (const l of [this.lampLight, this.spot]) { l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.camera.near = 25; l.shadow.camera.far = 3500; l.shadow.normalBias = 1.6; l.shadow.bias = -0.0006; l.shadow.radius = 3; l.shadow.intensity = 0.72; }
+    // свет, отражённый от освещённой стены: идёт от стены в комнату, саму стену не засвечивает (не общий фон)
+    this.bounce = new THREE.DirectionalLight(0xffcf98, 0.5); this.bounce.position.set(0, 0.25, -1); this.scene.add(this.bounce);
+    this.work = new THREE.DirectionalLight(0xffe2bd, 0); this.work.position.set(0.2, 1, 0.3); this.scene.add(this.work);   // рабочий свет сверху — только в «Схеме»
     // стол и стена
     // нейтральный студийный куб: серые стены, тёмный пол (размер подгоняется под сцену в setModel)
-    const grey = new THREE.MeshStandardMaterial({ color: 0xb4b0a8, roughness: 0.95 }), floorM = new THREE.MeshStandardMaterial({ color: 0x1e1c1a, roughness: 0.8 });
+    const grey = new THREE.MeshStandardMaterial({ color: 0xb4b0a8, roughness: 0.95 }), floorM = new THREE.MeshStandardMaterial({ color: 0x25211d, roughness: 0.6, metalness: 0 });
     this.cube = {
       back: new THREE.Mesh(new THREE.PlaneGeometry(1, 1), grey),
       left: new THREE.Mesh(new THREE.PlaneGeometry(1, 1), grey), right: new THREE.Mesh(new THREE.PlaneGeometry(1, 1), grey),
@@ -34,11 +38,13 @@ export class Stage3D {
     this.cube.left.rotation.y = Math.PI / 2; this.cube.right.rotation.y = -Math.PI / 2;
     this.cube.ceil.rotation.x = Math.PI / 2; this.cube.floor.rotation.x = -Math.PI / 2;
     for (const m of Object.values(this.cube)) this.scene.add(m);
+    for (const k of ['left', 'right', 'floor']) this.cube[k].receiveShadow = true;   // на задней стене тень — из точного расчёта
     this.table = this.cube.floor; this.wallBack = this.cube.back;
     this.wallTex = new THREE.CanvasTexture(document.createElement('canvas'));
     this.wallTex.colorSpace = THREE.SRGBColorSpace;
     this.wallMat = new THREE.MeshBasicMaterial({ map: this.wallTex, transparent: true, depthWrite: false });   // тень — тёмный слой поверх освещённой стены
     this.wall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.wallMat); this.wall.position.z = 0.5; this.scene.add(this.wall);
+    this.fx = new LightFx(this.scene, this.wallTex);
     // лампа на ОСНОВАНИИ: диск на полу + стойка (растёт по высоте) + фонарь-головка в точке света
     this.lamp = new THREE.Group();
     const metal = new THREE.MeshStandardMaterial({ color: 0x5a4632, metalness: 0.7, roughness: 0.35 });
@@ -50,9 +56,8 @@ export class Stage3D {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 4, 16), metal); cap.position.y = -17;
     const roof = new THREE.Mesh(new THREE.ConeGeometry(16, 14, 8), metal); roof.position.y = 22;
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(7, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd38a }));
-    this.halo = new THREE.Mesh(new THREE.SphereGeometry(30, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffb25a, transparent: true, opacity: 0.3, depthWrite: false }));
-    for (const m of [cage, cap, roof, this.glow, this.halo]) m.userData.part = 'head';
-    this.head.add(cage, cap, roof, this.glow, this.halo);
+    for (const m of [cage, cap, roof, this.glow]) m.userData.part = 'head';
+    this.head.add(cage, cap, roof, this.glow);
     this.lamp.add(this.lampBase, this.pole, this.head);
     this.scene.add(this.lamp);
     this.fp = null;                                                   // вид от первого лица: { yaw, pitch }
@@ -61,6 +66,7 @@ export class Stage3D {
     this.inner = new THREE.Group(); this.pivot.add(this.inner);
     this.grow = { value: 1 };
     const patch = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.uGrow = this.grow; sh.vertexShader = 'attribute float birth;\nvarying float vBirth;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBirth = birth;'); sh.fragmentShader = 'uniform float uGrow;\nvarying float vBirth;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vBirth > uGrow) discard;'); }; return m; };
+    this.distMat = patch(new THREE.MeshDistanceMaterial());
     this.mats = {
       body: patch(new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.45, metalness: 0.25 })),
       trunk: patch(new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.7, metalness: 0.1 })),   // ствол и главные ветви (свободная зона)
@@ -68,16 +74,93 @@ export class Stage3D {
       ped: patch(new THREE.MeshStandardMaterial({ color: 0x2b211a, roughness: 0.6 })),
       clay: patch(new THREE.MeshStandardMaterial({ color: 0xd9c7a8, roughness: 0.6, side: THREE.DoubleSide })),
     };
+    this.makeGizmo();
     this.bright = 1;
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(canvas);
     this.alive = true;
-    const loop = () => { if (!this.alive) return; requestAnimationFrame(loop); if (!this.fp) this.controls.update(); this.renderer.render(this.scene, this.camera); };
-    loop();
+    let prev = 0, slow = 0, n = 0;
+    const loop = (now) => {
+      if (!this.alive) return; requestAnimationFrame(loop);
+      const active = this.fly || this.pts || now - this.busyT < 900 || Math.abs(this.cam.va) + Math.abs(this.cam.vp) > 1e-4;
+      if (!active && now - prev < 30) return;                         // в покое — 30 кадров/с, бережём батарею
+      const dt = Math.min(100, now - prev); prev = now;
+      if (active && dt < 95) { slow = slow * 0.95 + dt * 0.05; if (++n > 50 && slow > 30) this.lighter(), n = 0; }
+      this.stepCam(now); this.fx.dim = this.view3 === 'lamp' && this.fp ? 0.3 : 1; this.fx.tick(now / 1000, this.canvas.height); this.stepGizmo(now);
+      if (this.shadeT) { const k = Math.min(1, (now - this.shadeT) / 1100), e = k * k * (3 - 2 * k); this.wallMat.opacity = e; this.fx.u.uShade.value = e; if (k >= 1) this.shadeT = 0; }
+      this.renderer.render(this.scene, this.camera); this.onFrame?.();
+    };
+    requestAnimationFrame(loop);
+  }
+  /** слабый телефон — меньше шагов луча, затем ниже чёткость */
+  lighter() { this.q = (this.q || 0) + 1; if (this.q === 1) this.fx.steps(14); else if (this.q === 2) { this.renderer.setPixelRatio(1.25); this.resize(); } else if (this.q === 3) { this.fx.beams[1].visible = false; this.renderer.setPixelRatio(1); this.resize(); } }
+  wake() { this.busyT = performance.now(); }
+  shadows() { this.renderer.shadowMap.needsUpdate = true; this.wake(); }
+  /** тень проступает на стене и в луче постепенно */
+  reveal() { this.wallMat.opacity = 0; this.fx.u.uShade.value = 0; this.shadeT = performance.now(); this.fx.pulse = 0.7; }
+
+  // ── камера
+  applyCam() {
+    const c = this.cam; c.pol = Math.max(0.03, Math.min(1.56, c.pol)); c.r = Math.max(90, Math.min(5000, c.r));
+    this.camera.position.set(c.t.x + c.r * Math.sin(c.pol) * Math.sin(c.az), c.t.y + c.r * Math.cos(c.pol), c.t.z + c.r * Math.sin(c.pol) * Math.cos(c.az));
+    if (this.camera.position.y < 6) this.camera.position.y = 6;
+    if (this.camera.fov !== c.fov) { this.camera.fov = c.fov; this.camera.updateProjectionMatrix(); }
+    this.camera.lookAt(c.t);
+  }
+  stepCam(now) {
+    const c = this.cam;
+    if (this.fly) {
+      const f = this.fly, k = Math.min(1, (now - f.t0) / f.ms), e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+      for (const q of ['az', 'pol', 'r', 'fov']) c[q] = f.a[q] + (f.b[q] - f.a[q]) * e; c.t.lerpVectors(f.a.t, f.b.t, e);
+      if (k >= 1) { this.fly = null; f.done?.(); }
+    } else if (!this.pts && !this.fp) { c.az += c.va; c.pol += c.vp; c.va *= 0.92; c.vp *= 0.92; }
+    if (!this.fp) this.applyCam();
+  }
+  flyTo(b, ms = 900) {
+    if (this.fp) this.setFirstPerson(false);
+    const c = this.cam; b = { fov: 38, ...b }; c.va = c.vp = 0; c.az = ((c.az + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    while (b.az - c.az > Math.PI) b.az -= 2 * Math.PI; while (b.az - c.az < -Math.PI) b.az += 2 * Math.PI;
+    if (!ms) { Object.assign(c, b, { t: b.t.clone() }); this.fly = null; this.applyCam(); return Promise.resolve(); }
+    return new Promise(done => { this.fly = { t0: performance.now(), ms, a: { ...c, t: c.t.clone() }, b, done }; });
+  }
+  orbit(dx, dy) { const c = this.cam; this.fly = null; this.view3 = null; c.va = -dx * 0.0065; c.vp = -dy * 0.0065; c.az += c.va; c.pol += c.vp; }
+  pan(dx, dy) {
+    if (this.fp) return; const c = this.cam, k = 2 * c.r * Math.tan(c.fov * Math.PI / 360) / Math.max(1, this.canvas.clientHeight), e = this.camera.matrixWorld.elements; this.fly = null; this.view3 = null;
+    for (const [i, a] of ['x', 'y', 'z'].entries()) c.t[a] += (-dx * e[i] + dy * e[4 + i]) * k; c.t.y = Math.max(0, c.t.y);
+  }
+  twist(a) { if (!this.fp) { this.cam.az += a; this.view3 = null; } }
+  /** вид, в который вошли все точки keys, с учётом закрытых панелями краёв экрана */
+  fit(keys, az, el, pl = 12, pr = 12) {
+    const w = this.canvas.clientWidth || 400, h = this.canvas.clientHeight || 800, cm = new THREE.PerspectiveCamera(38, w / h, 5, 20000);
+    const yt = 1 - 2 * this.pad.top / h, yb = -1 + 2 * this.pad.bottom / h, xl = -1 + 2 * pl / w, xr = 1 - 2 * pr / w, t = new THREE.Vector3(), dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); let r = 1200;
+    for (const k of keys) t.addScaledVector(k, 1 / keys.length);
+    for (let it = 0; it < 30; it++) {
+      cm.position.copy(t).addScaledVector(dir, r); cm.lookAt(t); cm.updateMatrixWorld(true);
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const k of keys) { const q = k.clone().project(cm); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      const f = r * Math.tan(19 * Math.PI / 180), e = cm.matrixWorld.elements;
+      t.addScaledVector(new THREE.Vector3(e[0], e[1], e[2]), ((x0 + x1) / 2 - (xl + xr) / 2) * f * cm.aspect * 0.8).addScaledVector(new THREE.Vector3(e[4], e[5], e[6]), ((y0 + y1) / 2 - (yt + yb) / 2) * f * 0.8);
+      r = Math.max(110, r * (0.4 + 0.6 * Math.max((x1 - x0) / (xr - xl), (y1 - y0) / (yt - yb))));
+    }
+    return { t, r, az, pol: Math.PI / 2 - el, fov: 38 };
+  }
+  /** готовые виды: scene, front (тень), top, left, right, back, model */
+  setView(name, ms = 900) {
+    if (!this.view) return; if (this.fp) this.setFirstPerson(false);
+    const v = this.view, L = this.lampPos, cM = this.pivot.position, side = L.x >= cM.x ? 1 : -1, V = (...q) => new THREE.Vector3(...q);
+    const u0 = v.u0 + v.W * v.px * 0.2, u1 = v.u0 + v.W * v.px * 0.8, top = this.Wb + v.v1 - v.H * v.px * 0.16, bb = new THREE.Box3().setFromObject(this.inner);
+    const word = [V(u0, top, 0), V(u1, top, 0)], lamp = [V(L.x + 40, 0, L.z), V(L.x - 40, 0, L.z), V(L.x, L.y + 45, L.z)], model = []; for (let i = 0; i < 8; i++) model.push(V(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : 0, i & 4 ? bb.max.z : bb.min.z));
+    const all = [...word, V(u0, 0, 0), ...lamp, ...model], a = Math.abs(Math.atan((L.x - (u0 + u1) / 2) / L.z));
+    const b = {
+      scene: () => this.fit(all, 0.6 * side, 0.13, 82, 14), top: () => this.fit([...all, V(L.x, 0, L.z + 60)], 0, 1.54, 84, 76),
+      front: () => this.fit([...word, V(u0, this.Wb * 0.55, 0), V(u1, this.Wb * 0.55, 0)], a < 0.45 ? -0.5 * side : -0.12 * side, 0.03, 84, 64),
+      left: () => this.fit(all, -Math.PI / 2, 0.1, 40, 40), right: () => this.fit(all, Math.PI / 2, 0.1, 40, 40), back: () => this.fit([...model, ...lamp], Math.PI - 0.35 * side, 0.06),
+      model: () => this.fit(model, 0.55 * side, 0.16, 84, 72),
+    }[name]?.();
+    if (!b) return; this.view3 = name; return this.flyTo(b, ms);
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
-  setGrow(t) { this.grow.value = t; }
-  setModel(d, keepView) {
+  setGrow(t) { this.grow.value = t; if (t >= 1 || (this.gn = (this.gn || 0) + 1) % 4 === 0) this.shadows(); else this.wake(); }
+  setModel(d) {
     for (const m of [...this.inner.children]) { this.inner.remove(m); m.geometry.dispose(); }
     const bt = d.birth || {};
     const add = (pos, idx, mat, birth) => {
@@ -85,20 +168,20 @@ export class Stage3D {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.setAttribute('birth', new THREE.BufferAttribute(birth && birth.length === pos.length / 3 ? birth : new Float32Array(pos.length / 3), 1));
-      g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.model = true; this.inner.add(m);
+      g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.model = true; m.castShadow = m.receiveShadow = true; m.customDistanceMaterial = this.distMat; this.inner.add(m);
     };
     const nT = !d.idx && d.trunkTris ? d.trunkTris * 9 : 0;   // первые trunkTris треугольников — ствол
     if (nT) { add(d.pos.subarray(0, nT), null, this.mats.trunk, bt.body && bt.body.subarray(0, nT / 3)); add(d.pos.subarray(nT), null, this.mats.body, bt.body && bt.body.subarray(nT / 3)); }
     else add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body, bt.body);
     add(d.twigs, null, this.mats.body, bt.twigs); add(d.leaves, null, this.mats.leaf, bt.leaves); add(d.ped, null, this.mats.ped, null);
-    const pi = d.pedInfo;
+    const pi = d.pedInfo; this.rPed = Math.max(pi.rx || 40, pi.rz || 40);
     this.center = { x: pi.cx, z: pi.cz };
     this.pivot.position.set(pi.cx, 0, pi.cz); this.inner.position.set(-pi.cx, 0, -pi.cz); this.inner.scale.setScalar(1);
     this.setLamp(d.lamp.Lx, d.lamp.Ly, d.lamp.D);
     this.view = d.view; this.Wb = d.lamp.Wb;
     // размер куба: лампа, модель и тень внутри с запасом
     const v = d.view, top = d.lamp.Wb + v.v1;
-    const xs = [d.lamp.Lx, pi.cx, v.u0, v.u0 + v.W * v.px], x0 = Math.min(...xs) - 220, x1 = Math.max(...xs) + 220;
+    const xs = [d.lamp.Lx, pi.cx, v.u0, v.u0 + v.W * v.px], x0 = Math.min(...xs) - 480, x1 = Math.max(...xs) + 480;
     const w = x1 - x0, cx = (x0 + x1) / 2, depth = d.lamp.D + 320;
     const height = Math.max(top + 140, 520, d.lamp.Ly + 90, w / Math.max(0.45, this.camera.aspect || 0.6) * 0.92);   // куб заполняет вертикальный экран
     const c = this.cube;
@@ -106,31 +189,18 @@ export class Stage3D {
     c.left.scale.set(depth, height, 1); c.left.position.set(x0, height / 2, depth / 2);
     c.right.scale.set(depth, height, 1); c.right.position.set(x1, height / 2, depth / 2);
     c.ceil.scale.set(w, depth, 1); c.ceil.position.set(cx, height, depth / 2);
-    c.floor.scale.set(w, depth, 1); c.floor.position.set(cx, -0.2, depth / 2);
+    c.floor.scale.set(w * 4, depth * 4, 1); c.floor.position.set(cx, -0.2, depth / 2);
     this.box = { x0, x1, depth, height };
     this.spot.target.position.set(d.view.u0 + d.view.W * d.view.px / 2, top - d.view.H * d.view.px * 0.45, 0);
-    if (this.fp) this.setFirstPerson(true); else if (!keepView || !this.framed) this.frame(d);
+    const bb = new THREE.Box3().setFromObject(this.inner); this.hModel = bb.max.y;
+    this.placeGizmo(); this.syncFx(); this.shadows();
   }
-  /** кадр: модель, лампа и пятно тени на стене */
-  frame(d) {
-    // вид в три четверти со стороны лампы: лампа, модель и слово на стене встают рядом, и всё крупнее;
-    // расстояние подбирается так, чтобы ключевые точки сцены вошли в кадр
-    const v = this.view, L = this.lampPos, cM = this.center, side = L.x >= cM.x ? 1 : -1, az = 0.6 * side, el = 0.13;
-    const bb = new THREE.Box3().setFromObject(this.inner), top = this.Wb + v.v1 - v.H * v.px * 0.16;
-    const keys = [[v.u0 + v.W * v.px * 0.2, top, 0], [v.u0 + v.W * v.px * 0.8, top, 0], [v.u0 + v.W * v.px * 0.2, 0, 0], [L.x + 40, 0, L.z], [L.x - 40, 0, L.z], [L.x, L.y + 45, L.z], [bb.min.x, 0, cM.z], [bb.max.x, bb.max.y, cM.z]].map(q => new THREE.Vector3(...q));
-    const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
-    const target = new THREE.Vector3(); for (const k of keys) target.addScaledVector(k, 1 / keys.length);
-    this.camera.near = 10; this.camera.far = 20000;
-    let dist = 1200;
-    for (let it = 0; it < 24; it++) {
-      this.camera.position.copy(target).addScaledVector(dir, dist); this.camera.lookAt(target); this.camera.updateProjectionMatrix(); this.camera.updateMatrixWorld(true);
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const k of keys) { const q = k.clone().project(this.camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
-      const h = dist * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2), e = this.camera.matrixWorld.elements;
-      target.addScaledVector(new THREE.Vector3(e[0], e[1], e[2]), (x0 + x1) / 2 * h * this.camera.aspect * 0.8).addScaledVector(new THREE.Vector3(e[4], e[5], e[6]), (y0 + y1) / 2 * h * 0.8);
-      dist = Math.max(300, dist * (0.4 + 0.6 * Math.max((x1 - x0) / 1.84, (y1 - y0) / 1.6)));
-    }
-    this.controls.target.copy(target); this.maxDist = dist * 2.2; this.controls.update();
-    this.framed = true;
+  /** луч света и пыль — под текущие лампу, слово и место модели */
+  syncFx() {
+    const v = this.view, L = this.lampPos; if (!v || !L) return;
+    const w = this.wall.position, sx = this.wall.scale.x, sy = this.wall.scale.y, D = L.z, sc = 1 - this.pivot.position.z / D;
+    const rect = [w.x - sx * 0.52, Math.max(2, w.y - sy * 0.52), w.x + sx * 0.52, w.y + sy * 0.52];
+    this.fx.set(L, rect, [w.x - sx / 2, w.y + sy / 2, sx, sy], sc, this.rPed / D * 0.8);
   }
   /** лампа: основание на полу в (x, z), стойка до высоты y, свет — в головке */
   setLamp(x, y, z) {
@@ -139,17 +209,22 @@ export class Stage3D {
     this.head.position.y = y;
     this.lampLight.position.set(x, y, z); this.spot.position.set(x, y, z); this.lampPos = { x, y, z };
     if (this.box && y + 60 > this.box.height) this.fitHeight(y + 60);
+    this.placeGizmo(); this.syncFx(); this.shadows();
   }
   fitHeight(h) { const c = this.cube, b = this.box; b.height = h; c.back.scale.y = h; c.back.position.y = h / 2; c.left.scale.y = h; c.left.position.y = h / 2; c.right.scale.y = h; c.right.position.y = h / 2; c.ceil.position.y = h; }
   /** вид от первого лица: камера внутри куба на уровне глаз (за лампой), взгляд — на стену с тенью */
   setFirstPerson(on) {
     const b = this.box; if (!b) return;
-    this.controls.enabled = !on;
-    if (!on) { this.fp = null; this.camera.fov = 38; this.camera.updateProjectionMatrix(); this.controls.enabled = true; this.frame(); return; }
+    if (!on) { this.fp = null; this.lamp.visible = true; this.cam.fov = 38; this.camera.fov = 38; this.camera.updateProjectionMatrix(); return; }
+    this.fly = null; this.view3 = on === 'lamp' ? 'lamp' : 'eyes';
     const cx = (b.x0 + b.x1) / 2, eye = Math.min(b.height * 0.62, Math.max(160, (this.Wb || 100) + 40));
     this.fp = { yaw: 0, pitch: 0, pos: new THREE.Vector3(cx, eye, b.depth - 40) };
     const tgt = this.spot.target.position;                            // центр слова на стене
     this.fp.yaw = Math.atan2(tgt.x - cx, b.depth - 40 - tgt.z); this.fp.pitch = Math.atan2(tgt.y - eye, b.depth - 40 - tgt.z);
+    if (on === 'lamp') {                                                // глазами лампы: дерево отсюда выглядит как само слово
+      const L = this.lampPos; this.fp.pos.set(L.x, L.y, L.z); this.fp.yaw = Math.atan2(tgt.x - L.x, L.z); this.fp.pitch = Math.atan2(tgt.y - L.y, Math.hypot(tgt.x - L.x, L.z)); this.lamp.visible = false;
+      this.camera.fov = 34; this.camera.near = 5; this.camera.updateProjectionMatrix(); this.applyFp(); return;
+    }
     this.camera.fov = 62; this.camera.near = 5; this.camera.updateProjectionMatrix();
     this.applyFp();
   }
@@ -163,31 +238,31 @@ export class Stage3D {
   /** шаг вперёд/назад (от первого лица) или приближение (обычный вид): k > 1 — ближе */
   zoom(k) {
     if (this.fp) { this.camera.fov = Math.max(22, Math.min(80, this.camera.fov / k)); this.camera.updateProjectionMatrix(); return; }
-    const t = this.controls.target, p = this.camera.position, v = p.clone().sub(t);
-    const len = Math.max(120, Math.min(this.maxDist || 8000, v.length() / k)); v.setLength(len); p.copy(t).add(v); this.controls.update();
+    this.fly = null; this.view3 = null; this.cam.r /= k; this.wake();
   }
   /** тип света: point — точечный, soft — мягкий, spot — направленный (узкий конус) */
-  setLampType(t) { this.lampType = t; this.spot.visible = t === 'spot'; this.lampLight.visible = t !== 'spot'; this.setBright(this.bright); }
+  setLampType(t) { this.lampType = this.fx.type = t; this.shadows(); this.spot.visible = t === 'spot'; this.lampLight.visible = t !== 'spot'; this.setBright(this.bright); }
   setBright(b) {
     this.bright = b;
     const d = this.lampPos ? this.lampPos.z : 700;       // физическое затухание 1/r² — сила в «мм²»
     this.lampLight.intensity = 3.2 * d * d * b; this.spot.intensity = 6 * d * d * b;
-    this.halo.material.opacity = 0.12 + 0.18 * Math.min(1.5, b);
+    this.bounce.intensity = 0.75 * Math.min(1.3, b); this.fx.power = b; this.wake();
   }
   /** поза модели: поворот вокруг оси подставки, сдвиг по столу, масштаб (во время щипка) */
   setPose(ang, dx = 0, dz = 0, scale = 1) {
     if (!this.center) return;
     this.pivot.rotation.y = -ang; this.pivot.position.set(this.center.x + dx, 0, this.center.z + dz); this.pivot.scale.setScalar(scale);
+    this.placeGizmo(); this.syncFx(); this.shadows();
   }
   /** Текстура стены: освещённое пятно лампы и тень (темнота — из расчёта) */
-  setShadow(img, dark, blurPx, wordCenterU) {
+  setShadow(img, dark, blurPx, errs) {
     const v = this.view; if (!v) return;
     const W = v.W, H = v.H, dk = dark || blurBox(img, W, H, blurPx / 2);
     let cv = this.wallTex.image;
     if (cv.width !== W || cv.height !== H) {      // новый размер — новая текстура (иначе WebGL оставит старую)
       cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       this.wallTex.dispose(); this.wallTex = new THREE.CanvasTexture(cv); this.wallTex.colorSpace = THREE.SRGBColorSpace;
-      this.wallMat.map = this.wallTex; this.wallMat.needsUpdate = true;
+      this.wallMat.map = this.wallTex; this.wallMat.needsUpdate = true; this.fx.setMap(this.wallTex);
     }
     const ctx = cv.getContext('2d'), im = ctx.createImageData(W, H), px = im.data;
     const top = this.Wb + v.v1;
@@ -199,19 +274,22 @@ export class Stage3D {
         const ex = Math.min(x, W - 1 - x) / (W * 0.04), ey = Math.min(y, H - 1 - y) / (H * 0.04), edge = Math.min(1, ex, ey);
         px[k] = 14; px[k + 1] = 12; px[k + 2] = 10;
         px[k + 3] = wy < 0 ? 0 : Math.round(255 * Math.min(1, dk[i]) * 0.9 * edge * Math.min(1, 0.55 + 0.45 * this.bright));
+        if (errs) { const e = errs.err[((y / errs.sub) | 0) * errs.VC + ((x / errs.sub) | 0)]; if (e && wy > 0) { px[k] = e === 1 ? 235 : 60; px[k + 1] = e === 1 ? 58 : 150; px[k + 2] = e === 1 ? 45 : 235; px[k + 3] = Math.max(px[k + 3], 170); } }
       }
     }
     ctx.putImageData(im, 0, 0);
     this.wallTex.needsUpdate = true;
     this.wall.scale.set(W * v.px, H * v.px, 1);
     this.wall.position.set(v.u0 + W * v.px / 2, top - H * v.px / 2, 0.5);
-    this.wallBase = { x: this.wall.position.x, y: this.wall.position.y };
+    this.wallBase = { x: this.wall.position.x, y: this.wall.position.y }; this.syncFx(); this.wake();
   }
   /** что под пальцем: 'lamp' | 'model' | null */
   pick(cx, cy) {
     const r = this.canvas.getBoundingClientRect();
     this.ndc.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.camera);
+    const gz = this.ray.intersectObjects(this.gizmo.children.filter(g => g.visible).flatMap(g => g.children.filter(m => m.userData.hit)), false)[0];
+    if (gz) return gz.object.userData.hit;
     const lampHit = this.ray.intersectObjects(this.lamp.children, true)[0];
     const lampPart = lampHit ? (lampHit.object.userData.part === 'base' ? 'base' : 'lamp') : null;
     const modelHit = this.ray.intersectObjects(this.inner.children, false)[0];
@@ -267,8 +345,62 @@ export class Stage3D {
     return this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), p) ? p : null;
   }
   /** предпросмотр: сдвиг слова-тени по стене и «рост» модели вверх */
-  moveShadow(dx, dy) { if (this.wallBase) this.wall.position.set(this.wallBase.x + dx, this.wallBase.y + dy, 0.5); }
-  setStretch(sy) { this.pivot.scale.y = sy; }
+  moveShadow(dx, dy) { if (this.wallBase) this.wall.position.set(this.wallBase.x + dx, this.wallBase.y + dy, 0.5); this.syncFx(); this.wake(); }
+  setStretch(sy) { this.pivot.scale.y = sy; this.placeGizmo(); this.shadows(); }
+
+  // ── ручки 3D-управления: кольцо поворота и стрелка высоты у модели, кольцо и стрелка у лампы
+  makeGizmo() {
+    this.gizmo = new THREE.Group(); this.scene.add(this.gizmo);
+    const mat = this.gzMat = new THREE.MeshBasicMaterial({ color: 0xffb866, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }), none = new THREE.MeshBasicMaterial({ visible: false });
+    const mk = (geo, m, hit) => { const q = new THREE.Mesh(geo, m); if (hit) q.userData.hit = hit; else q.raycast = () => {}; return q; };
+    const arrow = (hit) => { const g = [mk(new THREE.CylinderGeometry(1.3, 1.3, 30, 8), mat), mk(new THREE.ConeGeometry(6, 14, 16), mat), mk(new THREE.CylinderGeometry(16, 16, 66, 8), none, hit)]; g[0].userData.dy = 15; g[1].userData.dy = 36; g[2].userData.dy = 24; return g; };
+    this.gzM = new THREE.Group(); this.gzL = new THREE.Group(); this.gizmo.add(this.gzM, this.gzL);
+    const flat = (m) => { m.rotation.x = -Math.PI / 2; m.position.y = 2.5; return m; };
+    this.ringM = flat(mk(new THREE.TorusGeometry(1, 0.011, 8, 96), mat)); this.ringHit = flat(mk(new THREE.TorusGeometry(1, 0.14, 6, 40), none, 'rot'));
+    this.knobs = [0, 1, 2, 3].map(() => mk(new THREE.SphereGeometry(5.5, 16, 12), mat)); this.arrM = arrow('rise');
+    this.gzM.add(this.ringM, this.ringHit, ...this.knobs, ...this.arrM);
+    this.ringL = flat(mk(new THREE.TorusGeometry(48, 0.9, 8, 72), mat)); this.arrL = arrow('lift'); this.gzL.add(this.ringL, ...this.arrL);
+    this.select(null);
+  }
+  /** что выбрано: 'model' | 'lamp' | null */
+  select(w) { this.sel = w; this.gzM.visible = w === 'model'; this.gzL.visible = w === 'lamp'; this.placeGizmo(); this.wake(); }
+  placeGizmo() {
+    if (!this.gzM || !this.center) return;
+    const p = this.pivot.position, R = (this.rPed || 60) * this.pivot.scale.x + 20, a0 = -this.pivot.rotation.y; this.gzM.position.set(p.x, 0, p.z);
+    this.ringM.scale.set(R, R, R); this.ringHit.scale.set(R, R, R * 0.6);
+    this.knobs.forEach((k, i) => { const a = a0 + i * Math.PI / 2 + Math.PI / 4; k.position.set(Math.cos(a) * R, 4, Math.sin(a) * R); });
+    const h = (this.hModel || 200) * this.pivot.scale.y + 12; for (const m of this.arrM) m.position.set(0, h + m.userData.dy, 0);
+    const L = this.lampPos; if (L) { this.gzL.position.set(L.x, 0, L.z); for (const m of this.arrL) m.position.set(0, L.y + 42 + m.userData.dy, 0); }
+  }
+  stepGizmo(now) { if (this.sel) this.gzMat.opacity = 0.65 + 0.25 * Math.sin(now / 420); }
+
+  // ── размеры в сцене («Схема») и стол принтера с послойным просмотром
+  setDims(on) {
+    if (!this.dims) { this.dims = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xffb866, dashSize: 12, gapSize: 8, toneMapped: false })); this.dims.raycast = () => {}; this.dims.frustumCulled = false; this.scene.add(this.dims); }
+    this.work.intensity = on ? 3.2 : 0; this.dims.visible = !!on; this.dimsOn = !!on; if (on) this.updateDims(); this.wake();
+  }
+  updateDims() {
+    if (!this.dimsOn || !this.view) return [];
+    const L = this.lampPos, M = this.pivot.position, wx = this.spot.target.position.x, y = 3, P = [[L.x, y, L.z], [L.x, y, 0], [M.x, y, M.z], [M.x, y, 0], [L.x, y, L.z], [wx, y, 0], [wx, y, 0], [wx, y, L.z]].map(q => new THREE.Vector3(...q));
+    this.dims.geometry.setFromPoints(P); this.dims.computeLineDistances();
+    return [{ p: new THREE.Vector3(L.x, y, L.z * 0.55), t: `${Math.round(L.z / 10)} см` }, { p: new THREE.Vector3(M.x, y, M.z * 0.45), t: `${Math.round(M.z / 10)} см` }, { p: new THREE.Vector3((L.x + M.x) / 2, y, (L.z + M.z) / 2), t: `${Math.round(Math.hypot(L.x - M.x, L.z - M.z) / 10)} см · ${Math.round(Math.abs(Math.atan((L.x - wx) / L.z)) * 180 / Math.PI)}°` }, { p: new THREE.Vector3(L.x, L.y + 70, L.z), t: `лампа ↑ ${Math.round(L.y / 10)} см` }];
+  }
+  toScreen(p) { const q = p.clone().project(this.camera); return { x: (q.x + 1) / 2 * this.canvas.clientWidth, y: (1 - q.y) / 2 * this.canvas.clientHeight, on: q.z < 1 }; }
+  setPlate(mm) {
+    if (this.plate) { this.scene.remove(this.plate); this.plate.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); this.plate = null; }
+    if (!mm) return; const g = this.plate = new THREE.Group(), p = this.pivot.position;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(mm, 1.2, mm), new THREE.MeshStandardMaterial({ color: 0x15181a, roughness: 0.5, metalness: 0.4 })); base.receiveShadow = true;
+    const grid = new THREE.GridHelper(mm, Math.round(mm / 16), 0xffb866, 0x6b5233); grid.position.y = 0.8; grid.material.transparent = true; grid.material.opacity = 0.55;
+    g.add(base, grid); g.position.set(p.x, 0.3, p.z); this.scene.add(g); this.wake();
+  }
+  /** срез: видно только ниже высоты h (null — вся модель) */
+  setSlice(h) {
+    const pl = h === null ? null : [this.slicePl ||= new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)]; if (pl) pl[0].constant = h;
+    for (const [k, m] of Object.entries(this.mats)) { const side = pl || k === 'leaf' || k === 'clay' ? THREE.DoubleSide : THREE.FrontSide; if (!!m.clippingPlanes !== !!pl || m.side !== side) { m.clippingPlanes = pl; m.side = side; m.needsUpdate = true; } }
+    if (!this.sliceRing) { this.sliceRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), new THREE.MeshBasicMaterial({ color: 0x7fe3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.sliceRing.rotation.x = -Math.PI / 2; this.sliceRing.raycast = () => {}; this.scene.add(this.sliceRing); }
+    this.sliceRing.visible = h !== null; if (h !== null) { const R = (this.rPed || 60) * 1.45; this.sliceRing.scale.set(R, R, 1); this.sliceRing.position.set(this.pivot.position.x, h, this.pivot.position.z); }
+    this.wake();
+  }
   snapshot() { this.renderer.render(this.scene, this.camera); return this.canvas.toDataURL('image/jpeg', 0.85); }
-  dispose() { this.alive = false; this.ro.disconnect(); this.controls.dispose(); this.renderer.dispose(); }
+  dispose() { this.alive = false; this.ro.disconnect(); this.renderer.dispose(); }
 }

@@ -2,9 +2,8 @@ import '@fontsource/cormorant-garamond/500.css';
 import '@fontsource/cormorant-garamond/600.css';
 import './style.css';
 import { previewMask, buildInk, FONTS, isArabic, geometry, isCarve } from './mask.js';
-import { drawWall, drawMaskPreview } from './wall.js';
+import { drawWall } from './wall.js';
 import { STYLES, GROUPS, I, KNOT, CORNER, divider } from './icons.js';
-import { Viewer3D } from './viewer3d.js';
 import { Stage3D } from './stage3d.js';
 import { soupArea } from './stl.js';
 import { buildExport, colorParts } from './export3d.js';
@@ -15,7 +14,7 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -53,24 +52,19 @@ matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => {
 
 /* ───────── роутер ───────── */
 let route = null, leaveHook = null;
-const BACK = { studio: 'home', export: 'studio' };
 function go(name, opts = {}) {
   if (leaveHook) { leaveHook(); leaveHook = null; }
   closeModal(true);
   route = name;
   const el = document.createElement('div'); el.className = 'screen';
   app.replaceChildren(el);
-  ({ onboarding, home, studio, export: exportScreen })[name](el, opts);
+  ({ onboarding, home, studio })[name](el, opts);
 }
 function back() {
   if (closeModal()) return true;
   if (route === 'onboarding' || route === 'home') return false;
-  go(BACK[route] || 'home'); return true;
-}
-function topbar(title, step, right = '') {
-  return `<div class="topbar"><button class="ib" data-back aria-label="Назад">${I('back')}</button>
-    <div class="ttl">${title}</div>${right || '<span style="width:44px"></span>'}</div>
-    ${step ? `<div class="progress-line">${[1, 2, 3, 4].map(i => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>` : ''}`;
+  if (app.firstElementChild?.__closePanel?.()) return true;                 // открытая панель закрывается первой
+  go('home'); return true;
 }
 function wireBack(el) { $$('[data-back]', el).forEach(b => b.onclick = back); }
 function rng(input) { const f = () => { const p = (input.value - input.min) / (input.max - input.min) * 100; input.style.setProperty('--p', p + '%'); }; input.addEventListener('input', f); f(); return input; }
@@ -134,99 +128,110 @@ function home(el) {
   });
 }
 
-/* ───────── Студия: один экран, всё пальцем ─────────
-   Палец на модели — двигать по столу. Два пальца — поворот (вращение) и размер (щипок).
-   Палец на лампе — двигать лампу; удержать и вести вверх-вниз — яркость. Палец на пустом месте — осмотр сцены.
-   Пока палец ведёт — тень меняется «по физике» от той же геометрии; отпустили — модель пересчитывается
-   под новое положение (лампа, место, размер), и тень снова собирается в слово. */
+/* ───────── Студия: ВСЁ В ОДНОМ ОКНЕ ─────────
+   3D-сцена во весь экран, поверх — стеклянные панели. Устроено как «Стол» в приложении принтера:
+   коснулись модели или лампы — появились ручки (кольцо — поворот, стрелка — высота, сам предмет — по полу);
+   пустое место — свободное вращение камеры; два пальца — приблизить, сдвинуть, повернуть вид.
+   Слева инструменты (Слово, Форма, Свет, Модель), справа куб видов, внизу Схема / Тень / STL/OBJ/3MF.
+   Пока палец ведёт — тень и луч меняются «по физике» от той же геометрии; отпустили — модель пересчитывается. */
 const FONT_SHORT = { 'Amiri': 'Amiri', 'Reem Kufi': 'Reem Kufi', 'Noto Naskh Arabic': 'Noto Naskh', 'Montserrat': 'Montserrat' };
-function studio(el) {
+const RING = 2 * Math.PI * 27;
+let expFmt = 'stl', expSplit = true;
+function studio(el, opts = {}) {
+  el.classList.add('studio');
   el.innerHTML = `
-  <div class="topbar"><button class="ib" data-back aria-label="Проекты">${I('back')}</button>
-    <div class="ttl">Тень Имени</div><button class="ib" id="gear" aria-label="Настройки">${I('more')}</button></div>
-  <div class="st-top">
-    <input class="field sm" id="text" dir="auto" placeholder="Слово или имя" value="${esc(P.mode === 'text' ? P.text : '')}">
-    <div class="hscroll" id="presets">
-      ${PRESETS.map((p, i) => `<button class="chip" data-i="${i}">${p.label}</button>`).join('')}
-      <button class="chip" id="fontChip"></button>
-      <button class="chip" id="imgChip">${I('image')} Картинка</button>
-    </div>
-    <div class="hscroll" id="styles">${STYLES.map(s => `<button class="chip st" data-s="${s.id}">${s.name}</button>`).join('')}</div>
-    <input type="file" id="file" accept="image/*" hidden>
+  <div class="view3d" id="cw"><canvas id="c3d"></canvas></div>
+  <div class="vign"></div><div class="labels3" id="labels"></div>
+  <div class="s-top"><button class="gb" data-back aria-label="Проекты">${I('back')}</button>
+    <button class="s-word" id="wordBtn"><span dir="auto" id="wordT"></span><small id="subT"></small></button>
+    <button class="gb" id="gear" aria-label="Меню">${I('more')}</button></div>
+  <div class="gauge" id="pc"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27"/><circle class="v" cx="32" cy="32" r="27" stroke-dasharray="0 ${RING}"/></svg><b>—</b><span>тень</span></div>
+  <div class="busy" id="busy"><i></i><span id="busyL">растёт…</span></div>
+  <div class="rail" id="rail">
+    ${[['word', 'pen', 'Слово'], ['shape', 'treeL', 'Форма'], ['light', 'sun', 'Свет'], ['model', 'cube', 'Модель']].map(([t, i, n]) => `<button data-t="${t}">${I(i)}<span>${n}</span></button>`).join('')}
   </div>
-  <div class="stage" id="stage">
-    <canvas id="c3d"></canvas>
-    <div class="pcbadge" id="pc"><b>—</b><span>тень совпадает</span></div>
-    <div class="busy" id="busy"><i></i><span id="busyL">растёт…</span></div>
-    <div class="ghud" id="hud"></div>
-    <div class="lamps" id="lampTypes">
-      <button data-l="point">${I('pos')}<span>Точечный</span></button>
-      <button data-l="soft">${I('sun')}<span>Мягкий</span></button>
-      <button data-l="spot">${I('lamp')}<span>Направленный</span></button>
-    </div>
-    <button class="fpbtn" id="fp" aria-label="Вид от первого лица">${I('eye')}<span>Глазами</span></button>
-    <div class="gtip" id="tip">
-      <div><b>Палец на модели</b> — двигать по полу</div>
-      <div><b>Два пальца на модели</b> — повернуть · щипок — размер · вверх — ствол длиннее</div>
-      <div><b>Щипок по пустому месту</b> — приблизить / отдалить · <b>«Глазами»</b> — вид от первого лица</div>
-      <div><b>Основание лампы</b> — двигать по полу · <b>лампу</b> вверх-вниз — стойка растёт</div>
-      <div><b>Удержать лампу</b> и вести — яркость · <b>палец на слове</b> — двигать слово</div>
-      <div><b>Двойное касание модели</b> — вернуть на место</div>
-      <small>коснитесь, чтобы начать</small>
-    </div>
+  <div class="views" id="views">
+    <div class="vcube" aria-label="Куб видов"><div class="vc" id="vc">${[['front', 'Тень'], ['back', 'Сзади'], ['right', 'Справа'], ['left', 'Слева'], ['top', 'Сверху']].map(([v, n]) => `<button class="f-${v}" data-v="${v}">${n}</button>`).join('')}</div></div>
+    <button class="gb" id="vHome" aria-label="Вся сцена">${I('home')}</button>
+    <button class="gb" id="fp" aria-label="Глазами человека">${I('eye')}</button>
+    <button class="gb" id="vLamp" aria-label="Глазами лампы">${I('lantern')}</button>
+    <button class="gb cu" id="show" aria-label="Показ">${I('play')}</button>
   </div>
-  <div class="bottom st-bot">
-    <button class="btn line" id="sch">${I('scheme')} Схема</button>
-    <button class="btn line" id="shd">${I('image')} Тень</button>
-    <button class="btn" id="stl">${I('download')} STL/OBJ/3MF</button>
+  <div class="layers" id="layers"><b id="lyT"></b><div class="lyw"><input type="range" id="ly" min="1" max="100" value="100"></div><small id="lyS"></small></div>
+  <div class="ghud" id="hud"></div>
+  <div class="dock"><div class="panel" id="panel"></div>
+    <div class="s-bot">
+      <button class="btn line" data-t="scheme">${I('scheme')} Схема</button>
+      <button class="btn line" data-t="shadow">${I('image')} Тень</button>
+      <button class="btn" data-t="print" id="stl">${I('download')} STL/OBJ/3MF</button>
+    </div></div>
+  <input type="file" id="file" accept="image/*" hidden>
+  <div class="gtip" id="tip">
+    <div><b>Пустое место</b> — вращать сцену · <b>два пальца</b> — ближе, дальше, сдвинуть</div>
+    <div><b>Коснитесь дерева или лампы</b> — появятся ручки</div>
+    <div><b>Кольцо</b> — повернуть · <b>стрелка</b> — выше или ниже · <b>сам предмет</b> — двигать по полу</div>
+    <div><b>Удержать лампу</b> и вести — яркость · <b>слово на стене</b> — двигать пальцем</div>
+    <div><b>Куб справа</b> — виды: тень, сверху, сбоку, сзади</div>
+    <small>коснитесь, чтобы начать</small>
   </div>`;
   wireBack(el);
-  const stage = new Stage3D($('#c3d', el)), stageEl = $('#stage', el);
+  const stage = new Stage3D($('#c3d', el)), cw = $('#cw', el), panel = $('#panel', el);
   window.__stage = stage;   // для автотестов
   stage.setBright(P.bright || 1);
-  let alive = true, running = false, queued = false, tmr = null, growRaf = 0, shownKey = null, hudT = null;
+  let alive = true, running = false, queued = false, tmr = null, growRaf = 0, shownKey = null, hudT = null, tool = null, showErr = false, cine = 0, si = null;
   const pose = { ang: 0, dx: 0, dz: 0, scale: 1 };
   let lampOverride = null, curImg = null, curDark = null;
-  leaveHook = () => { alive = false; clearTimeout(tmr); cancelAnimationFrame(growRaf); if (last) { try { last.snap = stage.snapshot(); } catch (e) { /* */ } } stage.dispose(); };
+  leaveHook = () => { alive = false; cine++; clearTimeout(tmr); cancelAnimationFrame(growRaf); stage.dispose(); };
   const shapeKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.seed, P.marks]);
-  const hud = (text) => { const h = $('#hud', el); h.textContent = text; h.classList.add('on'); clearTimeout(hudT); hudT = setTimeout(() => h.classList.remove('on'), 1100); };
-  if (ls.get('tenimeni.tip')) $('#tip', el).remove(); else $('#tip', el).onclick = (e) => { ls.set('tenimeni.tip', '1'); e.currentTarget.remove(); };
+  const hud = (text, ms = 1100) => { const h = $('#hud', el); h.textContent = text; h.classList.add('on'); clearTimeout(hudT); hudT = setTimeout(() => h.classList.remove('on'), ms); };
+  if (ls.get('tenimeni.tip2')) $('#tip', el).remove(); else $('#tip', el).onclick = (e) => { ls.set('tenimeni.tip2', '1'); e.currentTarget.remove(); };
 
   const sync = () => {
-    $$('#presets .chip[data-i]', el).forEach(c => c.classList.toggle('on', P.mode === 'text' && PRESETS[c.dataset.i].text === P.text));
-    $$('#styles .chip', el).forEach(c => c.classList.toggle('on', c.dataset.s === P.style));
-    $('#fontChip', el).innerHTML = `Шрифт: <b style="font-family:'${P.font}'">${FONT_SHORT[P.font] || P.font}</b>`;
-    $('#imgChip', el).classList.toggle('on', P.mode === 'image');
-    $$('#lampTypes button', el).forEach(b => b.classList.toggle('on', b.dataset.l === P.lamp));
+    $('#wordT', el).textContent = P.mode === 'image' ? 'Свой рисунок' : (P.text || '').trim() || 'Слово';
+    $('#wordT', el).style.fontFamily = `'${P.font}', var(--serif)`; $('#subT', el).textContent = styleName(P.style);
   };
-  $$('#lampTypes button', el).forEach(b => b.onclick = () => { set({ lamp: b.dataset.l }); stage.setLampType(P.lamp); sync(); hud(b.textContent.trim()); schedule(0); });
   stage.setLampType(P.lamp);
+
+  // ── кадр сцены: куб видов поворачивается вместе с камерой, подписи размеров стоят на своих местах
+  const vc = $('#vc', el), labels = $('#labels', el);
+  stage.onFrame = () => {
+    const c = stage.cam; vc.style.transform = stage.fp ? '' : `rotateX(${(c.pol * 180 / Math.PI - 90).toFixed(1)}deg) rotateY(${(-c.az * 180 / Math.PI).toFixed(1)}deg)`;
+    if (!stage.dimsOn) { if (labels.childElementCount) labels.replaceChildren(); return; }
+    const d = stage.updateDims(); while (labels.childElementCount < d.length) labels.appendChild(document.createElement('span'));
+    d.forEach((q, i) => { const s = stage.toScreen(q.p), n = labels.children[i]; if (n.textContent !== q.t) n.textContent = q.t; n.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px) translate(-50%,-50%)`; n.style.opacity = s.on ? 1 : 0; });
+  };
+
   // ── пересчёт модели (дебаунс + очередь: считается последнее состояние)
   const schedule = (ms = 220) => { clearTimeout(tmr); tmr = setTimeout(run, ms); };
   const run = async () => {
     if (!alive) return;
     if (running) { queued = true; return; }
     if (P.mode === 'text' && !(P.text || '').trim()) return;
+    if (dragging()) { schedule(200); return; }     // не выдёргиваем модель из-под пальца
     running = true; $('#busy', el).classList.add('on');
     const key = shapeKey(), animate = key !== shownKey;
     try {
       const res = await compute((p, l) => { if (alive) $('#busyL', el).textContent = l; });
       if (!alive) return;
+      while (dragging()) { await new Promise(r => setTimeout(r, 80)); if (!alive) return; }
       show(res, animate); shownKey = key;
     } catch (err) { if (alive) toast('Не получилось: ' + (err.message || err), 3500); }
     running = false; if (alive) $('#busy', el).classList.remove('on');
     if (queued && alive) { queued = false; run(); }
   };
   // ── тень: при «родной» позе — готовая двухслойная тень из расчёта, иначе — растр в потоке теней
+  const home = () => !pose.ang && !pose.dx && !pose.dz && !lampOverride;
   const paint = (img, dark, iou) => {
     if (!last || !alive) return;
-    curImg = img; curDark = dark;
-    stage.setShadow(img, dark, last.d.blurPx, last.g.wordX);
-    const v = Math.round(iou * 100), b = $('#pc b', el);
-    b.textContent = v + '%'; $('#pc', el).className = 'pcbadge ' + (iou >= 0.9 ? 'ok' : iou >= 0.75 ? 'wn' : 'bd');
+    curImg = img; curDark = dark; const d = last.d;
+    stage.setShadow(img, dark, d.blurPx, showErr && home() ? { err: d.err, VC: d.errVC, sub: d.sub } : null);
+    const v = Math.round(iou * 100), g = $('#pc', el);
+    $('b', g).textContent = v + '%'; g.className = 'gauge ' + (iou >= 0.9 ? 'ok' : iou >= 0.75 ? 'wn' : 'bd');
+    $('.v', g).setAttribute('stroke-dasharray', `${iou * RING} ${RING}`);
+    if (tool === 'shadow') { const b = $('#swPc', panel); if (b) b.textContent = v + '%'; }
   };
-  const home = () => !pose.ang && !pose.dx && !pose.dz && !lampOverride;
-  let shBusy = false, shPending = false;
+  const repaint = () => { if (curImg && last) paint(curImg, curDark, home() ? last.d.metrics.iou : lastIou); };
+  let shBusy = false, shPending = false, lastIou = 0;
   if (!shWorker) shWorker = new Worker(new URL('./engine/shadow.worker.js', import.meta.url), { type: 'module' });
   const reqShadow = () => {
     if (!last) return;
@@ -235,25 +240,28 @@ function studio(el) {
     shBusy = true;
     shWorker.postMessage({ type: 'pose', ang: pose.ang, dx: pose.dx, dz: pose.dz, lamp: lampOverride });
   };
-  shWorker.onmessage = (e) => { shBusy = false; if (alive && !home()) paint(e.data.img, null, e.data.iou); if (shPending) { shPending = false; reqShadow(); } };
+  shWorker.onmessage = (e) => { shBusy = false; if (alive && !home()) { lastIou = e.data.iou; paint(e.data.img, null, e.data.iou); } if (shPending) { shPending = false; reqShadow(); } };
   const show = (res, animate) => {
-    const d = res.d;
+    const d = res.d, first = !shownKey;
     cancelAnimationFrame(growRaf);
     pose.dx = 0; pose.dz = 0; pose.scale = 1; lampOverride = null;
     if (animate) pose.ang = 0;
-    stage.setModel(d, !animate && !!shownKey);
-    stage.setPose(pose.ang, 0, 0, 1);
+    si = sizeInfo(d);
+    stage.setModel(d); stage.setPose(pose.ang, 0, 0, 1);
+    if (first || (animate && stage.view3)) { if (!tool || tool === 'word' || tool === 'shape') stage.setView(first ? 'scene' : stage.view3, first ? 0 : 700); }
+    if (tool === 'print') { stage.setPlate(bed / si.k); stage.setView('model', 500); } else if (tool === 'scheme' && stage.view3) stage.setView('top', 500);
     shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx ? d.idx.slice() : null }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mode: d.carve ? 'carve' : 'mask', mask: d.mask.slice(), region: d.region ? d.region.slice() : null, rowLimit: d.rowLimit, R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
-    if (animate && d.birth) {         // рост: ствол → ветки к буквам → крона → листья; тень проявляется в конце
+    if (animate && d.birth) {         // рост: ствол → ветки к буквам → крона → листья; затем тень проступает на стене и в луче
       stage.setGrow(0); paint(new Uint8Array(d.view.W * d.view.H), null, 0);
       const t0 = performance.now(), dur = 2600;
       const step = (now) => {
         if (!alive) return; const t = Math.min(1, (now - t0) / dur);
         stage.setGrow(t < 1 ? t * t * (3 - 2 * t) : 1.01);
-        if (t < 1) growRaf = requestAnimationFrame(step); else reqShadow();
+        if (t < 1) growRaf = requestAnimationFrame(step); else { reqShadow(); stage.reveal(); }
       };
       growRaf = requestAnimationFrame(step);
-    } else { stage.setGrow(1.01); reqShadow(); }
+    } else { stage.setGrow(1.01); reqShadow(); if (animate) stage.reveal(); }
+    if (['scheme', 'print', 'model', 'light'].includes(tool)) drawPanel();
     setTimeout(() => {
       if (!alive) return;
       try {
@@ -265,77 +273,228 @@ function studio(el) {
     }, 200);
   };
 
+  // ── панели инструментов: открываются в этом же окне, сцена остаётся живой
+  const sld = (id, name, min, max, step, val, txt) => `<div class="ps"><span>${name}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}_">${txt}</b></div>`;
+  const chk = (id, on, t) => `<label class="pk"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span>${t}</span></label>`;
+  const bind = (id, fmt, live, done) => { const r = $('#' + id, panel); if (!r) return; rng(r); r.addEventListener('input', () => { $(`#${id}_`, panel).textContent = fmt(+r.value); live(+r.value); }); r.addEventListener('change', () => done?.(+r.value)); };
+  const angOfLamp = () => Math.round(Math.atan((stage.lampPos.x - (P.wordX || 0)) / stage.lampPos.z) * 180 / Math.PI);
+  const liveLamp = (o) => {            // лампа едет сразу за ползунком, модель перестроится после отпускания
+    if (!last) return; const L = stage.lampPos, z = o.z ?? L.z, a = (o.a ?? angOfLamp()) * Math.PI / 180, x = (P.wordX || 0) + Math.tan(a) * z, y = o.y ?? L.y;
+    stage.setLamp(x, y, z); stage.setBright(stage.bright); lampOverride = { Lx: x, Ly: y, D: z, Wb: last.d.lamp.Wb }; stage.wake(); reqShadow();
+  };
+  const PANELS = {
+    word: () => `<input class="field sm" id="text" dir="auto" placeholder="Слово или имя" value="${esc(P.mode === 'text' ? P.text : '')}">
+      <div class="hscroll" id="presets">${PRESETS.map((p, i) => `<button class="chip ${P.mode === 'text' && p.text === P.text ? 'on' : ''}" data-i="${i}">${p.label}</button>`).join('')}<button class="chip ${P.mode === 'image' ? 'on' : ''}" id="imgChip">${I('image')} Картинка</button></div>
+      <div class="hscroll" id="fonts">${FONTS.map(f => `<button class="chip ${f.id === P.font ? 'on' : ''}" data-f="${f.id}" style="font-family:'${f.id}'">${FONT_SHORT[f.id] || f.id}</button>`).join('')}</div>
+      ${chk('mk', P.marks !== 'remove', 'Точки и огласовки — на тонких ножках')}
+      ${P.mode === 'image' ? sld('thr', 'Порог', 20, 235, 1, P.imgThreshold, P.imgThreshold) + chk('inv', P.imgInvert, 'Тень — светлые места картинки') : ''}`,
+    shape: () => `<div class="hscroll shapes" id="styles">${STYLES.map(s => `<button class="shp ${s.id === P.style ? 'on' : ''}" data-s="${s.id}"><img src="${s.img}" alt=""><span>${s.name}</span></button>`).join('')}</div>
+      ${sld('lu', isCarve(P.style) ? 'Узор' : 'Пышность', 0, 1, 0.05, P.lush, Math.round(P.lush * 100) + ' %')}
+      <button class="btn ghost sm" id="seed">${I('rotate')} Другой вариант · № ${P.seed}</button>`,
+    light: () => `<div class="seg3" id="lampTypes">${[['point', 'pos', 'Точечный'], ['soft', 'sun', 'Мягкий'], ['spot', 'lamp', 'Направленный']].map(([v, i, n]) => `<button data-l="${v}" class="${P.lamp === v ? 'on' : ''}">${I(i)}${n}</button>`).join('')}</div>
+      ${sld('br', 'Яркость', 0.3, 1.8, 0.05, P.bright || 1, Math.round((P.bright || 1) * 100) + ' %')}
+      ${sld('lh', 'Высота', 4, 30, 1, P.lampH ?? 8, (P.lampH ?? 8) + ' см')}
+      ${sld('dd', 'До стены', 50, 200, 5, P.Dcm, P.Dcm + ' см')}
+      ${sld('al', 'Угол', -60, 60, 1, P.alpha, P.alpha + '°')}
+      ${sld('be', 'Наклон луча', 0, 25, 1, P.beta, P.beta + '°')}`,
+    model: () => `${sld('sz', 'Размер', 10, 30, 1, P.sizeCm, P.sizeCm + ' см')}
+      ${sld('tr', 'Ствол', 0, 20, 0.5, P.trunkCm || 0, (P.trunkCm || 0) + ' см')}
+      ${sld('ro', 'Поворот', -180, 180, 1, Math.round(pose.ang * 180 / Math.PI), Math.round(pose.ang * 180 / Math.PI) + '°')}
+      ${sld('pp', 'К стене', 0, 1, 0.05, P.pos, Math.round(geometry(P, 3).objToWall / 10) + ' см')}
+      <div class="pr"><button class="btn ghost sm" id="mNear">${I('eye')} Рассмотреть</button><button class="btn ghost sm" id="mReset">${I('home')} На место</button></div>`,
+    scheme: () => `<p class="hint c">Вид сверху: тяните лампу и дерево прямо по полу.<br>Расстояния меняются сразу, модель — когда отпустите.</p>
+      <button class="btn ghost sm" id="sFull">${I('ruler')} Подробная схема установки</button>`,
+    shadow: () => `<div class="sw"><b id="swPc">${$('#pc b', el).textContent}</b><div><span>совпадение тени со словом</span><div class="legend"><span><i style="background:#eb3a2d"></i>лишняя</span><span><i style="background:#3c96e6"></i>не хватает</span></div></div></div>
+      <div class="pr"><button class="btn ghost sm ${showErr ? 'on' : ''}" id="svErr">${showErr ? 'Скрыть ошибки' : 'Показать ошибки'}</button><button class="btn sm" id="svShare">${I('share')} Поделиться</button></div>`,
+    print: () => {
+      if (!last || !si) return '<p class="hint c">Модель ещё считается…</p>';
+      const parts = colorParts(last.d), gr = grams(last.d, si.k);
+      return `<div class="seg3 fmt">${['stl', 'obj', '3mf'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
+        <div class="swatches">${parts.map(p => `<span><i style="background:rgb(${p.color.join(',')})"></i>${p.name} ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
+        <div class="facts3"><div><small>Размер, см</small><b>${sizeStr(si).replace(' см', '')}</b></div><div><small>Вес PETG</small><b>≈ ${gr.all} г</b></div><div><small>Масштаб</small><b>${Math.round(si.k * 100)} %</b></div></div>
+        <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
+        ${chk('split', expSplit, 'Разделить по цветам')}
+        <div class="pr"><button class="btn moss sm" id="save">${I('download')} Сохранить ${expFmt.toUpperCase()}</button><button class="btn ghost sm" id="share">${I('share')} Поделиться</button></div>
+        ${orderEnabled() ? '<button class="btn ghost sm" id="order">Заказать готовую скульптуру</button>' : ''}`;
+    },
+  };
+  const WIRE = {
+    word: () => {
+      $('#text', panel).oninput = (e) => { set({ text: e.target.value, mode: 'text' }); sync(); schedule(450); };
+      $$('[data-i]', panel).forEach(c => c.onclick = () => { set({ text: PRESETS[c.dataset.i].text, mode: 'text', font: P.font === 'Montserrat' ? 'Amiri' : P.font }); sync(); drawPanel(); schedule(0); });
+      $$('[data-f]', panel).forEach(c => c.onclick = () => { set({ font: c.dataset.f }); sync(); drawPanel(); schedule(100); });
+      $('#imgChip', panel).onclick = () => $('#file', el).click();
+      $('#mk', panel).onchange = (e) => { set({ marks: e.target.checked ? 'rods' : 'remove' }); schedule(0); };
+      bind('thr', v => v, v => set({ imgThreshold: v }), () => schedule(0));
+      $('#inv', panel)?.addEventListener('change', (e) => { set({ imgInvert: e.target.checked }); schedule(0); });
+    },
+    shape: () => {
+      $$('[data-s]', panel).forEach(c => c.onclick = () => { set({ style: c.dataset.s }); sync(); drawPanel(); schedule(0); });
+      $('.shp.on', panel)?.scrollIntoView({ inline: 'center', block: 'nearest' });
+      bind('lu', v => Math.round(v * 100) + ' %', v => set({ lush: v }), () => schedule(0));
+      $('#seed', panel).onclick = () => { set({ seed: (P.seed * 7 + 3) % 9973 }); drawPanel(); schedule(0); };
+    },
+    light: () => {
+      $$('[data-l]', panel).forEach(b => b.onclick = () => { set({ lamp: b.dataset.l }); stage.setLampType(P.lamp); $$('[data-l]', panel).forEach(x => x.classList.toggle('on', x === b)); schedule(0); });
+      bind('br', v => Math.round(v * 100) + ' %', v => { set({ bright: v }); stage.setBright(v); repaint(); });
+      bind('lh', v => v + ' см', v => liveLamp({ y: v * 10 }), v => { set({ lampH: v }); schedule(0); });
+      bind('dd', v => v + ' см', v => liveLamp({ z: v * 10, a: P.alpha }), v => { set({ Dcm: v }); schedule(0); });
+      bind('al', v => v + '°', v => liveLamp({ a: v }), v => { set({ alpha: v }); schedule(0); });
+      bind('be', v => v + '°', v => set({ beta: v }), () => schedule(0));
+    },
+    model: () => {
+      bind('sz', v => v + ' см', v => { pose.scale = v / P.sizeCm; stage.setPose(pose.ang, pose.dx, pose.dz, pose.scale); }, v => { set({ sizeCm: v }); pose.scale = 1; schedule(0); });
+      bind('tr', v => v + ' см', v => stage.setStretch(1 + (v - (P.trunkCm || 0)) * 10 / 200), v => { set({ trunkCm: v }); schedule(0); });
+      bind('ro', v => v + '°', v => { pose.ang = v * Math.PI / 180; stage.setPose(pose.ang, pose.dx, pose.dz, 1); reqShadow(); });
+      bind('pp', v => Math.round(geometry({ ...P, pos: v }, 3).objToWall / 10) + ' см', v => set({ pos: v }), () => schedule(0));
+      $('#mNear', panel).onclick = () => stage.setView('model');
+      $('#mReset', panel).onclick = () => { pose.ang = 0; stage.setPose(0, pose.dx, pose.dz, 1); set({ wordX: 0 }); reqShadow(); drawPanel(); schedule(0); hud('На месте'); };
+    },
+    scheme: () => { $('#sFull', panel).onclick = () => openScheme(); },
+    shadow: () => {
+      $('#svErr', panel).onclick = () => { showErr = !showErr; repaint(); drawPanel(); if (showErr && !home()) hud('Ошибки видны, когда модель и лампа на своих местах', 2200); };
+      $('#svShare', panel).onclick = async () => {
+        if (!last?.shadowPng) return;
+        try { await shareFiles([{ name: baseName() + '_ten.png', data: dataUrlToBytes(last.shadowPng), mime: 'image/png' }], `Тень Имени: «${projTitle(last.P)}»`); }
+        catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось: ' + (e.message || e)); }
+      };
+    },
+    print: () => {
+      if (!last || !si) return;
+      $$('[data-f]', panel).forEach(b => b.onclick = () => { expFmt = b.dataset.f; drawPanel(); });
+      $$('[data-b]', panel).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); si = sizeInfo(last.d); stage.setPlate(bed / si.k); drawPanel(); });
+      $('#split', panel).onchange = (e) => { expSplit = e.target.checked; };
+      $('#save', panel).onclick = () => doSave(); $('#share', panel).onclick = () => doShare();
+      $('#order', panel)?.addEventListener('click', () => openOrder({
+        word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
+        match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, sizeInfo(last.d).k, baseName(), 'stl', false)[0].data,
+      }, { modal, closeModal, toast }));
+      layers();
+    },
+  };
+  // послойный просмотр, как в нарезке принтера: слой 0,2 мм, срез виден прямо на модели
+  const ly = $('#ly', el), nLay = () => Math.max(1, Math.round(si.y * si.k / 0.2));
+  const layers = () => { ly.max = nLay(); if (!layers.on || +ly.value > nLay()) { ly.value = nLay(); layers.on = true; } drawLayer(); };
+  const drawLayer = () => { const n = nLay(), v = +ly.value; $('#lyT', el).textContent = v; $('#lyS', el).textContent = `из ${n}\n${(v * 0.2).toFixed(1).replace('.', ',')} мм`; ly.style.setProperty('--p', v / n * 100 + '%'); stage.setSlice(v >= n ? null : v * 0.2 / si.k); };
+  ly.addEventListener('input', () => { if (si) drawLayer(); });
+  const pads = () => { stage.pad = { top: 110, bottom: (el.clientHeight - $('.dock', el).getBoundingClientRect().top + el.getBoundingClientRect().top) + 14 }; };
+  const drawPanel = () => { panel.innerHTML = tool ? `<button class="grab" aria-label="Свернуть"></button>${PANELS[tool]()}` : ''; if (tool) { $('.grab', panel).onclick = () => open(null); WIRE[tool]?.(); } };
+  const VIEW = { scheme: 'top', shadow: 'front', print: 'model' };
+  const open = (t) => {
+    const was = tool; tool = t === tool ? null : t; cine++; el.classList.remove('cine');
+    el.dataset.tool = tool || ''; $$('[data-t]', el).forEach(b => b.classList.toggle('on', b.dataset.t === tool));
+    panel.classList.toggle('on', !!tool); drawPanel(); pads();
+    stage.setDims(tool === 'scheme');
+    if (was === 'print') { stage.setPlate(null); stage.setSlice(null); layers.on = false; }
+    if (was === 'shadow' && showErr) { showErr = false; repaint(); }
+    if (tool === 'print' && si) stage.setPlate(bed / si.k);
+    stage.select(tool === 'model' ? 'model' : tool === 'light' ? 'lamp' : tool === 'scheme' ? stage.sel : null);
+    fpOff(); if (VIEW[tool]) stage.setView(VIEW[tool]); else if (VIEW[was]) stage.setView('scene'); else if (stage.view3) stage.setView(stage.view3, 500);
+  };
+  $$('[data-t]', el).forEach(b => b.onclick = () => open(b.dataset.t));
+  $('#wordBtn', el).onclick = () => open('word');
+  el.__closePanel = () => { if (!tool) return false; open(null); return true; };
+
+  // ── виды
+  const fpOff = () => { stage.setFirstPerson(false); $$('#fp,#vLamp', el).forEach(b => b.classList.remove('on')); };
+  const eyes = (id, kind, text) => { $(id, el).onclick = (e) => { const on = !e.currentTarget.classList.contains('on'); cine++; fpOff(); if (on) { stage.setFirstPerson(kind); e.currentTarget.classList.add('on'); hud(text, 2200); } else stage.setView('scene'); }; };
+  eyes('#fp', true, 'Глазами человека: палец — осмотреться, щипок — ближе'); eyes('#vLamp', 'lamp', 'Глазами лампы: отсюда крона складывается в слово');
+  $$('[data-v]', el).forEach(b => b.onclick = () => { cine++; fpOff(); stage.setView(b.dataset.v); });
+  $('#vHome', el).onclick = () => { cine++; fpOff(); stage.setView('scene'); };
+  // «Показ»: свет гаснет и загорается, камера облетает дерево и приходит к слову
+  $('#show', el).onclick = async () => {
+    if (!last) return; if (tool) open(null); fpOff(); const id = ++cine, ok = () => alive && id === cine, B = P.bright || 1; el.classList.add('cine'); stage.select(null);
+    const fade = (a, b, ms) => new Promise(r => { const t0 = performance.now(), f = (n) => { const k = Math.min(1, (n - t0) / ms); if (alive) stage.setBright(a + (b - a) * k * k); if (k < 1 && ok()) requestAnimationFrame(f); else r(); }; requestAnimationFrame(f); });
+    await Promise.all([stage.setView('model', 1500), fade(B, 0.03, 1000)]);
+    if (ok()) { stage.wallMat.opacity = 0; stage.reveal(); await Promise.all([fade(0.03, B * 1.15, 1800), stage.setView('back', 3200)]); }
+    if (ok()) await stage.setView('left', 3000); if (ok()) await stage.setView('front', 3200);
+    if (ok()) { stage.fx.pulse = 0.6; await new Promise(r => setTimeout(r, 1400)); } if (ok()) await stage.setView('scene', 2200);
+    if (alive) { stage.setBright(B); if (id === cine) el.classList.remove('cine'); }
+  };
+
   // ── жесты
   const pts = new Map();
-  let mode = null, st = null, lpTimer = 0, lastTap = 0;
+  let mode = null, st = null, lpTimer = 0, tapT = 0;
+  const dragging = () => pts.size > 0 && mode && mode !== 'orbit' && mode !== 'cam' && mode !== 'look';
   const angOf = (a, b) => Math.atan2(b.y - a.y, b.x - a.x), distOf = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+  const snap = (ang) => { const deg = Math.round(((ang * 180 / Math.PI) % 360 + 540) % 360 - 180); return Math.abs(deg) <= 3 ? 0 : deg * Math.PI / 180; };
+  const trunkTo = (tr) => { pose.trunk = Math.max(0, Math.min(20, Math.round(tr * 2) / 2)); stage.setStretch(1 + (pose.trunk - (P.trunkCm || 0)) * 10 / 200); hud(`Ствол ${pose.trunk} см`); };
+  const trunkEnd = () => { stage.setStretch(1); if (pose.trunk !== undefined && pose.trunk !== P.trunkCm) { set({ trunkCm: pose.trunk }); schedule(0); } pose.trunk = undefined; };
   const end2 = () => {                // конец жеста двумя пальцами: размер/ствол → пересчёт; поворот остаётся «физическим»
-    if (st && st.kind === 'lift') { stage.setStretch(1); if (pose.trunk !== undefined && pose.trunk !== P.trunkCm) { set({ trunkCm: pose.trunk }); schedule(0); } pose.trunk = undefined; return; }
+    if (st && st.kind === 'lift') { trunkEnd(); return; }
     if (pose.scale !== 1) {
       const sz = Math.max(10, Math.min(30, Math.round(P.sizeCm * pose.scale)));
       pose.scale = 1; stage.setPose(pose.ang, pose.dx, pose.dz, 1);
       if (sz !== P.sizeCm) { set({ sizeCm: sz }); schedule(0); }
     }
+    if (tool === 'model') drawPanel();
   };
-  stageEl.addEventListener('pointerdown', (e) => {
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  cw.addEventListener('pointerdown', (e) => {
+    if (el.classList.contains('cine')) { cine++; el.classList.remove('cine'); }
+    if (document.activeElement?.blur) document.activeElement.blur();
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); stage.pts = true;
+    try { cw.setPointerCapture(e.pointerId); } catch (err) { /* */ }
     if (pts.size === 2) {
-      clearTimeout(lpTimer); stage.controls.enabled = false;
-      const [a, b] = [...pts.values()];
-      // щипок по пустому месту — камера (приблизить/отдалить), по модели — жесты модели
-      const onModel = mode === 'model' || stage.pick((a.x + b.x) / 2, (a.y + b.y) / 2) === 'model';
-      if (!onModel || !last) { mode = 'cam'; st = { dist: distOf(a, b) }; return; }
-      mode = 'two'; st = { ang: angOf(a, b), dist: distOf(a, b), pAng: pose.ang, cy: (a.y + b.y) / 2, trunk: P.trunkCm || 0, kind: null };
+      clearTimeout(lpTimer);
+      const [a, b] = [...pts.values()], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      // два пальца на ВЫБРАННОЙ модели — её размер и поворот; иначе — камера: ближе, сдвинуть, повернуть
+      const onModel = last && stage.sel === 'model' && !stage.fp && (mode === 'model' || stage.pick(m.x, m.y) === 'model');
+      if (!onModel) { mode = 'cam'; st = { dist: distOf(a, b), ang: angOf(a, b), ...m }; return; }
+      mode = 'two'; st = { ang: angOf(a, b), dist: distOf(a, b), pAng: pose.ang, cy: m.y, trunk: P.trunkCm || 0, kind: null };
       return;
     }
-    if (pts.size > 2 || !last) return;
-    const hit = stage.pick(e.clientX, e.clientY);
-    if (!hit) { if (stage.fp) { mode = 'look'; st = { x: e.clientX, y: e.clientY }; stage.controls.enabled = false; return; } mode = 'orbit'; stage.controls.enabled = true; return; }
-    stage.controls.enabled = false; mode = hit;
-    st = { x: e.clientX, y: e.clientY, tp: stage.tablePoint(e.clientX, e.clientY), dx: pose.dx, dz: pose.dz, lamp: { ...stage.lampPos }, bright: P.bright || 1, moved: false };
-    try { stageEl.setPointerCapture(e.pointerId); } catch (err) { /* */ }
+    if (pts.size > 2) return;
+    const hit = last && !stage.fp ? stage.pick(e.clientX, e.clientY) : null;
+    st = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, hit, moved: false };
+    const locked = tool === 'print' || tool === 'shadow' && hit !== 'wall';                  // в печати и «Тени» палец крутит вид
+    if (stage.fp) { mode = 'look'; return; }
+    if (!hit || locked || hit === 'model' && stage.sel !== 'model' || hit === 'wall' && tool !== 'shadow' && tool !== 'word' && stage.view3 !== 'scene') { mode = 'orbit'; return; }
+    mode = hit === 'lift' ? 'lamp' : hit; if (hit === 'lamp' || hit === 'base') stage.select('lamp');
+    Object.assign(st, { tp: stage.tablePoint(e.clientX, e.clientY), dx: pose.dx, dz: pose.dz, lamp: { ...stage.lampPos }, bright: P.bright || 1, pAng: pose.ang, trunk: P.trunkCm || 0 });
     if (hit === 'wall') st.wp = stage.wallPoint(e.clientX, e.clientY);
-    if (hit === 'lamp') st.lampY = stage.lamp.position && stage.lampPos.y;
     if (hit === 'lamp') lpTimer = setTimeout(() => { if (st && !st.moved && mode === 'lamp') { mode = 'bright'; hud('Яркость: ведите вверх-вниз'); navigator.vibrate?.(12); } }, 450);
-  }, { capture: true });
-  stageEl.addEventListener('pointermove', (e) => {
+  });
+  cw.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (mode === 'cam' && pts.size >= 2) {
-      const [a, b] = [...pts.values()], dd = distOf(a, b);
-      stage.zoom(dd / Math.max(1, st.dist)); st.dist = dd; return;
+      const [a, b] = [...pts.values()], dd = distOf(a, b), an = angOf(a, b), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2; let da = an - st.ang; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
+      stage.zoom(dd / Math.max(1, st.dist)); stage.pan(mx - st.x, my - st.y); stage.twist(da);
+      st = { dist: dd, ang: an, x: mx, y: my }; return;
     }
-    if (mode === 'look' && st) { stage.look(e.clientX - st.x, e.clientY - st.y); st.x = e.clientX; st.y = e.clientY; return; }
     if (mode === 'two' && pts.size >= 2) {
       const [a, b] = [...pts.values()];
       const dCy = (a.y + b.y) / 2 - st.cy, dDist = distOf(a, b) - st.dist, dAng = Math.abs(angOf(a, b) - st.ang);
       if (!st.kind && Math.max(Math.abs(dCy), Math.abs(dDist), dAng * 80) > 18) st.kind = Math.abs(dCy) > 2 * Math.abs(dDist) && dAng < 0.25 ? 'lift' : 'turn';
-      if (st.kind === 'lift') {          // два пальца вверх — ствол растёт, модель поднимается
-        const tr = Math.max(0, Math.min(20, Math.round((st.trunk - dCy / 14) * 2) / 2));
-        pose.trunk = tr; stage.setStretch(1 + (tr - (P.trunkCm || 0)) * 10 / 200);
-        hud(`Ствол ${tr} см`); return;
-      }
+      if (st.kind === 'lift') { trunkTo(st.trunk - dCy / 14); return; }
       if (!st.kind) return;
-      let ang = st.pAng - (angOf(a, b) - st.ang);
-      const deg = Math.round(((ang * 180 / Math.PI) + 540) % 360 - 180);
-      ang = Math.abs(deg) <= 3 ? 0 : deg * Math.PI / 180;
-      pose.ang = ang; pose.scale = Math.max(10 / P.sizeCm, Math.min(30 / P.sizeCm, distOf(a, b) / st.dist));
+      pose.ang = snap(st.pAng + (angOf(a, b) - st.ang)); pose.scale = Math.max(10 / P.sizeCm, Math.min(30 / P.sizeCm, distOf(a, b) / st.dist));
       stage.setPose(pose.ang, pose.dx, pose.dz, pose.scale);
       hud(`Поворот ${Math.round(pose.ang * 180 / Math.PI)}° · размер ${Math.round(P.sizeCm * pose.scale)} см`);
       reqShadow(); return;
     }
-    if (!st || (mode !== 'model' && mode !== 'lamp' && mode !== 'base' && mode !== 'bright' && mode !== 'wall')) return;
+    if (!st) return;
     if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 6) { st.moved = true; if (mode === 'lamp') clearTimeout(lpTimer); }
-    if (!st.moved) return;
+    const dx = e.clientX - st.lx, dy = e.clientY - st.ly; st.lx = e.clientX; st.ly = e.clientY;
+    if (mode === 'look') { stage.look(dx, dy); return; }
+    if (mode === 'orbit') { if (st.moved) stage.orbit(dx, dy); return; }
+    if (!st.moved || !mode || mode === 'done') return;
     if (mode === 'bright') {
       const b = Math.max(0.3, Math.min(1.8, st.bright + (st.y - e.clientY) / 220));
-      P.bright = b; stage.setBright(b); if (curImg) stage.setShadow(curImg, curDark, last.d.blurPx, last.g.wordX);
-      hud(`Яркость ${Math.round(b * 100)} %`); return;
+      P.bright = b; stage.setBright(b); repaint(); hud(`Яркость ${Math.round(b * 100)} %`); return;
+    }
+    if (mode === 'rot') {                // кольцо у подставки — поворот одним пальцем
+      const tp = stage.tablePoint(e.clientX, e.clientY), c = stage.pivot.position; if (!tp || !st.tp) return;
+      pose.ang = snap(st.pAng + Math.atan2(tp.z - c.z, tp.x - c.x) - Math.atan2(st.tp.z - c.z, st.tp.x - c.x));
+      stage.setPose(pose.ang, pose.dx, pose.dz, pose.scale); hud(`Поворот ${Math.round(pose.ang * 180 / Math.PI)}°`); reqShadow(); return;
+    }
+    if (mode === 'rise') {               // стрелка над моделью — ствол длиннее или короче
+      const c = stage.pivot.position, a = stage.verticalPoint(e.clientX, e.clientY, c.z), b = stage.verticalPoint(st.x, st.y, c.z); if (a && b) trunkTo(st.trunk + (a.y - b.y) / 10); return;
     }
     if (mode === 'lamp') {              // лампу вверх-вниз — стойка основания растёт, свет поднимается
       const hp = stage.verticalPoint(e.clientX, e.clientY, st.lamp.z), h0 = stage.verticalPoint(st.x, st.y, st.lamp.z);
       if (!hp || !h0) return;
-      const y = Math.max(40, Math.min(300, Math.round((st.lamp.y + 0.5 * (hp.y - h0.y)) / 5) * 5));
+      const y = Math.max(40, Math.min(300, Math.round((st.lamp.y + hp.y - h0.y) / 5) * 5));
       stage.setLamp(st.lamp.x, y, st.lamp.z); stage.setBright(stage.bright);
       lampOverride = { Lx: st.lamp.x, Ly: y, D: st.lamp.z, Wb: last.d.lamp.Wb };
       hud(`Лампа на высоте ${Math.round(y / 10)} см`); reqShadow(); return;
@@ -365,160 +524,52 @@ function studio(el) {
   });
   const up = (e) => {
     if (!pts.has(e.pointerId)) return;
-    pts.delete(e.pointerId); clearTimeout(lpTimer);
+    pts.delete(e.pointerId); clearTimeout(lpTimer); if (!pts.size) { stage.pts = false; stage.wake(); }
     if (mode === 'two') { if (pts.size < 2) { end2(); mode = pts.size ? 'done' : null; } return; }
-    if (mode === 'cam') { if (pts.size < 2) mode = pts.size ? 'done' : null; if (!pts.size) stage.controls.enabled = !stage.fp; return; }
+    if (mode === 'cam') { if (pts.size < 2) mode = pts.size ? 'done' : null; return; }
     if (mode === 'done') { if (!pts.size) mode = null; return; }
-    if (mode === 'model' && st) {
-      if (!st.moved) {                    // двойное касание — вернуть на «родное» место и угол
-        const now = Date.now();
-        if (now - lastTap < 450) { pose.ang = 0; stage.setPose(0, pose.dx, pose.dz, 1); reqShadow(); hud('На месте'); }
-        lastTap = now;
-      } else {                            // новое место на столе → слово сдвигается по стене, модель пересчитывается
-        const g = last.g, c = stage.center, D = g.D, Lx = g.lampX;
-        const uOf = (x, z) => Lx + (x - Lx) * D / (D - z);
-        const s0old = 1 - c.z / D, s0new = 1 - (c.z + pose.dz) / D;
-        const wordX = Math.round((P.wordX || 0) + uOf(c.x + pose.dx, c.z + pose.dz) - uOf(c.x, c.z));
-        const pos = Math.max(0, Math.min(1, P.pos + (s0old - s0new) / 0.3));
-        // лампа стоит на месте: пересчитываем угол к новому центру слова
-        const alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((Lx - wordX) / D) * 180 / Math.PI)));
-        set({ wordX, pos, alpha }); schedule(0);
-      }
-    } else if (mode === 'lamp' && st && st.moved && lampOverride) {
+    if (st && !st.moved && mode !== 'look' && mode !== 'bright') {          // касание: выбрать модель, лампу или снять выбор; двойное по пустому — вся сцена
+      const h = st.hit, now = Date.now(), dbl = now - tapT < 350; tapT = now;
+      if (tool !== 'print' && tool !== 'shadow') {
+        if (h === 'model') { stage.select('model'); if (dbl) stage.setView('model'); else hud('Кольцо — поворот · стрелка — ствол · предмет — по полу', 1800); }
+        else if (h === 'lamp' || h === 'base' || h === 'lift') hud('Стрелка — высота · основание — по полу · удержать — яркость', 1800);
+        else if (h !== 'rot' && h !== 'rise') { stage.select(null); if (dbl) stage.setView('scene'); }
+      } else if (dbl) stage.setView(VIEW[tool]);
+    } else if (mode === 'model' && st) { // новое место на полу → слово сдвигается по стене, модель пересчитывается
+      const g = last.g, c = stage.center, D = g.D, Lx = g.lampX;
+      const uOf = (x, z) => Lx + (x - Lx) * D / (D - z);
+      const s0old = 1 - c.z / D, s0new = 1 - (c.z + pose.dz) / D;
+      const wordX = Math.round((P.wordX || 0) + uOf(c.x + pose.dx, c.z + pose.dz) - uOf(c.x, c.z));
+      const pos = Math.max(0, Math.min(1, P.pos + (s0old - s0new) / 0.3));
+      // лампа стоит на месте: пересчитываем угол к новому центру слова
+      const alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((Lx - wordX) / D) * 180 / Math.PI)));
+      set({ wordX, pos, alpha }); schedule(0);
+    } else if (mode === 'rise') trunkEnd();
+    else if (mode === 'rot') { if (tool === 'model') drawPanel(); }
+    else if (mode === 'lamp' && st && lampOverride) {
       set({ lampH: lampOverride.Ly / 10 }); schedule(0);   // новая высота света → модель перестраивается (ствол под неё)
-    } else if (mode === 'base' && st && st.moved && lampOverride) {
+    } else if (mode === 'base' && st && lampOverride) {
       const wx = P.wordX || 0, z = lampOverride.D;
       set({ Dcm: Math.max(50, Math.min(200, Math.round(z / 10))), alpha: Math.max(-60, Math.min(60, Math.round(Math.atan((lampOverride.Lx - wx) / z) * 180 / Math.PI))) });
       schedule(0);
-    } else if (mode === 'wall' && st && st.moved && st.wdx !== undefined) {
+    } else if (mode === 'wall' && st && st.wdx !== undefined) {
       const g = last.g, wordX = Math.round((P.wordX || 0) + st.wdx);
       const trunkCm = Math.max(0, Math.min(20, Math.round(((P.trunkCm || 0) + st.wdy * g.s0 / 10) * 2) / 2));
       // лампа стоит на месте — свет поворачивается к слову
       const alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((g.lampX - wordX) / g.D) * 180 / Math.PI)));
       set({ wordX, trunkCm, alpha }); schedule(0);
-    } else if (mode === 'bright') set({ bright: P.bright });
-    if (!pts.size) { mode = null; st = null; stage.controls.enabled = !stage.fp; }
+    } else if (mode === 'bright') { set({ bright: P.bright }); if (tool === 'light') drawPanel(); }
+    if (!pts.size) { mode = null; st = null; }
   };
-  stageEl.addEventListener('pointerup', up); stageEl.addEventListener('pointercancel', up);
+  cw.addEventListener('pointerup', up); cw.addEventListener('pointercancel', up);
+  cw.addEventListener('wheel', (e) => { e.preventDefault(); stage.zoom(Math.exp(-e.deltaY * 0.0012)); }, { passive: false });
 
-  // ── слово, пресеты, шрифт, картинка, форма
-  $('#text', el).oninput = (e) => { set({ text: e.target.value, mode: 'text' }); sync(); schedule(450); };
-  $$('#presets .chip[data-i]', el).forEach(c => c.onclick = () => { const t = PRESETS[c.dataset.i].text; set({ text: t, mode: 'text', font: P.font === 'Montserrat' ? 'Amiri' : P.font }); $('#text', el).value = t; sync(); schedule(0); });
-  $('#fontChip', el).onclick = () => { const i = FONTS.findIndex(f => f.id === P.font); set({ font: FONTS[(i + 1) % FONTS.length].id, mode: 'text' }); sync(); schedule(150); };
-  $('#imgChip', el).onclick = () => $('#file', el).click();
-  $('#file', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; set({ image: await shrinkImage(f), mode: 'image' }); $('#text', el).value = ''; sync(); schedule(0); };
-  $$('#styles .chip', el).forEach(c => c.onclick = () => { set({ style: c.dataset.s }); sync(); schedule(0); });
-  $('#gear', el).onclick = () => openSettings(() => { sync(); schedule(0); });
-  $('#sch', el).onclick = () => openTopView(() => schedule(0));
-  $('#shd', el).onclick = () => openShadowView();
-  $('#stl', el).onclick = () => { if (last) go('export', { mode: 'colors' }); };
-  $('#fp', el).onclick = (e) => { const on = !stage.fp; stage.setFirstPerson(on); e.currentTarget.classList.toggle('on', on); hud(on ? 'Вид от первого лица · палец — осмотреться · щипок — ближе' : 'Обычный вид'); };
-  sync();
-  if (last && lastKey === keyOf()) { shownKey = shapeKey(); show(last, false); } else schedule(0);
+  $('#file', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; set({ image: await shrinkImage(f), mode: 'image' }); sync(); if (tool === 'word') drawPanel(); schedule(0); };
+  $('#gear', el).onclick = () => openMenu();
+  sync(); pads();
+  if (last && lastKey === keyOf()) { show(last, false); shownKey = shapeKey(); } else schedule(0);
   document.fonts.ready.then(() => { if (alive && !last) schedule(0); });
-}
-
-/** «Схема»: вид сверху — лампа и объект перетаскиваются пальцем, положение сразу идёт в генератор */
-function openTopView(onChange) {
-  if (!last) return;
-  const m = modal(`<h2>Схема · вид сверху</h2>${divider()}
-    <svg id="tv" viewBox="0 0 360 420" style="width:100%;touch-action:none;border:1px solid var(--line);border-radius:14px;background:var(--card)"></svg>
-    <p class="hint" id="tvInfo" style="text-align:center"></p>
-    <p class="hint" style="text-align:center">Тяните лампу или объект. Модель пересчитается, как только отпустите.</p>
-    <button class="btn ghost" id="tvMore" style="width:100%;margin-top:6px">Подробная схема установки</button>
-    <button class="btn" id="mc" style="width:100%;margin-top:8px">Готово</button>`);
-  const svg = $('#tv', m);
-  const st = { D: P.Dcm * 10, alpha: P.alpha, pos: P.pos, wordX: P.wordX || 0 };
-  const geo = () => { const s0 = 0.6 - 0.3 * st.pos, Lx = st.wordX + st.D * Math.tan(st.alpha * Math.PI / 180); return { s0, Lx, ox: Lx + s0 * (st.wordX - Lx), oz: st.D * (1 - s0) }; };
-  const k = 0.17, X = (x) => 180 + x * k, Y = (z) => 30 + z * k;     // мм → точки схемы
-  const draw = () => {
-    const g = geo(), rO = Math.max(8, (last.d.pedInfo.rx || 80) * k);
-    svg.innerHTML = `<rect x="0" y="18" width="360" height="10" style="fill:var(--line2)"/>
-      <rect x="${X(st.wordX) - 40}" y="26" width="80" height="4" style="fill:var(--ink)"/>
-      <text x="8" y="14" font-size="11" style="fill:var(--quiet)">СТЕНА</text>
-      <path d="M${X(g.Lx)} ${Y(st.D)} L${X(st.wordX) - 40} 28 M${X(g.Lx)} ${Y(st.D)} L${X(st.wordX) + 40} 28" style="stroke:var(--copper)" stroke-dasharray="5 4"/>
-      <circle cx="${X(g.ox)}" cy="${Y(g.oz)}" r="${rO}" style="fill:#7a5034;stroke:var(--copper)" stroke-width="2"/>
-      <circle cx="${X(g.Lx)}" cy="${Y(st.D)}" r="14" fill="#ffe7a8" style="stroke:var(--copper)" stroke-width="3"/>
-      <text x="${X(g.Lx)}" y="${Y(st.D) + 30}" font-size="12" text-anchor="middle" style="fill:var(--copper)">лампа</text>`;
-    $('#tvInfo', m).innerHTML = `Лампа — стена <b>${Math.round(st.D / 10)} см</b> · угол <b>${st.alpha}°</b> · объект в <b>${Math.round(g.oz / 10)} см</b> от стены`;
-  };
-  let drag = null;
-  const pt = (e) => { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 360, y: (e.clientY - r.top) / r.height * 420 }; };
-  svg.addEventListener('pointerdown', (e) => {
-    const p = pt(e), g = geo();
-    drag = Math.hypot(p.x - X(g.Lx), p.y - Y(st.D)) < Math.hypot(p.x - X(g.ox), p.y - Y(g.oz)) ? 'lamp' : 'obj';
-    svg.setPointerCapture(e.pointerId);
-  });
-  svg.addEventListener('pointermove', (e) => {
-    if (!drag) return; const p = pt(e), mx = (p.x - 180) / k, mz = (p.y - 30) / k;
-    if (drag === 'lamp') { st.D = Math.max(500, Math.min(2000, mz)); st.alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((mx - st.wordX) / st.D) * 180 / Math.PI))); }
-    else {           // объект — на луче от лампы к стене: двигаем вдоль луча (расстояние) и вбок (слово сдвигается)
-      const g = geo(), s0 = Math.max(0.3, Math.min(0.6, 1 - mz / st.D));
-      st.pos = (0.6 - s0) / 0.3;
-      const u = g.Lx + (mx - g.Lx) / s0;        // куда луч через новую точку попадает на стене
-      st.wordX = Math.round(Math.max(-600, Math.min(600, u)));
-      st.alpha = Math.max(-60, Math.min(60, Math.round(Math.atan((g.Lx - st.wordX) / st.D) * 180 / Math.PI)));
-    }
-    draw();
-  });
-  const end = () => { if (!drag) return; drag = null; set({ Dcm: Math.round(st.D / 10), alpha: st.alpha, pos: Math.round(st.pos * 100) / 100, wordX: st.wordX }); onChange(); };
-  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
-  $('#tvMore', m).onclick = () => openScheme();
-  $('#mc', m).onclick = () => closeModal();
-  draw();
-}
-
-/** «Тень»: стена спереди крупно, процент, подсветка лишней тени, поделиться картинкой */
-function openShadowView() {
-  if (!last) return;
-  const d = last.d;
-  const m = modal(`<h2>Тень на стене</h2>${divider()}
-    <canvas id="sv" style="width:100%;height:240px;display:block;border-radius:14px"></canvas>
-    <div class="match"><small>Совпадение тени:</small><div class="pc">${Math.round(d.metrics.iou * 100)}%</div></div>
-    <div class="legend"><span><i style="background:#eb3a2d"></i>лишняя тень</span><span><i style="background:#3c96e6"></i>не хватает тени</span></div>
-    <div class="row" style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" id="svErr" style="flex:1">Показать ошибки</button><button class="btn" id="svShare" style="flex:1">${I('share')} Поделиться</button></div>`);
-  let err = false;
-  const draw = () => drawWall($('#sv', m), { img: d.shadow, dark: d.dark, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, err: d.err, errVC: d.errVC, errSub: d.sub, showErr: err });
-  setTimeout(draw, 30);
-  $('#svErr', m).onclick = () => { err = !err; $('#svErr', m).textContent = err ? 'Скрыть ошибки' : 'Показать ошибки'; draw(); };
-  $('#svShare', m).onclick = async () => {
-    try { const png = dataUrlToBytes($('#sv', m).toDataURL('image/png')); await shareFiles([{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }], `Тень Имени: «${projTitle(last.P)}»`); }
-    catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось: ' + (e.message || e)); }
-  };
-}
-
-function openSettings(onChange) {
-  const g = geometry(P, 3);
-  const m = modal(`<h2>Настройки</h2>${divider()}
-    <div class="sl"><div class="row"><span>Размер объекта</span><b id="sV">${P.sizeCm} см</b></div><input type="range" id="sz" min="10" max="30" step="1" value="${P.sizeCm}"></div>
-    <div class="sl"><div class="row"><span>${isCarve(P.style) ? 'Узор (прячет слово)' : 'Пышность'}</span><b id="lV">${Math.round(P.lush * 100)} %</b></div><input type="range" id="lu" min="0" max="1" step="0.05" value="${P.lush}"></div>
-    <div class="sl"><div class="row"><span>Высота света (лампа ниже надписи)</span><b id="bV">${P.beta}°</b></div><input type="range" id="be" min="0" max="25" step="1" value="${P.beta}"></div>
-    <div class="sl"><div class="row"><span>Лампа — стена</span><b id="dV">${P.Dcm} см</b></div><input type="range" id="dd" min="50" max="200" step="5" value="${P.Dcm}"></div>
-    <div class="sl"><div class="row"><span>Объект от стены</span><b id="pV">${Math.round(g.objToWall / 10)} см</b></div><input type="range" id="pp" min="0" max="1" step="0.05" value="${1 - P.pos}"></div>
-    <div class="sl"><div class="row"><span>Высота лампы (стойка основания)</span><b id="hV">${P.lampH ?? 8} см</b></div><input type="range" id="lh" min="4" max="30" step="1" value="${P.lampH ?? 8}"></div>
-    <div class="label">Лампа</div>
-    <div class="menu"><div class="seg"><button data-l="point" class="${P.lamp === 'point' ? 'on' : ''}">Точечная — чёткая</button><button data-l="soft" class="${P.lamp === 'soft' ? 'on' : ''}">Обычная — мягкая</button></div></div>
-    <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mk" ${P.marks !== 'remove' ? 'checked' : ''}> Точки и огласовки — на тонких ножках</label>
-    ${P.mode === 'image' ? `<div class="sl"><div class="row"><span>Порог чёрного</span><b id="tV">${P.imgThreshold}</b></div><input type="range" id="thr" min="20" max="235" step="1" value="${P.imgThreshold}"></div>
-    <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="inv" ${P.imgInvert ? 'checked' : ''}> Тень — светлые места картинки</label>` : ''}
-    <button class="btn ghost" id="seed" style="width:100%;margin-top:14px">Другой вариант формы (№ ${P.seed})</button>
-    <button class="btn" id="mc" style="width:100%;margin-top:10px">Готово</button>`);
-  let dirty = false;
-  const upd = (patch) => { set(patch); dirty = true; };
-  const bind = (id, fn) => { const r = $('#' + id, m); if (!r) return; rng(r).addEventListener('input', () => fn(+r.value)); };
-  bind('sz', v => { upd({ sizeCm: v }); $('#sV', m).textContent = v + ' см'; });
-  bind('lu', v => { upd({ lush: v }); $('#lV', m).textContent = Math.round(v * 100) + ' %'; });
-  bind('be', v => { upd({ beta: v }); $('#bV', m).textContent = v + '°'; });
-  bind('dd', v => { upd({ Dcm: v }); $('#dV', m).textContent = v + ' см'; $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
-  bind('pp', v => { upd({ pos: Math.round((1 - v) * 20) / 20 }); $('#pV', m).textContent = Math.round(geometry(P, 3).objToWall / 10) + ' см'; });
-  bind('lh', v => { upd({ lampH: v }); $('#hV', m).textContent = v + ' см'; });
-  bind('thr', v => { upd({ imgThreshold: v }); $('#tV', m).textContent = v; });
-  $$('[data-l]', m).forEach(b => b.onclick = () => { upd({ lamp: b.dataset.l }); $$('[data-l]', m).forEach(x => x.classList.toggle('on', x === b)); });
-  $('#mk', m).onchange = (e) => upd({ marks: e.target.checked ? 'rods' : 'remove' });
-  $('#inv', m)?.addEventListener('change', (e) => upd({ imgInvert: e.target.checked }));
-  $('#seed', m).onclick = () => { upd({ seed: (P.seed * 7 + 3) % 9973 }); $('#seed', m).textContent = `Другой вариант формы (№ ${P.seed})`; };
-  $('#mc', m).onclick = () => { closeModal(); if (dirty) onChange(); };
-  m.addEventListener('click', (e) => { if (e.target === m && dirty) onChange(); });
+  if (opts.tool) open(opts.tool);
 }
 
 async function shrinkImage(file) {
@@ -577,56 +628,9 @@ function baseName() {
 }
 
 /* ───────── экспорт ───────── */
-let expFmt = 'stl', expSplit = true;
 function partGrams(soup, k) {   // 3 стенки 1,2 мм + 15 % заполнения, PETG 1,27 г/см³
   const V = Math.abs(soupVolume(soup)) / 1000 * k ** 3, A = soupArea(soup) / 100 * k * k, sh = Math.min(V, A * 0.12);
   return Math.max(1, Math.round((sh + 0.15 * (V - sh)) * 1.27));
-}
-function exportScreen(el, opts) {
-  if (!last) { go('home'); return; }
-  if (opts.fmt) expFmt = opts.fmt;
-  const draw = () => {
-    const d = last.d, si = sizeInfo(d), gr = grams(d, si.k), nm = baseName();
-    const parts = colorParts(d), ext = expFmt === '3mf' ? '3mf' : expFmt;
-    const pic = last.snap || './img/obj_' + last.P.style + '.jpg';
-    const files = expFmt === 'stl'
-      ? (expSplit ? parts.map(p => ({ n: `${nm}_${p.key}.stl`, p })) : [{ n: `${nm}.stl` }])
-      : expFmt === 'obj' ? [{ n: `${nm}.obj`, sub: expSplit ? 'объекты по цветам + цвета вершин' : 'одна сетка' }, { n: `${nm}.mtl`, sub: 'цвета материалов' }]
-      : [{ n: `${nm}.3mf`, sub: expSplit ? `${parts.length} объекта с цветами — слайсер разложит по филаментам` : 'одна сетка' }];
-    el.innerHTML = `${topbar('<span class="serif">Тень Имени</span><small>Экспорт модели</small>', 0, `<span class="ib">${I('checkHex')}</span>`)}
-    <div class="scroll">
-      <div class="exp-h"><h2>Готово к печати</h2>${divider()}<p>Модель сразу разделена по цветам печати.<br>Выберите формат.</p></div>
-      <div class="menu"><div class="seg fmt">${['stl', 'obj', '3mf'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div></div>
-      <div class="opt on" style="cursor:default"><div class="pic"><img src="${pic}" alt=""></div><div>
-        <span class="pill c">${expSplit ? 'по цветам' : 'одним телом'}</span><h3>${expSplit ? `${parts.length} цвета` : 'Один цвет'}</h3>
-        <div class="swatches">${parts.map(p => `<span title="${p.name}"><i style="background:rgb(${p.color.join(',')})"></i>${p.name} · ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
-        ${files.map(f => `<div class="file">${I(f.p ? 'fileLines' : 'file')}<div>${f.n}<small>${f.p ? `${f.p.name} · ≈ ${partGrams(f.p.soup, si.k)} г PETG` : f.sub || `≈ ${gr.all} г PETG`}</small></div></div>`).join('')}
-      </div></div>
-      <label class="hint" style="display:flex;gap:8px;align-items:center;margin:6px 2px 10px"><input type="checkbox" id="split" ${expSplit ? 'checked' : ''}> Разделить по цветам (ствол, ветви, листья, подставка)</label>
-      <div class="inforow">
-        <div>${I('ruler')}<div><small>Размер</small><b>${sizeStr(si).replace(' см', '')}<br>см</b></div></div>
-        <div>${I('scale')}<div><small>Вес</small><b>≈ ${gr.all} г<br>PETG</b></div></div>
-        <div>${I('bed')}<div><small>Стол</small><b>${bed} × ${bed}<br>мм</b></div></div>
-      </div>
-      ${d.sc ? `<p class="hint">${d.metrics.form === 'bush' ? `Куст: ${d.metrics.limbs} стеблей` : `Дерево: ствол ⌀${(d.metrics.rTrunk * 2 * si.k).toFixed(1)} мм + ${d.metrics.limbs} ветви`} · ${d.metrics.branches} веток · ${d.metrics.nLeaves} листьев · совпадение тени ${Math.round(d.metrics.iou * 100)} %</p>` : ''}
-      <div class="label">Стол принтера${si.k < 1 ? `<b>масштаб ${Math.round(si.k * 100)}%</b>` : '<b>1:1</b>'}</div>
-      <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
-      <p class="hint">Модель автоматически подгоняется под стол, расстояния в схеме установки пересчитываются.</p>
-    </div>
-    <div class="bottom"><button class="btn moss" id="save">${I('download')} Сохранить ${ext.toUpperCase()}</button><button class="btn line" id="share" style="flex:.7;justify-content:center">${I('share')} Поделиться</button></div>
-    ${orderEnabled() ? `<div class="bottom" style="padding-top:0"><button class="btn ghost serif" id="order">Заказать готовую скульптуру</button></div>` : ''}`;
-    wireBack(el);
-    $$('[data-f]', el).forEach(b => b.onclick = () => { expFmt = b.dataset.f; draw(); });
-    $('#split', el).onchange = (e) => { expSplit = e.target.checked; draw(); };
-    $$('.beds button', el).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); draw(); });
-    $('#save', el).onclick = () => doSave();
-    $('#share', el).onclick = () => doShare();
-    $('#order', el)?.addEventListener('click', () => openOrder({
-      word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
-      match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, sizeInfo(last.d).k, baseName(), 'stl', false)[0].data,
-    }, { modal, closeModal, toast }));
-  };
-  draw();
 }
 function filesFor() { return buildExport(last.d, sizeInfo(last.d).k, baseName(), expFmt, expSplit); }
 async function doSave() {

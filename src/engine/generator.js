@@ -733,7 +733,18 @@ function generateCarve(job, word, S, progress, t0) {
 }
 
 /* ───────── Дерево Space Colonization ───────── */
+/* Страховка: редкий неудачный номер варианта (тень хуже 90 % или потеряна часть слова) — пробуем соседние
+   и берём лучший. Перебор всегда один и тот же, поэтому один номер — одна и та же модель. */
 function generateSC(job, ctx, progress, t0) {
+  let best = null;
+  for (const add of [0, 4001, 8009]) {
+    const out = buildSC({ ...ctx, p: { ...ctx.p, seed: (ctx.p.seed || 0) + add }, mask: new Uint8Array(ctx.mask) }, progress, t0), m = out.msg.metrics;
+    if (!best || m.lost < best.msg.metrics.lost || m.lost === best.msg.metrics.lost && m.iou > best.msg.metrics.iou) best = out;
+    if (best.msg.metrics.iou >= 0.9 && !best.msg.metrics.lost) break;
+  }
+  return best;
+}
+function buildSC(ctx, progress, t0) {
   const { p, R, C, cell, mask, baseRow } = ctx;
   progress(0.1, 'Ствол и ветки');
   const tr = growCrown(ctx, progress);
