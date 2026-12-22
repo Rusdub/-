@@ -25,12 +25,14 @@ def yfold(s):
 def yopen(s): _, za = prof(s); return Y0 - 3 - 66 * (np.maximum(HA - za, 0) / (HA + 42)) ** 1.25
 VL = np.array([-0.60, 0.70, 0.36]); VL /= np.linalg.norm(VL)
 IR, DM = maski2.iron(), maski2.doom()
-CS, CY, FH = 1.0, Y0 + 47.0, 84.0
+CS, CY, FH = 1.0, Y0 + 47.5, 77.0
+PADD = 0
 def art(side, Q3):
     v = VL * np.array([1.0 if side < 0 else -1.0, 1, 1]); e = np.cross(v, AX); e /= np.linalg.norm(e); e = e if e[0] > 0 else -e
     ap = AX - v * (AX @ v); ap /= np.linalg.norm(ap); C = surf(np.array(CS * (1 if side < 0 else -1)), np.array(CY)); Q = Q3 - C
     u = Q @ e / FH; w = Q @ ap / FH + 0.5; A = IR if side < 0 else DM
-    i = np.clip(((u - maski2.X0) * maski2.R).astype(int), 0, A.shape[1] - 1); j = np.clip(((w - maski2.Y0) * maski2.R).astype(int), 0, A.shape[0] - 1); return A[j, i]
+    pd = 0 if side < 0 else PADD
+    i = np.clip(((u - maski2.X0) * maski2.R).astype(int) + pd, 0, A.shape[1] - 1); j = np.clip(((w - maski2.Y0) * maski2.R).astype(int) + pd, 0, A.shape[0] - 1); return A[j, i]
 def path(s, nm=300, nw=70):
     """нить поверхности для каждого s: скат -> скруглённый перелом -> стенка. Возвращает точки, нормали, долю стенки (1 перелом … 0 подошва)"""
     y0, y1 = yopen(s), yfold(s); n1 = normal(s); d = 0.2; o = lambda q: np.stack([prof(q)[0], yfold(q)], -1)

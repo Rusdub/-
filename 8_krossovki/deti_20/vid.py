@@ -3,8 +3,8 @@ import re, math, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import forma as f
 mp = np.load('/tmp/claude-0/s/129253375569/scratchpad/mul/map_deti.npz'); XS, C1, VC, PP, XT = [float(mp[k]) for k in ('XS', 'C1', 'VC', 'PP', 'XT')]; KD = f.KD
-COL = np.array([(190, 16, 26), (240, 176, 26), (236, 236, 232), (30, 30, 34), (52, 54, 60)], float); P, N, C = [], [], []; t = 3; x = y = z = 0.; pr = False
-for l in open('Lico_para_deti20.gcode'):
+COL = np.array([(240, 190, 26), (200, 24, 26), (22, 140, 60), (236, 236, 232), (52, 54, 60)], float); P, N, C = [], [], []; t = 1; x = y = z = 0.; pr = False
+for l in open('Lico_para_v5_1zh_2kr_3zel_4bel.gcode'):
     if l.startswith(';LAYER:'): pr = True
     if re.match(r'T\d$', l): t = int(l[1])
     if l[:2] not in ('G0', 'G1'): continue
@@ -29,4 +29,4 @@ def view(v, W=1000, H=860, sc=7.4, cen=(0, 40, 36)):
 A = [((-.60, .70, .36), 'Слева'), ((.60, .70, .36), 'Справа'), ((0, .8, .6), 'Прямо'), ((-1, .05, .25), 'Сбоку')]; I = [view(a) for a, _ in A]
 o = Image.fromarray(np.vstack([np.hstack(I[:2]), np.hstack(I[2:])])); D = ImageDraw.Draw(o); ft = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 34)
 for i, (_, s_) in enumerate(A): D.text((20 + 1000 * (i % 2), 16 + 860 * (i // 2)), s_, font=ft, fill='white')
-o.save('vid_lico.png')
+o.save('vid_niti.png')

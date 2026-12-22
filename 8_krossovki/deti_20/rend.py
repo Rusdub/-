@@ -6,7 +6,7 @@ tri = F[:, 2] == F[:, 3]; L = np.where(tri, 3, 4); lv = np.concatenate([F.reshap
 me = bpy.data.meshes.new('m'); me.vertices.add(len(V)); me.vertices.foreach_set('co', (V * .01).astype(np.float32).ravel()); me.loops.add(len(lv)); me.loops.foreach_set('vertex_index', lv.astype(np.int32)); me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.r_[0, np.cumsum(L)[:-1]].astype(np.int32))
 me.polygons.foreach_set('material_index', C.astype(np.int32)); me.update(calc_edges=True); me.validate()
 #       зелёный            красный            светлый            золотой           шов              чёрный TPU     стелька
-M = [((.006,.10,.035),.32,.40), ((.42,.006,.01),.33,.1), ((.80,.80,.78),.34,0), ((.80,.42,.03),.32,.15), ((.011,.011,.013),.38,0), ((.012,.012,.014),.55,0), ((.02,.02,.022),.75,0)]
+M = [((.01,.24,.06),.34,0), ((.42,.006,.01),.33,.1), ((.80,.80,.78),.34,0), ((.80,.42,.03),.32,.15), ((.011,.011,.013),.38,0), ((.012,.012,.014),.55,0), ((.02,.02,.022),.75,0)]
 for i, (c, r, mt) in enumerate(M):
     m = bpy.data.materials.new('m%d' % i); m.use_nodes = True; b = [n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]; b.inputs['Base Color'].default_value = (*c, 1); b.inputs['Roughness'].default_value = r; b.inputs['Metallic'].default_value = mt; me.materials.append(m)
 o = bpy.data.objects.new('m', me); sc.collection.objects.link(o)

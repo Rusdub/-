@@ -1,13 +1,15 @@
 """Съёмный щиток «Железный человек / Доктор Дум» на детскую шлёпку 20x8 см, пара, весь PETG, печать плоско рёбрами вверх, без поддержек.
 Рёбра-плиссе с мозаикой; между рёбрами гибкая плёнка 0,4 мм x 1,5 мм (гнётся по подъёму); по бокам планки 1,2 мм с защёлками-стрелками.
-Слоты: 1 красный, 2 жёлтый, 3 белый, 4 чёрный — всё PETG."""
+Слоты: 1 жёлтый, 2 красный, 3 зелёный, 4 белый — всё PETG. Щиток, фон и гребни красные; лица жёлтое и белое; капюшон и тени Дума зелёные."""
 import math, os, sys, numpy as np
 from shapely.geometry import Polygon, LineString, box
 from shapely.ops import unary_union
 D = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D); sys.path.insert(0, D + '/../../3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 import forma as f
-KD = f.KD; W, H = 0.45, 0.2; RED, YEL, WHT, BLK = 0, 1, 2, 3; CODE = np.array([BLK, RED, WHT, YEL, BLK]); TEMP = 240; IDLE = 200
+KD = f.KD; W, H = 0.45, 0.2; YEL, RED, GRN, WHT = 0, 1, 2, 3; BLK = RED; CODE = np.arange(4)          # BLK — основной цвет щитка (красный)
+import maski3; f.IR, f.DM, f.PADD = maski3.iron(), maski3.doom(), 0
+TEMP = 240; IDLE = 200
 PP, HR = f.P * KD, f.HR * KD; BW = PP / 2 - 0.75; NR = 5; FILM = 2; BAR = 6            # слоёв плёнки, слоёв планки
 def K(w, h): return w * h / (0.75 * 0.3)
 v_of = lambda s, y: (f.surf(s, y) @ f.AX) * KD
@@ -22,19 +24,22 @@ ext = []
 for k in RIB:                                             # докуда доходит рисунок
     v = np.arange(RIB[k][3], RIB[k][4], .2)
     for side in (-1, 1):
-        for h in (1., 3., 5.): m = code(k, side, side * BW * (1 - h / HR), v, h) != 4; ext += [v[m].min(), v[m].max()] if m.any() else []
+        for h in (1., 3., 5.): m = code(k, side, side * BW * (1 - h / HR), v, h) != BLK; ext += [v[m].min(), v[m].max()] if m.any() else []
 print('рисунок вдоль стопы: %.0f..%.0f мм; рёбра %s' % (min(ext), max(ext), {k: (round(RIB[k][3]), round(RIB[k][4])) for k in RIB}))
-V1 = max(ext) + 4; LIM = {k: (RIB[k][3], min(RIB[k][4], V1)) for k in RIB}
+fold = lambda x: v_of(np.atleast_1d(x) / KD, f.yfold(np.atleast_1d(x) / KD)); opn = lambda x: v_of(np.atleast_1d(x) / KD, f.yopen(np.atleast_1d(x) / KD))
+EDGE = 2.2                                                # край щитка не доходит до перелома верха на 2,2 мм — нигде не свисает
+LIM = {k: (RIB[k][3] + .5, float(min(fold(k * PP)[0] - EDGE - .8, fold(abs(k * PP) + BW)[0] - EDGE + 4.2))) for k in RIB}
 def wall(k, side, h, off):
     v0, v1 = LIM[k]; v = np.arange(v0, v1, 0.12); top = HR * np.minimum(1, np.minimum(v - v0, v1 - v) / 5.0); d = BW * (top - h) / HR - off; m = d > 0.02; return v[m], side * d[m]
 # ---- плоская заготовка: X поперёк (дуга подъёма), V вдоль стопы
 XB = (NR + .5) * PP; XE = XB + 4.6; TABS = (-12.0, 17.0)
-film = unary_union([box(k * PP - PP / 2 - .01, LIM[k][0], k * PP + PP / 2 + .01, LIM[k][1]) for k in RIB]).convex_hull.buffer(-3).buffer(3, 24)
-bar = lambda s: Polygon([(s * XB + s * .75, -23), (s * XE, -19), (s * XE, 27), (s * XB + s * .75, 34)]).buffer(-.6).buffer(.6, 12)
+xs = np.linspace(-XE, XE, 241); AREA = Polygon([(a, b) for a, b in zip(xs, opn(xs) + 1.0)] + [(a, b) for a, b in zip(xs[::-1], fold(xs[::-1]) - EDGE)])      # всё, что внутри линии подъёма
+film = AREA.intersection(box(-XB, -60, XB, 120))
+bar = lambda s: Polygon([(s * XB + s * .75, -23), (s * XE, -20.5), (s * XE, 24), (s * XE - s * 1.2, 32), (s * XB + s * .75, 44)]).buffer(-.6).buffer(.6, 12).intersection(AREA)
 def tab(s, v):                                            # стрелка: шейка 5,6, ножки по 1,8, зацеп по 1 мм, прорезь — две пружинящие ножки
     x = XE; a = [(-1, 2.8), (10.0, 2.8), (10.2, 3.8), (16.5, 2.8), (16.5, -2.8), (10.2, -3.8), (10.0, -2.8), (-1, -2.8)]; q = Polygon([(s * (x + u), v + w) for u, w in a]); return q.difference(Polygon([(s * (x + .3), v - 1), (s * (x + 18), v - 1), (s * (x + 18), v + 1), (s * (x + .3), v + 1)]))
-BARS = unary_union([bar(s) for s in (-1, 1)] + [tab(s, v) for s in (-1, 1) for v in TABS]); link = unary_union([box(min(s * (XB - 2), s * (XB + 2)), -19, max(s * (XB - 2), s * (XB + 2)), 24) for s in (-1, 1)])
-FLM = unary_union([film, BARS, link]); FLM = unary_union([FLM, FLM.intersection(box(-XE, -30, XE, 60)).buffer(1.2).buffer(-1.2)]).buffer(-.02).buffer(.02); VC = (FLM.bounds[1] + FLM.bounds[3]) / 2; LV = FLM.bounds[3] - FLM.bounds[1]
+BARS = unary_union([bar(s) for s in (-1, 1)] + [tab(s, v) for s in (-1, 1) for v in TABS]); link = unary_union([box(min(s * (XB - 2), s * (XB + 2)), -19, max(s * (XB - 2), s * (XB + 2)), 40) for s in (-1, 1)])
+FLM = unary_union([film, BARS, link.intersection(AREA)]); FLM = unary_union([FLM, FLM.intersection(box(-XE, -30, XE, 60)).buffer(1.2).buffer(-1.2)]).buffer(-.02).buffer(.02); VC = (FLM.bounds[1] + FLM.bounds[3]) / 2; LV = FLM.bounds[3] - FLM.bounds[1]
 CY = (128 - LV / 2 - 3, 128 + LV / 2 + 3); XS = 122.0      # центры двух щитков
 from shapely import affinity
 TR = lambda g, cy: affinity.affine_transform(g, [-1, 0, 0, -1, XS, cy + VC])      # как в пробнике: носок к двери
@@ -103,7 +108,7 @@ for j in range(NL):
                         q = np.arange(a, b); keep = [0] + [i for i in range(1, len(q) - 1) if abs(x[q[i - 1]] + x[q[i + 1]] - 2 * x[q[i]]) > 1e-4] + [len(q) - 1]; jobs[col].append([(px(k * PP + x[q[i]]), py(v[q[i]])) for i in keep])
         for k in RIB:                                       # гребень: одна нитка, чёрная
             v, x = wall(k, 1, h, W / 2); vv, xx = wall(k, 1, h, 0); m = xx > .12
-            if h > HR * (1 - (W + .02) / BW) and m.sum() > 30: jobs[BLK].append([(px(k * PP), py(vv[m][0])), (px(k * PP), py(vv[m][-1]))])
+            if h > HR * (1 - (W + .02) / BW) and m.sum() > 30: jobs[RED].append([(px(k * PP), py(vv[m][0])), (px(k * PP), py(vv[m][-1]))])
     DONE.clear()
     for c in [o.tool] + [c for c in range(4) if c != o.tool]:
         L = [q for q in jobs[c] if len(q) > 1]
@@ -121,7 +126,7 @@ for j in range(NL):
             path(q, z, 2700 if j else 1500, K(W, H))
     for q in range(4):
         if q not in DONE: o.b.append('G1 E-%.1f F2400' % RET); bash(z, q)
-o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Lico_para_deti20'
+o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Lico_para_v5_1zh_2kr_3zel_4bel'
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S75").replace("M190 S85", "M190 S75").replace("star weave (vaza kally)", "lenticular shield kids")
 with open(D + '/' + name + '.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
