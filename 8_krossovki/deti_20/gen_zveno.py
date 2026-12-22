@@ -95,6 +95,8 @@ gaps = RIB if 0 else list(RIB)[:-1]
 def hinge_v(k):
     g = (k + .5) * PP; a = max(opn(g - 3.2)[0], opn(g + 3.2)[0]) + 1.5; b = min(fold(g - 3.2)[0], fold(g + 3.2)[0]) - EDGE - .4; return (a + 4.4, b - 4.4)
 HV = {k: hinge_v(k) for k in gaps}
+ODIN = os.environ.get('ODIN') == '1'                        # один щиток
+if ODIN: CY = (128,)
 PROBA = os.environ.get('PROBA') == '1'                      # проба: 4 звена длиной 14 мм, один красный
 if PROBA:
     gaps = [-2, -1, 0]; HV = {k: (HV[k][0],) for k in gaps}; RIB = {k: RIB[k] for k in (-2, -1, 0, 1)}; CY = (128,); CODE = np.full(4, RED); BARS = Polygon(); link = Polygon()
@@ -177,11 +179,11 @@ for j in range(NL):
             path(q, z, 2700 if j else 1500, K(W, H))
     for q in ([RED] if PROBA else range(4)):
         if q not in DONE: o.b.append('G1 E-%.1f F2400' % RET); bash(z, q)
-o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Proba_petli_krasnyi_slot2' if PROBA else 'Lico_zvenya_1zh_2kr_3zel_4bel'
+o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Proba_petli_krasnyi_slot2' if PROBA else 'Lico_zvenya_ODIN_1zh_2kr_3zel_4bel' if ODIN else 'Lico_zvenya_1zh_2kr_3zel_4bel'
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S75").replace("M190 S85", "M190 S75").replace("star weave (vaza kally)", "lenticular shield kids")
 with open(D + '/' + name + '.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
     fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 B = [round(v, 1) for v in unary_union([TR(FLM, c) for c in CY]).bounds]
 print("%s: %d ч %d мин, %.1f г %s, слоёв %d, смен %d, на столе %s, один щиток %.0f x %.0f мм, толщина %.1f" % (name, t // 3600, t % 3600 // 60, sum(g), [round(q, 1) for q in g], o.L, o.ch, B, FLM.bounds[2] - FLM.bounds[0], LV, z))
-if not PROBA: np.savez('/tmp/claude-0/s/129253375569/scratchpad/mul/map_deti.npz', XS=XS, C1=CY[1], VC=VC, PP=PP, XT=202.0)
+if not PROBA and not ODIN: np.savez('/tmp/claude-0/s/129253375569/scratchpad/mul/map_deti.npz', XS=XS, C1=CY[1], VC=VC, PP=PP, XT=202.0)
