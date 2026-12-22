@@ -9,13 +9,13 @@ def upper():
         sc = k * f.P
         if float(f.yfold(np.array([sc]))[0] - f.yopen(np.array([sc]))[0]) < 8: continue
         for side in (-1, 1):
-            s = np.linspace(sc, sc + side * f.P / 2, 21); s = s if side > 0 else s[::-1]; d = np.abs(s - sc)[:, None]
-            X, N, wl, (yy, y0, y1) = f.path(s); m = yy.shape[1]; op = np.ones(X.shape[:2]); op[:, :m] = np.clip((yy - y0[:, None] + 1) / 7.0, 0, 1)
+            s = np.linspace(sc, sc + side * f.P / 2, 61); s = s if side > 0 else s[::-1]; d = np.abs(s - sc)[:, None]
+            X, N, wl, (yy, y0, y1) = f.path(s, 620, 70); m = yy.shape[1]; op = np.ones(X.shape[:2]); op[:, :m] = np.clip((yy - y0[:, None] + 1) / 7.0, 0, 1)
             h = np.maximum(0, f.HR * np.minimum(wl, op) - f.HR * d / (f.P / 2)); Q = X + N * h[..., None]
-            nr = np.cross(Q[-1, 150] - Q[0, 150], f.AX); nr = nr if nr @ N[10, 150] > 0 else -nr; sd = -1 if nr[0] < 0 else 1; panel = abs(k) <= f.NC
-            col = f.art(sd, Q) if panel else np.full(h.shape, 5); col = np.where((col == 4) & (wl < 1), 0 if sd > 0 else 1, col); h = np.where(col == 4, np.maximum(0, h - 1.0), h)
+            nr = np.cross(Q[-1, 300] - Q[0, 300], f.AX); nr = nr if nr @ N[30, 300] > 0 else -nr; sd = -1 if nr[0] < 0 else 1; panel = abs(k) <= f.NC
+            col = f.art(sd, Q) if panel else np.full(h.shape, 5); col = np.where(wl < 1, 4, col)
             fl = h <= 0.02
-            if panel: col = np.where(fl & (wl < 1), 1 if sc < 0 or (sc == 0 and side < 0) else 0, np.where(fl & (wl >= 1), 4, col))
+            if panel: col = np.where(fl & (wl < 1), 4, np.where(fl & (wl >= 1), 4, col))
             V, F = grid(X + N * h[..., None]); out.append((V, F, col[:-1, :-1].reshape(-1)))
     s = np.linspace(-smax, smax, 300); X, N, wl, _ = f.path(s); X[:, -1, 2] -= 2; B = X - N * f.TW; V, F = grid(X - N * 0.05); out.append((V, F, np.full(len(F), 5))); V, F = grid(B); out.append((V, F, np.full(len(F), 5)))
     e = np.linspace(0, math.pi, 9)[None, :, None]; mid = (X[:, 0] + B[:, 0]) / 2; r = (X[:, 0] - B[:, 0]) / 2 * 1.5; bk = np.tile(-f.AX, (len(s), 1)) * f.TW * 0.75        # валик по краю проёма
