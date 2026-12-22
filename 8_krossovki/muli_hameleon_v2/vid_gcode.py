@@ -3,7 +3,7 @@ import re, sys, math, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import forma as f
 NM, OUT = sys.argv[1:3]; mp = np.load('/tmp/claude-0/s/129253375569/scratchpad/mul/map_%s.npz' % NM); XC, VC, HB = float(mp['XC']), float(mp['VC']), float(mp['HB'])
-COL = np.array([(178, 16, 24), (24, 24, 27), (222, 228, 214), (222, 158, 44), (30, 31, 35)], float)
+COL = np.array([(178, 16, 24), (24, 24, 27), (16, 128, 58), (232, 232, 228), (30, 31, 35)], float)
 P, C, N = [], [], []; t = 1; x = y = z = 0.0; pr = False
 for l in open(NM + '.gcode'):
     if l.startswith(';LAYER:'): pr = True

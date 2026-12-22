@@ -1,13 +1,13 @@
 """Щиток с масками: печать плоско, рёбрами вверх. Подложка 0,8 мм — чёрный TPU, рёбра-плиссе пустые внутри (стенка в 2 нити).
-Слоты: 1 красный TPU, 2 чёрный TPU, 3 светящийся PETG, 4 золотой PETG.  python3 gen_shitok.py [proba]"""
+Слоты: 1 красный, 2 чёрный, 3 зелёный, 4 белый — все TPU.  python3 gen_shitok.py [proba]"""
 import math, os, sys, numpy as np
 from shapely.geometry import Polygon, LineString, box
 D = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D); sys.path.insert(0, D + '/../../3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
 import forma as f
 PROBA = len(sys.argv) > 1; W, H, HB = 0.45, 0.2, 0.8
-RED, BLK, LIT, GLD = 0, 1, 2, 3; CODE = np.array([BLK, RED, LIT, GLD, BLK]); TPU = (RED, BLK)
-TEMP = [225, 225, 250, 245]; IDLE = [180, 180, 190, 190]; F = [1800, 1800, 1500, 2700]
+RED, BLK, GRN, WHT = 0, 1, 2, 3; CODE = np.array([GRN, RED, WHT, RED, BLK]); TPU = (0, 1, 2, 3)
+TEMP = [225] * 4; IDLE = [180] * 4; F = [1800] * 4
 def K(w, h): return w * h / (0.75 * 0.3)
 v_of = lambda s, y: f.surf(s, y) @ f.AX                      # координата вдоль ребра
 MITRE = math.tan(math.radians(29))                          # у перелома ребро наклонено вперёд: стыкуется с зубцом основы
@@ -98,10 +98,10 @@ for j in range(NL):
             b = min(range(len(L)), key=lambda i: min(math.hypot(L[i][0][0] - o.x, L[i][0][1] - o.y), math.hypot(L[i][-1][0] - o.x, L[i][-1][1] - o.y))); q = L.pop(b)
             if math.hypot(q[-1][0] - o.x, q[-1][1] - o.y) < math.hypot(q[0][0] - o.x, q[0][1] - o.y): q = q[::-1]
             path(q, z, F[c], K(W, H))
-o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Shitok_maski' + ('_proba' if PROBA else '')
+o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = 'Shitok_4TPU' + ('_proba' if PROBA else '')
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").replace("M140 S85", "M140 S60").replace("M190 S85", "M190 S60").replace("star weave (vaza kally)", "lenticular masks")
 with open(D + '/' + name + '.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
-    fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("PETG;PETG;PETG;PETG", "TPU;TPU;PETG;PETG").replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
+    fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("PETG;PETG;PETG;PETG", "TPU;TPU;TPU;TPU").replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%s: %d ч %d мин, %.1f г (%s), слоёв %d, смен %d, на столе %s" % (name, t // 3600, t % 3600 // 60, sum(g), [round(q, 1) for q in g], o.L, o.ch, [round(q, 1) for q in BASE.bounds]))
 np.savez('/tmp/claude-0/s/129253375569/scratchpad/mul/map_%s.npz' % name, XC=XC, VC=VC, HB=HB)
