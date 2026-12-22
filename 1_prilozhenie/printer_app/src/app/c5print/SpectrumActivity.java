@@ -108,9 +108,8 @@ public class SpectrumActivity extends Activity {
             refresh();
         });
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(BG);
         sv.addView(l);
-        setContentView(sv);
+        setContentView(HoloView.under(this, sv, 3));
         refresh();
     }
 

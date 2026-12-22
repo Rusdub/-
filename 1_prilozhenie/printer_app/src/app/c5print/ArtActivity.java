@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -88,51 +89,20 @@ public class ArtActivity extends Activity {
             while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
             pack = new JSONObject(bo.toString("UTF-8"));
         } catch (Exception e) { finish(); return; }
-        showKinds();
+        showEditor();
     }
 
-    // ------------------------------------------------------------------ экран 1: виды печати
+    // ------------------------------------------------------------------ один экран: изделие в 3D, вокруг — виджеты
     private int screen = 0;
     private final Woven.Result[] thumbs = new Woven.Result[Woven.MODES.length];
     private final boolean[] thumbQ = new boolean[Woven.MODES.length];
+    private HoloView stage; private HoloDeck deck;
 
-    private LinearLayout page(String title, String sub) {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new HudSky(this));
-        root.setPadding(px(14), px(14), px(14), px(14));
-        root.addView(t(title, 20, TXT, true));
-        if (sub != null) root.addView(t(sub, 12.5f, DIM, false));
-        return root;
-    }
+    private LinearLayout sec() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(px(12), 0, px(12), px(14)); return l; }
 
-    private void showKinds() {
-        screen = 0;
-        LinearLayout root = page("🎨 Художественная печать", "Выберите вид печати. Приложение само строит путь сопла и все настройки, а форму подгоняет так, чтобы печаталось правильно.");
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sv = new ScrollView(this); sv.addView(box);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        // узоры стенки на ЛЮБОЙ модели (фигурки, баран): обычная нарезка, узором идёт только наружная нить
-        String[][] anyM = {{"beads", "🔮 Бисер на любой модели", "Круглые бусины рядами со сдвигом, низ под 45° — без опор. Фигурки, баран, игрушки: ноги, голова, рога остаются. Модель режется как обычно, бусинами идёт только наружная нить — прочно."},
-                {"knit", "🧶 Вязка на любой модели", "Петли-«V» столбиками, как чулочная вязка: шарф, шапка, морда. Можно вместе с бисером — свой узор для каждого цвета."},
-                {"scales", "🐉 Чешуя (как плафоны с видео)", "Каждый слой волной, соседние слои в противофазе — мелкая плетёная сетка на любой форме, свет играет."}};
-        for (String[] am : new String[0][]) {   // карточки «на любой модели» — это обычная нарезка, убраны
-            LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
-            GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
-            android.widget.ImageView iv = new android.widget.ImageView(this);
-            try (java.io.InputStream in = getAssets().open("tex/" + am[0] + ".jpg")) { iv.setImageBitmap(android.graphics.BitmapFactory.decodeStream(in)); } catch (Exception ignored) { }
-            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            card.addView(iv, new LinearLayout.LayoutParams(px(124), px(110)));
-            LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
-            tx.addView(t(am[1], 15, TXT, true));
-            tx.addView(t("🆕 новое · 🧪 сначала маленький образец", 11.5f, 0xFFFFB238, true));
-            tx.addView(t(am[2], 12, DIM, false));
-            card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-            card.setOnClickListener(v -> startActivity(new android.content.Intent(this, SliceActivity.class)
-                    .putExtra(SliceActivity.EXTRA_TEX, am[0]).putExtra(SliceActivity.EXTRA_MATS, p.mats.clone()).putExtra(SliceActivity.EXTRA_COLORS, p.cols.clone())));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8);
-            box.addView(card, lp);
-        }
+    /** Виджет «Техника»: все виды печати с объёмными образцами и честным учётом. */
+    private LinearLayout kindsBox() {
+        LinearLayout box = sec();
         if (!prefs.getBoolean("artSeed", false))                          // уже напечатано до учёта: звёздное плетение (ваза и чаша)
             prefs.edit().putBoolean("artSeed", true).putInt("artOk6", Math.max(2, prefs.getInt("artOk6", 0))).apply();
         Integer[] order = new Integer[Woven.MODES.length];
@@ -145,25 +115,34 @@ public class ArtActivity extends Activity {
             if (HIDDEN_MODE(i)) continue;
             final int m = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.HORIZONTAL); card.setPadding(px(8), px(8), px(8), px(8));
-            GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(14)); card.setBackground(d);
-            Thumb th = new Thumb(m);
-            card.addView(th, new LinearLayout.LayoutParams(px(124), px(148)));
+            GradientDrawable d = new HudFrame(); d.setColor(m == p.mode ? 0xE6123A52 : CARD); d.setCornerRadius(px(14)); if (m == p.mode) d.setStroke(px(1.5f), HudFrame.ACC); card.setBackground(d);
+            card.addView(new Thumb(m), new LinearLayout.LayoutParams(px(92), px(112)));
             LinearLayout tx = new LinearLayout(this); tx.setOrientation(LinearLayout.VERTICAL); tx.setPadding(px(10), 0, 0, 0);
             tx.addView(t(Woven.MODES[m], 15, TXT, true));
             tx.addView(statusLine(m));
             tx.addView(t(Woven.INFO[m], 12, DIM, false));
+            org.json.JSONArray hh = ArtLog.hist(prefs, m);
+            for (int q = hh.length() - 1; q >= Math.max(0, hh.length() - 3); q--) {      // последние печати этим видом
+                org.json.JSONObject o = hh.optJSONObject(q); if (o == null) continue; boolean ok = o.optBoolean("ok");
+                tx.addView(t((ok ? "✓ " : "✗ ") + o.optString("n") + " · " + new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(o.optLong("t"))), 11.5f, ok ? 0xFF7CFF4F : 0xFFFF4A4A, false));
+            }
             card.addView(tx, new LinearLayout.LayoutParams(0, -2, 1));
-            card.setOnClickListener(v -> showKind(m));
+            card.setOnClickListener(v -> {
+                p.mode = m; if (m == 11 && p.pic == null) p.pic = demoPic();
+                if (thumbs[m] != null) showMesh(thumbs[m], p.cols);                      // образец сразу, точное изделие — как посчитается
+                deck.close(); ui.postDelayed(this::fillDeck, 220); changed();
+            });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8);
             box.addView(card, lp);
         }
-        setContentView(root);
-        makeThumbs();
+        return box;
     }
 
+    /** Образцы техник считаются по одному и только пока список открыт — чтобы не задерживать само изделие. */
     private void makeThumbs() {
+        if (deck == null || deck.opened != wKind) return;
         for (int i = 0; i < thumbs.length; i++) {
-            if (thumbs[i] != null || thumbQ[i]) continue;
+            if (thumbs[i] != null || thumbQ[i] || HIDDEN_MODE(i)) continue;
             thumbQ[i] = true;
             final int m = i;
             work.execute(() -> {
@@ -175,9 +154,10 @@ public class ArtActivity extends Activity {
                     if (m == 11) q.pic = demoPic();
                     Woven.Result r = Woven.make(pack, q, new File(getCacheDir(), "thumb.gcode"));
                     thumbs[m] = r;
-                    ui.post(() -> { View v = getWindow().getDecorView(); v.invalidate(); invalidateAll(v); });
                 } catch (Throwable ignored) { }
+                ui.post(() -> { if (wKind.content != null) invalidateAll(wKind.content); makeThumbs(); });
             });
+            return;
         }
     }
 
@@ -208,67 +188,18 @@ public class ArtActivity extends Activity {
         return r;
     }
 
-    private void showKind(int m) {
-        screen = 1;
-        p.mode = m;
-        LinearLayout root = page(Woven.MODES[m], Woven.INFO[m]);
-        root.addView(statusLine(m));
-        org.json.JSONArray hh = ArtLog.hist(prefs, m);
-        for (int i = hh.length() - 1; i >= Math.max(0, hh.length() - 8); i--) {      // последние печати этим видом
-            org.json.JSONObject o = hh.optJSONObject(i); if (o == null) continue;
-            boolean ok = o.optBoolean("ok");
-            root.addView(t((ok ? "✓ " : "✗ ") + o.optString("n") + "  · " + new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(o.optLong("t"))),
-                    11.5f, ok ? 0xFF7CFF4F : 0xFFFF4A4A, false));
-        }
-        Thumb big = new Thumb(m);
-        root.addView(big, new LinearLayout.LayoutParams(-1, px(200)));
-        LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sv = new ScrollView(this); sv.addView(box);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        box.addView(head("Создать"));
-        GridLayout src = new GridLayout(this); src.setColumnCount(2);
-        addBtn(src, m == 11 ? "🖼 Рисунок с фото" : "📷 По фото (силуэт)", 2, () -> pickPhoto());
-        addBtn(src, "📦 По модели (STL / 3MF)", 2, this::pickModel);
-        box.addView(src);
-        box.addView(t(m == 11 ? "Рисунок: тёмное на фото станет выпуклым. Лучше контрастная картинка." :
-                "Фото: ваза сбоку на однотонном фоне — приложение снимет силуэт. Модель: форма, пояса цветов и выпуклый узор берутся из файла; слишком пологие места приложение подправит для печати.", 12, DIM, false));
-        java.util.List<String[]> hist = history();
-        if (!hist.isEmpty()) {
-            box.addView(head("Уже печатал"));
-            GridLayout hg = new GridLayout(this); hg.setColumnCount(2);
-            for (String[] e : hist) addBtn(hg, e[0], 2, () -> { loadHist(e[1]); showEditor(); });
-            box.addView(hg);
-        }
-        box.addView(head("Готовые формы"));
-        GridLayout g = new GridLayout(this); g.setColumnCount(3);
-        for (int i = 0; i < Woven.SHAPES.length; i++) {
-            if (i == 8 || i == 9 || i == 13) continue;   // 9 — плафон: не годится
-            final int sh = i;
-            addBtn(g, Woven.SHAPES[i], 3, () -> {
-                p.shape = sh; p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1;
-                if (Woven.ASPECT[sh] > 0) p.height = Math.max(20, Math.min(240, Math.round(p.diameter * Woven.ASPECT[sh])));
-                if (m == 11 && p.pic == null) p.pic = demoPic();
-                showEditor();
-            });
-        }
-        box.addView(g);
-        setContentView(root);
-        makeThumbs();
-    }
-
     private void addBtn(GridLayout g, String s, int colsN, Runnable r) {
         Button b = new Button(this); b.setText(s); b.setAllCaps(false); b.setTextSize(12.5f); b.setTextColor(TXT);
         GradientDrawable d = new HudFrame(); d.setColor(CARD); d.setCornerRadius(px(10)); d.setStroke(px(1), ACC); b.setBackground(d);
         b.setOnClickListener(v -> r.run());
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
+        lp.width = (getResources().getDisplayMetrics().widthPixels - px(50)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
         g.addView(b, lp);
     }
 
     @Override public void onBackPressed() {
-        if (screen == 2) showKind(p.mode);
-        else if (screen == 1) showKinds();
-        else super.onBackPressed();
+        if (deck != null && deck.close()) return;
+        super.onBackPressed();
     }
 
     // ------------------------------------------------------------------ история («уже печатал»)
@@ -324,28 +255,70 @@ public class ArtActivity extends Activity {
         } catch (Exception ignored) { p.grid = null; }
     }
 
-    // ------------------------------------------------------------------ экран 3: редактор
+    // ------------------------------------------------------------------ сборка экрана
+    private HoloDeck.W wKind, wForm, wCol, wStr, wHist;
+
     private void showEditor() {
+        if (deck != null) { deck.close(); ui.postDelayed(this::fillDeck, deck.calm ? 0 : 220); changed(); return; }
         screen = 2;
-        LinearLayout root = page(Woven.MODES[p.mode], null);
-        preview = new Preview();
-        root.addView(preview, new LinearLayout.LayoutParams(-1, px(320)));
-        root.addView(t("Пальцем — повернуть, двумя пальцами — размер, двойной тап — вид спереди.", 11.5f, DIM, false));
-        info = t("Считаю…", 13, TXT, false);
-        info.setPadding(0, px(6), 0, px(6));
-        root.addView(info);
+        Theme T = Theme.current(this);
+        LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL); col.setClipChildren(false);
+        TextView ttl = t("Художественная печать", 19, TXT, true); ttl.setPadding(px(14), px(8), px(14), 0); col.addView(ttl);
+        FrameLayout all = new FrameLayout(this); preview = new Preview(); all.addView(preview, new FrameLayout.LayoutParams(-1, -1)); all.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout root = (FrameLayout) HoloView.under(this, all, 2); stage = (HoloView) root.getTag();
+        deck = new HoloDeck(this, T, stage.calm); all.addView(deck, new FrameLayout.LayoutParams(-1, -1));
+        deck.onChange = this::makeThumbs;
+        wKind = deck.add("Техника", "spark", null, (c, r, d, t) -> {
+            String n = Woven.MODES[p.mode]; int ok = ArtLog.ok(prefs, p.mode); float st = r.height() / 2;
+            d.line(c, n, r.left, r.top + st * 0.62f, r.width(), 14, TXT, false);
+            d.line(c, ok > 0 ? "✓ допечатано: " + ok : "сначала маленький образец", r.left, r.top + st * 1.6f, r.width(), 11.5f, ok > 0 ? 0xFF7CFF4F : 0xFFFFB238, false);
+        });
+        wForm = deck.add("Форма и размер", "size", null, (c, r, d, t) -> {
+            float st = r.height() / 2; d.line(c, p.grid != null ? "Своя модель" : Woven.SHAPES[p.shape], r.left, r.top + st * 0.62f, r.width(), 14, TXT, false);
+            d.line(c, p.grid != null ? "масштаб " + Math.round(p.gs * 100) + " %" : (int) p.height + " × " + (int) p.diameter + " мм", r.left, r.top + st * 1.6f, r.width(), 12, DIM, false);
+        });
+        wCol = deck.add("Цвета", "palette", null, (c, r, d, t) -> {
+            float cw = r.width() / 4, rad = Math.min(cw * 0.36f, r.height() * 0.36f);
+            for (int i = 0; i < 4; i++) { boolean a = multi(p.mode) ? on[i] : i == p.slot; float x = r.left + cw * (i + 0.5f), y = r.centerY(); d.pp.setStyle(Paint.Style.FILL); d.pp.setColor(NeonViews.alpha(parse(p.cols[i]), a ? 1f : 0.22f)); c.drawCircle(x, y, rad, d.pp);
+                d.pp.setStyle(Paint.Style.STROKE); d.pp.setStrokeWidth(1.4f * dp); d.pp.setColor(a ? NeonViews.alpha(0xFFFFFFFF, 0.6f + 0.4f * (float) Math.sin(t * 2.4 + i)) : 0x33FFFFFF); c.drawCircle(x, y, rad + 2 * dp, d.pp); }
+        });
+        wStr = deck.add("Прочность", "sliders", null, (c, r, d, t) -> {
+            d.line(c, new String[]{"Обычная", "Прочнее", "Максимум"}[p.strong], r.left, r.top + r.height() * 0.42f, r.width(), 12.5f, TXT, false); d.bar(c, r.left, r.top + r.height() * 0.70f, r.width(), (p.strong + 1) / 3f, d.accent, t);
+        });
+        wHist = deck.add("Уже печатал", "clock", null, (c, r, d, t) -> { int n = history().size(); d.line(c, n == 0 ? "пока пусто" : "изделий: " + n, r.left, r.top + r.height() * 0.6f, r.width(), 12.5f, n == 0 ? DIM : TXT, false); });
+        LinearLayout r1 = deck.row(76, wKind, wForm); r1.setPadding(px(10), px(8), px(10), 0); col.addView(r1);
+        col.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        info = t("Считаю…", 13, TXT, false); info.setPadding(px(14), px(4), px(14), px(4)); info.setGravity(android.view.Gravity.CENTER); info.setMaxLines(4); info.setEllipsize(android.text.TextUtils.TruncateAt.END); info.setOnClickListener(v -> new android.app.AlertDialog.Builder(this).setMessage(info.getText()).setPositiveButton("ОК", null).show()); info.setShadowLayer(px(4), 0, 0, 0xFF02060C); col.addView(info);
+        LinearLayout r2 = deck.row(70, wCol, wStr, wHist); r2.setPadding(px(10), px(4), px(10), px(4)); col.addView(r2);
+        go = new Button(this); go.setAllCaps(false); go.setText("▶ Печатать"); go.setTextSize(16); go.setTextColor(0xFFFFFFFF);
+        GradientDrawable gg = new HudFrame(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
+        go.setOnClickListener(v -> {
+            if (lastFile == null || last == null) return;
+            save(); addHistory();
+            setResult(RESULT_OK, new Intent().putExtra(RES_FILE, lastFile.getPath()).putExtra(RES_NAME, lastFile.getName()));
+            finish();
+        });
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, px(54)); gl.topMargin = px(8);
+        gl.setMargins(px(10), px(4), px(10), px(10)); col.addView(go, gl);
+        fillDeck();
+        col.addOnLayoutChangeListener((v, l, tt, r, bb, x0, x1, x2, x3) -> { float h = Math.max(1, all.getHeight()); deck.safeTop = ttl.getBottom() + px(4); stage.stageTop = (r1.getBottom() + px(4)) / h; stage.stageBottom = (info.getTop() - px(2)) / h; });
+        setContentView(root);
+        changed();
+    }
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        box.addView(head("Техника"));
-        box.addView(chips(hide(Woven.MODES, 4), 2, () -> p.mode, v -> { p.mode = v; if (v == 11 && p.pic == null) p.pic = demoPic(); if (colorRefresh != null) colorRefresh.run(); }));
+    /** Содержимое виджетов по текущему изделию. */
+    private void fillDeck() {
+        if (deck.opened != null) return;
+        wKind.content = kindsBox();
+        LinearLayout box = sec();
+        GridLayout src = new GridLayout(this); src.setColumnCount(2);
+        addBtn(src, p.mode == 11 ? "🖼 Рисунок с фото" : "📷 По фото (силуэт)", 2, this::pickPhoto);
+        addBtn(src, "📦 По модели (STL / 3MF)", 2, this::pickModel);
+        box.addView(src);
+        box.addView(t(p.mode == 11 ? "Рисунок: тёмное на фото станет выпуклым. Лучше контрастная картинка." : "Фото: ваза сбоку на однотонном фоне. Модель: форма, пояса цветов и выпуклый узор — из файла; слишком пологие места приложение подправит.", 12, DIM, false));
         if (p.grid == null) {
             box.addView(head("Форма"));
-            box.addView(chips(hide(Woven.SHAPES, 9), 3, () -> p.shape, v -> {
+            box.addView(chips(hide(hide(Woven.SHAPES, 9), 13), 3, () -> p.shape, v -> {
                 if (v == 13) { pickModel(); return; }
                 p.shape = v;
                 if (v == 8) { pickPhoto(); return; }
@@ -363,20 +336,9 @@ public class ArtActivity extends Activity {
             box.addView(slider("Масштаб", 30, 150, (int) Math.round(p.gs * 100), " %", v -> p.gs = v / 100.0));
             addBtn(newRow(box), "Убрать модель", 1, () -> { p.grid = null; p.bandTop = null; p.bandSlot = null; p.gs = 1; gridFile = null; p.shape = 1; showEditor(); });
         }
-        box.addView(slider("Капля / петля (0 — авто по размеру)", 0, 60, p.k <= 0 ? 0 : (int) Math.round((p.k - 0.8) * 100) + 1,
-                "", v -> p.k = v == 0 ? 0 : 0.8 + (v - 1) / 100.0, v -> v == 0 ? "авто" : String.format(Locale.ROOT, "×%.2f", 0.8 + (v - 1) / 100.0)));
-        box.addView(head("Прочность"));
-        box.addView(chips(new String[]{"Обычная", "Прочнее", "Максимум"}, 3, () -> p.strong, v -> p.strong = v));
-        box.addView(t("Прочнее — сопло на 4° горячее (PETG 236°), печать на 15 % медленнее, обдув чуть слабее, нить на 5 % толще: витки свариваются крепче, но не текут (по умолчанию).\nМаксимум — плюс гладкая внутренняя стенка за рельефом (звезда, рёбра, ромбы, рисунок): вдвое крепче, но вдвое дольше. Ажурные сетка и капли остаются лёгкими.", 12, DIM, false));
-        box.addView(head("Мусор при смене цвета"));
-        box.addView(chips(new String[]{"Внутрь изделия", "На край стола"}, 2, () -> p.purgeIn ? 0 : 1, v -> p.purgeIn = v == 0));
-        box.addView(t("Внутрь — прочистка сопла над серединой, в пустоте изделия: капли и нитки падают на дно изнутри, снаружи чисто. На край стола — как раньше.", 12, DIM, false));
-        box.addView(head("Звезда (обе): по желанию"));
-        box.addView(chips(new String[]{"Внутри как есть", "Гладко внутри"}, 2, () -> p.smoothIn ? 1 : 0, v -> p.smoothIn = v == 1));
-        box.addView(chips(new String[]{"Без бусин", "Бусины через зубец", "Бусины на каждом"}, 3, () -> p.starBeads, v -> p.starBeads = v));
-        box.addView(t("Гладко внутри — сплошная ровная стенка изнутри на каждом витке: внутри чисто, изделие в разы крепче, печать дольше. Бусины — цветом полосы, без лишних смен.", 12, DIM, false));
-        box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
-        box.addView(head("Цвета"));
+        wForm.content = box;
+
+        box = sec();
         TextView hint = t("", 12, DIM, false); box.addView(hint);
         GridLayout gs = new GridLayout(this); gs.setColumnCount(4);
         Button[] sb = new Button[4];
@@ -411,6 +373,22 @@ public class ArtActivity extends Activity {
         paint.run(); colorRefresh = paint;
         box.addView(gs);
         box.addView(order);
+        wCol.content = box;
+
+        box = sec();
+        box.addView(slider("Капля / петля (0 — авто по размеру)", 0, 60, p.k <= 0 ? 0 : (int) Math.round((p.k - 0.8) * 100) + 1,
+                "", v -> p.k = v == 0 ? 0 : 0.8 + (v - 1) / 100.0, v -> v == 0 ? "авто" : String.format(Locale.ROOT, "×%.2f", 0.8 + (v - 1) / 100.0)));
+        box.addView(head("Прочность"));
+        box.addView(chips(new String[]{"Обычная", "Прочнее", "Максимум"}, 3, () -> p.strong, v -> p.strong = v));
+        box.addView(t("Прочнее — сопло на 4° горячее (PETG 236°), печать на 15 % медленнее, обдув чуть слабее, нить на 5 % толще: витки свариваются крепче, но не текут (по умолчанию).\nМаксимум — плюс гладкая внутренняя стенка за рельефом (звезда, рёбра, ромбы, рисунок): вдвое крепче, но вдвое дольше. Ажурные сетка и капли остаются лёгкими.", 12, DIM, false));
+        box.addView(head("Мусор при смене цвета"));
+        box.addView(chips(new String[]{"Внутрь изделия", "На край стола"}, 2, () -> p.purgeIn ? 0 : 1, v -> p.purgeIn = v == 0));
+        box.addView(t("Внутрь — прочистка сопла над серединой, в пустоте изделия: капли и нитки падают на дно изнутри, снаружи чисто. На край стола — как раньше.", 12, DIM, false));
+        box.addView(head("Звезда (обе): по желанию"));
+        box.addView(chips(new String[]{"Внутри как есть", "Гладко внутри"}, 2, () -> p.smoothIn ? 1 : 0, v -> p.smoothIn = v == 1));
+        box.addView(chips(new String[]{"Без бусин", "Бусины через зубец", "Бусины на каждом"}, 3, () -> p.starBeads, v -> p.starBeads = v));
+        box.addView(t("Гладко внутри — сплошная ровная стенка изнутри на каждом витке: внутри чисто, изделие в разы крепче, печать дольше. Бусины — цветом полосы, без лишних смен.", 12, DIM, false));
+        box.addView(slider("Не дольше (0 — без ограничения)", 0, 24, maxH, " ч", v -> maxH = v));
         CheckBox cal = new CheckBox(this);
         cal.setText("Тест-калибровка: 4 пояса снизу вверх — капля/петля ×0.8, ×0.95, ×1.1, ×1.25");
         cal.setTextColor(TXT); cal.setChecked(p.calib);
@@ -418,18 +396,19 @@ public class ArtActivity extends Activity {
         box.addView(cal);
         box.addView(t("Подсказки:\n• Плетение, бисер, тканьё — прочные. Капли столбиками и ажурная сетка — лёгкие, на большом размере хрупкие.\n• Крупное изделие — крупнее капля (авто): прочнее и быстрее.\n• Слишком пологие места (плечи, «экватор») приложение подправляет, чтобы нить не падала, — смотрите предпросмотр.\n• Узоры и полосы меняют головку; рядом с изделием будут капли прочистки — их просто снять.", 12, DIM, false));
 
-        go = new Button(this); go.setAllCaps(false); go.setText("▶ Печатать"); go.setTextSize(16); go.setTextColor(0xFFFFFFFF);
-        GradientDrawable gg = new HudFrame(); gg.setColor(ACC); gg.setCornerRadius(px(14)); go.setBackground(gg);
-        go.setOnClickListener(v -> {
-            if (lastFile == null || last == null) return;
-            save(); addHistory();
-            setResult(RESULT_OK, new Intent().putExtra(RES_FILE, lastFile.getPath()).putExtra(RES_NAME, lastFile.getName()));
-            finish();
-        });
-        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, px(54)); gl.topMargin = px(8);
-        root.addView(go, gl);
-        setContentView(root);
-        changed();
+        wStr.content = box;
+
+        box = sec();
+        java.util.List<String[]> hist = history();
+        if (hist.isEmpty()) box.addView(t("Здесь появятся изделия, которые вы отправили на печать: форма, размеры и техника — одним нажатием.", 13, DIM, false));
+        GridLayout hg = new GridLayout(this); hg.setColumnCount(1);
+        for (String[] e : hist) addBtn(hg, e[0], 1, () -> { loadHist(e[1]); showEditor(); });
+        box.addView(hg); wHist.content = box;
+    }
+
+    private void showMesh(Woven.Result r, String[] cols) {
+        final int[] c = new int[4]; for (int i = 0; i < 4; i++) c[i] = parse(cols[i]);
+        work.execute(() -> { try { stage.setMesh(WovenSurf.of(r, 420, 360), c); } catch (Throwable ignored) { } });
     }
 
     private GridLayout newRow(LinearLayout box) { GridLayout g = new GridLayout(this); g.setColumnCount(1); box.addView(g); return g; }
@@ -570,6 +549,7 @@ public class ArtActivity extends Activity {
         q.mat = q.mats[q.slot]; q.color = q.cols[q.slot];
         final int mh = maxH;
         work.execute(() -> {
+            if (my != gen) return;                                 // уже поменяли — считать старое незачем
             String err = null; Woven.Result r = null;
             File f = new File(getCacheDir(), "art_" + new String[]{"pletenie", "biser", "kapli", "uzor", "tkanyo", "tkanyo_volna", "zvezda", "setka", "rebra", "romby", "utolscheniya", "risunok", "zvezda_plosk", "petli", "vyazka", "mini_biser", "rotang"}[Math.min(q.mode, 16)] + ".gcode");
             try {
@@ -651,7 +631,7 @@ public class ArtActivity extends Activity {
             bs[i].setOnClickListener(v -> { set.set(k); upd.run(); changed(); });
             if (names[i] == null) continue;
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = (getResources().getDisplayMetrics().widthPixels - px(40)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
+            lp.width = (getResources().getDisplayMetrics().widthPixels - px(50)) / colsN - px(6); lp.setMargins(px(3), px(3), px(3), px(3));
             g.addView(bs[i], lp);
         }
         upd.run();
@@ -737,25 +717,23 @@ public class ArtActivity extends Activity {
             Woven.Result r = thumbs[m];
             if (r == null) { c.drawColor(0xFF060E1A); pt.setColor(DIM); pt.setTextSize(px(11)); c.drawText("…", getWidth() / 2f, getHeight() / 2f, pt); return; }
             draw3d(c, r, p.cols, (float) ((System.currentTimeMillis() % 20000) / 20000.0 * 2 * Math.PI), 0.35f, getWidth(), getHeight(), pt, 1.4f, bmp);
-            if (screen < 2) postInvalidateDelayed(200);
+            if (isShown()) postInvalidateDelayed(200);
         }
     }
 
-    /** Предпросмотр в редакторе: пальцем крутить, щипком менять размер, двойной тап — спереди. */
+    /** Касания сцены: пальцем крутить, щипком менять размер, двойное нажатие — вид спереди. Само изделие рисует видеочип. */
     private final class Preview extends View {
-        private Woven.Result r; private Woven.Params q;
-        private final Paint pt = new Paint(); private final android.graphics.Bitmap[] bmp = new android.graphics.Bitmap[1];
-        private float yaw = 0.0f, pitch = 0.3f, lx, ly; private double pinch0 = 0, scaleAcc = 1;
+        private float lx, ly; private double pinch0 = 0, scaleAcc = 1;
         private long lastTap;
         Preview() { super(ArtActivity.this); }
-        void set(Woven.Result r, Woven.Params q) { this.r = r; this.q = q; invalidate(); }
+        void set(Woven.Result r, Woven.Params q) { showMesh(r, q.cols); }
 
         @Override public boolean onTouchEvent(android.view.MotionEvent e) {
-            getParent().requestDisallowInterceptTouchEvent(true);
+            stage.holdAt = android.os.SystemClock.uptimeMillis();
             switch (e.getActionMasked()) {
                 case android.view.MotionEvent.ACTION_DOWN:
                     lx = e.getX(); ly = e.getY();
-                    if (System.currentTimeMillis() - lastTap < 300) { yaw = 0; pitch = 0.3f; invalidate(); }
+                    if (System.currentTimeMillis() - lastTap < 300) stage.front();
                     lastTap = System.currentTimeMillis();
                     return true;
                 case android.view.MotionEvent.ACTION_POINTER_DOWN:
@@ -763,14 +741,11 @@ public class ArtActivity extends Activity {
                     return true;
                 case android.view.MotionEvent.ACTION_MOVE:
                     if (e.getPointerCount() >= 2 && pinch0 > 0) {
-                        double d = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
-                        scaleAcc = d / pinch0;
+                        scaleAcc = Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)) / pinch0;
                         info.setText(String.format(Locale.ROOT, "Размер ×%.2f — отпустите, пересчитаю", scaleAcc));
                     } else {
-                        yaw += (e.getX() - lx) / getWidth() * 3.5f;
-                        pitch = Math.max(-0.2f, Math.min(1.3f, pitch + (e.getY() - ly) / getHeight() * 2f));
-                        lx = e.getX(); ly = e.getY();
-                        invalidate();
+                        stage.drag += (e.getX() - lx) / getWidth() * 5f; stage.tilt = Math.max(-17, Math.min(60, stage.tilt + (e.getY() - ly) / getHeight() * 90));
+                        lx = e.getX(); ly = e.getY(); stage.camAt = android.os.SystemClock.uptimeMillis();
                     }
                     return true;
                 case android.view.MotionEvent.ACTION_POINTER_UP:
@@ -780,11 +755,6 @@ public class ArtActivity extends Activity {
                     return true;
             }
             return true;
-        }
-
-        @Override protected void onDraw(Canvas c) {
-            if (q == null) { c.drawColor(0xFF060E1A); return; }
-            draw3d(c, r, q.cols, yaw, pitch, getWidth(), getHeight(), pt, 1f, bmp);
         }
     }
 }

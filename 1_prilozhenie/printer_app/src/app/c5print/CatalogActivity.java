@@ -159,7 +159,6 @@ public class CatalogActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new HudSky(this));
         root.setFitsSystemWindows(true);
 
         LinearLayout head = new LinearLayout(this);
@@ -193,7 +192,7 @@ public class CatalogActivity extends Activity {
         body.addView(grid);
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        setContentView(HoloView.under(this, root, 3)); HoloDeck3.tilt(sv, grid);
         reload();
     }
 

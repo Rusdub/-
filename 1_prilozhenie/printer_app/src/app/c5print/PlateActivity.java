@@ -153,7 +153,7 @@ public class PlateActivity extends Activity {
         LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(-1, -2);
         dp2.setMargins(0, px(12), 0, 0);
         root.addView(done, dp2);
-        setContentView(root);
+        setContentView(HoloView.under(this, root, 3));
         mode(true);
 
         new Thread(() -> {

@@ -30,7 +30,6 @@ public class VideosActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); Theme.current(this);
         ScrollView sv = new ScrollView(this);
-        sv.setBackground(new HudSky(this));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(px(16), px(20), px(16), px(24));
@@ -47,7 +46,7 @@ public class VideosActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         root.addView(list);
         sv.addView(root);
-        setContentView(sv);
+        setContentView(HoloView.under(this, sv, 3)); HoloDeck3.tilt(sv, list);
     }
 
     @Override protected void onResume() { super.onResume(); fill(); }
@@ -74,8 +73,8 @@ public class VideosActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(px(14), px(12), px(14), px(12));
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF141E2E); g.setCornerRadius(px(12)); g.setStroke(px(1), 0x553DDC84);
+        GradientDrawable g = new HudFrame();
+        g.setColor(0xD9101E2E); g.setCornerRadius(px(12)); g.setStroke(px(1), 0x553DDC84);
         c.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = px(10);

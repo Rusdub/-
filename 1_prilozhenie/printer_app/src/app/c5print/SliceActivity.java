@@ -191,7 +191,6 @@ public class SliceActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new HudSky(this));
         root.setFitsSystemWindows(true);
         root.setPadding(px(12), px(6), px(12), px(10));
 
@@ -229,10 +228,6 @@ public class SliceActivity extends Activity {
         bed = new BedView(this);
         android.widget.FrameLayout bedBox = new android.widget.FrameLayout(this);
         bedBoxV = bedBox;
-        GradientDrawable bbg = shape(T.seg, 22);
-        bbg.setStroke(Math.max(1, px(1)), (T.accent & 0x00FFFFFF) | 0x38000000);
-        bedBox.setBackground(bbg);
-        bedBox.setClipToOutline(true);
         bedBox.addView(bed, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         plateBar = new LinearLayout(this);                         // столы: 1 · 2 · ＋ (очередь печати)
@@ -342,7 +337,8 @@ public class SliceActivity extends Activity {
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-1, px(56));
         gl.setMargins(0, px(8), 0, 0);
         root.addView(goBtn, gl);
-        setContentView(root);
+        View scene = HoloView.under(this, root, 1); stage = (HoloView) scene.getTag();
+        setContentView(scene);
         renderSel();
         renderSettings();
 
@@ -3998,6 +3994,8 @@ public class SliceActivity extends Activity {
 
     // ------------------------------------------------------------------ стол
     /** Стол и модели в объёме (или сверху): настоящая форма модели с тенями. Пальцем — двигать деталь или вращать вид. */
+    private HoloView stage; private final int[] stA = new int[2], stB = new int[2];
+
     final class BedView extends View {
         final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), txt = new Paint(Paint.ANTI_ALIAS_FLAG), tri = new Paint();
         final Path path = new Path();
@@ -4068,6 +4066,13 @@ public class SliceActivity extends Activity {
         @Override
         protected void onDraw(Canvas cv) {
             camera();
+            HoloView g = stage; boolean gl = g != null && g.getParent() != null;      // сетку и объём печати рисует 3D-сцена под столом — той же проекцией
+            if (gl) {
+                getLocationInWindow(stA); g.getLocationInWindow(stB);
+                float[] k = {(float) ca, (float) sa, (float) ce, (float) se, s, ox + stA[0] - stB[0], oy + stA[1] - stB[1]};
+                if (!Arrays.equals(k, g.cam)) { g.cam = k; g.camAt = android.os.SystemClock.uptimeMillis(); }
+                g.emptyBed = items.isEmpty();
+            }
             float[] q = new float[3];
             // стол
             path.reset();
@@ -4076,15 +4081,15 @@ public class SliceActivity extends Activity {
             path.close();
             fill.setStyle(Paint.Style.FILL);
             fill.setColor(T.card);
-            cv.drawPath(path, fill);
+            if (!gl) cv.drawPath(path, fill);
             line.setStyle(Paint.Style.STROKE);
             line.setPathEffect(null);
             line.setStrokeWidth(1);
             line.setColor(T.stroke2 != 0 ? T.stroke2 : 0x33888888);
             float[] q2 = new float[3];
-            for (int g = 32; g < BED; g += 32) {
-                proj(g, 0, 0, q); proj(g, BED, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
-                proj(0, g, 0, q); proj(BED, g, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
+            if (!gl) for (int i = 32; i < BED; i += 32) {
+                proj(i, 0, 0, q); proj(i, BED, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
+                proj(0, i, 0, q); proj(BED, i, 0, q2); cv.drawLine(q[0], q[1], q2[0], q2[1], line);
             }
             line.setColor(T.dim);
             line.setStrokeWidth(1.5f * dp);

@@ -17,7 +17,8 @@ final class HoloHud extends View {
     private final float dp;
     private final int fg, dim, accent;
     private final Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL), thin = Typeface.create("sans-serif-light", Typeface.NORMAL);
-    String big = "", bigSub = "", right = "", rightSub = "", bed = "", noz = "", hint = "";
+    String big = "", bigSub = "", right = "", rightSub = "", bed = "", noz = "", hint = "", bedSub = "";
+    final float[] nzX = new float[4]; float nzY;              // низ табличек сопел
     final String[] sp1 = {"", "", "", ""}, sp2 = {"", "", "", ""};
     boolean compact;                                          // раздел открыт широко — сцена маленькая, подписи короче
     int state;
@@ -32,21 +33,10 @@ final class HoloHud extends View {
     @Override protected void onDraw(Canvas c) {
         float W = getWidth(), H = getHeight(), pad = 16 * dp;
         float pulse = 0.5f + 0.5f * (float) Math.sin(android.os.SystemClock.uptimeMillis() / 480.0);
-        float top = g.stageTop * H, bot = g.stageBottom * H;
+        float bot = g.stageBottom * H;
         t.setTextAlign(Paint.Align.LEFT);
-        // крупно: процент слева, время справа
-        if (!big.isEmpty()) {
-            t.setTypeface(thin); t.setColor(fg); t.setShadowLayer((8 + 6 * pulse) * dp, 0, 0, NeonViews.alpha(state, 0.85f));
-            fit(big, (compact ? 30 : 46) * dp, W * 0.42f);
-            float y = top + t.getTextSize(); c.drawText(big, pad, y, t); t.clearShadowLayer();
-            t.setTypeface(med); t.setColor(dim); fit(bigSub, 12.5f * dp, W * 0.40f); t.setShadowLayer(5 * dp, 0, 0, 0xFF02060C); c.drawText(bigSub, pad + 2 * dp, y + 17 * dp, t);
-        }
-        if (!right.isEmpty()) {
-            t.setTextAlign(Paint.Align.RIGHT); t.setTypeface(med); t.setColor(fg); fit(right, (compact ? 15 : 18) * dp, W * 0.42f); float y = top + 22 * dp; t.setShadowLayer(5 * dp, 0, 0, 0xFF02060C); c.drawText(right, W - pad, y, t);
-            t.setColor(dim); fit(rightSub, 12.5f * dp, W * 0.42f); c.drawText(rightSub, W - pad, y + 18 * dp, t); t.setTextAlign(Paint.Align.LEFT);
-        }
         t.clearShadowLayer();
-        float[] a = new float[21]; synchronized (g.anchors) { System.arraycopy(g.anchors, 0, a, 0, 21); }
+        float[] a = new float[33]; synchronized (g.anchors) { System.arraycopy(g.anchors, 0, a, 0, 33); }
         if (a[1] != 0) {
             t.setTextAlign(Paint.Align.CENTER);
             float step = (a[9] - a[0]) / 3 * W * 0.92f;
@@ -60,7 +50,13 @@ final class HoloHud extends View {
             t.setTextAlign(Paint.Align.LEFT);
             if (!compact) {
                 callout(c, a[4 * 3] * W + a[4 * 3 + 2] * H * 0.75f, a[4 * 3 + 1] * H, W, bed, true, 0xFFFF9A4A, bot, H);
-                callout(c, a[5 * 3] * W, a[5 * 3 + 1] * H, W, noz, false, state, bot, H);
+                if (!bedSub.isEmpty()) { t.setTextAlign(Paint.Align.RIGHT); t.setTypeface(med); t.setTextSize(11.5f * dp); t.setColor(dim); t.setShadowLayer(4 * dp, 0, 0, 0xFF02060C); c.drawText(bedSub, W - 12 * dp, a[13] * H + 48 * dp, t); t.clearShadowLayer(); t.setTextAlign(Paint.Align.LEFT); }
+for (int i = 0; i < 4; i++) {                                  // от таблички — к самой головке
+                    if (nzX[i] <= 0) continue; boolean on = g.st.active == i; float x = a[21 + i * 3] * W, y = a[22 + i * 3] * H, k = nzY + 7 * dp + i * 3 * dp;
+                    int cl = NeonViews.alpha(g.st.has[i] ? HoloView.lift(g.st.col[i]) : dim, on ? 0.65f + 0.35f * pulse : 0.45f);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth((on ? 2f : 1f) * dp); p.setColor(cl); path.reset(); path.moveTo(nzX[i], nzY); path.lineTo(nzX[i], k); path.lineTo(x, Math.max(k, y - 12 * dp)); path.lineTo(x, y); c.drawPath(path, p);
+                    p.setStyle(Paint.Style.FILL); c.drawCircle(x, y, (on ? 3.5f : 2.2f) * dp, p);
+                }
             }
         }
         if (!hint.isEmpty() && !compact) { t.setTextAlign(Paint.Align.CENTER); t.setTypeface(med); t.setColor(NeonViews.alpha(dim, 0.55f + 0.45f * pulse)); fit(hint, 12 * dp, W - 2 * pad); c.drawText(hint, W / 2, bot + 6 * dp, t); }
@@ -93,9 +89,8 @@ final class HoloHud extends View {
             case MotionEvent.ACTION_UP:
                 if (moved || tap == null) return true;
                 performClick();
-                float[] a = new float[21]; synchronized (g.anchors) { System.arraycopy(g.anchors, 0, a, 0, 21); }
+                float[] a = new float[33]; synchronized (g.anchors) { System.arraycopy(g.anchors, 0, a, 0, 33); }
                 for (int i = 0; i < 4; i++) if (Math.abs(dx - a[i * 3] * W) < W * 0.13f && dy > a[i * 3 + 1] * H - a[i * 3 + 2] * H && dy < a[i * 3 + 1] * H + a[i * 3 + 2] * H + 32 * dp) { tap.on(i); return true; }
-                if (!compact && !noz.isEmpty() && dx < W * 0.36f && Math.abs(dy - (a[16] * H + 22 * dp)) < 20 * dp) { tap.on(5); return true; }
                 if (!compact && !bed.isEmpty() && dx > W * 0.66f && Math.abs(dy - (a[13] * H + 26 * dp)) < 20 * dp) { tap.on(4); return true; }
                 if (Math.hypot(dx - a[15] * W, dy - a[16] * H) < 30 * dp) { tap.on(5); return true; }
                 tap.on(6); return true;
