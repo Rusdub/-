@@ -23,6 +23,7 @@ export function colorParts(d) {
   } else parts.push({ key: 'telo', name: 'Тело', color: [138, 90, 51], soup: cat([body, d.twigs]) });
   if (d.leaves.length) parts.push({ key: 'listya', name: 'Листья', color: [201, 146, 90], soup: d.leaves });
   if (d.ped.length) parts.push({ key: 'podstavka', name: 'Подставка', color: [43, 33, 26], soup: d.ped });
+  if (d.sup && d.sup.length) parts.push({ key: 'opory', name: 'Опоры (снять)', color: [120, 170, 190], soup: d.sup });
   return parts.filter(p => p.soup.length);
 }
 

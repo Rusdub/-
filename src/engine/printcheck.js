@@ -50,3 +50,16 @@ export function printCheck(soups, { h = 0.8, angle = 55, minArea = 3 } = {}) {
   spots.sort((a, b) => b.area - a.area);
   return { islands: spots.filter(s => !s.held).length, over: spots.filter(s => s.held).length, area: spots.reduce((a, s) => a + s.area, 0), max: spots[0]?.area || 0, spots };
 }
+
+/* Сколько отдельных кусков в модели: поверхность раскладывается по вокселям h, соседние — один кусок. */
+export function pieces(soups, h = 0.7) {
+  const set = new Set(), SX = 4194304, SY = 2048;
+  for (const S of soups) for (let j = 0; j < S.length; j += 9) {
+    const ax = S[j], ay = S[j + 1], az = S[j + 2], ux = S[j + 3] - ax, uy = S[j + 4] - ay, uz = S[j + 5] - az, vx = S[j + 6] - ax, vy = S[j + 7] - ay, vz = S[j + 8] - az;
+    const n = Math.max(1, Math.ceil(Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, (ux - vx) ** 2 + (uy - vy) ** 2 + (uz - vz) ** 2)) / 0.6));
+    for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) { const u = a / n, v = b / n; set.add((Math.floor((ax + ux * u + vx * v) / h) + 1024) * SX + (Math.floor((ay + uy * u + vy * v) / h) + 1024) * SY + Math.floor((az + uz * u + vz * v) / h) + 1024); }
+  }
+  const D = []; for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) if (x || y || z) D.push(x * SX + y * SY + z);
+  let n = 0; for (const s of set) { n++; const st = [s]; set.delete(s); while (st.length) { const v = st.pop(); for (const d of D) if (set.delete(v + d)) st.push(v + d); } }
+  return n;
+}

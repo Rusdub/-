@@ -13,7 +13,7 @@
    4. Толщина по да Винчи, но не тоньше минимума для печати; в узком штрихе сечение вытянуто вдоль луча.
    Единицы: мм. Мир: y вверх, стена z = 0, лампа (Lx, Ly, D). */
 import { edt } from './grid.js';
-import { printCheck } from './printcheck.js';
+import { printCheck, pieces } from './printcheck.js';
 
 const ALPHA = 2.3, PED_H = 9, TH = 48 * Math.PI / 180, TT = Math.tan(TH);
 const TAU = Math.PI * 2;
@@ -60,6 +60,8 @@ export function growCrown(ctx, progress = () => {}) {
   const st = {
     form: 'tree', leafLen: [10, 19], aspect: 0.5, shape: 0.8, tilt: 1, depth: 0.8, crotch: 0.45, sway: 1, merge: 0.3, maxLeaves: 240, ...(ctx.S || {}),
   };
+  const G = p.genes; if (G) { for (const k of ['crotch', 'sway', 'merge', 'depth', 'aspect', 'shape', 'tilt']) st[k] = G[k]; st.leafLen = [10 * G.leaf, 18 * G.leaf]; st.maxLeaves = Math.round(270 / Math.max(0.8, G.leaf)); }
+  const twist = G ? G.twist : 0, gnarl = G ? G.gnarl : 0, nLimbs = G ? Math.round(G.limbs) : 7, stand = G ? G.stand : 90, peak = G ? G.peak : 0.22;
   const Lx = p.lampX, Ly = p.lampY, D = p.D, Wb = p.Wb, s0 = p.s0, lush = p.lush ?? 0.65, ux = p.wordX || 0, cx0 = (C - 1) / 2;
   const L = [Lx, Ly, D];
   const U = (c) => (c - cx0) * cell + ux, V = (r) => (baseRow - r) * cell;
@@ -99,7 +101,7 @@ export function growCrown(ctx, progress = () => {}) {
   const span = (r, c) => {                    // [s середины, полуразмах s] на луче
     const ax = Lx - xc, az = D - zc, bx = U(c) - Lx, bz = -D, A = bx * bx + bz * bz, B = ax * bx + az * bz, disc = B * B - A * (ax * ax + az * az - Rin * Rin);
     const mid = -B / A, half = disc > 0 ? Math.sqrt(disc) / A : 0, h = clamp((maxRow - r) / hRows, 0, 1);
-    const prof = 0.45 + 0.55 * Math.sin(Math.PI * (0.22 + 0.72 * h));
+    const prof = 0.45 + 0.55 * Math.sin(Math.PI * (peak + (0.94 - peak) * h));
     return [mid, Math.max(9 / rayLen(r, c), half * st.depth * prof)];
   };
 
@@ -155,9 +157,9 @@ export function growCrown(ctx, progress = () => {}) {
   const isFree = (P) => { const [r] = proj(P); return r > maxRow + 0.6; };
   const add = (P, fx = false) => { N.push(P); free.push(isFree(P)); fixed.push(fx); return N.length - 1; };
   // ствол: плавный изгиб от подставки до развилки
-  const phS = rnd() * TAU, hT = yCrotch - PED_H, amp = Math.min(Rin * 0.3, hT * 0.11 * st.sway);
+  const phS = rnd() * TAU, hT = yCrotch - PED_H, amp = Math.min(Rin * 0.3, hT * 0.11 * st.sway, hT * 0.55 / (1 + twist * TAU));
   const trunkAt = (t) => { const u = Math.min(1, t * 2.2), k = u * u * (3 - 2 * u) * (Math.sin(Math.PI * t) * amp + Math.sin(TAU * t) * amp * 0.45);   // у пола ствол стоит прямо
-    return [xc + Math.cos(phS) * k, PED_H - 3 + (yCrotch - PED_H + 3) * t, zc + Math.sin(phS) * k]; };
+    const an = phS + twist * TAU * t; return [xc + Math.cos(an) * k, PED_H - 3 + (yCrotch - PED_H + 3) * t, zc + Math.sin(an) * k]; };
   // ствол невысок, если крона широкая: ветвям нужно место, чтобы подняться под своим углом
   const root = add(trunkAt(0), true), scaffold = [];
   for (let i = 1, up = root; i <= 9; i++) { const n = add(trunkAt(i / 9), true); scaffold.push([n, up]); up = n; }
@@ -186,7 +188,8 @@ export function growCrown(ctx, progress = () => {}) {
   const dst = N.map(() => 1e18), prev = N.map(() => -1), par = N.map(() => -1), inT = N.map(() => 0), PL = N.map(() => 0);
   const link = (i, j, w) => { if (N[i][1] < N[j][1]) adj[i].push(j, w); else adj[j].push(i, w); };        // только вверх
   const near = (P, rad, self) => { const q = Math.ceil(rad / HS), x = Math.floor(P[0] / HS), y = Math.floor(P[1] / HS), z = Math.floor(P[2] / HS), res = []; for (let a = -q; a <= q; a++) for (let b = -q; b <= q; b++) for (let c = -q; c <= q; c++) for (const j of hash.get(key(x + a, y + b, z + c)) || []) if (j !== self) { const d = dist3(P, N[j]); if (d < rad) res.push([d, j]); } return res.sort((u, v) => u[0] - v[0]); };
-  const weight = (i, j, d) => { const [r, c] = proj(lerp(N[i], N[j], 0.5)); return d * Math.sqrt(1 + d / 6) * (r > maxRow + 0.6 ? 2.6 : 1 + 0.9 / (0.6 + Math.max(0, sdB(r, c)) / mm)); };
+  const wv = Array.from({ length: 4 }, () => [rnd() * 0.16, rnd() * 0.1, rnd() * 0.16, rnd() * TAU]), rough = (P) => { let v = 0; for (const w of wv) v += Math.sin(w[0] * P[0] + w[1] * P[1] + w[2] * P[2] + w[3]); return 1 + gnarl * Math.max(0, v) * 0.6; };   // неровное поле: ветви обходят «трудные» места
+  const weight = (i, j, d) => { const M = lerp(N[i], N[j], 0.5), [r, c] = proj(M); return d * Math.sqrt(1 + d / 6) * rough(M) * (r > maxRow + 0.6 ? 2.6 : 1 + 0.9 / (0.6 + Math.max(0, sdB(r, c)) / mm)); };
   const seen = new Set();
   const join = (i, rad, kMax) => {              // поровну связей вверх и вниз, только внутри конуса
     let up = 0, dn = 0; const h = kMax / 2;
@@ -205,7 +208,7 @@ export function growCrown(ctx, progress = () => {}) {
   const relax = () => { while (hp.size) { const [k, v] = hp.pop(); if (k > dst[v]) continue; const a = adj[v]; for (let q = 0; q < a.length; q += 2) { const w = a[q]; if (inT[w]) continue; const up = (N[w][1] - N[v][1]) / (dist3(N[v], N[w]) || 1), nd = k + a[q + 1] * (1 + 0.9 * Math.max(0, -up)); if (nd < dst[w] - 1e-9) { dst[w] = nd; prev[w] = v; if (adj[w].length) hp.push(nd, w); } } } };
   inT[root] = 1; dst[root] = 0; hp.push(0, root);
   for (const [n, up] of scaffold) { inT[n] = 1; par[n] = up; PL[n] = PL[up] + dist3(N[n], N[up]); dst[n] = bush ? 0 : PL[n] * st.merge; hp.push(dst[n], n); }
-  for (const f of feet) { inT[f] = 1; dst[f] = 90 + 1.2 * Math.hypot(N[f][0] - xc, N[f][2] - zc); hp.push(dst[f], f); }
+  for (const f of feet) { inT[f] = 1; dst[f] = stand + 1.2 * Math.hypot(N[f][0] - xc, N[f][2] - zc); hp.push(dst[f], f); }
   relax();
   const attach = (t) => {
     if (inT[t] || prev[t] < 0) return; const path = []; let v = t; while (!inT[v]) { path.push(v); v = prev[v]; }
@@ -341,7 +344,7 @@ export function growCrown(ctx, progress = () => {}) {
   }
   let rest = leaves.map(l => l.node).filter(i => i >= 0 && prev[i] >= 0);
   const main = [];                              // скелет: самые далёкие друг от друга концы кроны
-  for (let k = 0; k < Math.min(7, rest.length); k++) { let b = -1, bs = -1; for (const i of rest) { if (main.includes(i)) continue; let d = dst[i] * 0.4; for (const m of main) d = Math.min(d, dist3(N[i], N[m])); if (d > bs) { bs = d; b = i; } } if (b >= 0) main.push(b); }
+  for (let k = 0; k < Math.min(nLimbs, rest.length); k++) { let b = -1, bs = -1; for (const i of rest) { if (main.includes(i)) continue; let d = dst[i] * 0.4; for (const m of main) d = Math.min(d, dist3(N[i], N[m])); if (d > bs) { bs = d; b = i; } } if (b >= 0) main.push(b); }
   for (const i of main) attach(i);
   rest = rest.filter(i => !inT[i]);
   while (rest.length) { let b = 0; for (let k = 1; k < rest.length; k++) if (dst[rest[k]] < dst[rest[b]]) b = k; attach(rest[b]); rest.splice(b, 1); }
@@ -357,6 +360,16 @@ export function growCrown(ctx, progress = () => {}) {
   const kids = Array.from({ length: N.length }, () => []); for (const i of order) if (par[i] >= 0) kids[par[i]].push(i);
   const acc = new Float64Array(N.length), rad = new Float32Array(N.length), rLeaf = T(1.05);
   for (const i of order) { const r = Math.pow(acc[i] || rLeaf ** ALPHA, 1 / ALPHA); rad[i] = r; if (par[i] >= 0) acc[par[i]] += r ** ALPHA; }
+  // ИЗГИБ. Момент у основания каждой ветви: её вес на плече + боковой толчок 1 Н у дальнего конца (сопло, палец).
+  // Круглое сечение держит M = σ·π·r³/4 → r = ∛(4M / πσ). PETG поперёк слоёв ≈ 20 МПа, запас 2 → σ = 10 МПа.
+  const RHO = 1.27e-6 * 9.81, SIG = 10, mass = new Float64Array(N.length), mx = new Float64Array(N.length), mz = new Float64Array(N.length), arm = new Float64Array(N.length), Mb = new Float64Array(N.length);
+  for (const i of order) {                      // от концов к корню
+    const k = par[i], d = k >= 0 ? dist3(N[i], N[k]) * kp : 0;
+    Mb[i] = Math.hypot(mx[i] - mass[i] * N[i][0], mz[i] - mass[i] * N[i][2]) * kp + 1 * Math.max(2, arm[i]);
+    rad[i] = Math.max(rad[i], T(Math.cbrt(4 * Mb[i] / (Math.PI * SIG))));
+    if (k >= 0) { const w = (Math.PI * (rad[i] * kp) ** 2 * d + (kids[i].length ? 0 : 160)) * RHO, X = lerp(N[i], N[k], 0.5); mass[k] += mass[i] + w; mx[k] += mx[i] + w * X[0]; mz[k] += mz[i] + w * X[2]; arm[k] = Math.max(arm[k], arm[i] + d); }
+  }
+  let holdN = 99; const strength = (r, ry, M) => { holdN = Math.min(holdN, 20 * Math.PI * (r * kp) ** 2 * Math.min(ry, r * 2.6) * kp / 4 / Math.max(M, 1e-6)); };   // сколько ньютонов держит самое слабое место
   const rTrunk = clamp(rad[root], T(bush ? 4.5 : 5), T(8.5)), fat = Math.min(1.45, rTrunk / Math.max(rad[root], 1e-6));
   const room = (P) => { const [r, c] = proj(P); if (r > maxRow + 0.6) { const d = (r - maxRow) / mm; return d < CLR ? T(1.6) : T(1.7) + (d - CLR) * 0.3; } const s = 1 - P[2] / D; return Math.max(T(0.75), (sdB(r, c) - 0.1) * cell * s * D / rayLen(r, c) * 0.94); };
   for (let it = 0; it < 5; it++) for (const i of order) {
@@ -371,7 +384,7 @@ export function growCrown(ctx, progress = () => {}) {
   const gapEdge = new Map(); for (const g of gaps) if (g.ok) gapEdge.set(g.a + ',' + g.b, g);
   // СЪЁМНЫЕ ОПОРЫ: части слова связываем перемычками ВНУТРИ штрихов (в тени их не видно). Стебель, без которого
   // модель и так остаётся одним куском, нужен только на время печати: он отдельным телом, с тонкой шейкой — отломить.
-  const ties = [], supW = [];
+  const ties = [], supW = [], temp = new Uint8Array(N.length), prop = (G ? G.prop : 36) / kp;
   if (p.stems !== 'keep') {
     const uf = N.map((_, i) => i), find = (x) => { while (uf[x] !== x) x = uf[x] = uf[uf[x]]; return x; };
     for (const i of order) if (par[i] >= 0 && !gapEdge.has(par[i] + ',' + i)) uf[find(i)] = find(par[i]);
@@ -388,14 +401,32 @@ export function growCrown(ctx, progress = () => {}) {
       const i = A[2], j = B[2]; if (ok !== steep || !steep && find(i) === find(j)) continue;
       const k = Math.min(A[1], B[1]) + ',' + Math.max(A[1], B[1]), q = cnt.get(k) || 0; if (q >= 3) continue;
       const M = lerp(A[0], B[0], 0.5); if (find(i) === find(j) && mids.some(m => dist3(m, M) < 8) || !segOk(A[0], B[0])) continue;
-      mids.push(M); cnt.set(k, q + 1); ties.push([A[0], B[0]]); uf[find(i)] = find(j);
+      mids.push(M); cnt.set(k, q + 1); ties.push([A[0], B[0], i, j]); uf[find(i)] = find(j);
     }
     for (const g of [...gaps].filter(g => g.ok).sort((a, b) => dist3(N[a.a], N[a.b]) - dist3(N[b.a], N[b.b]))) { const a = find(g.a), b = find(g.b); if (a === b) g.snap = true; else uf[a] = b; }
+    // ВЫЛЕТ: по штриху от любой точки слова до ближайшей постоянной ветви снизу — не дальше prop (рычаг). Иначе стебель оставляем навсегда.
+    const hold = []; for (const i of order) { const k = par[i]; if (k >= 0 && !isFree(N[i]) && isFree(N[k]) && !gapEdge.has(k + ',' + i)) hold.push(N[i]); } for (const g of gaps) if (g.ok && !g.snap) hold.push(N[g.b]);
+    for (;;) {
+      let far = null, fd = prop; for (const q of Q) { let d = 1e9; for (const h of hold) { const e = dist3(q[0], h); if (e < d) d = e; } if (d > fd) { fd = d; far = q[0]; } } if (!far) break;
+      let b = null, bd = fd * 0.8; for (const g of gaps) if (g.snap) { const d = dist3(N[g.b], far); if (d < bd) { bd = d; b = g; } } if (!b) break; b.snap = false; hold.push(N[b.b]);
+    }
+    // ветвь, которая несёт только съёмные опоры, снимается вместе с ними — пеньков не остаётся
+    for (let pass = 0; pass < 40; pass++) {
+      const live = new Uint8Array(N.length); for (const l of alive) live[l.node] = 1; for (const g of gaps) if (g.ok && !g.snap) live[g.a] = live[g.b] = 1; temp.fill(0);
+      for (const i of order) { if (!live[i]) { temp[i] = 1; continue; } const k = par[i], g = k >= 0 && gapEdge.get(k + ',' + i); if (k >= 0 && !(g && g.snap)) live[k] = 1; }
+      for (const [i] of scaffold) temp[i] = 0; temp[root] = 0;
+      // контроль: остаётся ли модель одним куском, когда съёмное убрано? Если нет — возвращаем стебель, который соединяет
+      for (let i = 0; i < N.length; i++) uf[i] = i; for (const f of [...feet, ...scaffold.map(q => q[0])]) if (!temp[f]) uf[find(f)] = find(root);
+      for (const i of order) { const k = par[i], g = k >= 0 && gapEdge.get(k + ',' + i); if (k >= 0 && !temp[i] && !temp[k] && !(g && g.snap)) uf[find(i)] = find(k); }
+      for (const g of gaps) if (g.ok && !g.snap) uf[find(g.a)] = find(g.b);
+      for (const t of ties) if (!temp[t[2]] && !temp[t[3]]) uf[find(t[2])] = find(t[3]);
+      const back = gaps.find(g => g.snap && !temp[g.b] && find(g.b) !== find(root)); if (!back) break; back.snap = false;
+    }
   }
   let nBranches = 0, sGap = 0, nG = 0;
   const emit = (ids, b0, b1, taper) => {               // цепочка узлов → сплайн Катмулла — Рома → трубка
     const n = ids.length; if (n < 2) return; nBranches++;
-    const P = ids.map(i => N[i]), r0 = ids.map((i, k) => k === 0 && par[i] >= 0 ? Math.min(rad[ids[1]], rad[i] * 0.7) : rad[i]), pts = [], rs = [];
+    const tmp = temp[ids[1]], P = ids.map(i => N[i]), r0 = ids.map((i, k) => k === 0 && par[i] >= 0 ? Math.min(rad[ids[1]], rad[i] * 0.7) : rad[i]), pts = [], rs = [];
     for (let i = 0; i + 1 < n; i++) {
       const a = P[Math.max(0, i - 1)], b = P[i], c = P[i + 1], d = P[Math.min(n - 1, i + 2)], m = Math.max(1, Math.round(dist3(b, c) / 3));
       for (let q = 0; q < m; q++) { const t = q / m, t2 = t * t, t3 = t2 * t; let S = [0, 1, 2].map(k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t3)); if (!isFree(S)) { const [r, cc] = proj(S); if (sdB(r, cc) < 0.45) S = lerp(b, c, t); } if (pts.length && !up3(pts[pts.length - 1], S)) S = lerp(b, c, t); pts.push(S); rs.push(r0[i] + (r0[i + 1] - r0[i]) * t); }
@@ -409,6 +440,8 @@ export function growCrown(ctx, progress = () => {}) {
     for (let k = 0; k < 2; k++) for (let i = 1; i + 1 < rs.length; i++) rs[i] = Math.min(rs[i], (rs[i - 1] + 2 * rs[i] + rs[i + 1]) / 4 + 0.05);
     // узкий штрих: недостающую толщину добираем вдоль луча — в тени её не видно, а ветка крепкая
     const want = pts.map((_, i) => { const t = i / Math.max(1, pts.length - 1) * (n - 1), a = Math.min(n - 1, t | 0), b = Math.min(n - 1, a + 1); return r0[a] + (r0[b] - r0[a]) * (t - a); }), ry = rs.map((v, i) => Math.max(v, Math.min(v * 2.6, Math.max(want[i], T(1.2)))));
+    for (let i = 1; i + 1 < pts.length; i++) { const t = i / (pts.length - 1) * (n - 1), a = Math.min(n - 2, t | 0); if (!tmp) strength(rs[i], ry[i], Mb[ids[a]] + (Mb[ids[a + 1]] - Mb[ids[a]]) * (t - a)); }
+    if (tmp) { const f = supW.length / 3; for (let i = 0; i < rs.length; i++) rs[i] = Math.min(rs[i], T(2.2), T(1.1) + 0.12 * i * 3); rs[0] = Math.min(rs[0], T(0.9)); tube(supW, pts, rs, 9, 0, 0, L); return; }
     const thick = Math.max(...rs), big = rs[0] > 2.4, out = big ? trunk : wood, B = big ? trunkB : woodB, f = out.length / 3;
     tube(out, pts, rs, thick > 4 ? 18 : thick > 2 ? 11 : thick > 1.2 ? 8 : 6, thick > 3 ? 0.06 : 0, rnd() * TAU, L, ry);
     const m = out.length / 3 - f; for (let q = 0; q < m; q++) B.push(b0 + (b1 - b0) * q / m);
@@ -424,23 +457,25 @@ export function growCrown(ctx, progress = () => {}) {
     const [s, k] = sideQ.pop(); let prevN = s, v = k, ids = [s];
     for (;;) {
       const g = gapEdge.get(prevN + ',' + v);
-      if (g) { emit(ids, birthOf(ids[0]), birthOf(prevN), kids[prevN].length === 1); blade(g, birthOf(v)); ids = [v]; } else ids.push(v);
+      if (g) { emit(ids, birthOf(ids[0]), birthOf(prevN), kids[prevN].filter(q => temp[q] === temp[prevN]).length <= 1); blade(g, birthOf(v)); ids = [v]; } else ids.push(v);
       if (!kids[v].length) break;
-      let m = kids[v][0]; for (const q of kids[v]) if (rad[q] > rad[m]) m = q;
+      const same = kids[v].filter(q => temp[q] === temp[v]); if (!same.length) { for (const q of kids[v]) sideQ.push([v, q]); break; }
+      let m = same[0]; for (const q of same) if (rad[q] > rad[m]) m = q;
       for (const q of kids[v]) if (q !== m) sideQ.push([v, q]);
       prevN = v; v = m;
     }
     emit(ids, birthOf(ids[0]), birthOf(ids[ids.length - 1]));
   }
   for (const g of gaps) if (g.ok && !g.done) blade(g, 0.86);
-  for (const [i, j] of ties) {
+  for (const [i, j, ni, nj] of ties) {
+    if (temp[ni] || temp[nj]) continue;
     const P = [0, 0.25, 0.5, 0.75, 1].map(t => lerp(i, j, t)), f = wood.length / 3;
     tube(wood, P, P.map(q => Math.min(room(q), T(1.3))), 8, 0, 0, L, P.map(() => T(1.5))); for (let q = f; q < wood.length / 3; q++) woodB.push(0.84);
   }
   // РАСПОРКИ: соседние ветви, далёкие друг от друга по дереву, соединяем наклонным стеблем — они держат друг друга
   let nBraces = 0;
   {
-    const top = (i) => { const a = new Map(); let k = 0; for (let v = i; v >= 0; v = par[v]) a.set(v, k++); return a; }, ids = order.filter(i => par[i] >= 0 && i < nBase && kids[i].length && rad[i] > rLeaf * 1.15), cand = [];
+    const top = (i) => { const a = new Map(); let k = 0; for (let v = i; v >= 0; v = par[v]) a.set(v, k++); return a; }, ids = order.filter(i => par[i] >= 0 && !temp[i] && i < nBase && kids[i].length && rad[i] > rLeaf * 1.15), cand = [];
     for (let t = 0; t < 6000 && ids.length > 8; t++) {
       const i = ids[(rnd() * ids.length) | 0], j = ids[(rnd() * ids.length) | 0], d = dist3(N[i], N[j]); if (d < 9 || d > 34 || !up3(N[i], N[j]) || !segOk(N[i], N[j]) || isFree(N[j]) && rnd() < 0.8) continue;
       const a = top(i); let v = j, k = 0; while (v >= 0 && !a.has(v)) { v = par[v]; k++; } const loop = v < 0 ? 300 : PL[i] + PL[j] - 2 * PL[v]; if (loop < 2.6 * d) continue;
@@ -463,6 +498,12 @@ export function growCrown(ctx, progress = () => {}) {
 
   // ── 6. ПОДСТАВКА: точёный диск ─────────────────────────────────────────────────────────────────
   let Rq = Rp; for (let k = 0; k < trunk.length; k += 3) if (trunk[k + 1] < PED_H + 2) Rq = Math.max(Rq, Math.hypot(trunk[k] - xc, trunk[k + 2] - zc) + 6);   // все стволы целиком на подставке
+  // УСТОЙЧИВОСТЬ: центр тяжести над подставкой; расширяем её, пока модель не держит наклон 15°
+  let mv = 0, gx = 0, gy = 0, gz = 0; for (const A of [trunk, wood, gapW]) for (let j = 0; j < A.length; j += 9) { const v = (A[j] * (A[j + 4] * A[j + 8] - A[j + 5] * A[j + 7]) - A[j + 1] * (A[j + 3] * A[j + 8] - A[j + 5] * A[j + 6]) + A[j + 2] * (A[j + 3] * A[j + 7] - A[j + 4] * A[j + 6])) / 6; mv += v; gx += v * (A[j] + A[j + 3] + A[j + 6]) / 4; gy += v * (A[j + 1] + A[j + 4] + A[j + 7]) / 4; gz += v * (A[j + 2] + A[j + 5] + A[j + 8]) / 4; }
+  mv = Math.abs(mv) || 1; const lv = alive.reduce((a, l) => a + l.cs.length * (cell * s0) ** 2 * T(1.3) + 40, 0); let sg = gy < 0 ? -1 : 1; gx *= sg; gy *= sg; gz *= sg;
+  for (const l of alive) { const P = N[l.node], v = lv / alive.length; gx += P[0] * v; gy += (P[1] + 8) * v; gz += P[2] * v; } mv += lv;
+  const tipOf = (Rr) => { const pv = Math.PI * Rr * Rr * PED_H, M = mv + pv, ox = Math.hypot((gx + xc * pv) / M - xc, (gz + zc * pv) / M - zc), h = (gy + pv * PED_H / 2) / M; return Math.atan2(Rr - ox, h) * 180 / Math.PI; };
+  while (tipOf(Rq) < 15 && Rq < 120) Rq += 2; const tip = tipOf(Rq);
   const ped = { cx: xc, cz: zc, rx: Rq, rz: Rq, hMin: PED_H, hMax: PED_H }, pedT = [], SEG = 72;
   const prof = [[Rq - 0.8, 0], [Rq, 1.2], [Rq, 4], [Rq - 1.6, 5.2], [Rq - 2.2, 6.4], [Rq - 3.4, 8.2], [Rq - 5.5, PED_H]];
   const ring = (R0, y) => Array.from({ length: SEG }, (_, i) => { const a = i / SEG * TAU; return [xc + Math.cos(a) * R0, y, zc - Math.sin(a) * R0]; }), rg = prof.map(q => ring(q[0], q[1]));
@@ -513,10 +554,11 @@ export function growCrown(ctx, progress = () => {}) {
   }
   const petals = F(...keep.map(l => l.m.petals)), petB = F(...keep.map(l => l.m.petB)), ribs = F(...keep.map(l => l.m.ribs)), ribB = F(...keep.map(l => l.m.ribB));
 
+  const whole = pieces([woodF, petals, ribs, pedF]);   // без съёмных опор
   return {
     woodMain: F(trunk, wood), wood: woodF, woodBirth: F(trunkB, woodB, gapB), trunkTris: trunk.length / 9,
     sup: supF, gap: F(gapW), sGap: nG ? sGap / nG : s0,
     petals, petBirth: petB, stalks: ribs, stalkBirth: ribB, ped: pedF, pedInfo: ped,
-    stats: { form: st.form, leaves: keep.length, lost: 0, air: bad.islands, over: bad.over, minT: 1.2, branches: nBranches, nodes: order.length, stems: gaps.filter(g => g.ok && !g.snap).length, snaps: gaps.filter(g => g.snap).length, ties: ties.length, braces: nBraces, trunks: 1 + feet.filter(f => inT[f] && kids[f].length).length, limbs: bush ? kids[root].length : Math.max(1, ...order.filter(i => rad[i] > 2.4).map(i => kids[i].filter(k => rad[k] > 1.8).length)), rTrunk, cover: 1 - left / nInk },
+    stats: { form: st.form, leaves: keep.length, lost: 0, air: bad.islands, over: bad.over, minT: 1.2, parts: whole, holdN: Math.round(holdN * 100) / 100, tip: Math.round(tip), branches: nBranches, nodes: order.length, stems: gaps.filter(g => g.ok && !g.snap).length, snaps: gaps.filter(g => g.snap).length, ties: ties.length, braces: nBraces, trunks: 1 + feet.filter(f => inT[f] && kids[f].length).length, limbs: bush ? kids[root].length : Math.max(1, ...order.filter(i => rad[i] > 2.4).map(i => kids[i].filter(k => rad[k] > 1.8).length)), rTrunk, cover: 1 - left / nInk },
   };
 }

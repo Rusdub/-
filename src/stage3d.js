@@ -174,6 +174,7 @@ export class Stage3D {
     if (nT) { add(d.pos.subarray(0, nT), null, this.mats.trunk, bt.body && bt.body.subarray(0, nT / 3)); add(d.pos.subarray(nT), null, this.mats.body, bt.body && bt.body.subarray(nT / 3)); }
     else add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body, bt.body);
     add(d.twigs, null, this.mats.body, bt.twigs); add(d.leaves, null, this.mats.leaf, bt.leaves); add(d.ped, null, this.mats.ped, null);
+    this.supMesh = null; if (d.sup && d.sup.length) { this.mats.sup ||= new THREE.MeshStandardMaterial({ color: 0x78aabe, roughness: 0.7 }); add(d.sup, null, this.mats.sup, null); this.supMesh = this.inner.children[this.inner.children.length - 1]; this.supMesh.visible = !!this.showSup; }
     const pi = d.pedInfo; this.rPed = Math.max(pi.rx || 40, pi.rz || 40);
     this.center = { x: pi.cx, z: pi.cz };
     this.pivot.position.set(pi.cx, 0, pi.cz); this.inner.position.set(-pi.cx, 0, -pi.cz); this.inner.scale.setScalar(1);
@@ -195,6 +196,8 @@ export class Stage3D {
     const bb = new THREE.Box3().setFromObject(this.inner); this.hModel = bb.max.y;
     this.placeGizmo(); this.syncFx(); this.shadows();
   }
+  /** съёмные опоры видны только на столе принтера */
+  setSup(on) { this.showSup = on; if (this.supMesh) { this.supMesh.visible = on; this.shadows(); this.wake(); } }
   /** луч света и пыль — под текущие лампу, слово и место модели */
   syncFx() {
     const v = this.view, L = this.lampPos; if (!v || !L) return;

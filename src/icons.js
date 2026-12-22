@@ -54,6 +54,8 @@ const P = {
   home: '<path d="M4 11.5L12 4.5l8 7"/><path d="M6.5 10v9h11v-9"/><path d="M10.5 19v-5h3v5"/>',
   play: '<path d="M8 5.5v13l10.5-6.5z"/>',
   eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  pin: '<path d="M9 3h6l-1 6 3.5 3.5v1.5h-11V12.500L10 9z"/><path d="M12 14v7"/>',
+  pinOn: '<path fill="currentColor" d="M9 3h6l-1 6 3.5 3.5v1.500h-11V12.500L10 9z"/><path d="M12 14v7"/>',
   rotate: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>',
 };
 export const I = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;

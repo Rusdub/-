@@ -7,9 +7,10 @@ export function listProjects() {
 export function saveProject(params, thumb, stats) {
   const list = listProjects().filter(p => p.key !== keyOf(params));
   list.unshift({ id: Date.now().toString(36), key: keyOf(params), date: Date.now(), params, thumb, stats });
-  while (list.length > MAX) list.pop();
+  const drop = () => { let i = list.length - 1; while (i > 0 && list[i].params.pinned) i--; list.splice(i > 0 ? i : list.length - 1, 1); };   // закреплённые уходят последними
+  while (list.length > MAX) drop();
   for (let tries = 0; tries < 4; tries++) {
-    try { localStorage.setItem(KEY, JSON.stringify(list)); return; } catch (e) { list.pop(); }   // переполнение — убираем старые
+    try { localStorage.setItem(KEY, JSON.stringify(list)); return; } catch (e) { drop(); }   // переполнение — убираем старые
   }
 }
 export function deleteProject(id) {
@@ -17,4 +18,4 @@ export function deleteProject(id) {
 }
 export function loadCurrent() { try { return JSON.parse(localStorage.getItem(CUR) || 'null'); } catch (e) { return null; } }
 export function saveCurrent(P) { try { localStorage.setItem(CUR, JSON.stringify(P)); } catch (e) { /* */ } }
-const keyOf = (P) => JSON.stringify({ ...P, image: P.image ? P.image.length + ':' + P.image.slice(-64) : null });
+const keyOf = (P) => JSON.stringify({ ...P, pinned: undefined, image: P.image ? P.image.length + ':' + P.image.slice(-64) : null });

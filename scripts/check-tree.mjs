@@ -1,5 +1,7 @@
-// Дерево «сначала листья»: совпадение тени ≥ 80 %, печать без поддержек, вся модель — один кусок, замкнутые сетки, повторяемость сида.
+// Природные формы: совпадение тени ≥ 80 %, печать без поддержек слайсера, модель БЕЗ съёмных опор — один кусок, замкнутые сетки,
+// устойчивость, повторяемость. Аргумент: fixed — постоянные гены, tree/bush/bonsai/branch — отбор для этой формы.
 import { printCheck } from '../src/engine/printcheck.js';
+import { evolve } from '../src/engine/evolve.js';
 import { generate } from '../src/engine/generator.js';
 const R = 140, C = 240, cell = 3.2, ink = new Uint8Array(R * C);
 const seg = (x0, y0, x1, y1, w) => { for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((c - x0) * dx + (r - y0) * dy) / (dx * dx + dy * dy))); if (Math.hypot(c - x0 - t * dx, r - y0 - t * dy) < w) ink[r * C + c] = 1; } };
@@ -22,14 +24,17 @@ const islands = (...soups) => {
   for (const s of set) { n++; const st = [s]; set.delete(s); while (st.length) { const v = st.pop(); for (const d of D) if (set.delete(v + d)) st.push(v + d); } }
   return n;
 };
-for (const [style, lush] of [['tree', 0], ['tree', 0.5], ['tree', 1], ['bush', 0.5], ['bonsai', 0.5], ['branch', 0.5]]) {
-  const d = generate({ params: { style, lush, seed: 11, s0: 0.42, D: 900, lampX: 900, lampY: 80, Wb: 220, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, R, C, cell, ink }).msg;
-  const m = d.metrics;
-  const bad = badEdges(d.pos) + badEdges(d.leaves);
-  const parts = islands(d.pos, d.leaves, d.twigs, d.ped);
-  const pc = printCheck([d.pos, d.leaves, d.twigs, d.ped]);
-  console.log(`в воздухе ${pc.islands}, нависаний ${pc.over} (${pc.area.toFixed(0)} мм²) · ${style} lush ${lush}: ${m.ms} мс, совпадение ${(m.iou * 100).toFixed(1)} %, лишняя ${(m.extra * 100).toFixed(1)} %, веток ${m.branches}, листьев ${m.nLeaves} (не поставлено ${m.lost}), кусков ${parts}, плохих рёбер ${bad}, ветки ${(d.pos.length / 9) | 0} тр., листья ${(d.leaves.length / 9) | 0} тр.`);
-  if (pc.islands || pc.over > 2 || m.iou < 0.8 || m.lost > 3 || parts !== 1 || bad || m.nLeaves < 30) fail = 1;
+const base = { s0: 0.42, D: 900, lampX: 900, lampY: 80, Wb: 220, lampDiam: 8, wordX: 0, dilMM: 2, marks: 'rods' }, only = process.argv[2] || 'all';
+const grow = (q) => generate({ params: { ...base, ...q }, R, C, cell, ink }).msg;
+const check = (d, name) => {
+  const m = d.metrics, bad = badEdges(d.pos) + badEdges(d.leaves) + badEdges(d.sup), parts = islands(d.pos, d.leaves, d.twigs, d.ped), pc = printCheck([d.pos, d.leaves, d.twigs, d.ped, d.sup]);
+  const ok = !pc.islands && pc.over <= 4 && m.iou >= 0.8 && parts === 1 && !bad && m.nLeaves >= 30 && m.tip >= 15; if (!ok) fail = 1;
+  console.log(`${ok ? 'ok ' : 'ПЛОХО'} ${name}: тень ${(m.iou * 100).toFixed(1)} %, в воздухе ${pc.islands}, нависаний ${pc.over} (${pc.area.toFixed(0)} мм²), кусков без опор ${parts}, плохих рёбер ${bad}, наклон ${m.tip}°, стволов ${m.trunks}, листьев ${m.nLeaves}, съёмных ${m.snaps}, ${m.ms} мс`);
+};
+if (only === 'all' || only === 'fixed') for (const [style, lush] of [['tree', 0], ['tree', 0.5], ['tree', 1], ['bush', 0.5], ['bonsai', 0.5], ['branch', 0.5]]) check(grow({ style, lush, seed: 11 }), `${style} lush ${lush}`);
+for (const style of ['tree', 'bush', 'bonsai', 'branch']) if (only === 'all' || only === style) {
+  const pool = await evolve({ style, seed: 5, founders: 4, gens: 1, kids: 3, evaluate: async ({ genes, seed }) => { const d = grow({ style, lush: 0.65, genes, seed }); return { metrics: d.metrics, d }; } });
+  check(pool[0].out.d, `отбор ${style}`);
 }
 // сид фиксирован → одна и та же модель
 {

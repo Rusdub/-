@@ -4,6 +4,8 @@ import './style.css';
 import { previewMask, buildInk, FONTS, isArabic, geometry, isCarve } from './mask.js';
 import { drawWall } from './wall.js';
 import { STYLES, GROUPS, I, KNOT, CORNER, divider } from './icons.js';
+import { evolve } from './engine/evolve.js';
+import { FAMILY } from './engine/family.js';
 import { Stage3D } from './stage3d.js';
 import { soupArea } from './stl.js';
 import { buildExport, colorParts } from './export3d.js';
@@ -14,7 +16,7 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '2.2.0';
+const VERSION = '3.0.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -113,18 +115,18 @@ function home(el) {
       ${list.length ? `<div class="label"><span class="label-u">Проекты</span><span>${list.length} из 10</span></div>` + list.map(p => `
         <div class="proj" data-id="${p.id}"><img class="th" src="${p.thumb || './img/hero_poster.jpg'}" alt="">
           <div class="pt"><b dir="auto">${esc(projTitle(p.params))}</b>
-          <div class="meta">${new Date(p.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}<i></i>${styleName(p.params.style)}${p.stats ? `<i></i><span class="pc">${Math.round(p.stats.iou * 100)}%</span>` : ''}</div></div>
+          <div class="meta">${p.params.pinned ? I('pinOn') : ''}${new Date(p.date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}<i></i>${styleName(p.params.style)}${p.stats ? `<i></i><span class="pc">${Math.round(p.stats.iou * 100)}%</span>` : ''}</div></div>
           <button class="ib del" data-del="${p.id}" aria-label="Удалить">${I('trash')}</button></div>`).join('')
       : `<div class="empty"><img src="./img/onb1.jpg" alt=""><p>Здесь появятся ваши проекты.<br>Последние 10 сохраняются автоматически.</p></div>`}
     </div>
     <div class="bottom"><button class="btn ghost serif" id="new">${I('plus')} Новый проект</button></div>`;
-  $('#new', el).onclick = () => { P = { ...DEFAULTS, seed: 1 + Math.floor(Math.random() * 9000) }; saveCurrent(P); go('studio'); };
+  $('#new', el).onclick = () => { P = { ...DEFAULTS, genes: null, pinned: false }; saveCurrent(P); go('studio'); };
   $('#menu', el).onclick = openMenu;
   $$('.proj', el).forEach(row => row.onclick = (e) => {
     const del = e.target.closest('[data-del]');
     if (del) { if (confirm('Удалить проект?')) { deleteProject(del.dataset.del); go('home'); } return; }
     const p = list.find(x => x.id === row.dataset.id); if (!p) return;
-    P = { ...DEFAULTS, ...p.params }; saveCurrent(P); go('studio');
+    P = { ...DEFAULTS, ...p.params }; saveCurrent(P); go('studio', { keep: true });
   });
 }
 
@@ -155,6 +157,8 @@ function studio(el, opts = {}) {
     <button class="gb" id="vHome" aria-label="Вся сцена">${I('home')}</button>
     <button class="gb" id="fp" aria-label="Глазами человека">${I('eye')}</button>
     <button class="gb" id="vLamp" aria-label="Глазами лампы">${I('lantern')}</button>
+    <button class="gb" id="pin" aria-label="Закрепить модель"></button>
+    <button class="gb" id="dice" aria-label="Вырастить новую">${I('rotate')}</button>
     <button class="gb cu" id="show" aria-label="Показ">${I('play')}</button>
   </div>
   <div class="layers" id="layers"><b id="lyT"></b><div class="lyw"><input type="range" id="ly" min="1" max="100" value="100"></div><small id="lyS"></small></div>
@@ -182,7 +186,10 @@ function studio(el, opts = {}) {
   const pose = { ang: 0, dx: 0, dz: 0, scale: 1 };
   let lampOverride = null, curImg = null, curDark = null;
   leaveHook = () => { alive = false; cine++; clearTimeout(tmr); cancelAnimationFrame(growRaf); stage.dispose(); };
-  const shapeKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.seed, P.marks]);
+  const shapeKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.seed, P.genes, P.marks]);
+  const bornKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.marks]);
+  let bred = P.pinned || opts.keep && (P.genes || !evolves(P.style)) ? bornKey() : null, gone = null;    // каждый запуск — новая модель; закреплённая и открытая из проектов остаются
+  const pinUi = () => { const b = $('#pin', el); b.classList.toggle('on', !!P.pinned); b.innerHTML = I(P.pinned ? 'pinOn' : 'pin'); };
   const hud = (text, ms = 1100) => { const h = $('#hud', el); h.textContent = text; h.classList.add('on'); clearTimeout(hudT); hudT = setTimeout(() => h.classList.remove('on'), ms); };
   if (ls.get('tenimeni.tip2')) $('#tip', el).remove(); else $('#tip', el).onclick = (e) => { ls.set('tenimeni.tip2', '1'); e.currentTarget.remove(); };
 
@@ -205,13 +212,28 @@ function studio(el, opts = {}) {
   const schedule = (ms = 220) => { clearTimeout(tmr); tmr = setTimeout(run, ms); };
   const run = async () => {
     if (!alive) return;
-    if (running) { queued = true; return; }
+    if (running) { queued = true; if (bornKey() !== breeding) evoRun++; return; }
     if (P.mode === 'text' && !(P.text || '').trim()) return;
     if (dragging()) { schedule(200); return; }     // не выдёргиваем модель из-под пальца
     running = true; $('#busy', el).classList.add('on');
+    const say = (l) => { if (alive) $('#busyL', el).textContent = l; };
+    if (bred !== bornKey()) {                    // новое слово, форма или запуск — рождается новое поколение
+      const bk = breeding = bornKey(), my = ++evoRun; if (P.pinned) { set({ pinned: false }); pinUi(); }
+      if (!evolves(P.style)) { set({ seed: 1 + Math.floor(Math.random() * 99990), genes: null }); bred = bk; }
+      else try {
+        let first = true;
+        await breed(my, () => alive && my === evoRun, say, async (best, res, gen) => {
+          while (dragging()) { await new Promise(r => setTimeout(r, 80)); if (!alive) return; }
+          if (!alive || my !== evoRun) return;
+          set({ genes: best.genes, seed: best.seed }); res.P = { ...P }; last = res; lastKey = keyOf(); bred = bk; show(res, first); shownKey = shapeKey(); first = false; if (tool === 'shape') drawPanel();
+        });
+      } catch (err) { if (alive) toast('Не получилось: ' + (err.message || err), 3500); }
+      breeding = null; if (alive && my === evoRun) saveShot(last);
+      if (evolves(P.style) || my !== evoRun) { running = false; if (!alive) return; $('#busy', el).classList.remove('on'); if (queued) { queued = false; run(); } return; }
+    }
     const key = shapeKey(), animate = key !== shownKey;
     try {
-      const res = await compute((p, l) => { if (alive) $('#busyL', el).textContent = l; });
+      const res = await compute(say);
       if (!alive) return;
       while (dragging()) { await new Promise(r => setTimeout(r, 80)); if (!alive) return; }
       show(res, animate); shownKey = key;
@@ -219,6 +241,12 @@ function studio(el, opts = {}) {
     running = false; if (alive) $('#busy', el).classList.remove('on');
     if (queued && alive) { queued = false; run(); }
   };
+  // ── закрепить / ещё одну / вернуть прошлую
+  const another = () => { gone = last ? { genes: P.genes, seed: P.seed, pinned: P.pinned } : null; set({ pinned: false }); pinUi(); bred = null; schedule(0); };
+  $('#pin', el).onclick = () => { if (!last) return; set({ pinned: !P.pinned }); if (P.pinned) { evoRun++; saveShot(last); } pinUi(); toast(P.pinned ? 'Модель закреплена — она не изменится при перезапуске' : 'Откреплено: при следующем запуске вырастет новая', 2600); if (tool === 'shape') drawPanel(); };
+  $('#dice', el).onclick = () => { if (P.pinned && !confirm('Модель закреплена. Вырастить новую? Закреплённая останется в проектах.')) return; another(); };
+  pinUi();
+
   // ── тень: при «родной» позе — готовая двухслойная тень из расчёта, иначе — растр в потоке теней
   const home = () => !pose.ang && !pose.dx && !pose.dz && !lampOverride;
   const paint = (img, dark, iou) => {
@@ -268,10 +296,12 @@ function studio(el, opts = {}) {
         const c = document.createElement('canvas'); drawWall(c, { img: d.shadow, dark: d.dark, W: d.view.W, H: d.view.H, px: d.view.px, top: d.lamp.Wb + d.view.v1, blurPx: d.blurPx, cssW: 480, cssH: 320 });
         res.shadowPng = c.toDataURL('image/png');
         const t = document.createElement('canvas'); t.width = 240; t.height = 160; t.getContext('2d').drawImage(c, 0, 0, 240, 160);
-        saveProject({ ...res.P }, t.toDataURL('image/jpeg', 0.72), { iou: d.metrics.iou });
+        res.thumb = t.toDataURL('image/jpeg', 0.72); saveShot(res);
       } catch (e) { /* */ }
     }, 200);
   };
+
+  const saveShot = (res) => { if (res && res.thumb && !breeding) saveProject({ ...res.P, pinned: P.pinned }, res.thumb, { iou: res.d.metrics.iou }); };
 
   // ── панели инструментов: открываются в этом же окне, сцена остаётся живой
   const sld = (id, name, min, max, step, val, txt) => `<div class="ps"><span>${name}</span><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><b id="${id}_">${txt}</b></div>`;
@@ -290,7 +320,8 @@ function studio(el, opts = {}) {
       ${P.mode === 'image' ? sld('thr', 'Порог', 20, 235, 1, P.imgThreshold, P.imgThreshold) + chk('inv', P.imgInvert, 'Тень — светлые места картинки') : ''}`,
     shape: () => `<div class="hscroll shapes" id="styles">${STYLES.map(s => `<button class="shp ${s.id === P.style ? 'on' : ''}" data-s="${s.id}"><img src="${s.img}" alt=""><span>${s.name}</span></button>`).join('')}</div>
       ${sld('lu', isCarve(P.style) ? 'Узор' : 'Пышность', 0, 1, 0.05, P.lush, Math.round(P.lush * 100) + ' %')}
-      <button class="btn ghost sm" id="seed">${I('rotate')} Другой вариант · № ${P.seed}</button>`,
+      ${last && last.d.metrics.holdN !== undefined ? `<p class="hint c">Выбрано отбором · держит наклон ${last.d.metrics.tip}° · ${last.d.metrics.trunks > 1 ? 'стволов ' + last.d.metrics.trunks : 'один ствол'} · листьев ${last.d.metrics.nLeaves}</p>` : ''}
+      <div class="pr"><button class="btn ghost sm" id="seed">${I('rotate')} Вырастить новую</button>${gone ? `<button class="btn ghost sm" id="undo">${I('back')} Вернуть прошлую</button>` : ''}</div>`,
     light: () => `<div class="seg3" id="lampTypes">${[['point', 'pos', 'Точечный'], ['soft', 'sun', 'Мягкий'], ['spot', 'lamp', 'Направленный']].map(([v, i, n]) => `<button data-l="${v}" class="${P.lamp === v ? 'on' : ''}">${I(i)}${n}</button>`).join('')}</div>
       ${sld('br', 'Яркость', 0.3, 1.8, 0.05, P.bright || 1, Math.round((P.bright || 1) * 100) + ' %')}
       ${sld('lh', 'Высота', 4, 30, 1, P.lampH ?? 8, (P.lampH ?? 8) + ' см')}
@@ -333,7 +364,8 @@ function studio(el, opts = {}) {
       $$('[data-s]', panel).forEach(c => c.onclick = () => { set({ style: c.dataset.s }); sync(); drawPanel(); schedule(0); });
       $('.shp.on', panel)?.scrollIntoView({ inline: 'center', block: 'nearest' });
       bind('lu', v => Math.round(v * 100) + ' %', v => set({ lush: v }), () => schedule(0));
-      $('#seed', panel).onclick = () => { set({ seed: (P.seed * 7 + 3) % 9973 }); drawPanel(); schedule(0); };
+      $('#seed', panel).onclick = () => $('#dice', el).click();
+      $('#undo', panel)?.addEventListener('click', () => { const g = gone; gone = null; evoRun++; set(g); pinUi(); bred = bornKey(); drawPanel(); schedule(0); });
     },
     light: () => {
       $$('[data-l]', panel).forEach(b => b.onclick = () => { set({ lamp: b.dataset.l }); stage.setLampType(P.lamp); $$('[data-l]', panel).forEach(x => x.classList.toggle('on', x === b)); schedule(0); });
@@ -386,9 +418,9 @@ function studio(el, opts = {}) {
     el.dataset.tool = tool || ''; $$('[data-t]', el).forEach(b => b.classList.toggle('on', b.dataset.t === tool));
     panel.classList.toggle('on', !!tool); drawPanel(); pads();
     stage.setDims(tool === 'scheme');
-    if (was === 'print') { stage.setPlate(null); stage.setSlice(null); layers.on = false; }
+    if (was === 'print') { stage.setPlate(null); stage.setSlice(null); stage.setSup(false); layers.on = false; }
     if (was === 'shadow' && showErr) { showErr = false; repaint(); }
-    if (tool === 'print' && si) stage.setPlate(bed / si.k);
+    if (tool === 'print' && si) { stage.setPlate(bed / si.k); stage.setSup(true); }
     stage.select(tool === 'model' ? 'model' : tool === 'light' ? 'lamp' : tool === 'scheme' ? stage.sel : null);
     fpOff(); if (VIEW[tool]) stage.setView(VIEW[tool]); else if (VIEW[was]) stage.setView('scene'); else if (stage.view3) stage.setView(stage.view3, 500);
   };
@@ -585,15 +617,37 @@ async function shrinkImage(file) {
 }
 
 /* ───────── расчёт ───────── */
-let genWorker = null, shWorker = null, jobId = 0, last = null, lastKey = null;
+let genWorker = null, evoRun = 0, breeding = null, shWorker = null, jobId = 0, last = null, lastKey = null;
 const keyOf = () => JSON.stringify(P);
+const evolves = (style) => FAMILY[style] === 'sc';
+const paramsOf = (m) => { const g = m.geom; return { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, bed }; };
+/* Отбор идёт сразу в нескольких потоках; первая удачная особь появляется в сцене, следующие её сменяют, если лучше. */
+async function breed(my, alive, say, onBest) {
+  const m = await buildInk(P), base = paramsOf(m), lanes = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1));
+  const idle = Array.from({ length: lanes }, () => new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' })), all = [...idle]; let err = null, best = null;
+  const stop = setInterval(() => { if (!alive()) { clearInterval(stop); all.forEach(w => { w.terminate(); w.quit?.(); }); } }, 150);
+  const evaluate = ({ genes, seed }) => new Promise((resolve) => {
+    const w = idle.pop(), ink = m.ink.slice(); w.quit = () => resolve(null);
+    const end = (r) => { w.quit = null; idle.push(w); resolve(r); };
+    w.onmessage = (e) => { const d = e.data; if (d.type === 'done') end({ metrics: d.metrics, d }); else if (d.type === 'error') { err = d.error; console.error(d.stack); end({ metrics: { iou: 0, air: 9 }, d: null }); } };
+    w.postMessage({ id: my, params: { ...base, genes, seed }, R: m.R, C: m.C, cell: m.cell, ink }, [ink.buffer]);
+  });
+  say('рождаются первые…');
+  try {
+    let tail = Promise.resolve();
+    await evolve({ style: P.style, seed: 1 + Math.floor(Math.random() * 1e6), evaluate, lanes, alive,
+      onStep: (n, total, gen) => say(gen ? `отбор ${gen} из 2 · ${n}/${total}` : `рост ${n}/${total}`),
+      onBest: (b, gen) => { if (b.out && b.out.d && b !== best) { best = b; tail = tail.then(() => onBest(b, { d: b.out.d, g: m.geom, P: { ...P } }, gen)); } } });
+    await tail; if (!best && err && alive()) throw new Error(err);
+  } finally { clearInterval(stop); all.forEach(w => w.terminate()); }
+}
 async function compute(prog) {
   const key = keyOf();
   const m = await buildInk(P);
   const g = m.geom;
   if (!genWorker) genWorker = new Worker(new URL('./engine/generator.worker.js', import.meta.url), { type: 'module' });
   const id = ++jobId;
-  const params = { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, bed };
+  const params = { ...paramsOf(m), genes: evolves(P.style) ? P.genes : null };
   return new Promise((resolve, reject) => {
     genWorker.onmessage = (e) => {
       const d = e.data; if (d.id !== jobId) return;
@@ -606,7 +660,7 @@ async function compute(prog) {
 }
 function sizeInfo(d, bedMM = bed) {
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
-  for (const A of [d.pos, d.twigs, d.leaves, d.ped]) for (let j = 0; j < A.length; j += 3) {
+  for (const A of [d.pos, d.twigs, d.leaves, d.ped, d.sup || []]) for (let j = 0; j < A.length; j += 3) {
     const x = A[j], y = A[j + 1], z = A[j + 2];
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
   }
@@ -622,7 +676,7 @@ function grams(d, k) {   // 3 стенки 1,2 мм + 15 % заполнения,
   return { trunk: Math.round(trunk * 1.27), leaves: Math.round(leaves * 1.27), all: Math.round((trunk + leaves) * 1.27) };
 }
 function printNote(m) {   // честная сводка самопроверки: есть ли места, которым не на что лечь
-  if (!m.air && !(m.over > 2)) return '✓ Печатается без поддержек' + (m.over ? ` · мелких нависаний ${m.over}` : '') + (m.braces ? ` · распорок ${m.braces}` : '') + (m.nMarks ? ` · стеблей-опор ${m.nMarks}` : '');
+  if (!m.air && !(m.over > 2)) return (m.snaps ? '✓ Поддержки слайсера не нужны · голубые опоры снять после печати' : '✓ Печатается без поддержек') + (m.over ? ` · мелких нависаний ${m.over}` : '') + (m.braces ? ` · распорок ${m.braces}` : '') + (m.nMarks ? ` · стеблей-опор ${m.nMarks}` : '');
   return `Нужны поддержки: ${m.air ? `в воздухе ${m.air}` : ''}${m.air && m.over ? ', ' : ''}${m.over ? `крутых нависаний ${m.over}` : ''}`;
 }
 const cm = (mm) => Math.round(mm / 10);

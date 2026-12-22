@@ -346,3 +346,5 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 @media (max-height: 740px) { /* низкий экран: кнопки без подписей, панель их не закрывает */
   .rail button { width: 42px; padding: 7px 0; } .rail button span { display: none; } .panel { max-height: 40vh; }
   .views { gap: 5px; } .views .gb { width: 36px; height: 36px; border-radius: 12px; } .vcube { height: 70px; } }
+
+.proj .meta svg { width: 13px; height: 13px; color: var(--copper); margin-right: 3px; }

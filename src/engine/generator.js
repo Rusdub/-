@@ -736,6 +736,7 @@ function generateCarve(job, word, S, progress, t0) {
 /* Страховка: редкий неудачный номер варианта (тень хуже 80 % или что-то повисло в воздухе) — пробуем
    ещё один и берём лучший. Перебор всегда один и тот же, поэтому один номер — одна и та же модель. */
 function generateSC(job, ctx, progress, t0) {
+  if (ctx.p.genes) return buildSC(ctx, progress, t0);        // отбор сам переберёт варианты
   let best = null;
   for (const add of [0, 4001]) {
     const out = buildSC({ ...ctx, p: { ...ctx.p, seed: (ctx.p.seed || 0) + add }, mask: new Uint8Array(ctx.mask) }, progress, t0), m = out.msg.metrics;
@@ -770,7 +771,7 @@ function buildSC(ctx, progress, t0) {
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: soupVolume(tr.wood) / 1000, area: soupArea(tr.wood) / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, snaps: st.snaps, ties: st.ties, trunks: st.trunks, cover: st.cover, parts: 1, removed: 0, stray: 0,
+      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, snaps: st.snaps, ties: st.ties, holdN: st.holdN, tip: st.tip, trunks: st.trunks, cover: st.cover, parts: st.parts, removed: 0, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };
