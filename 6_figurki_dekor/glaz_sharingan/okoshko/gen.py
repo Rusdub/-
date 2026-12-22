@@ -1,6 +1,6 @@
 """Глаз-шаринган Ø28 «окошко»: лицом ВНИЗ, цельный, весь PETG. Прозрачное окошко 0,4 мм на столе, за ним воздух, рисунок — на
 внутренней стороне воронки (кольца, каждый слой уже на STEP), зрачок на дне воронки. Воздух не съедает глубину: зрачок «следит».
-Слоты: 1 красный PETG, 2 чёрный PETG, 4 прозрачный PETG. Левый на столе (с язычком) мельче, правый глубже."""
+Слоты: 1 красный PETG, 3 чёрный PETG, 4 прозрачный PETG. Левый на столе (с язычком) мельче, правый глубже."""
 import math, sys, numpy as np
 from shapely.geometry import Point, LineString, box
 from shapely.ops import unary_union
@@ -8,7 +8,7 @@ from shapely.prepared import prep
 from shapely import affinity
 sys.path.insert(0, '/home/user/-/3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
-RED, BLK, CLR = 0, 1, 3; TEMP = {RED: 240, BLK: 240, CLR: 255}; W, H = 0.45, 0.2
+RED, BLK, CLR = 0, 2, 3; TEMP = {RED: 240, BLK: 240, CLR: 255}; W, H = 0.45, 0.2
 R, RIN, RP, NW = 14.0, 12.2, 2.2, 2; EYES = [(108.0, 128.0, 0.35), (148.0, 128.0, 0.25)]; LINES = 6; CAPN = 4
 def disc(r): return Point(0, 0).buffer(r, 96)
 def tomoe():
@@ -109,7 +109,7 @@ for i in range(max(NT)):
                 arc(e, q[1], q[2], q[3], z, f if len(L) > 2 else 1200, q[4])
 o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.27; g = [q * kk for q in o.et]
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S255").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "sharingan window eyes")
-with open('Glaz_okoshko_2sht_PETG.gcode', 'w') as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,4", t=CLR)); fh.write("\n".join(o.b) + "\n")
-    fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T1\nM104 S0 T3\nM140 S0"))
+with open('Glaz_okoshko_PETG_sloty_1_3_4.gcode', 'w') as fh:
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=CLR)); fh.write("\n".join(o.b) + "\n")
+    fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%d ч %d мин, г %s, смен %d, слоёв %d" % (t // 3600, t % 3600 // 60, [round(q, 2) for q in g], o.ch, o.L))

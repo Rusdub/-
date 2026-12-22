@@ -5,7 +5,7 @@ S = 10; N = 320; NZ = 60; vol = np.full((NZ, 2, N, N), -1, int); t = 3; x = y = 
 def flush():
     for (c, e), im in cur.items(): vol[L, e][np.asarray(im) > 0] = c
     cur.clear()
-for l in open('Glaz_okoshko_2sht_PETG.gcode'):
+for l in open('Glaz_okoshko_PETG_sloty_1_3_4.gcode'):
     if l.startswith(';LAYER:'): flush(); L += 1
     if re.match(r'T\d$', l): t = int(l[1])
     if l[:2] not in ('G0', 'G1'): continue
