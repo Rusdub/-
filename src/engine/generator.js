@@ -764,17 +764,17 @@ function buildSC(ctx, progress, t0) {
   const maskOut = new Uint8Array(mask);
   const st = tr.stats;
   const msg = {
-    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris,
+    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, sup: tr.sup, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris,
     birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: soupVolume(tr.wood) / 1000, area: soupArea(tr.wood) / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, trunks: st.trunks, cover: st.cover, parts: 1, removed: 0, stray: 0,
+      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, snaps: st.snaps, ties: st.ties, trunks: st.trunks, cover: st.cover, parts: 1, removed: 0, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };
-  return { msg, transfer: [tr.wood.buffer, tr.petals.buffer, tr.stalks.buffer, tr.ped.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer, dark.buffer] };
+  return { msg, transfer: [tr.wood.buffer, tr.petals.buffer, tr.stalks.buffer, tr.ped.buffer, tr.sup.buffer, maskOut.buffer, shadow.buffer, cmp.err.buffer, dark.buffer] };
 }
 
 /* Проверка связности (Connected Components) по общим вершинам. Части объёмом меньше 30 мм³ и меньше 0,5 %
