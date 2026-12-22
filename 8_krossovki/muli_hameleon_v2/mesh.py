@@ -53,4 +53,4 @@ def build():
     for v, q, c in upper() + sole(): V.append(v); F.append(q + o); C.append(c); o += len(v)
     return np.concatenate(V), np.concatenate(F), np.concatenate(C)
 if __name__ == '__main__':
-    V, F, C = build(); np.savez('/tmp/claude-0/s/129253375569/scratchpad/mul/v2.npz', V=V, F=F, C=C); print(len(V), V.min(0).round(1), V.max(0).round(1))
+    V, F, C = build(); np.savez('/tmp/claude-0/s/129253375569/scratchpad/mul/v2%s.npz' % ('_m' if f.MELKO else ''), V=V, F=F, C=C); print(len(V), V.min(0).round(1), V.max(0).round(1))

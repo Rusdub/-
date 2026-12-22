@@ -1,10 +1,11 @@
 """Мюля-хамелеон по картинке. X — поперёк, Y — к носку, Z — вверх, мм. Стопа владельца: длина 255, ширина принята 100.
 Верх = пологий скат (разворачиваемая поверхность, рёбра прямые) + крутая стенка носка высотой HWALL с зубцами."""
-import math, numpy as np
+import math, os, numpy as np
 import maski2
-ALF = math.radians(29.0); TA = math.tan(ALF); P = 10.0; HR = 8.0
+MELKO = os.environ.get('MELKO') == '1'                   # рёбра вдвое мельче, уклон тот же
+ALF = math.radians(29.0); TA = math.tan(ALF); P, HR = (5.0, 4.0) if MELKO else (10.0, 8.0)
 ZF = 10.0; ZR = 25.0; HWALL = 18.0; TW = 3.5              # стелька, верх борта, стенка носка, толщина основы верха
-FOOT = 255.0; HW = 57.0; LU = 113.0; HA = LU * TA; YT = 137.0; Y0 = YT - LU; NC = 6
+FOOT = 255.0; HW = 57.0; LU = 113.0; HA = LU * TA; YT = 137.0; Y0 = YT - LU; NC = 12 if MELKO else 6
 AX = np.array([0, math.cos(ALF), -math.sin(ALF)]); ex = 2.6
 th = np.linspace(0, math.pi / 2, 4000); ax_ = np.r_[HW * np.sin(th) ** (2 / ex), HW]; az_ = np.r_[HA * np.cos(th) ** (2 / ex), -90.0]
 sl = np.r_[0, np.cumsum(np.hypot(np.diff(ax_), np.diff(az_) * math.cos(ALF)))]
