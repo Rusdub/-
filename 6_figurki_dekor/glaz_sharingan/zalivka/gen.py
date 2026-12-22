@@ -31,7 +31,7 @@ def K(w, h): return w * h / (0.75 * 0.3)
 o = Out(); o.tool = BLK; o.ch = 0; o.et = [0.0] * 4; o.e0 = 0.0
 def tool(t, z):
     if t == o.tool: return
-    o.et[o.tool] += o.e - o.e0; o.e0 = o.e; n = o.ch; px = 60 + (n % 16) * 8; py = 80 - (n // 16) * 8; e1, e2 = (18, 17) if t == CLR else (3, 3)
+    o.et[o.tool] += o.e - o.e0; o.e0 = o.e; n = o.ch; px = 60 + (n % 16) * 8; py = 80 - (n // 16) * 8; e1, e2 = (5, 5) if t == CLR else (3, 3)
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM106 S%d\nM109 S%d T%d' % (z + 3, IDLE[o.tool], o.tool, t, 0 if t == CLR else 130, TEMP[t], t))
     o.b.append('G0 X%.3f Y%.3f F12000\nG1 E%.1f F300\nG1 E%.1f F200\nG4 P400\nG1 E-1.0 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000\nG1 E1.0 F1800' % (px, py, e1, e2, px + 3.5, py, px - 2, py))
     o.t += 45; o.x, o.y, o.z = px - 2, py, z + 3; o.tool = t; o.ch += 1
@@ -75,29 +75,31 @@ for i in range(NL):
         if all(g[t].area < .15 for g in G): continue
         tool(t, z)
         for e, g in zip(EYES, G): fill(g[t], e, z, t)
-# заливка: только раздельные ходы «выдавить» и «сдвинуть» — прошивка не даёт толстую нить одним ходом
-A_F = math.pi * (FIL / 2) ** 2; Q = 5.0                        # мм3/с: медленно, чтобы без пузырей
+# заливка обычными ходами по маленькому кругу, сечение нити 0,5 мм2 (предел прошивки 0,64), 5 мм3/с
+A_F = math.pi * (FIL / 2) ** 2; Q = 5.0; AR = 0.5
 tool(CLR, ZR + 2); o.b.append('M104 S0 T0\nM104 S0 T3\nM106 S0\nM106 P2 S0\nM106 P3 S0'); LIV = []
-def squeeze(v): e = v / A_F; o.b.append('G1 E%.4f F%.0f' % (e, Q / A_F * 60)); o.e += e; o.t += v / Q
+for k in range(5): o.b.append('G0 X%.3f Y%.3f F12000\nG1 E5 F250' % (90 - 4 * (k % 2), 70 - 4 * k)); o.e += 5; o.t += 1.5
+o.b.append('G1 E-1.0 F2400')
 for n, (cx, cy, r, m) in enumerate(EYES):
     hc = CAPH(r); vc = math.pi * r * r * (ZR - ZF); vk = math.pi * hc / 6 * (3 * r * r + hc * hc); V = vc + vk; LIV.append((m, 2 * r, round(V), round(V / Q)))
-    o.layer(round(ZR + hc + .02 * n, 3)); o.b.append('G1 E-1.5 F2400\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F12000\nG0 Z%.3f F600\nG1 E1.5 F600' % (ZR + 6, cx, cy, ZF + .7)); N = int(V / 6); zc = ZF + .7
-    for k in range(N):
-        squeeze(V / N); f = (k + 1) / N; lev = ZF + V * f / (math.pi * r * r) if V * f < vc else ZR + hc * min(1, (V * f - vc) / vk) ** 1.0
-        zn = max(zc, min(lev - .35, ZR + hc - .35)); zc = zn                                # кончик сопла утоплен в расплав на 0,35
-        if m == 'B': rr = r * .4 * min(1, f * 4) * (1 if f < .75 else (1 - f) * 4); a = k * .55; o.b.append('G0 X%.3f Y%.3f Z%.3f F300' % (cx + rr * math.cos(a), cy + rr * math.sin(a), zn))
-        else: o.b.append('G0 Z%.3f F300' % zn)
-    o.b.append('G1 E-2 F2400\nG4 P2000'); o.t += 4
+    z0 = ZF + .7; zc = z0; a = 0.; v = 0.; o.layer(round(ZR + hc + .02 * n, 3)); rr = .5; X, Y = cx + rr, cy
+    o.b.append('G0 Z%.3f F1500\nG0 X%.3f Y%.3f F12000\nG0 Z%.3f F600\nG1 E1.0 F1800' % (ZR + 6, X, Y, z0))
+    while v < V - 1e-6:
+        f = v / V; rr = .5 if m == 'A' else .5 + (r * .4 - .5) * min(1, f * 4) * (1 if f < .75 else (1 - f) * 4)
+        a += .3 / rr; nx, ny = cx + rr * math.cos(a), cy + rr * math.sin(a); d = math.hypot(nx - X, ny - Y); dv = min(d * AR, V - v); v += dv
+        lev = ZF + v / (math.pi * r * r) if v < vc else ZR + hc * min(1, (v - vc) / vk); zc = max(zc, min(lev - .35, ZR + hc - .35))      # кончик сопла утоплен на 0,35
+        o.b.append('G1 X%.3f Y%.3f Z%.3f E%.5f F%.0f' % (nx, ny, zc, dv / A_F, Q / AR * 60)); o.e += dv / A_F; o.t += dv / Q; X, Y = nx, ny
+    o.b.append('G1 E-1.0 F2400\nG4 P400'); o.t += 1
     if m == 'B':                                                # горячим соплом по спирали от центра к борту, вдоль купола
         RS_ = (r * r + hc * hc) / (2 * hc)
-        for k in range(0, 200): q = k / 199; rr = (r - .4) * q; a = 2 * math.pi * 9 * q; o.b.append('G0 X%.3f Y%.3f Z%.3f F900' % (cx + rr * math.cos(a), cy + rr * math.sin(a), ZR + hc - RS_ + math.sqrt(RS_ ** 2 - rr * rr) + .02))
+        for k in range(200): q = k / 199; rr = (r - .4) * q; a = 2 * math.pi * 9 * q; o.b.append('G0 X%.3f Y%.3f Z%.3f F900' % (cx + rr * math.cos(a), cy + rr * math.sin(a), ZR + hc - RS_ + math.sqrt(RS_ ** 2 - rr * rr) + .02))
         o.b.append('G0 X%.3f Y%.3f Z%.3f F3000' % (cx + r + 5, cy, ZR + .5)); o.t += 25
-    o.b.append('G0 Z%.3f F1500\nG1 E2 F1200' % (ZR + 8)); o.x, o.y = cx, cy
+    o.b.append('G0 Z%.3f F1500' % (ZR + 8)); o.x, o.y = cx, cy
 print('заливка (способ, Ø, мм3, секунд):', LIV)
 o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk for e in o.et]
-head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "lens pour test")
-with open('Zalivka2_1kr_3prozr_4chern.gcode', 'w') as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("M140 S75\n"); fh.write("\n".join(o.b) + "\n")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "lens pour test")
+with open('Zaliv3.gcode', 'w') as fh:
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
     fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%d ч %d мин, г %s, смен %d, слоёв %d, смена" % (t // 3600, t % 3600 // 60, [round(q, 2) for q in g], o.ch, o.L))
 print('нить/объём:', {t: round(o.et[t] * math.pi * (FIL / 2) ** 2 / VOL[t], 2) for t in (RED, BLK)})
