@@ -25,7 +25,7 @@ def outline(n=1080):
     s = np.linspace(0, 130, 1500); x = f.prof(s)[0]; y = f.yfold(s); k = y > 38; toe = np.c_[x[k], y[k]]
     from scipy.interpolate import PchipInterpolator
     from scipy.ndimage import gaussian_filter1d
-    yb = f.YT - f.TW - 6 - f.FOOT - 10; Y = np.array([yb + 22, yb + 45, yb + 80, yb + 115, 2, 24, 38]); X = np.array([34, 37.2, 38, 39.4, 45.2, 49.1, f.HW]); yy = np.linspace(38, yb + 22, 300); side = np.c_[PchipInterpolator(Y, X)(yy), yy]
+    yb = f.YT - f.TW - 6 - f.FOOT - 10; Y = np.array([yb + 22, yb + 45, yb + 80, yb + 115, 2, 24, 38]); X = np.array([38.5, 42.1, 43, 44.6, 51.3, 55.7, f.HW]); yy = np.linspace(38, yb + 22, 300); side = np.c_[PchipInterpolator(Y, X)(yy), yy]
     a = np.linspace(0, math.pi / 2, 120); heel = np.c_[37.5 * np.cos(a) ** 0.85, yb + 22 - 22 * np.sin(a) ** 0.85]
     H = np.r_[toe, side[1:], heel[1:]]; H[-1, 0] = 0; H = np.r_[H, (H * [-1, 1])[::-1][1:-1]]; q = np.r_[H, H[:1]]; d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; u = np.linspace(0, d[-1], n, endpoint=False)
     O = np.c_[np.interp(u, d, q[:, 0]), np.interp(u, d, q[:, 1])]; return gaussian_filter1d(O, 2, axis=0, mode='wrap')

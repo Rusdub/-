@@ -1,4 +1,4 @@
-"""Съёмный щиток «Железный человек / Доктор Дум» на детскую шлёпку 20x7 см, пара, весь PETG, печать плоско рёбрами вверх, без поддержек.
+"""Съёмный щиток «Железный человек / Доктор Дум» на детскую шлёпку 20x8 см, пара, весь PETG, печать плоско рёбрами вверх, без поддержек.
 Рёбра-плиссе с мозаикой; между рёбрами гибкая плёнка 0,4 мм x 1,5 мм (гнётся по подъёму); по бокам планки 1,2 мм с защёлками-стрелками.
 Слоты: 1 красный, 2 жёлтый, 3 белый, 4 чёрный — всё PETG."""
 import math, os, sys, numpy as np
@@ -87,7 +87,7 @@ for i in range(FILM):
     z = round(z + H, 3); o.layer(z); o.b.append('M106 S%d' % (0 if i == 0 else 60))
     for cy in CY: solid(TR(FLM, cy), z, 1200 if i == 0 else 2700, K(W, H) * (1.06 if i == 0 else 1.0), math.pi / 4 * (1 if i % 2 else -1), 2)
     for q in range(4): o.b.append('G1 E-%.1f F2400' % RET); bash(z, q)
-NL = int((HR - 0.7) / H)
+NL = int((HR - 0.7) / H) + 1                            # последний слой — гребень одной ниткой
 for j in range(NL):
     z = round(z + H, 3); o.layer(z); h = (j + 0.5) * H; jobs = {c: [] for c in range(4)}
     for cy in CY:
@@ -96,10 +96,14 @@ for j in range(NL):
             for side in (-1, 1):
                 for off in (W / 2, W * 1.5):
                     v, x = wall(k, side, h, off)
+                    m = np.abs(x) > W * .5; v, x = v[m], x[m]              # ближе — обе стенки слились бы: там одна общая нитка гребня
                     if len(v) < 14: continue
-                    cc = CODE[code(k, side, x, v, h)]; cc = np.where(np.abs(x) + off < W * 1.6, BLK, cc)      # гребень чёрный: иначе видна нитка чужого цвета
+                    cc = CODE[code(k, side, x, v, h)]
                     for a, b, col in runs(cc, 0.12):
                         q = np.arange(a, b); keep = [0] + [i for i in range(1, len(q) - 1) if abs(x[q[i - 1]] + x[q[i + 1]] - 2 * x[q[i]]) > 1e-4] + [len(q) - 1]; jobs[col].append([(px(k * PP + x[q[i]]), py(v[q[i]])) for i in keep])
+        for k in RIB:                                       # гребень: одна нитка, чёрная
+            v, x = wall(k, 1, h, W / 2); vv, xx = wall(k, 1, h, 0); m = xx > .12
+            if h > HR * (1 - (W + .02) / BW) and m.sum() > 30: jobs[BLK].append([(px(k * PP), py(vv[m][0])), (px(k * PP), py(vv[m][-1]))])
     DONE.clear()
     for c in [o.tool] + [c for c in range(4) if c != o.tool]:
         L = [q for q in jobs[c] if len(q) > 1]
