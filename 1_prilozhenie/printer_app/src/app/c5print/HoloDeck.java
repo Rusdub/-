@@ -30,7 +30,7 @@ final class HoloDeck extends FrameLayout {
     interface Mini { void draw(Canvas c, RectF r, HoloDeck d, float t); }
 
     final class W extends View {
-        final String title, ico; final Mini mini; View content; final NeonViews.Ico ic; int side;
+        final String title, ico; final Mini mini; View content; RectF from; final NeonViews.Ico ic; int side;
         private final RectF r = new RectF(); private final HudFrame bg = new HudFrame();
         W(String title, String ico, Mini mini) {
             super(HoloDeck.this.getContext()); this.title = title; this.ico = ico; this.mini = mini; ic = new NeonViews.Ico(ico, accent);
@@ -89,13 +89,20 @@ final class HoloDeck extends FrameLayout {
         return l;
     }
 
+    /** Раздел без своего виджета: вырастает прямо из нажатой подписи на сцене. */
+    void open(W w, RectF from) { w.from = from; open(w); }
+    private RectF at(W w) {
+        if (w.getParent() == null) return w.from != null ? w.from : new RectF(getWidth() * 0.4f, getHeight() * 0.45f, getWidth() * 0.6f, getHeight() * 0.55f);
+        int[] a = new int[2], b = new int[2]; getLocationInWindow(a); w.getLocationInWindow(b); return new RectF(b[0] - a[0], b[1] - a[1], b[0] - a[0] + w.getWidth(), b[1] - a[1] + w.getHeight());
+    }
+
     void open(W w) {
         if (opened == w) { close(); return; }
         if (opened != null) drop();
         View ct = w.content; if (ct == null || getWidth() == 0) return;
         opened = w;
         panel = new LinearLayout(getContext()); panel.setOrientation(LinearLayout.VERTICAL); panel.setClickable(true);
-        GradientDrawable g = new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xE80B1A2B, 0xF2060D18}); g.setCornerRadius(px(20)); g.setStroke(px(1.4f), NeonViews.alpha(accent, 0.75f)); panel.setBackground(g);
+        GradientDrawable g = new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xF60B1A2B, 0xFA060D18}); g.setCornerRadius(px(20)); g.setStroke(px(1.4f), NeonViews.alpha(accent, 0.75f)); panel.setBackground(g);
         LinearLayout h = new LinearLayout(getContext()); h.setGravity(Gravity.CENTER_VERTICAL); h.setPadding(px(14), px(6), px(4), 0);
         ImageView iv = new ImageView(getContext()); iv.setImageDrawable(new NeonViews.Ico(w.ico, accent)); h.addView(iv, new LinearLayout.LayoutParams(px(20), px(20)));
         TextView tv = new TextView(getContext()); tv.setText(w.title); tv.setTextColor(fg); tv.setTextSize(16); tv.setTypeface(med); tv.setPadding(px(9), 0, 0, 0); h.addView(tv, new LinearLayout.LayoutParams(0, -2, 1));
@@ -108,8 +115,7 @@ final class HoloDeck extends FrameLayout {
         ct.setVisibility(VISIBLE); scroll.addView(ct, new FrameLayout.LayoutParams(-1, -2)); panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2); lp.setMargins(px(10), 0, px(10), 0); addView(panel, lp);
         final LinearLayout pn = panel; pn.setAlpha(0);
-        int[] a = new int[2], b = new int[2]; getLocationInWindow(a); w.getLocationInWindow(b);
-        final float wx = b[0] - a[0], wy = b[1] - a[1], ww = w.getWidth(), wh = w.getHeight();
+        final RectF o = at(w); final float wx = o.left, wy = o.top, ww = o.width(), wh = o.height();
         pn.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (bt - t != ob - ot) place(pn, wy + wh / 2); });
         pn.post(() -> {
             if (opened != w) return;
@@ -135,7 +141,7 @@ final class HoloDeck extends FrameLayout {
         final LinearLayout p = panel; final W w = opened;
         if (calm || p == null) { drop(); if (onChange != null) onChange.run(); return true; }
         opened = null; panel = null; w.setAlpha(1); w.invalidate(); final ScrollView sc = scroll;
-        p.animate().cancel(); p.animate().scaleX(w.getWidth() / (float) Math.max(1, p.getWidth())).scaleY(0.15f).alpha(0).setDuration(170).setInterpolator(new DecelerateInterpolator())
+        p.animate().cancel(); p.animate().scaleX(at(w).width() / Math.max(1, p.getWidth())).scaleY(0.15f).alpha(0).setDuration(170).setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> { sc.removeAllViews(); removeView(p); }).start();
         if (onChange != null) onChange.run();
         return true;

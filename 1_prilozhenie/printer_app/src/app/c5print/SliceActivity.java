@@ -4011,7 +4011,7 @@ public class SliceActivity extends Activity {
         float[] vbuf = new float[0], dbuf = new float[0], sbuf = new float[0];
         int[] colbuf = new int[0];
         float[] svbuf = new float[0];
-        int[] cbuf = new int[0];
+        int[] cbuf = new int[(0) * 2];
         long[] keys = new long[0];
 
         BedView(Context c) {
@@ -4177,7 +4177,7 @@ public class SliceActivity extends Activity {
             n = Math.min(n, LIM + 1024);
             if (vbuf.length < n * 6) {
                 vbuf = null; cbuf = null; sbuf = null; colbuf = null; dbuf = null; keys = null;
-                vbuf = new float[n * 6]; cbuf = new int[n * 3]; dbuf = new float[n]; keys = new long[n]; sbuf = new float[n * 6]; colbuf = new int[n * 3];
+                vbuf = new float[n * 6]; cbuf = new int[(n * 3) * 2]; dbuf = new float[n]; keys = new long[n]; sbuf = new float[n * 6]; colbuf = new int[n * 3];
             }
             float[] sxy = sbuf;
             int[] col = colbuf;

@@ -159,6 +159,7 @@ public final class Cam2 {
                 mp.setDataSource(url);
                 mp.setVolume(sound ? 1f : 0f, sound ? 1f : 0f);
                 mp.setOnPreparedListener(m -> { m.start(); state = "идёт"; fire(); });
+                mp.setOnCompletionListener(m -> { state = "видео прервалось"; release(); fire(); });
                 mp.setOnErrorListener((m, a, b) -> { state = "нет связи с камерой (" + a + "/" + b + ")"; release(); fire(); return true; });
                 state = "подключаюсь…";
                 fire();

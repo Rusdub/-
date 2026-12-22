@@ -45,7 +45,17 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
     volatile long camAt, holdAt;                            // когда трогали вид: не ждём кадр / не крутим само
     private volatile Mesh meshNew; private Mesh mesh; private float meshIn;
     volatile float zNow;                                    // высота печати, мм — на столько опущен стол
-    final float[] anchors = new float[11 * 3];               // экранные точки: 0–3 катушки, 4 стол, 5 сопло, 6 деталь, 7–10 головки (x, y, размер)
+    // ---- осмотр: та же деталь на весь экран, вид со всех сторон
+    volatile boolean full; volatile float fullK, zoom = 1, panX, panY; volatile int scrub = -1; private volatile float[] goal;
+    void held() { holdAt = android.os.SystemClock.uptimeMillis(); goal = null; }
+    /** Плавно повернуть деталь: a — поворот вокруг оси, el — высота взгляда в градусах. */
+    void look(float a, float el) { float d = a - az - drag, t = 6.2831853f; d -= t * Math.round(d / t); holdAt = android.os.SystemClock.uptimeMillis() + 30000; goal = new float[]{drag + d, el - 17}; }
+    void inspect(boolean on) { full = on; zoom = 1; panX = panY = 0; scrub = -1; if (on) { look((float) Math.toRadians(-28), 20); holdAt = 0; } else { goal = new float[]{drag, 0}; holdAt = 0; } }
+    /** Деталь, которая сейчас видна (null — файла этой печати нет). */
+    LivePrint shown() { return st.printing && !st.known || modelIdx.length == 0 ? null : live; }
+    private final float[] box = {-0.5f, -0.5f, 0.5f, 0.5f};
+    static final int NA = 17;
+    final float[] anchors = new float[NA * 3];               // экранные точки: 0–3 катушки, 4 стол, 5 сопло, 6 деталь, 7–10 головки, 11–14 углы детали, 15 слой, 16 воздух (x, y, размер)
     private final int accent, accent2;
 
     HoloView(Context c, int accent, int accent2) {
@@ -329,7 +339,7 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
             m.add((ax - 128) / 100, (ay - 128) / 100, z / 100 - dz, (bx - 128) / 100 + (l < 1e-6 ? 0.004f : 0), (by - 128) / 100, z / 100, ch(c, 0) * lam, ch(c, 1) * lam, ch(c, 2) * lam, 1, (float) i / p.n);
             ix[k++] = i;
         }
-        modelH = p.zMax / 100f; modelIdx = java.util.Arrays.copyOf(ix, k); live = p; modelNew = m;
+        modelH = p.zMax / 100f; box[0] = p.x0 / 100 - 1.28f; box[1] = p.y0 / 100 - 1.28f; box[2] = p.x1 / 100 - 1.28f; box[3] = p.y1 / 100 - 1.28f; modelIdx = java.util.Arrays.copyOf(ix, k); live = p; modelNew = m;
     }
 
     /** Чёрный и тёмный пластик на тёмном фоне не виден — приподнять до графитового. */
@@ -439,11 +449,14 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
         State s = st;
         // плавные величины
         if (top < 0) { top = stageTop; bot = stageBottom; }
-        top = ease(top, stageTop, dt * 6); bot = ease(bot, stageBottom, dt * 6);
+        fullK = Math.abs((full ? 1 : 0) - fullK) < 0.004f ? full ? 1 : 0 : ease(fullK, full ? 1 : 0, dt * 5); float fk = fullK, off = 1 - fk;
+        top = ease(top, full ? 0 : stageTop, dt * 6); bot = ease(bot, full ? 1 : stageBottom, dt * 6);
+        float[] gl = goal; if (gl != null) { drag = ease(drag, gl[0], dt * 6); tilt = ease(tilt, gl[1], dt * 6); if (Math.abs(drag - gl[0]) + Math.abs(tilt - gl[1]) < 0.01f) goal = null; }
         float[] want = s.bad ? new float[]{1f, 0.25f, 0.36f} : s.paused ? new float[]{1f, 0.70f, 0.22f} : s.lost ? new float[]{0.34f, 0.46f, 0.58f} : ac;
         for (int i = 0; i < 3; i++) cur[i] = ease(cur[i], want[i], dt * 3);
         shownP = ease(shownP, s.printing ? s.progress : 0, dt * 2);
-        az += dt * (s.printing && !s.paused ? 0.10f : 0.16f); spin += dt * (s.printing && !s.paused ? 1.1f : 0.12f);
+        if (goal == null && android.os.SystemClock.uptimeMillis() - holdAt > (full ? 25000 : 6000)) az += dt * (s.printing && !s.paused ? 0.10f : 0.16f);
+        spin += dt * (s.printing && !s.paused ? 1.1f : 0.12f);
         Lines nw = modelNew;
         if (nw != null) { modelNew = null; if (model != null && model.vbo != 0) GLES20.glDeleteBuffers(1, new int[]{model.vbo}, 0); model = nw; doneF = -1; }
         Lines m = s.printing && !s.known ? null : model; LivePrint lp = m == null ? null : live; int mn = m == null ? 0 : m.n, done = mn;
@@ -459,17 +472,22 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
             tx = (lp.seg[raw * 6 + 2] - 128) / 100; ty = (lp.seg[raw * 6 + 3] - 128) / 100; pz = done == 0 ? 0 : (lp.seg[raw * 6 + 4]) / 100;
             if (snap) { nx = tx; ny = ty; bedZ = Math.max(0.36f, NZ - pz); }
         } else doneF = -1;
+        int pick = full && lp != null && mn > 0 ? scrub : -1; float zs = pz;                      // лента слоёв: деталь до выбранного слоя
+        if (pick >= 0) { int r = lp.layStart[Math.min(lp.nL, pick + 1)], q = java.util.Arrays.binarySearch(modelIdx, r); done = Math.max(0, Math.min(mn, q >= 0 ? q : -q - 1)); zs = HoloHud.zOf(lp, pick) / 100; } else if (!s.printing) zs = modelH;
         nx = ease(nx, tx, dt * (s.printing ? 9 : 2)); ny = ease(ny, ty, dt * (s.printing ? 9 : 2));
         zNow = pz * 100;
         float wantBed = s.printing ? NZ - pz : 0.55f; wantBed = Math.max(0.36f, wantBed); bedZ = ease(bedZ, wantBed, dt * 2.5f);
 
         // камера
-        float sh = Math.max(0.05f, bot - top), asp = w / (sh * h), el = (float) Math.toRadians(Math.max(4, Math.min(60, elv + tilt)));
+        float sh = Math.max(0.05f, bot - top), asp = w / (sh * h), el = (float) Math.toRadians(Math.max(-35 - 53 * fk, Math.min(70 + 18 * fk, elv + tilt)));
         float dist = Math.max(10.6f, 2.55f + 11.3f / Math.max(0.35f, asp * (small ? 0.62f : 1))) * (1 + 0.006f * (float) Math.sin(T * 0.8)), zc = 1.42f;
-        Matrix.perspectiveM(proj, 0, 27, asp, 2, 60);
-        Matrix.setLookAtM(view, 0, 0, -dist * (float) Math.cos(el), zc + dist * (float) Math.sin(el), 0, 0, zc, 0, 0, 1);
+        float mh = mn > 0 ? Math.max(0.1f, modelH) : 3.4f, bw = mn > 0 ? box[2] - box[0] : 3.2f, bd = mn > 0 ? box[3] - box[1] : 3.2f, rad = 0.5f * (float) Math.sqrt(mh * mh + bw * bw + bd * bd);
+        float hw = 0.5f * (float) Math.sqrt(bw * bw + bd * bd), df = (Math.max(hw / (0.24f * asp * 0.80f), Math.max(mh / 2, hw) / 0.15f) + hw * 0.6f) / Math.max(0.3f, zoom), ca = (float) Math.cos(az + drag), sa = (float) Math.sin(az + drag), ox = mn > 0 ? (box[0] + box[2]) / 2 * fk : 0, oy = mn > 0 ? (box[1] + box[3]) / 2 * fk : 0;
+        float cx = ox * ca - oy * sa, cy = ox * sa + oy * ca; dist = dist * off + df * fk; zc = zc * off + (mn > 0 ? bedZ + mh / 2 : 1.75f) * fk;
+        Matrix.perspectiveM(proj, 0, 27, asp, Math.max(0.05f, dist * 0.08f), dist + 45);
+        Matrix.setLookAtM(view, 0, cx, cy - dist * (float) Math.cos(el), zc + dist * (float) Math.sin(el), cx, cy, zc, 0, 0, 1);
         Matrix.multiplyMM(tmp, 0, proj, 0, view, 0);
-        Matrix.setIdentityM(S, 0); S[5] = sh; S[13] = 1 - (top + bot);                 // сцена — в своей полосе экрана
+        Matrix.setIdentityM(S, 0); S[5] = sh; S[13] = 1 - (top + bot) + panY * fk; S[12] = panX * fk;                 // сцена — в своей полосе экрана
         Matrix.multiplyMM(vp, 0, S, 0, tmp, 0);
         float a = az + drag, pulse = 0.5f + 0.5f * (float) Math.sin(T * 2.1), sz = 0.2f + 3.2f * (0.5f + 0.5f * (float) Math.sin(T * 0.55));
 
@@ -489,7 +507,7 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
         // намотка катушек — плотная, своим цветом (в свечении цвет выгорал в белый)
         for (int i = 0; i < 4; i++) {
             lvl[i] = ease(lvl[i], s.has[i] ? 0.17f + 0.25f * Math.max(0, Math.min(1, s.level[i])) : 0, dt * 2);
-            if (lvl[i] <= 0.02f) continue;
+            if (lvl[i] <= 0.02f || fk > 0.6f) continue;
             int c = lift(s.col[i]); float[] tc = {ch(c, 0), ch(c, 1), ch(c, 2)}; spool(i);
             for (float q = 0.17f; q <= lvl[i] + 0.001f; q += 0.045f) {
                 System.arraycopy(M, 0, tmp, 0, 16); Matrix.scaleM(M, 0, q, 1, q); lines(pm, up(coil), 0, coil.n, 0.6f, 0.017f, tc, 1, 0, -9, -1); System.arraycopy(tmp, 0, M, 0, 16); }
@@ -498,32 +516,34 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float px = Math.max(1.1f, h / 620f * (float) Math.sqrt(Math.min(1, sh / 0.55f)));                 // толщина ореола в точках экрана
         base(a, 0, 0, bedZ);                                  // дальше снова деталь: матрицу сбили катушки
         if (mn > 0 && done < mn) { m.upload(); lines(pl, m, done, mn - done, 1.0f, 0.004f, cur, Math.min(0.5f, 2600f / mn) * (0.7f + 0.3f * pulse), 0, sz, -1); }
-        if (mn > 0 && s.printing && done > 4) { int k = Math.max(4, Math.min(260, done / 25)); lines(pl, m, done - k, k, px * 1.4f, 0.012f, new float[]{1f, 0.72f, 0.45f}, 0.55f + 0.45f * pulse, 1, sz, -1); }   // свежая нить горит
+        if (mn > 0 && s.printing && pick < 0 && done > 4) { int k = Math.max(4, Math.min(260, done / 25)); lines(pl, m, done - k, k, px * 1.4f, 0.012f, new float[]{1f, 0.72f, 0.45f}, 0.55f + 0.45f * pulse, 1, sz, -1); }   // свежая нить горит
         if (mn == 0 && !s.printing) { base(a * -1.3f, 0, 0, 1.75f); Matrix.rotateM(M, 0, 20 + T * 9 % 360, 1, 0, 0); float q = 1 + 0.05f * pulse; Matrix.scaleM(M, 0, q, q, q); draw(core, px * 2.2f, cur, 0.8f, 1, sz); }
 
+        boolean solo = mn > 0; float fa = solo ? 1 - 0.93f * fk : 1;            // в осмотре принтер почти прозрачен, деталь — главная
+        if (solo && fk > 0.3f) { base(a, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, bedZ + zs); Matrix.scaleM(M, 0, bw / 2.92f + 0.03f, bd / 2.92f + 0.03f, 1); draw(scan, px * 2.4f, new float[]{1f, 0.72f, 0.45f}, fk * (0.9f + 0.5f * pulse), 1, -9); }
         // пол
-        base(a + T * 0.05f, 0, 0, 0); draw(ringA, px * 2, cur, 0.75f, 1, -9);
-        base(-T * 0.22f, 0, 0, 0); draw(ringB, px * 3, cur, 0.75f, 1, -9);
-        base(T * 0.35f, 0, 0, 0); draw(ringC, px * 2.4f, ac2, 0.9f, 1, -9);
-        base(0, 0, 0, 0); lines(pl, up(arc), 0, arc.n, px * 4.5f, 0, cur, s.printing ? 1.0f : 0.5f, 1, -9, s.printing ? shownP : 0);
-        base(-T * 0.8f, 0, 0, 0); fill(fan, 72, cur, 0.10f);
+        base(a + T * 0.05f, 0, 0, 0); draw(ringA, px * 2, cur, 0.75f * fa, 1, -9);
+        base(-T * 0.22f, 0, 0, 0); draw(ringB, px * 3, cur, 0.75f * fa, 1, -9);
+        base(T * 0.35f, 0, 0, 0); draw(ringC, px * 2.4f, ac2, 0.9f * fa, 1, -9);
+        base(0, 0, 0, 0); lines(pl, up(arc), 0, arc.n, px * 4.5f, 0, cur, (s.printing ? 1.0f : 0.5f) * fa, 1, -9, s.printing ? shownP : 0);
+        base(-T * 0.8f, 0, 0, 0); fill(fan, 72, cur, 0.10f * fa);
 
         // принтер
-        base(a, 0, 0, 0); draw(frame, px * 2.4f, cur, 0.80f, 1, sz); draw(rails, px * 2, cur, 0.7f, 1, sz);
-        base(a, 0, 0, sz); draw(scan, px * 1.6f, cur, 0.35f, 1, -9);
+        base(a, 0, 0, 0); draw(frame, px * 2.4f, cur, 0.80f * fa, 1, sz); draw(rails, px * 2, cur, 0.7f * fa, 1, sz);
+        base(a, 0, 0, sz); draw(scan, px * 1.6f, cur, 0.35f * fa, 1, -9);
         float bh = s.bedHeat; float[] bc = {cur[0] * (1 - bh) + bh, cur[1] * (1 - bh) + 0.45f * bh, cur[2] * (1 - bh) + 0.15f * bh};
-        base(a, 0, 0, bedZ); draw(bed, px * 2, bc, 0.75f, 1, -9); fill(plate, 6, bc, 0.05f + 0.05f * pulse * (0.3f + bh));
-        base(a, 0, ny, NZ); draw(beam, px * 2, cur, 0.8f, 1, -9);
+        base(a, 0, 0, bedZ); draw(bed, px * 2, bc, 0.75f * (0.35f + 0.65f * fa), 1, -9); fill(plate, 6, bc, (0.05f + 0.05f * pulse * (0.3f + bh)) * fa);
+        base(a, 0, ny, NZ); draw(beam, px * 2, cur, 0.8f * fa, 1, -9);
         for (int i = 0; i < 4; i++) {
             int c = lift(s.col[i]); float[] tc = {ch(c, 0), ch(c, 1), ch(c, 2)}; boolean act = i == s.active;
             float hx = act ? nx : -1.05f + 0.7f * i, hy = act ? ny : 1.36f; base(a, hx, hy, NZ);
-            draw(head, px * (act ? 2.8f : 1.8f), s.has[i] ? tc : cur, act ? 1.3f : s.hot[i] ? 0.8f + 0.5f * pulse : 0.45f, 1, -9);
+            draw(head, px * (act ? 2.8f : 1.8f), s.has[i] ? tc : cur, (act ? 1.3f : s.hot[i] ? 0.8f + 0.5f * pulse : 0.45f) * (act && pick < 0 ? 1 : fa), 1, -9);
         }
         // катушки: стоят перед принтером лицом к вам, рабочая крутится
         for (int i = 0; i < 4; i++) {
             boolean act = i == s.active && s.printing && !s.paused; spool(i);
             int c = lift(s.col[i]); float[] tc = {ch(c, 0), ch(c, 1), ch(c, 2)};
-            draw(rim, px * 2, s.has[i] ? new float[]{(cur[0] + tc[0]) / 2, (cur[1] + tc[1]) / 2, (cur[2] + tc[2]) / 2} : cur, s.has[i] ? (act ? 1.1f + 0.3f * pulse : 0.75f) : 0.3f, 1, -9);
+            draw(rim, px * 2, s.has[i] ? new float[]{(cur[0] + tc[0]) / 2, (cur[1] + tc[1]) / 2, (cur[2] + tc[2]) / 2} : cur, (s.has[i] ? (act ? 1.1f + 0.3f * pulse : 0.75f) : 0.3f) * Math.max(0, 1 - fk * 1.6f), 1, -9);
         }
         // частицы и искра у сопла
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
@@ -536,6 +556,8 @@ final class HoloView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < 4; i++) { Matrix.setIdentityM(M, 0); anchor(i, sx(i), -2.55f, 0.42f, 0.55f); }
         base(a, 0, 0, 0); anchor(4, 0, 0, bedZ, 1.3f); anchor(5, nx, ny, NZ, 0.3f); anchor(6, 0, 0, bedZ + Math.max(0.3f, modelH / 2), Math.max(0.5f, modelH / 2));
         for (int i = 0; i < 4; i++) { boolean act = i == s.active; anchor(7 + i, act ? nx : -1.05f + 0.7f * i, act ? ny : 1.36f, NZ + 0.5f, 0.2f); }
+        float gp = 0.06f + 0.03f * rad, ex = box[2] + gp, ey = box[1] - gp; anchor(11, ex, ey, bedZ, 0.1f); anchor(12, ex, ey, bedZ + mh, 0.1f); anchor(13, box[0], ey, bedZ, 0.1f); anchor(14, ex, box[3], bedZ, 0.1f); anchor(15, box[2], box[1], bedZ + zs, 0.1f);
+        Matrix.setIdentityM(M, 0); anchor(16, 0.95f, 0, 0.55f, 0.1f);
     }
 
     private void spool(int i) {

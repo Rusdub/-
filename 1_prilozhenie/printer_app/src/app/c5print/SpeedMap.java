@@ -20,7 +20,7 @@ public final class SpeedMap {
 
     private SpeedMap(File f) { path = f.getAbsolutePath(); mtime = f.lastModified(); }
 
-    private static SpeedMap cache;
+    private static volatile SpeedMap cache;
 
     /** Из кэша, если тот же файл; иначе читаем (вызывать не из UI-потока). */
     public static synchronized SpeedMap of(File f) {
@@ -30,8 +30,8 @@ public final class SpeedMap {
         return cache;
     }
 
-    public static synchronized SpeedMap cached(File f) {
-        return f != null && cache != null && cache.path.equals(f.getAbsolutePath()) && cache.mtime == f.lastModified() ? cache : null;
+    public static SpeedMap cached(File f) {              // без замка: главный экран не ждёт, пока файл читается
+        SpeedMap c = cache; return f != null && c != null && c.path.equals(f.getAbsolutePath()) && c.mtime == f.lastModified() ? c : null;
     }
 
     static SpeedMap parse(File f) throws Exception {

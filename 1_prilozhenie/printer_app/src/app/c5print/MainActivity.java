@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() {
-        super.onResume(); resumed = true; if (holo != null) holo.onResume(); PhoneBridge.link(this); poll();
+        super.onResume(); resumed = true; if (holo != null) holo.onResume(); cam2At = 0; cam2Play(); PhoneBridge.link(this); poll();
         ui.postDelayed(this::showSendResult, 600);
         if (bridgeView != null && PhoneBridge.on(this)) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
         if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
@@ -192,7 +192,7 @@ public class MainActivity extends Activity {
         }
         if (prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; ui.removeCallbacks(camRetry); ui.postDelayed(camRetry, 350); }   // камера — сразу при открытии
     }
-    @Override protected void onPause() { super.onPause(); resumed = false; if (holo != null) holo.onPause(); SettingsBackup.save(this); ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; if (holo != null) holo.onPause(); SettingsBackup.save(this); ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); if (cam2Http != null) cam2Http.stop(); }
 
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
@@ -1778,7 +1778,7 @@ public class MainActivity extends Activity {
     }
 
     // ================================================================== «голограмма»: 3D-сцена на весь экран, разделы снизу
-    private HoloView holo; private HoloHud holoHud; private LinearLayout heatCard, holoActs; private HoloDeck deck; private HoloDeck.W wCam; private String hBed = "", hAir = ""; private float hBedF, hAirF; private Bitmap camBmp; private TextView oPlast, holoNote;
+    private HoloView holo; private HoloHud holoHud; private LinearLayout heatCard, holoActs; private HoloDeck deck; private TextView oPlast, holoNote;
     private String holoKey = ""; private volatile boolean holoLoading;
 
     private boolean holoOn() { return prefs.getBoolean("homeHolo", true); }
@@ -1794,7 +1794,7 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("homeHolo", false).apply(); toast("3D на этом телефоне не запустилось — включён прежний вид."); stopCam(); recreate(); };
         root.addView(holo, new android.widget.FrameLayout.LayoutParams(-1, -1));
         holoHud = new HoloHud(this, holo, FG, DIM, T.accent);
-        holoHud.tap = k -> { if (k < 4) slotMenu(k); else if (k == 4) editTemp(4); else if (k == 5) editTemp(Math.max(0, holo.st.active)); else openLive(); };
+        holoHud.tap = (k, r) -> { if (k < 4) deck.open(wNz[k], r); else if (k == HoloHud.BED || k == HoloHud.AIR) deck.open(wHeat, r); else if (k == HoloHud.PART) deck.open(wPart, r); else inspect(k == HoloHud.TWICE); };
         root.addView(holoHud, new android.widget.FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout col = new LinearLayout(this);
@@ -1821,13 +1821,8 @@ public class MainActivity extends Activity {
         // содержимое виджетов: у каждой функции одно место
         for (View v : new View[]{oFile, oBar, oInfoL, liveBox, bLive}) unhook(v);
         for (int i = hero.getChildCount() - 1; i >= 0; i--) if (hero.getChildAt(i) instanceof Button) hero.removeViewAt(i);   // «файлы на принтере» — в разделе «Файлы»
-        unhook(liveInfo); oFile.setPadding(0, 0, 0, px(4)); hero.addView(oFile, 0); hero.addView(oBar, 1, new LinearLayout.LayoutParams(-1, px(34))); hero.addView(liveInfo);
-        oInfoL.setGravity(Gravity.CENTER); hero.addView(oInfoL, 2);
-        LinearLayout cr = new LinearLayout(this); cr.setPadding(0, px(8), 0, 0);
-        cr.addView(oBtn("Во весь экран", "full", T.accent, v -> openCam()), new LinearLayout.LayoutParams(0, px(46), 1));
-        LinearLayout.LayoutParams cmp = new LinearLayout.LayoutParams(0, px(46), 1); cmp.setMargins(px(8), 0, 0, 0);
-        cr.addView(oBtn("Ещё", "gear", T.accent, this::camMenu), cmp);
-        camCard.addView(cr);
+        unhook(liveInfo); oFile.setPadding(0, 0, 0, px(4)); hero.addView(oFile, 0);
+        oInfoL.setGravity(Gravity.CENTER); hero.addView(oInfoL, 1); unhook(oPlast);
         LinearLayout files = ocard();
         String[] fn = {"Нарезка", "Файл с телефона", "На принтере", "Каталог моделей", "Художественная", "План печати"}, fs = {"STL, 3MF, GLB", "готовый G-code", "запустить снова", "выбрать модель", "вязка, бисер, чешуя", ""},
                 fi = {"scissors", "folder", "printer", "grid", "spark", "calendar"};
@@ -1836,58 +1831,47 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 6; i++) { ft[i] = feat(fi[i], fn[i], fa[i]); featState(ft[i], true, fs[i]); }
         holoPlan = ft[5];
         files.addView(hrow(8, ft[4], ft[0])); files.addView(hrow(8, ft[1], ft[2])); files.addView(hrow(8, ft[3], ft[5]));
-        for (View v : new View[]{hero, heat, camCard, auto, files}) { unhook(v); v.setBackground(null); v.setPadding(px(14), px(4), px(14), px(14)); }
+        for (View v : new View[]{hero, heat, auto, files}) { unhook(v); v.setBackground(null); v.setPadding(px(14), px(4), px(14), px(14)); }
 
-        // виджеты висят поверх сцены
-        deck = new HoloDeck(this, T, holo.calm);
-        HoloDeck.W wp = deck.add("Печать", "sliders", hero, (c, r, d, t) -> {
-            float w = r.width(), rad = Math.min(r.height() / 2 - 6 * dp, 27 * dp), cx = r.left + rad + 5 * dp, cy = r.centerY(), x = cx + rad + 12 * dp, m = r.right - x;
-            boolean go = !holoHud.right.isEmpty() || holoHud.big.endsWith("%"); d.ring(c, cx, cy, rad, go ? holo.st.progress : 0, holoHud.state, t);
-            d.tp.setTextAlign(android.graphics.Paint.Align.CENTER); d.tp.setTypeface(HoloDeck.med); d.tp.setColor(FG); String b = go ? holoHud.big : holoHud.big.isEmpty() ? "—" : holoHud.big;
-            d.fit(b, 16, rad * 1.7f); c.drawText(b, cx, cy + d.tp.getTextSize() * 0.36f, d.tp);
-            float y = r.top + 13 * dp, st = (r.height() - 13 * dp) / 3;
-            if (go) { d.line(c, holoHud.right.isEmpty() ? "время считаю" : holoHud.right, x, y, m, 13.5f, FG, false); d.line(c, holoHud.rightSub, x, y + st, m, 11.5f, DIM, false); d.line(c, holoHud.bigSub, x, y + 2 * st, m, 11.5f, DIM, false); }
-            else { d.line(c, holoHud.bigSub.isEmpty() ? holoHud.big.isEmpty() ? "нет данных" : "можно печатать" : holoHud.bigSub, x, y + st * 0.6f, m, 12.5f, FG, false); }
-            d.line(c, oDial == null || !go ? "" : oDial.mms + " мм/с · " + oDial.pct + " %", x, y + 3 * st, m, 11.5f, T.accent, false);
-        });
-        wCam = deck.add("Камера", "cam", camCard, (c, r, d, t) -> {
-            Bitmap bm = camOn ? camBmp : null; r.set(r.left - 5 * dp, r.top - 1 * dp, r.right + 5 * dp, r.bottom + 4 * dp);
-            if (bm == null) { d.line(c, camOn || camWanted && configured() ? "подключается…" : "выключена", r.left + 6 * dp, r.centerY() + 4 * dp, r.width() - 12 * dp, 12, DIM, false); return; }
-            float k = Math.max(r.width() / bm.getWidth(), r.height() / bm.getHeight()), sw = r.width() / k, sh = r.height() / k, sx = (bm.getWidth() - sw) / 2, sy = (bm.getHeight() - sh) / 2;
-            c.drawBitmap(bm, new android.graphics.Rect((int) sx, (int) sy, (int) (sx + sw), (int) (sy + sh)), r, null);
-            d.pp.setStyle(android.graphics.Paint.Style.FILL); d.pp.setColor(NeonViews.alpha(0xFFFF4D6D, 0.5f + 0.5f * (float) Math.sin(t * 4))); c.drawCircle(r.right - 9 * dp, r.top + 9 * dp, 3.5f * dp, d.pp);
-        });
-        HoloDeck.W wh = deck.add("Тепло", "flame", heat, (c, r, d, t) -> {
-            float h = r.height() / 2; d.line(c, hBed, r.left, r.top + 11 * dp, r.width(), 12, FG, false); d.bar(c, r.left, r.top + 16 * dp, r.width(), hBedF, 0xFFFF8A3D, t);
-            d.line(c, hAir, r.left, r.top + h + 11 * dp, r.width(), 12, FG, false); d.bar(c, r.left, r.top + h + 16 * dp, r.width(), hAirF, 0xFFB46BFF, t);
-        });
-        HoloDeck.W wa = deck.add("Помощь", "robot", auto, (c, r, d, t) -> {
-            boolean[] on = {hSmart, prefs.getBoolean("agentOn", false), prefs.getBoolean("watch", true), prefs.getBoolean("lapse2", true)}; String[] n = {"Умный", "Агент", "Слежение", "Видео"};
-            float cw = r.width() / 2, rh = r.height() / 2;
-            for (int i = 0; i < 4; i++) { float x = r.left + (i & 1) * cw * 1.12f, y = r.top + (i >> 1) * rh + rh / 2; d.pp.setStyle(android.graphics.Paint.Style.FILL); d.pp.setColor(on[i] ? NeonViews.alpha(OK, 0.65f + 0.35f * (float) Math.sin(t * 2.5 + i)) : 0x40FFFFFF); c.drawCircle(x + 3 * dp, y, 3 * dp, d.pp);
-                d.line(c, n[i], x + 9 * dp, y + 4 * dp, cw - 10 * dp, 11, on[i] ? FG : DIM, false); }
-        });
-        HoloDeck.W wf = deck.add("Новая печать", "folder", files, (c, r, d, t) -> {
-            String[] ic = {"spark", "scissors", "grid", "calendar"}; float cw = r.width() / 4, s = Math.min(cw * 0.72f, 21 * dp);
-            for (int i = 0; i < 4; i++) { float k = 1 + 0.07f * (float) Math.sin(t * 2.2 - i * 0.8), cx = r.left + cw * (i + 0.5f), cy = r.centerY(); hIco[i] = hIco[i] == null ? new NeonViews.Ico(ic[i], T.accent) : hIco[i]; int q = Math.round(s * k / 2); hIco[i].setBounds((int) cx - q, (int) cy - q, (int) cx + q, (int) cy + q); hIco[i].draw(c); }
-        });
-        LinearLayout nz = new LinearLayout(this); nz.setPadding(px(10), px(6), px(10), 0); nz.setClipChildren(false);
-        for (int i = 0; i < 4; i++) {                             // табличка каждого сопла: всё о нём, нажатие — крупно и с кнопками
+        // подписи — на самой сцене; подробности вырастают из нажатой подписи. Внизу — только то, чего на сцене нет
+        deck = new HoloDeck(this, T, holo.calm); HoloDeck.Mini no = (c, r, d, t) -> { };
+        wPart = deck.add("Печать", "sliders", hero, no); wHeat = deck.add("Стол, воздух, обдув", "flame", heat, no);
+        for (int i = 0; i < 4; i++) {
             final int k = i;
             LinearLayout b = new LinearLayout(this); b.setOrientation(LinearLayout.VERTICAL); b.setPadding(px(14), px(4), px(14), px(14));
             nzFull[i] = text("", 14.5f, FG, false); nzFull[i].setLineSpacing(px(4), 1f); b.addView(nzFull[i]);
             LinearLayout br = new LinearLayout(this); br.setPadding(0, px(12), 0, 0);
             br.addView(oBtn("Температура", "flame", T.accent, v -> editTemp(k)), new LinearLayout.LayoutParams(0, px(46), 1));
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, px(46), 1); bl.setMargins(px(8), 0, 0, 0); br.addView(oBtn("Пластик, катушка", "palette", T.accent, v -> slotMenu(k)), bl); b.addView(br);
-            wNz[i] = deck.add("Сопло " + (i + 1), "target", b, (c, r, d, t) -> {
-                float st = (r.height() - 2 * dp) / 4; String[] s = nzTx[k]; boolean on = holo.st.active == k && holo.st.printing;
-                d.pp.setStyle(android.graphics.Paint.Style.FILL); d.pp.setColor(holo.st.has[k] ? HoloView.lift(holo.st.col[k]) : 0x33FFFFFF); c.drawCircle(r.left + 4 * dp, r.top + st * 0.62f, 4 * dp, d.pp);
-                d.line(c, s[0], r.left + 11 * dp, r.top + st * 0.62f + 4 * dp, r.width() - 11 * dp, 11.5f, FG, false); d.line(c, s[1], r.left, r.top + st * 1.62f + 4 * dp, r.width(), 12, FG, false);
-                d.line(c, s[2], r.left, r.top + st * 2.62f + 4 * dp, r.width(), 11, on ? NeonViews.alpha(OK, 0.82f + 0.18f * (float) Math.sin(t * 4)) : nzWarn[k] ? 0xFFFFB238 : DIM, false); d.line(c, s[3], r.left, r.top + st * 3.62f + 4 * dp, r.width(), 11, DIM, false);
-            });
-            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, px(88), 1); np.setMargins(i == 0 ? 0 : px(5), 0, 0, 0); nz.addView(wNz[i], np);
+            wNz[i] = deck.add("Сопло " + (i + 1), "target", b, no);
         }
-        LinearLayout r1 = deck.row(98, wp, wCam); r1.setPadding(px(10), px(6), px(10), 0); ((LinearLayout.LayoutParams) wp.getLayoutParams()).weight = 1.25f; col.addView(r1); col.addView(nz);
+        HoloDeck.W wa = deck.add("Помощь", "robot", auto, (c, r, d, t) -> {
+            boolean[] on = {hSmart, prefs.getBoolean("agentOn", false), prefs.getBoolean("watch", true), prefs.getBoolean("lapse2", true)}; String[] n = {"Умный", "Агент", "Слежение", "Видео"};
+            float cw = r.width() / 2, rh = r.height() / 2;
+            for (int i = 0; i < 4; i++) { float x = r.left + (i & 1) * cw, y = r.top + (i >> 1) * rh + rh / 2; d.pp.setStyle(android.graphics.Paint.Style.FILL); d.pp.setColor(on[i] ? NeonViews.alpha(OK, 0.65f + 0.35f * (float) Math.sin(t * 2.5 + i)) : 0x40FFFFFF); c.drawCircle(x + 3 * dp, y, 3 * dp, d.pp);
+                d.line(c, n[i], x + 10 * dp, y + 4 * dp, cw - 14 * dp, 12, on[i] ? FG : DIM, false); }
+        });
+        HoloDeck.W wf = deck.add("Новая печать", "folder", files, (c, r, d, t) -> {
+            String[] ic = {"spark", "scissors", "grid", "calendar"}; float cw = r.width() / 4, s = Math.min(cw * 0.72f, 21 * dp);
+            for (int i = 0; i < 4; i++) { float k = 1 + 0.07f * (float) Math.sin(t * 2.2 - i * 0.8), cx = r.left + cw * (i + 0.5f), cy = r.centerY(); hIco[i] = hIco[i] == null ? new NeonViews.Ico(ic[i], T.accent) : hIco[i]; int q = Math.round(s * k / 2); hIco[i].setBounds((int) cx - q, (int) cy - q, (int) cx + q, (int) cy + q); hIco[i].draw(c); }
+        });
+        // камеры: живые окна в ряд, видео не прерывается, когда окно вырастает
+        cam2Http = null; cams = new HoloCams(this, T.accent, holo.calm); LinearLayout cs = new LinearLayout(this); cs.setPadding(px(8), px(6), px(8), 0);
+        java.util.List<android.widget.FrameLayout> cf = new java.util.ArrayList<>(); for (int i = 0; i < camHolder.getChildCount(); i++) cf.add((android.widget.FrameLayout) camHolder.getChildAt(i));
+        boolean add = cf.size() < 2; int cn = add ? 2 : cf.size(), ch = Math.round((getResources().getDisplayMetrics().widthPixels - px(16) - px(8) * (cn - 1)) / (float) cn * 9 / 16);
+        for (int i = 0; i < cn; i++) {
+            View slot = new View(this); LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, ch, 1); q.setMargins(i == 0 ? 0 : px(8), 0, 0, 0); cs.addView(slot, q);
+            if (i >= cf.size()) { TextView pl = text("＋ вторая камера", 13, DIM, false); pl.setGravity(Gravity.CENTER); android.widget.FrameLayout e = new android.widget.FrameLayout(this); e.addView(pl, new android.widget.FrameLayout.LayoutParams(-1, -1)); HoloCams.Tile tl = cams.add("Не подключена", e, 1, slot, null); tl.setOnClickListener(v -> cam2Settings()); break; }
+            boolean br = i == 1 && bridgeView != null, main = i == 0; LinearLayout bar = new LinearLayout(this); bar.setPadding(px(6), px(6), px(6), px(6)); bar.setBackground(shape(0xE6060D18, 14));
+            if (main || br) bar.addView(oBtn("Во весь экран, запись", "full", T.accent, v -> { if (main) openCam(); else bridgeFull(); }), new LinearLayout.LayoutParams(0, px(46), 1.5f));
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, px(46), 1); mp.setMargins(main || br ? px(8) : 0, 0, 0, 0); bar.addView(oBtn("Настройка", "gear", T.accent, this::camMenu), mp);
+            android.widget.FrameLayout f = cf.get(i); unhook(f); if (main && f.getChildCount() > 4) f.removeViews(4, f.getChildCount() - 4);      // то же самое есть в «Настройка»
+            if (!main && !br) f.setOnClickListener(null);
+            if (!main && !br && Cam2.url(this).startsWith("http")) { cam2View = null; f = cam2Http = new BridgeCamView(this); cam2Http.label.setVisibility(View.GONE); cam2Http.img.setScaleType(ImageView.ScaleType.CENTER_CROP); }      // сетевая камера с картинкой по http — тоже живьём
+            cams.add(main ? "Принтер" : br ? "Телефон-мост" : "Вторая камера", f, f == cam2Http ? 9 : br ? 1 : 2, slot, bar);
+        }
+        cams.onChange = () -> deck.close(); deck.onChange = () -> { if (deck.opened != null) cams.close(); };
+        col.addView(cs); cam2Play();
         View gap = new View(this); col.addView(gap, new LinearLayout.LayoutParams(-1, 0, 1));       // здесь видна сцена
 
         // сообщения и действия — всегда на виду, только когда нужны
@@ -1903,24 +1887,39 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, px(46), 1); stp.setMargins(px(8), 0, 0, 0); holoActs.addView(oStop, stp);
 
         col.setClipChildren(false); col.addView(low);
-        LinearLayout r2 = deck.row(76, wh, wa, wf); r2.setPadding(px(10), px(4), px(10), px(8)); col.addView(r2);
+        LinearLayout r2 = deck.row(68, wa, wf); r2.setPadding(px(10), px(4), px(10), px(8)); col.addView(r2);
         holoActs.setPadding(px(10), 0, px(10), px(10)); col.addView(holoActs);
         oErr.setMaxLines(2); oErr.setEllipsize(android.text.TextUtils.TruncateAt.END); oErr.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(oErr.getText()).setPositiveButton("ОК", null).show());
-        root.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        root.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1)); holoCol = col;
+        root.addView(cams, new android.widget.FrameLayout.LayoutParams(-1, -1));
         root.addView(deck, new android.widget.FrameLayout.LayoutParams(-1, -1));
         // сцена на весь экран, принтер — между верхними и нижними виджетами
         android.view.View.OnLayoutChangeListener ol = (v, l, t, r, b, x0, x1, x2, x3) -> {
             float h = holo.getHeight(); if (h <= 0) return;
-            deck.safeTop = head.getBottom() + px(4); holo.stageTop = (nz.getBottom() + px(2)) / h; holoHud.nzY = nz.getBottom(); for (int i = 0; i < 4; i++) holoHud.nzX[i] = wNz[i].getLeft() + wNz[i].getWidth() / 2f; holo.stageBottom = Math.max(holo.stageTop + 0.15f, (low.getTop() - px(40)) / h); holoHud.invalidate();
+deck.safeTop = cams.safeTop = head.getBottom() + px(4); cams.post(cams::place); holoHud.labTop = cs.getBottom() + px(8); holoHud.bottom = low.getTop(); holo.stageTop = (holoHud.labTop + px(46)) / h; holo.stageBottom = Math.max(holo.stageTop + 0.15f, (low.getTop() - px(72)) / h); holoHud.invalidate();
         };
         col.addOnLayoutChangeListener(ol); low.addOnLayoutChangeListener(ol);
         return root;
     }
-    private final HoloDeck.W[] wNz = new HoloDeck.W[4]; private final TextView[] nzFull = new TextView[4]; private final boolean[] nzWarn = new boolean[4];
-    private final String[][] nzTx = {{"", "", "", ""}, {"", "", "", ""}, {"", "", "", ""}, {"", "", "", ""}};
+    private final HoloDeck.W[] wNz = new HoloDeck.W[4]; private final TextView[] nzFull = new TextView[4];
     private LinearLayout holoPlan; private boolean hSmart; private final NeonViews.Ico[] hIco = new NeonViews.Ico[4];
 
-    @Override public void onBackPressed() { if (oneVar == 3 && deck != null && deck.close()) return; super.onBackPressed(); }
+    private HoloDeck.W wPart, wHeat; private HoloCams cams; private View holoCol; private long cam2At; private BridgeCamView cam2Http;
+    @Override public void onBackPressed() { if (oneVar == 3 && deck != null) { if (deck.close() || cams.close()) return; if (holo.full) { inspect(false); return; } } super.onBackPressed(); }
+
+    /** Та же деталь — на весь экран и обратно: виджеты гаснут, сцена вырастает. */
+    private void inspect(boolean on) {
+        if (holo.full == on) return; deck.close(); cams.close(); holo.inspect(on);
+        for (View v : new View[]{holoCol, cams}) { v.animate().cancel(); v.setVisibility(View.VISIBLE); v.animate().alpha(on ? 0 : 1).setDuration(260).withEndAction(on ? () -> v.setVisibility(View.INVISIBLE) : () -> { }).start(); }
+    }
+
+    /** Вторая камера показывает сама, а если связь пропала — подключается снова. */
+    private void cam2Play() {
+        CameraHub.second = Cam2.url(this);
+        if (cam2Http != null && resumed && !cam2Http.playing()) cam2Http.play(Cam2.url(this));
+        if (holo == null || !resumed || cam2View == null || cam2View.playing()) return; String u = Cam2.url(this); long t = android.os.SystemClock.uptimeMillis();
+        if (u.isEmpty() || u.startsWith("http") || cam2At > 0 && t - cam2At < 8000) return; cam2At = t; cam2View.play(u);
+    }
 
     /** Данные принтера → сцена и подписи. */
     private void renderHolo(JSONObject d, boolean printing, boolean paused, boolean bad, double p, String l1, List<Slot> sl, int act) {
@@ -1934,7 +1933,7 @@ public class MainActivity extends Activity {
         s.known = pf != null && lp != null && pf.getPath().equals(LivePrint.inlPath) && holoKey.startsWith(LivePrint.inlKey) && !holoKey.isEmpty();
         s.zGuess = has ? d.optInt("printLayer") * 0.2f : 0;
         HeadNow hn = going ? HeadNow.of(tc, tt, s.known && lp.live ? lp.target() : -1, s.known ? lp.tool : null, s.known ? lp.lay : null, s.known ? lp.slotNo : null) : null;
-        int now = hn == null ? -1 : hn.slot; StringBuilder pt = new StringBuilder();
+        int now = hn == null ? -1 : hn.slot;
         for (int i = 0; i < 4; i++) {
             int id = i + 1; Slot x0 = null; for (Slot x : sl) if (x.id == id) x0 = x;
             boolean hs = x0 != null && x0.has; int col = hs ? color(x0.color, 0xFF888888) : 0xFF556070;
@@ -1944,33 +1943,25 @@ public class MainActivity extends Activity {
             float g0 = prefs.getFloat("spoolG_" + id, -1), full = prefs.getFloat("spoolFull_" + id, 1000), left = g0 < 0 ? -1 : (float) Math.max(0, g0 - (printing && gr != null ? gr[0] : 0));
             s.col[i] = col; s.has[i] = hs; s.hot[i] = tg > 0; s.level[i] = left < 0 ? 0.7f : left / Math.max(1, full);
             String mat = hs ? (x0.material.isEmpty() ? "?" : x0.material) : "пусто";
-            holoHud.sp1[i] = has ? id + " · " + mat : ""; holoHud.sp2[i] = !has || !hs ? "" : left < 0 ? "" : String.format(Locale.ROOT, "%.0f г", left);
-            boolean on = i == now, used = ti != null; double nd = gr == null ? 0 : Math.max(0, gr[1] - gr[0]); nzWarn[i] = left >= 0 && nd > left;
-            String st = !has ? "" : on ? (paused ? "на паузе" : "печатает") : printing && used && ti.left > 0 && ti.nextMin >= 0 ? "через " + (ti.nextMin < 1 ? "минуту" : ToolTimeline.shortText(ti.nextMin)) : tg > 0 && cur < tg - 5 ? "греется" : tg > 0 ? "держит тепло" : cur > 50 ? "остывает" : printing && used ? nd > 0.5 ? "ждёт очереди" : "своё отпечатало" : printing ? "не участвует" : "холодное";
-            nzTx[i][0] = !has ? "нет данных" : hs ? mat : "пусто"; nzTx[i][1] = !has ? "" : cur + "°" + (tg > 0 ? " → " + tg + "°" : ""); nzTx[i][2] = st;
-            nzTx[i][3] = nzWarn[i] ? "⚠ не хватит" : gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0f из %.0f г", gr[0], gr[1]) : left >= 0 ? String.format(Locale.ROOT, "катушка %.0f г", left) : "";
+                        boolean on = i == now, used = ti != null; double nd = gr == null ? 0 : Math.max(0, gr[1] - gr[0]); holoHud.low[i] = left >= 0 && nd > left;
+            boolean rd = printing && pf != null && SmartPrint.timeline(this, prefs, d.optString("printFileName", "")) == null; String st = !has ? "" : on ? (paused ? "на паузе" : "печатает") : printing && used && ti.left > 0 && ti.nextMin >= 0 ? "через " + (ti.nextMin < 1 ? "минуту" : ToolTimeline.shortText(ti.nextMin)) : tg > 0 && cur < tg - 5 ? "греется" : tg > 0 ? "держит тепло" : cur > 50 ? "остывает" : printing && used ? nd > 0.5 ? "ждёт очереди" : "своё отпечатало" : rd ? "читаю файл…" : printing ? "не участвует" : "холодное";
+            holoHud.nz[i][0] = !has ? "—" : cur + "°" + (tg > 0 ? " → " + tg + "°" : ""); holoHud.nz[i][1] = on && !paused && oDial != null && !oDial.mms.isEmpty() && !"0".equals(oDial.mms) && Character.isDigit(oDial.mms.charAt(0)) ? st + " " + oDial.mms + " мм/с" : st;
+            holoHud.sp[i][0] = has ? mat : ""; holoHud.sp[i][1] = !has || !hs || left < 0 ? "" : String.format(Locale.ROOT, "есть %.0f г", left); holoHud.sp[i][2] = holoHud.low[i] ? String.format(Locale.ROOT, "⚠ надо %.0f г", nd) : nd > 0.5 ? String.format(Locale.ROOT, "надо %.0f г", nd) : "";
+            holoHud.gram[id & 3] = gr != null && gr[1] > 0.05 ? String.format(Locale.ROOT, "%.0f г", gr[1]) : "";
             StringBuilder f = new StringBuilder(!has ? "Нет связи с принтером" : "Состояние: " + st);
             if (has) {
                 f.append("\nТемпература: ").append(cur).append("°").append(tg > 0 ? ", цель " + tg + "°" : ", нагрев выключен");
                 f.append("\nПластик: ").append(hs ? mat + " " + LivePrint.colorName(col) : "не заправлен");
                 if (gr != null && gr[1] > 0.05) f.append(String.format(Locale.ROOT, "\nВ этой печати: ушло %.0f г, осталось %.0f г из %.0f г", gr[0], nd, gr[1]));
-                f.append(left < 0 ? "\nКатушка: остаток не указан" : String.format(Locale.ROOT, "\nКатушка: %.0f г", left)); if (nzWarn[i]) f.append(" ⚠ до конца печати не хватит");
+                f.append(left < 0 ? "\nКатушка: остаток не указан" : String.format(Locale.ROOT, "\nКатушка: %.0f г", left)); if (holoHud.low[i]) f.append(" ⚠ до конца печати не хватит");
                 if (used) f.append("\nВключений: было ").append(ti.done).append(", ещё ").append(ti.left);
                 if (on && s.known && hn != null && hn.seg >= 0) f.append(String.format(Locale.ROOT, "\nМесто по файлу: X %.0f, Y %.0f, высота %.1f мм", lp.seg[hn.seg * 6 + 2], lp.seg[hn.seg * 6 + 3], lp.seg[hn.seg * 6 + 4]));
                 else if (on) f.append(pf != null ? "\nМесто: читаю файл печати…" : "\nМесто неизвестно: этого файла нет в телефоне");
             }
             nzFull[i].setText(f);
-            if (!hs) continue;
-            double need = gr == null ? 0 : Math.max(0, gr[1] - gr[0]);
-            if (pt.length() > 0) pt.append('\n');
-            pt.append(id).append(" · ").append(mat).append(' ').append(LivePrint.colorName(col)).append(": ");
-            pt.append(gr != null && gr[1] > 0.05 ? (need < 0.5 ? "в печати больше не нужен" : String.format(Locale.ROOT, "ещё %.0f г", need)) : "").append(gr != null && gr[1] > 0.05 ? ", " : "");
-            pt.append(left < 0 ? "остаток катушки не указан" : String.format(Locale.ROOT, "на катушке %.0f г", left));
-            if (left >= 0 && need > left) pt.append(" ⚠ не хватит");
-            if (ti != null && i != now && ti.left > 0) pt.append(" · снова через ").append(ti.nextMin < 1 ? "минуту" : ToolTimeline.shortText(ti.nextMin));
         }
         s.active = now;
-        oPlast.setText(pt.length() == 0 ? "Нет данных о катушках" : pt); oPlast.setVisibility(has ? View.VISIBLE : View.GONE);
+        cam2Play(); holoHud.file = has ? d.optString("printFileName", "") : "";
         holoHud.state = bad ? 0xFFFF4D6D : paused ? 0xFFFFB238 : T.accent;
         holoHud.big = !has ? "" : going ? String.format(Locale.ROOT, "%.0f%%", p * 100) : printing ? "Нагрев" : bad ? "Ошибка" : "Готов";
         holoHud.bigSub = !has ? "" : going ? (paused ? "пауза · " : "") + "слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer") : printing ? "первый слой скоро" : "";
@@ -1981,12 +1972,11 @@ public class MainActivity extends Activity {
         }
         int bt = has ? (int) Math.round(d.optDouble("platTemp", 0)) : 0, btg = has ? (int) Math.round(d.optDouble("platTargetTemp", 0)) : 0;
         int at = has ? (int) Math.round(d.optDouble("chamberTemp", 0)) : 0, atg = has ? (int) Math.round(d.optDouble("chamberTargetTemp", 0)) : 0;
-        hBed = has ? "Стол " + bt + "°" + (btg > 0 ? " → " + btg + "°" : "") : "Стол —"; hBedF = bt / (btg > 0 ? (float) btg : 110f);
-        hAir = has ? "Воздух " + at + "°" + (atg > 0 ? " → " + atg + "°" : "") : "Воздух —"; hAirF = at / (atg > 0 ? (float) atg : 60f);
+        holoHud.air = has ? "Воздух " + at + "°" + (atg > 0 ? " → " + atg + "°" : "") : "";
         holoHud.bed = has ? "Стол " + bt + "°" + (btg > 0 ? " → " + btg + "°" : "") : "";
         float zn = !going ? 0 : s.known && hn != null && hn.seg >= 0 ? lp.seg[hn.seg * 6 + 4] : s.zGuess;
         holoHud.bedSub = !going ? "" : s.known ? String.format(Locale.ROOT, "опущен на %.1f мм", zn) : pf != null ? "читаю файл…" : "≈ " + Math.round(zn) + " мм по слою";
-        holoHud.noz = now >= 0 && nt != null ? "Сопло " + (now + 1) + ": " + Math.round(nt.optDouble(now)) + "°" : "";
+        holoHud.warn = ""; if (going && s.known && lp.zones != null) for (int[] z : lp.zones) if (lp.lastLayer <= z[1] && lp.lastLayer >= z[0] - 3) { holoHud.warn = "⚠ " + (lp.lastLayer >= z[0] ? "сейчас" : "скоро") + " нити без опоры: слои " + (z[0] + 1) + "–" + (z[1] + 1); break; }
         holoNote.setText(going ? "" : l1); holoNote.setVisibility(going || l1.isEmpty() ? View.GONE : View.VISIBLE);
         String pl = printing ? plasticLine(d) : ""; oInfoL.setText(pl); oInfoL.setVisibility(pl.isEmpty() ? View.GONE : View.VISIBLE);
         holoActs.setVisibility(printing || paused ? View.VISIBLE : View.GONE);
@@ -3913,7 +3903,7 @@ public class MainActivity extends Activity {
                 final Bitmap bm = BitmapFactory.decodeByteArray(jpg, 0, jpg.length, opt);
                 ui.post(() -> {
                     if (camOn && bm != null) {
-                        cam.setImageBitmap(camBmp = bm);
+                        cam.setImageBitmap(bm);
                         if (camHint != null) camHint.setVisibility(View.GONE);
                         long now = android.os.SystemClock.uptimeMillis();
                         if (now - camFpsAt >= 1000) {

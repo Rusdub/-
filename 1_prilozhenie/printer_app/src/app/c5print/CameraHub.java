@@ -148,7 +148,8 @@ public final class CameraHub {
         }
     }
     /** Камера принтера (а не телефон-мост со своими адресами). */
-    static boolean printerCam(String url) { return !url.contains("/snapshot") && !url.contains("stream.mjpg") && !url.contains("k="); }
+    static volatile String second = "";                       // вторая камера: не делит с камерой принтера единственное соединение
+    static boolean printerCam(String url) { return !url.equals(second) && !url.contains("/snapshot") && !url.contains("stream.mjpg") && !url.contains("k="); }
     private static void plain(String url, int readTimeoutMs, Sink sink) throws IOException {
         HttpURLConnection c = FfClient.open(url);
         try { c.setConnectTimeout(6000); c.setReadTimeout(readTimeoutMs); parse(new BufferedInputStream(c.getInputStream(), 1 << 16), sink); }
