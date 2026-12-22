@@ -16,9 +16,9 @@ def area(loc, e, s, c=(1, 1, 1)):
     l = bpy.data.lights.new('l', 'AREA'); l.energy = e; l.size = s; l.color = c; q = bpy.data.objects.new('l', l); q.location = loc; q.rotation_euler = (Vector((0, .5, .3)) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler(); sc.collection.objects.link(q)
 area((0, 3, 5), 260, 3); area((-5, 3, 2.5), 150, 2.5); area((5, 3, 2.5), 150, 2.5); area((0, -4, 4), 120, 3, (.7, .8, 1))
 cam = bpy.data.cameras.new('c'); cam.lens = 85; co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co
-sc.render.engine = 'CYCLES'; sc.cycles.samples = smp; sc.cycles.use_denoising = True; sc.render.resolution_x = W; sc.render.resolution_y = int(W * .82); sc.view_settings.view_transform = 'AgX'
+sc.render.engine = 'CYCLES'; sc.cycles.samples = smp; sc.cycles.use_denoising = True; sc.render.resolution_x = W; sc.render.resolution_y = int(W * .8); sc.view_settings.view_transform = 'AgX'
 try: sc.view_settings.look = 'AgX - Medium High Contrast'
 except Exception as e: print(e)
-VW = {'l': (-.62, .66, .43), 'r': (.62, .66, .43), 'f': (0, .86, .5), 's': (-.98, .1, .22)}
+VW = {'l': (-.60, .70, .36), 'r': (.60, .70, .36), 'f': (0, .86, .5), 's': (-.98, .1, .22)}
 for k in sys.argv[4]:
-    v = Vector(VW[k]).normalized(); t = Vector((0, .55, .33)) if k != 's' else Vector((0, 0, .3)); co.location = t + v * 9.0; co.rotation_euler = (-v).to_track_quat('-Z', 'Y').to_euler(); cam.lens = 150 if k != 's' else 105; sc.render.filepath = OUT + k + '.png'; bpy.ops.render.render(write_still=True)
+    v = Vector(VW[k]).normalized(); t = Vector((0, .5, .42)) if k != 's' else Vector((0, 0, .3)); co.location = t + v * 9.0; co.rotation_euler = (-v).to_track_quat('-Z', 'Y').to_euler(); cam.lens = 135 if k != 's' else 105; sc.render.filepath = OUT + k + '.png'; bpy.ops.render.render(write_still=True)
