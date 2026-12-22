@@ -171,7 +171,8 @@ public final class SliceJob {
         g.put("layer_height", 0.1); g.put("layer_height_0", 0.08);
         g.put("line_width", 0.7); g.put("wall_line_width", 0.7); g.put("wall_line_width_0", 0.7); g.put("wall_line_width_x", 0.7);
         g.put("initial_layer_line_width_factor", 100); g.put("skin_line_width", 0.62); g.put("infill_line_width", 0.7);
-        g.put("wall_line_count", 1); g.put("infill_sparse_density", 100); g.put("infill_pattern", "zigzag"); g.put("infill_angles", "[45]");
+        g.put("wall_line_count", 1); g.put("infill_sparse_density", 100); g.put("infill_line_distance", 0.7); g.put("infill_sparse_thickness", 0.1);   // нарезчик смотрит на расстояние, а не на проценты
+        g.put("infill_pattern", "zigzag"); g.put("infill_angles", "[0]");
         g.put("top_bottom_pattern", "zigzag"); g.put("top_bottom_pattern_0", "zigzag"); g.put("skin_angles", "[0]");
         g.put("infill_overlap", 15); g.put("bottom_layers", 3);
         for (String k : new String[]{"speed_print", "speed_infill", "speed_wall", "speed_wall_0", "speed_wall_x", "speed_topbottom", "speed_roofing", "speed_layer_0", "speed_print_layer_0"}) g.put(k, 20);
@@ -179,7 +180,7 @@ public final class SliceJob {
     }
 
     static void tpuCase(JSONObject g, Options o, int[] used) throws org.json.JSONException {
-        g.put("wall_line_count", 4); g.put("infill_sparse_density", 100); g.put("infill_pattern", "concentric");
+        g.put("wall_line_count", 4); g.put("infill_sparse_density", 100); g.put("infill_line_distance", 0.45); g.put("infill_pattern", "concentric");
         g.put("top_bottom_pattern", "concentric"); g.put("top_bottom_pattern_0", "concentric");
         g.put("infill_overlap", 15); g.put("material_flow", 105);
         int core = caseCore(o, used);
@@ -371,7 +372,7 @@ public final class SliceJob {
                 g.put("wall_transition_length", 0.2);
                 break;
             case "solid":                                   // монолит: всё сплошное (заполнение 100 % линиями)
-                g.put("infill_sparse_density", 100);
+                g.put("infill_sparse_density", 100); g.put("infill_line_distance", 0.45); g.put("infill_sparse_thickness", g.getDouble("layer_height"));
                 break;
             default:
         }
@@ -606,10 +607,14 @@ public final class SliceJob {
         x.put("machine_extruder_start_code", "SET_PRESSURE_ADVANCE ADVANCE=" + pack.getJSONObject("pa").get(o.mats[e]));
         x.put("machine_extruder_end_code", "");
         x.put("extruder_nr", e);
-        if (o.clear && "PETG".equals(o.mats[e])) { x.put("material_print_temperature", 265); x.put("material_print_temperature_layer_0", 265); x.put("material_flow", 100); }
+        if (o.clear && "PETG".equals(o.mats[e])) { x.put("material_print_temperature", 265); x.put("material_print_temperature_layer_0", 265); for (String k : new String[]{"material_flow", "material_flow_layer_0", "infill_material_flow", "skin_material_flow", "roofing_material_flow", "flooring_material_flow", "wall_material_flow", "wall_0_material_flow", "wall_x_material_flow"}) x.put(k, 110); }   // поток 1,1 — как в видео
         if (o.slowSmall) slowExtruder(x, o.mats[e]);
         if (clean) cleanExtruder(x, o.mats[e], o.slowSmall);
         if (o.fast && !o.slowSmall) fastExtruder(x);
+        if (o.clear && "PETG".equals(o.mats[e])) {                // прозрачный: обдув выключен совсем, иначе нити мутнеют
+            x.put("cool_fan_enabled", false); x.put("cool_fan_speed", 0); x.put("cool_fan_speed_min", 0); x.put("cool_fan_speed_max", 0);
+            x.put("bridge_fan_speed", 0); x.put("bridge_fan_speed_2", 0); x.put("bridge_fan_speed_3", 0);
+        }
         return x;
     }
 

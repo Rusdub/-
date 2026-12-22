@@ -3304,7 +3304,7 @@ public class SliceActivity extends Activity {
         l.addView(head("👕 Печать на ткани (толщина ткани)"));
         l.addView(chips(Fabric.THICK_NAMES, fabricIndex(), i -> opt.fabric = Fabric.THICK[i]));
         l.addView(head("💎 Прозрачный PETG — как стекло"));
-        l.addView(chips(new String[]{"выкл", "вкл (слой 0.1, нить 0.7, 100 %, 20 мм/с, 265 °C)"}, opt.clear ? 1 : 0, i -> {
+        l.addView(chips(new String[]{"выкл", "вкл (слой 0.1, нить 0.7, 100 %, поток 1,1, 20 мм/с, 265 °C, без обдува)"}, opt.clear ? 1 : 0, i -> {
             opt.clear = i == 1;
             if (opt.clear) toast("Прозрачный PETG: печать в 3–4 раза дольше, деталь сплошная. Лучше для плоских и толстостенных деталей");
         }));
