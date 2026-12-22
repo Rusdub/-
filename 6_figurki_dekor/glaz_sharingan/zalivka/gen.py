@@ -1,13 +1,13 @@
 """Проба заливки (идея владельца): 2 чашечки с рисунком, в конце прозрачный PETG 270° заливается одной порцией, объём посчитан.
 A — сопло стоит в центре и поднимается вместе с уровнем; B — ещё и медленно водит по кругу внутри расплава, в конце разглаживает купол.
-Слоты: 1 красный PETG, 3 чёрный PETG, 4 прозрачный PETG."""
+Слоты: 1 красный PETG, 3 прозрачный PETG, 4 чёрный PETG."""
 import math, sys, numpy as np
 from shapely.geometry import Point, LineString, Polygon, box
 from shapely.ops import unary_union
 from shapely import affinity
 sys.path.insert(0, '/home/user/-/3_vazy/vaza_kally')
 from gen3 import Out, HEAD, TAIL, FIL
-RED, BLK, CLR = 0, 2, 3; TEMP = {RED: 240, BLK: 240, CLR: 270}; IDLE = {RED: 200, BLK: 200, CLR: 205}; FLOW = {RED: 1.07, BLK: 1.04, CLR: 1.08}
+RED, BLK, CLR = 0, 3, 2; TEMP = {RED: 240, BLK: 240, CLR: 270}; IDLE = {RED: 200, BLK: 200, CLR: 205}; FLOW = {RED: 1.07, BLK: 1.04, CLR: 1.08}
 SPD = {RED: 1500, BLK: 1500, CLR: 1300}; WD = {RED: 0.45, BLK: 0.45, CLR: 0.6}
 H = 0.2; ZF, ZR = 1.0, 3.0; WALL = 1.8                       # пол с рисунком, верх бортика
 EYES = [(112.0, 128.0, 6.0, 'A'), (136.0, 128.0, 6.0, 'B')]   # x, y, радиус внутри, способ
@@ -77,7 +77,7 @@ for i in range(NL):
         for e, g in zip(EYES, G): fill(g[t], e, z, t)
 # заливка: только раздельные ходы «выдавить» и «сдвинуть» — прошивка не даёт толстую нить одним ходом
 A_F = math.pi * (FIL / 2) ** 2; Q = 5.0                        # мм3/с: медленно, чтобы без пузырей
-tool(CLR, ZR + 2); o.b.append('M104 S0 T0\nM104 S0 T2\nM106 S0\nM106 P2 S0\nM106 P3 S0'); LIV = []
+tool(CLR, ZR + 2); o.b.append('M104 S0 T0\nM104 S0 T3\nM106 S0\nM106 P2 S0\nM106 P3 S0'); LIV = []
 def squeeze(v): e = v / A_F; o.b.append('G1 E%.4f F%.0f' % (e, Q / A_F * 60)); o.e += e; o.t += v / Q
 for n, (cx, cy, r, m) in enumerate(EYES):
     hc = CAPH(r); vc = math.pi * r * r * (ZR - ZF); vk = math.pi * hc / 6 * (3 * r * r + hc * hc); V = vc + vk; LIV.append((m, 2 * r, round(V), round(V / Q)))
@@ -96,7 +96,7 @@ for n, (cx, cy, r, m) in enumerate(EYES):
 print('заливка (способ, Ø, мм3, секунд):', LIV)
 o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk for e in o.et]
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "lens pour test")
-with open('Proba_zalivki_2sht.gcode', 'w') as fh:
+with open('Proba_zalivki_1kr_3prozr_4chern.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
     fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%d ч %d мин, г %s, смен %d, слоёв %d, смена" % (t // 3600, t % 3600 // 60, [round(q, 2) for q in g], o.ch, o.L))
