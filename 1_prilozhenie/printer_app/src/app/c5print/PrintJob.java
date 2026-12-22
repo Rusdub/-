@@ -22,18 +22,33 @@ public final class PrintJob {
         String st = d.optString("status", "").toLowerCase(java.util.Locale.ROOT);
         if (!st.equals("ready")) throw new FfClient.ApiException(2, "busy");
         if (f != null) {
+            checkWhole(f);
             stage.on("отправка файла");
             try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), name, progress); }
             stage.on("проверка файла на принтере");
-            boolean found = false;
+            boolean found = false, garbled = false;
             for (int k = 0; k < 6 && !found; k++) {
-                found = stored(c, name);
+                try { found = stored(c, name); garbled = false; }
+                catch (FfClient.ApiException e) { if (e.code != -1000) throw e; garbled = true; }   // список пришёл битым — переспросить
                 if (!found) Thread.sleep(1000);
             }
-            if (!found) throw new IOException("файл загружен, но принтер не показывает его в списке. Печать не запущена.");
+            // Список так и не читается, но загрузку принтер подтвердил — запускаем: если файла нет, он сам откажет.
+            if (!found && !garbled) throw new IOException("файл загружен, но принтер не показывает его в списке. Печать не запущена.");
         }
         stage.on("запуск печати");
         c.printGcode(name, lev, flow, lapse, maps);
+    }
+
+    /** Наш G-code без концовки — обрезан при скачивании: принтер напечатает кусок и скажет «готово». */
+    static void checkWhole(File f) throws IOException {
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            byte[] h = new byte[(int) Math.min(600, r.length())]; r.readFully(h);
+            if (!new String(h, java.nio.charset.StandardCharsets.UTF_8).contains("Pechat C5")) return;
+            byte[] t = new byte[(int) Math.min(4096, r.length())]; r.seek(r.length() - t.length); r.readFully(t);
+            String s = new String(t, java.nio.charset.StandardCharsets.UTF_8);
+            if (s.contains("printer_model") || s.contains(";end_gcode") || s.contains("M104 S0")) return;
+        }
+        throw new IOException("файл обрезан: в нём нет конца печати. Скачайте его заново. Печать не запущена.");
     }
 
     public static boolean stored(FfClient c, String name) throws IOException {

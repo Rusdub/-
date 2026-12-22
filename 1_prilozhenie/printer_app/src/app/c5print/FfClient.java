@@ -63,7 +63,7 @@ public class FfClient {
     private static JSONObject parse(int http, String body) throws IOException {
         JSONObject o;
         try { o = new JSONObject(body); }
-        catch (Exception e) { throw new ApiException(-1000, "Принтер ответил не JSON (HTTP " + http + ")"); }
+        catch (Exception e) { throw new ApiException(-1000, "Принтер ответил не JSON (HTTP " + http + ", " + body.length() + " знаков: «" + body.substring(0, Math.min(60, body.length())) + "…" + body.substring(Math.max(0, body.length() - 60)) + "»)"); }
         Object c = o.has("code") ? o.opt("code") : o.opt("err");
         Integer code = asInt(c);
         if (code == null || code != 0) {

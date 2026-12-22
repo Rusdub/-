@@ -84,6 +84,9 @@ class H(BaseHTTPRequestHandler):
                                            {"type": "text", "text": json.dumps({"problem": spag, "confidence": 0.9 if spag else 0.1, "reason": "лапша на столе" if spag else "деталь на месте"})}]})
         if j.get("serialNumber") != SN or j.get("checkCode") != CODE: return self.reply({"code": "3", "message": "Unauthorized"})
         if ep == "detail": return self.reply({"code": 0, "message": "Success", "detail": detail()})
+        if ep == "_garble": state["garble"] = j.get("n", 0); return self.reply({"code": 0})
+        if ep == "gcodeList" and state.get("garble", 0) > 0:      # битый список
+            state["garble"] -= 1; b = b'{"code":0,"gcodeList":["x'; self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if ep == "gcodeList":
             return self.reply({"code": 0, "gcodeList": list(state["files"]), "gcodeListDetail": [
                 {"gcodeFileName": n, "printingTime": 3600, "totalFilamentWeight": 12.5, "gcodeToolCnt": 1,
