@@ -1,4 +1,4 @@
-"""Проба заливки (идея владельца): 4 чашечки с рисунком, в конце прозрачный PETG 270° заливается одной порцией, объём посчитан.
+"""Проба заливки (идея владельца): 2 чашечки с рисунком, в конце прозрачный PETG 270° заливается одной порцией, объём посчитан.
 A — сопло стоит в центре и поднимается вместе с уровнем; B — ещё и медленно водит по кругу внутри расплава, в конце разглаживает купол.
 Слоты: 1 красный PETG, 3 чёрный PETG, 4 прозрачный PETG."""
 import math, sys, numpy as np
@@ -10,7 +10,7 @@ from gen3 import Out, HEAD, TAIL, FIL
 RED, BLK, CLR = 0, 2, 3; TEMP = {RED: 240, BLK: 240, CLR: 270}; IDLE = {RED: 200, BLK: 200, CLR: 205}; FLOW = {RED: 1.07, BLK: 1.04, CLR: 1.08}
 SPD = {RED: 1500, BLK: 1500, CLR: 1300}; WD = {RED: 0.45, BLK: 0.45, CLR: 0.6}
 H = 0.2; ZF, ZR = 1.0, 3.0; WALL = 1.8                       # пол с рисунком, верх бортика
-EYES = [(108.0, 140.0, 8.0, 'A'), (134.0, 140.0, 8.0, 'B'), (108.0, 118.0, 5.0, 'A'), (134.0, 118.0, 5.0, 'B')]   # x, y, радиус внутри, способ
+EYES = [(112.0, 128.0, 6.0, 'A'), (136.0, 128.0, 6.0, 'B')]   # x, y, радиус внутри, способ
 CAPH = lambda r: r * 0.2; NL = 15
 geoms = lambda g: [] if g.is_empty else [q for q in (g.geoms if hasattr(g, 'geoms') else [g]) if q.geom_type in ('Polygon', 'LineString') and not q.is_empty]
 def disc(r): return Point(0, 0).buffer(r, 96)
@@ -21,7 +21,7 @@ def tomoe():
 T1 = tomoe(); PAT = unary_union([disc(2.9), disc(7.65).difference(disc(6.95))] + [affinity.rotate(T1, 120 * i + 90, origin=(0, 0)) for i in range(3)])
 def pat(r):
     if r > 6: return affinity.scale(PAT, r / 12.2, r / 12.2, origin=(0, 0))
-    return unary_union([disc(1.45)] + [Point(3.2 * math.cos(q), 3.2 * math.sin(q)).buffer(.75) for q in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)])
+    return unary_union([disc(1.75)] + [Point(3.85 * math.cos(q), 3.85 * math.sin(q)).buffer(.92) for q in (math.pi / 2, math.pi * 7 / 6, math.pi * 11 / 6)])
 def regions(z, e):
     r = e[2]; full = disc(r + WALL)
     if z > ZF + 1e-9: return {BLK: full.difference(disc(r)), RED: Polygon(), CLR: Polygon()}
@@ -96,7 +96,7 @@ for n, (cx, cy, r, m) in enumerate(EYES):
 print('заливка (способ, Ø, мм3, секунд):', LIV)
 o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk for e in o.et]
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "lens pour test")
-with open('Proba_zalivki_4sht.gcode', 'w') as fh:
+with open('Proba_zalivki_2sht.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
     fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%d ч %d мин, г %s, смен %d, слоёв %d, смена" % (t // 3600, t % 3600 // 60, [round(q, 2) for q in g], o.ch, o.L))
