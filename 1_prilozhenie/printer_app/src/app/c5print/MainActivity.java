@@ -1883,12 +1883,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams sup = new LinearLayout.LayoutParams(-1, -2); sup.setMargins(0, px(4), 0, px(6)); low.addView(oSuper, sup);
         unhook(oPause); unhook(oStop);
         holoActs = new LinearLayout(this);
-        holoActs.addView(oPause, new LinearLayout.LayoutParams(0, px(46), 2));
-        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, px(46), 1); stp.setMargins(px(8), 0, 0, 0); holoActs.addView(oStop, stp);
+        holoActs.addView(oPause, new LinearLayout.LayoutParams(0, px(44), 2));
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, px(44), 1); stp.setMargins(px(8), 0, 0, 0); holoActs.addView(oStop, stp);
 
         col.setClipChildren(false); col.addView(low);
         LinearLayout r2 = deck.row(68, wa, wf); r2.setPadding(px(10), px(4), px(10), px(8)); col.addView(r2);
-        holoActs.setPadding(px(10), 0, px(10), px(10)); col.addView(holoActs);
+        holoActs.setPadding(px(8), px(6), px(8), 0); col.addView(holoActs, 1);      // управление печатью — сверху, под шапкой
         oErr.setMaxLines(2); oErr.setEllipsize(android.text.TextUtils.TruncateAt.END); oErr.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage(oErr.getText()).setPositiveButton("ОК", null).show());
         root.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1)); holoCol = col;
         root.addView(cams, new android.widget.FrameLayout.LayoutParams(-1, -1));
@@ -1896,7 +1896,7 @@ public class MainActivity extends Activity {
         // сцена на весь экран, принтер — между верхними и нижними виджетами
         android.view.View.OnLayoutChangeListener ol = (v, l, t, r, b, x0, x1, x2, x3) -> {
             float h = holo.getHeight(); if (h <= 0) return;
-deck.safeTop = cams.safeTop = head.getBottom() + px(4); cams.post(cams::place); holoHud.labTop = cs.getBottom() + px(8); holoHud.bottom = low.getTop(); holo.stageTop = (holoHud.labTop + px(46)) / h; holo.stageBottom = Math.max(holo.stageTop + 0.15f, (low.getTop() - px(72)) / h); holoHud.invalidate();
+deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoHud.labTop = cs.getBottom() + px(8); holoHud.bottom = low.getTop(); holo.stageTop = (holoHud.labTop + px(46)) / h; holo.stageBottom = Math.max(holo.stageTop + 0.15f, (low.getTop() - px(72)) / h); holoHud.invalidate();
         };
         col.addOnLayoutChangeListener(ol); low.addOnLayoutChangeListener(ol);
         return root;
