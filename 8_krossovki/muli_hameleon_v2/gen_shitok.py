@@ -52,7 +52,7 @@ def tool(t, z):
     o.et[o.tool] += o.e - o.e0; o.e0 = o.e; n = o.ch; px = 205 + (n % 9) * 5.5; py = 245 - (n // 9) * 5.5
     o.b.append('G1 E-2 F1800\nG1 Z%.3f F1500\nM104 S%d T%d\nT%d\nM109 S%d T%d' % (z + 3, IDLE[o.tool], o.tool, t, TEMP[t], t))
     o.b.append('G0 X%.3f Y%.3f F12000\nG1 E2.0 F%d\nG1 E2.5 F300\nG1 E-0.8 F2400\nG0 X%.3f Y%.3f F12000\nG0 X%.3f Y%.3f F12000' % (px, py, 400 if t in TPU else 1200, px - 4, py, px + 2, py))
-    if f.MELKO: o.b.append('G1 E0.8 F1800\nM106 S%d' % (150 if t in TPU else 70)); o.t += 28; o.x, o.y, o.z = px + 2, py, z + 3; o.tool = t; o.ch += 1; o.b.append('G1 E-1.2 F2400'); o.e -= 0; bash(t, z); return
+    if True: o.b.append('G1 E0.8 F1800\nM106 S%d' % (150 if t in TPU else 70)); o.t += 28; o.x, o.y, o.z = px + 2, py, z + 3; o.tool = t; o.ch += 1; o.b.append('G1 E-1.2 F2400'); o.e -= 0; bash(t, z); return
     o.b.append('G1 E0.8 F1800\nM106 S%d' % (150 if t in TPU else 70)); o.t += 28; o.x, o.y, o.z = px + 2, py, z + 3; o.tool = t; o.ch += 1
 # башенка рядом с деталью: 3 столбика, по одному на цвет; сопло обтирается о свой столбик и уже чистым идёт на деталь
 BX = lambda t: (BASE.bounds[2] + 9, 128 + (t - 1.5) * 13); DONE = set()
@@ -63,19 +63,15 @@ def bash(t, z, own=None):
         o.b.append('G0 X%.3f Y%.3f F12000' % q[0] + ('\nG0 Z%.3f F1500\nG1 E1.2 F1800' % z if first else '')); first = False; o.x, o.y, o.z = q[0][0], q[0][1], z
         for a, b in q[1:]: o.ex(a, b, z, fd, K(w, H))
 def path(c, z, fd, k):
-    d = math.hypot(c[0][0] - o.x, c[0][1] - o.y); r = 1.0 if o.tool in TPU else (1.2 if f.MELKO else 0.8)
+    d = math.hypot(c[0][0] - o.x, c[0][1] - o.y); r = 1.0 if o.tool in TPU else 1.2
     if d > 4: o.b.append("G1 E-%.1f F1800\nG0 Z%.3f F1500\nG0 X%.3f Y%.3f F12000\nG0 Z%.3f F1500\nG1 E%.1f F1500" % (r, z + 0.4, c[0][0], c[0][1], z, r)); o.t += d / 180 + 0.6
     elif d > 0.8: o.b.append("G1 E-%.1f F2400\nG0 X%.3f Y%.3f F12000\nG1 E%.1f F2400" % (r * .7, c[0][0], c[0][1], r * .7)); o.t += d / 180 + 0.1
     else: o.b.append("G0 X%.3f Y%.3f Z%.3f F9000" % (c[0][0], c[0][1], z)); o.t += 0.02
     o.x, o.y, o.z = c[0][0], c[0][1], z
     for x, y in c[1:]: o.ex(x, y, z, fd, k)
 geoms = lambda g: [] if g.is_empty else [q for q in (g.geoms if hasattr(g, 'geoms') else [g]) if not q.is_empty]
-z = 0.0
-for i in range(round(HB / H)):
-    z = round(z + H, 3); o.layer(z); fd = 1200 if i == 0 else 1800; k = K(W, H) * (1.08 if i == 0 else 1.0)
-    if i == 1: o.b.append("M106 S150")
-    for q in geoms(BASE.buffer(-W / 2, join_style=1)): path(list(q.exterior.coords), z, fd, k)
-    [o.b.append('G1 E-1.2 F2400') or bash(o.tool, z, q) for q in (RED, GRN, WHT) if f.MELKO]; reg = BASE.buffer(-W * 1.33, join_style=1); a = math.pi / 4 * (1 if i % 2 else -1); ca, sa = math.cos(a), math.sin(a); t = -110.0; m = 0
+def lines(reg, z, fd, k, a):
+    ca, sa = math.cos(a), math.sin(a); t = -110.0; m = 0
     while t < 110:
         fr = [list(q.coords) for q in geoms(reg.intersection(LineString([(128 - 130 * ca - t * sa, 128 - 130 * sa + t * ca), (128 + 130 * ca - t * sa, 128 + 130 * sa + t * ca)]))) if q.length > 0.6]
         if fr:
@@ -83,6 +79,22 @@ for i in range(round(HB / H)):
             for q in fr: path(q, z, fd, k)
             m += 1
         t += W
+def solid_fill(R_, z, fd, k, a):
+    for q in geoms(R_.buffer(-W / 2, join_style=1)):
+        for r in [q.exterior] + list(q.interiors): path(list(r.coords), z, fd, k)
+    lines(R_.buffer(-W * 1.33, join_style=1), z, fd, k, a)
+# ЗАКЛЁПКИ: снизу полоса PETG 0,4 мм, над ней TPU 0,4 мм с окнами, в окнах столбики PETG, сверху пол ребра из PETG — TPU зажат с двух сторон
+PW, PIN, PSTEP = 6.0, 3.6, 7.5; PLATE, PINS = [], []
+for k_ in use:
+    a, b = LIM[k_]; a, b = (max(a, CUT[0]), min(b, CUT[1])) if CUT else (a, b); a += 3; b -= 3; sc = RIB[k_][0]; PLATE.append(box(PX(sc + PW / 2), PY(b), PX(sc - PW / 2), PY(a))); n = int((b - a - PIN - 1.6) // PSTEP) + 1
+    for q in range(n): v = (a + b) / 2 + (q - (n - 1) / 2) * PSTEP; PINS.append(box(PX(sc + PIN / 2), PY(v + PIN / 2), PX(sc - PIN / 2), PY(v - PIN / 2)))
+PLATE, PINS = unary_union(PLATE), unary_union(PINS); z = 0.0
+for i in range(round(HB / H)):
+    z = round(z + H, 3); o.layer(z); k = K(W, H) * (1.08 if i == 0 else 1.0); petg = PLATE if i < 2 else PINS; a = math.pi / 4 * (1 if i % 2 else -1); jb = {BLK: BASE.difference(petg), RED: petg}
+    if i == 1: o.b.append("M106 S150")
+    for c in [o.tool, RED if o.tool == BLK else BLK]:
+        tool(c, z); solid_fill(jb[c], z, 1200 if i == 0 else 1800, k, a)
+        if c == RED: [o.b.append('G1 E-1.2 F2400') or bash(RED, z, q) for q in (GRN, WHT)]
 def runs(c, step, mn=1.3):
     e = [0] + list(np.nonzero(np.diff(c))[0] + 1) + [len(c)]; r = [[a, b, int(c[a])] for a, b in zip(e, e[1:])]
     while len(r) > 1:
@@ -115,16 +127,21 @@ for j in range(NL):
     DONE.clear()
     for c in [o.tool] + [c for c in range(4) if c != o.tool]:
         L = [q for q in jobs[c] if len(q) > 1]
-        if not L: continue
+        if not L and not (c == RED and j < 2): continue
         tool(c, z)
+        if c == RED and j < 2:                               # пол ребра: сплошной, приварен к столбикам
+            for k in use:
+                vl, xl = wall(k, -1, h, W * 2); vr, xr = wall(k, 1, h, W * 2); q = Polygon([(PX(x), PY(v)) for x, v in zip(xl, vl)] + [(PX(x), PY(v)) for x, v in zip(xr[::-1], vr[::-1])]).buffer(0)
+                if CUT: q = q.intersection(box(0, PY(CUT[1]), 256, PY(CUT[0])))
+                solid_fill(q, z, 1500, K(W, H) * (1.1 if j == 0 else 1.0), math.pi / 4 * (1 if j else -1))
         while L:                                             # ближайшая следующая нить
             b = min(range(len(L)), key=lambda i: min(math.hypot(L[i][0][0] - o.x, L[i][0][1] - o.y), math.hypot(L[i][-1][0] - o.x, L[i][-1][1] - o.y))); q = L.pop(b)
             if math.hypot(q[-1][0] - o.x, q[-1][1] - o.y) < math.hypot(q[0][0] - o.x, q[0][1] - o.y): q = q[::-1]
             path(q, z, F[c] if j else 1200, K(W, H) * (1.12 if j == 0 else 1.0))
-    if f.MELKO:
+    if True:
         for q in (RED, GRN, WHT):
             if q not in DONE: o.b.append('G1 E-1.2 F2400'); bash(o.tool, z, q)
-o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = ('Shitok_melkii' if f.MELKO else 'Shitok_PETG_na_TPU') + ('_proba' if PROBA else '')
+o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk + 4.5 * kk * o.ch / 4 for e in o.et]; name = ('Shitok_melkii' if f.MELKO else 'Shitok_zaklepki') + ('_proba' if PROBA else '')
 head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S225").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "lenticular masks")
 with open(D + '/' + name + '.gcode', 'w') as fh:
     fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,2,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
