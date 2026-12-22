@@ -29,6 +29,7 @@ import java.util.Locale;
  * Внизу — где принтер остановится и сколько будет ждать (по умолчанию 3 мин, можно менять).
  */
 final class InsertEditor {
+    private static final int HFG = 0xFFDDEBFA, HDIM = 0xFF9DB9D2;
     private final Activity a;
     private final Item it;
     private final double L, L0;                    // высота слоя и первого слоя
@@ -153,7 +154,7 @@ final class InsertEditor {
         l.setPadding(px(16), px(6), px(16), px(8));
         sv.addView(l);
         l.addView(txt("Выберите закладную и размер. Сверху нажмите, куда положить; сбоку (там слои) — тяните вверх-вниз, на какой высоте. "
-                + "В детали вырежется гнездо, а принтер перед слоем над ним отъедет, опустит стол и подождёт — положите закладную, печать продолжится сама.", 12.5f, 0xFF5F6368));
+                + "В детали вырежется гнездо, а принтер перед слоем над ним отъедет, опустит стол и подождёт — положите закладную, печать продолжится сама.", 12.5f, HDIM));
         kind = list.isEmpty() ? Insert.MAGNET : list.get(0).kind;
         LinearLayout kinds = new LinearLayout(a);
         TextView km = chip("🧲 Магнит"), kw = chip("⚖ Утяжелитель");
@@ -178,7 +179,7 @@ final class InsertEditor {
         LinearLayout zr = new LinearLayout(a);
         zr.setGravity(Gravity.CENTER_VERTICAL);
         TextView dn = chip("▼ слой"), up = chip("▲ слой");
-        zText = txt("", 13, 0xFF202124);
+        zText = txt("", 13, HFG);
         zText.setPadding(px(8), 0, px(8), 0);
         dn.setOnClickListener(x -> moveZ(-1));
         up.setOnClickListener(x -> moveZ(1));
@@ -223,7 +224,7 @@ final class InsertEditor {
         l.addView(ths);
         paintT[0] = () -> { int s = prefs.getInt("insPauseSec", 180); boolean any = false; for (int i = 0; i < mins.length; i++) { mark(tc[i], mins[i] == s); any |= mins[i] == s; } mark(tc[mins.length], !any); if (!any) tc[mins.length].setText(s + " с"); };
         paintT[0].run();
-        info = txt("", 13, 0xFF202124);
+        info = txt("", 13, HFG);
         info.setPadding(0, px(10), 0, 0);
         l.addView(info);
         if (list.isEmpty()) { Insert n = Insert.preset(2); autoPlace(n); list.add(n); }
@@ -331,13 +332,13 @@ final class InsertEditor {
     private TextView txt(String s, float sp, int c) { TextView t = new TextView(a); t.setText(s); t.setTextSize(sp); t.setTextColor(c); return t; }
 
     private TextView head(String s) {
-        TextView t = txt(s, 13, 0xFF5F6368);
+        TextView t = txt(s, 13, HDIM);
         t.setPadding(0, px(12), 0, px(6));
         return t;
     }
 
     private TextView chip(String s) {
-        TextView c = txt(s, 13.5f, 0xFF202124);
+        TextView c = txt(s, 13.5f, HFG);
         c.setPadding(px(12), px(8), px(12), px(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMargins(0, px(4), px(6), px(4));
@@ -349,9 +350,9 @@ final class InsertEditor {
     private void mark(TextView c, boolean on) {
         GradientDrawable g = new HudFrame();
         g.setCornerRadius(px(16));
-        g.setColor(on ? ACC : 0xFFE8EAED);
+        g.setColor(on ? ACC : 0xFF16283C);
         c.setBackground(g);
-        c.setTextColor(on ? Color.WHITE : 0xFF202124);
+        c.setTextColor(on ? Color.WHITE : HFG);
     }
 
     // ------------------------------------------------------------------ вид сверху: силуэт, срез на высоте гнезда, гнёзда

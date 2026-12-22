@@ -137,10 +137,10 @@ public final class LivePrint {
     }
 
     // ---------- отрисовка ----------
-    static final int GHOST = 0xFF60656E;
+    static final int GHOST = 0xFF2C5F78;
 
     // постоянный кадр: при движении печати дорисовываются только новые нити (z-буфер сохраняется)
-    int W, H, drawn, stride = 1; int[] px, hi, pd, pg; float[] zb, zd, zg; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF15171B;
+    int W, H, drawn, stride = 1; int[] px, hi, pd, pg; float[] zb, zd, zg; double ca, sa, ce, se, cx, cy, sc, ox, oy; int thick; int bg = 0xFF050B14;
     static final double LX = -0.45, LY = 0.65, LZ = 0.62;
 
     void setup(int w, int h, double az, double el) {
@@ -191,7 +191,7 @@ public final class LivePrint {
     /** Стол — сетка, как в нарезке. */
     void bed() {
         double gx0 = x0 - 10, gx1 = x1 + 10, gy0 = y0 - 10, gy1 = y1 + 10;
-        int c = 0xFF2A2E36;
+        int c = 0xFF12455C;
         for (double g = Math.floor(gx0 / 10) * 10; g <= gx1; g += 10) line3(g, gy0, g, gy1, c);
         for (double g = Math.floor(gy0 / 10) * 10; g <= gy1; g += 10) line3(gx0, g, gx1, g, c);
     }
@@ -209,7 +209,7 @@ public final class LivePrint {
     void drawSeg(int i, boolean isDone) {
         int w = W, h = H;
         int o = i * 6;
-        int base = isDone ? colors[Math.max(0, Math.min(colors.length - 1, tool[i]))] : GHOST;
+        int base = isDone ? HoloView.lift(colors[Math.max(0, Math.min(colors.length - 1, tool[i]))]) : GHOST;
         if (i < crit.length && crit[i] != 0) base = isDone ? mix(base, 0xFFFF2A2A, 0.6) : 0xFFC03028;   // критичное место — красным
         float bias = isDone ? 0.05f : 0f;                                   // напечатанное ложится поверх своего призрака
         int[] P = isDone ? pd : pg; float[] Z = isDone ? zd : zg;
@@ -361,7 +361,7 @@ public final class LivePrint {
         TextView wait = new TextView(a); wait.setText("Читаю файл печати…"); wait.setTextColor(Color.WHITE); wait.setPadding(40, 40, 40, 40);
         Dialog dl = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         dl.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        FrameLayout root = new FrameLayout(a); root.setBackgroundColor(0xFF15171B);
+        FrameLayout root = new FrameLayout(a); root.setBackgroundColor(0xFF050B14);
         root.addView(wait);
         dl.setContentView(root);
         dl.show();

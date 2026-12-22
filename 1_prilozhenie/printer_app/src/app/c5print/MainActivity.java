@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
         try {
             Object[] c = liveColors(d);
             LivePrint.inline(this, liveBox, liveInfo, liveFile(d), (int[]) c[0], (String[]) c[1], (int[]) c[2], d, printing);
+            holoModel();
         } catch (Throwable ignored) { }
         try { LivePrint w = LivePrint.cur; if (w != null && printing && d != null) w.update(d); } catch (Throwable ignored) { }   // окно на весь экран тоже живое
     }
@@ -180,7 +181,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() {
-        super.onResume(); resumed = true; PhoneBridge.link(this); poll();
+        super.onResume(); resumed = true; if (holo != null) holo.onResume(); PhoneBridge.link(this); poll();
         ui.postDelayed(this::showSendResult, 600);
         if (bridgeView != null && PhoneBridge.on(this)) bridgeView.play(PhoneBridge.url(this, "/stream.mjpg"));
         if (!prefs.getBoolean("aiMig1", false))                                // 8.9: слежение и пауза при браке — включены у всех
@@ -190,7 +191,7 @@ public class MainActivity extends Activity {
         }
         if (prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; ui.removeCallbacks(camRetry); ui.postDelayed(camRetry, 350); }   // камера — сразу при открытии
     }
-    @Override protected void onPause() { super.onPause(); resumed = false; SettingsBackup.save(this); ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
+    @Override protected void onPause() { super.onPause(); resumed = false; if (holo != null) holo.onPause(); SettingsBackup.save(this); ui.removeCallbacks(camRetry); stopCam(); if (cam2View != null) cam2View.stop(); if (bridgeView != null) bridgeView.stop(); }
 
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
@@ -1042,8 +1043,8 @@ public class MainActivity extends Activity {
     private void menu(View anchor, String title, Object... acts) { bubble(anchor, title, acts); }
 
     private View buildOne() {
-        oneVar = prefs.getInt("homeVar", 2);
-        boolean v2 = oneVar == 2;
+        oneVar = holoOn() ? 3 : prefs.getInt("homeVar", 2);        // 3 — голограмма (главный вид), 1 и 2 — прежние, запасные
+        boolean v2 = oneVar != 1, v3 = oneVar == 3;
         LinearLayout pg = new LinearLayout(this);
         pg.setOrientation(LinearLayout.VERTICAL);
         pg.setPadding(px(12), px(6), px(12), px(20));
@@ -1092,7 +1093,7 @@ public class MainActivity extends Activity {
         hp.setMargins(px(2), px(4), 0, px(8));
         pg.addView(head, hp);
 
-        if (v2) {                                              // строка состояний: Telegram · ноутбук · подсветка
+        if (v2 && !v3) {                                       // строка состояний: Telegram · ноутбук · подсветка
             android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
             hs.setHorizontalScrollBarEnabled(false);
             LinearLayout chips = new LinearLayout(this);
@@ -1121,9 +1122,10 @@ public class MainActivity extends Activity {
         hg.setCornerRadius(px(22));
         hg.setStroke(px(1.2f), NeonViews.alpha(T.accent, v2 ? 0.25f : 0.6f));
         hero.setBackground(hg);
+        LinearLayout camCard = null;
         if (v2) {                                                  // HUD: камера — свой блок с заголовком, ход печати и крутилка — отдельно
-            LinearLayout camCard = ocard();
-            camCard.addView(hudTitle("Камера и мост"));
+            camCard = ocard();
+            if (!v3) camCard.addView(hudTitle("Камера и мост"));
             camCard.addView(camBlock(250));
             pg.addView(camCard);
         } else hero.addView(camBlock(220));
@@ -1185,6 +1187,7 @@ public class MainActivity extends Activity {
         if (v2) {                                                  // одна крутилка: скорость пальцем по кругу, режимы на кольце, остальное в центре
             oSpdRow.removeAllViews();
             oDial = new LiveViews.Dial(this, T.accent, T.accent2);
+            oDial.names = !v3;
             oDial.fg = FG; oDial.dim = NeonViews.alpha(FG, 0.6f);
             oDial.on = new LiveViews.Dial.On() {
                 @Override public void pct(int pc) {
@@ -1194,7 +1197,8 @@ public class MainActivity extends Activity {
                 }
                 @Override public void mode(int k) { setMode(k); }
             };
-            oSpdRow.addView(oDial, new LinearLayout.LayoutParams(-1, -2));
+            oSpdRow.setGravity(Gravity.CENTER);
+            oSpdRow.addView(oDial, new LinearLayout.LayoutParams(v3 ? px(290) : -1, -2));
         }
         hero.addView(oSpdRow);
         oSpdRow.setVisibility(View.GONE);
@@ -1316,9 +1320,9 @@ public class MainActivity extends Activity {
             brp.setMargins(0, 0, 0, px(12));
             pg.addView(br, brp);
         } else {
-            LinearLayout hc = ocard();                                // всё тепло в одной карточке: сопла-пробирки, стол, камера, нагрев под пластик
-            hc.addView(hudTitle("Филамент и терморежим"));
-            hc.addView(nr, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout hc = heatCard = ocard();                                // всё тепло в одной карточке: сопла-пробирки, стол, камера, нагрев под пластик
+            if (!v3) { hc.addView(hudTitle("Филамент и терморежим")); hc.addView(nr, new LinearLayout.LayoutParams(-1, -2)); }
+            else { oPlast = text("", 13.5f, FG, false); oPlast.setLineSpacing(px(3), 1f); hc.addView(oPlast); }
             LinearLayout r = new LinearLayout(this);
             r.setPadding(0, px(12), 0, 0);
             LinearLayout a = new LinearLayout(this), b = new LinearLayout(this);
@@ -1406,7 +1410,7 @@ public class MainActivity extends Activity {
 
         // режим печати и помощники
         LinearLayout mc = ocard();
-        if (v2) mc.addView(hudTitle("Автоматизация"));
+        if (v2 && !v3) mc.addView(hudTitle("Автоматизация"));
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(shape(0x26000000, 14));
         seg.setPadding(px(3), px(3), px(3), px(3));
@@ -1456,6 +1460,7 @@ public class MainActivity extends Activity {
             mc.addView(hrow(8, oTSmart, oTAgent));
             mc.addView(hrow(8, oTWatch, oTLapse));
         }
+        if (v3) return buildHolo(camCard, hero, heatCard, mc);
         pg.addView(mc);
 
         if (v2) {
@@ -1484,7 +1489,7 @@ public class MainActivity extends Activity {
     /** Плитка помощника: значок, название, состояние. */
     private LinearLayout feat(String ico, String name, View.OnClickListener l) {
         LinearLayout t = new LinearLayout(this);
-        boolean v2 = oneVar == 2;
+        boolean v2 = oneVar != 1;
         t.setOrientation(v2 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         t.setGravity(v2 ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
         t.setPadding(px(10), px(10), px(10), px(10));
@@ -1560,7 +1565,7 @@ public class MainActivity extends Activity {
         }
         android.widget.FrameLayout.LayoutParams a = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
         a.setMargins(px(8), 0, 0, px(8));
-        camFrame.addView(col, a);
+        if (oneVar != 3) camFrame.addView(col, a);               // в «голограмме» эти кнопки — под кадром, без повторов
         oCamSw = new android.widget.Switch(this);
         oCamSw.setChecked(true);
         oCamSw.setOnCheckedChangeListener((v, on) -> { if (on == camOn) return; if (on) { camWanted = true; startCam(); } else { camWanted = false; stopCam(); } });
@@ -1571,6 +1576,16 @@ public class MainActivity extends Activity {
     }
 
     private void camMenu(View v) {
+        if (oneVar == 3) {
+            boolean au = prefs.getBoolean("camAuto", true), sh = prefs.getBoolean("sharp", true), br = PhoneBridge.on(this);
+            Object[] a = {"📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "подключена"), (Runnable) this::cam2Settings,
+                    "📸 Пустой стол: " + (prefs.getString("bedRef", "").isEmpty() ? "сделать снимок" : "снимок есть — обновить"), (Runnable) this::rememberBed,
+                    "📷 Включать камеру: " + (au ? "сама" : "по нажатию"), (Runnable) () -> { prefs.edit().putBoolean("camAuto", !au).apply(); renderCamAuto(); },
+                    "✨ Резкость картинки: " + (sh ? "вкл" : "выкл"), (Runnable) () -> { prefs.edit().putBoolean("sharp", !sh).apply(); applySharp(); },
+                    "🔦 Фонарик моста: " + (brSt != null && brSt.optBoolean("torch") ? "вкл" : "выкл"), (Runnable) () -> oTorchChip.performClick()};
+            menu(v, "Камера и стол", br ? a : java.util.Arrays.copyOf(a, 8));
+            return;
+        }
         boolean auto = prefs.getBoolean("camAuto", true), sharp = prefs.getBoolean("sharp", true);
         menu(v, "Камера и стол",
                 "📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "подключена"), (Runnable) this::cam2Settings,
@@ -1628,16 +1643,16 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(18), px(8), px(18), px(8));
-        TextView info = text("", 13, 0xFF5F6368, false);
+        TextView info = text("", 13, T.dim, false);
         java.util.function.Function<String[], android.widget.GridLayout> grid = names -> { android.widget.GridLayout g = new android.widget.GridLayout(this); g.setColumnCount(Math.min(3, names.length)); return g; };
-        l.addView(text("Техника", 14, 0xFF202124, true));
+        l.addView(text("Техника", 14, T.fg, true));
         android.widget.GridLayout gm = new android.widget.GridLayout(this); gm.setColumnCount(2);
         Button[] bm = new Button[Woven.MODES.length];
         for (int i = 0; i < bm.length; i++) { final int k = i; bm[i] = new Button(this); bm[i].setText(Woven.MODES[i]); bm[i].setAllCaps(false); bm[i].setTextSize(12);
             bm[i].setOnClickListener(v -> { p.mode = k; for (int j = 0; j < bm.length; j++) bm[j].setAlpha(j == k ? 1f : 0.45f); }); gm.addView(bm[i]); }
         for (int j = 0; j < bm.length; j++) bm[j].setAlpha(j == p.mode ? 1f : 0.45f);
         l.addView(gm);
-        l.addView(text("Форма", 14, 0xFF202124, true));
+        l.addView(text("Форма", 14, T.fg, true));
         android.widget.GridLayout gs = grid.apply(Woven.SHAPES);
         Button[] bs = new Button[Woven.SHAPES.length];
         Button[] bl = new Button[3];
@@ -1651,7 +1666,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < bs.length; i++) { final int k = i; bs[i] = new Button(this); bs[i].setText(Woven.SHAPES[i]); bs[i].setAllCaps(false); bs[i].setTextSize(12);
             bs[i].setOnClickListener(v -> { p.shape = k; upd.run(); }); gs.addView(bs[i]); }
         l.addView(gs);
-        l.addView(text("Высота и диаметр, мм", 14, 0xFF202124, true));
+        l.addView(text("Высота и диаметр, мм", 14, T.fg, true));
         android.widget.EditText eh = new android.widget.EditText(this), ed = new android.widget.EditText(this);
         eh.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); ed.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         eh.setText(String.valueOf((int) p.height)); ed.setText(String.valueOf((int) p.diameter));
@@ -1659,15 +1674,15 @@ public class MainActivity extends Activity {
         l.addView(row(eh, ed));
         android.widget.EditText emax = new android.widget.EditText(this);
         emax.setInputType(android.text.InputType.TYPE_CLASS_NUMBER); emax.setText(String.valueOf(prefs.getInt("wvMax", 12)));
-        l.addView(text("Не дольше, часов (уменьшит размер, если не влезает; 0 — без ограничения)", 13, 0xFF202124, true));
+        l.addView(text("Не дольше, часов (уменьшит размер, если не влезает; 0 — без ограничения)", 13, T.fg, true));
         l.addView(emax);
-        l.addView(text("Петля (для плетения)", 14, 0xFF202124, true));
+        l.addView(text("Петля (для плетения)", 14, T.fg, true));
         android.widget.GridLayout gl = grid.apply(new String[3]);
         String[] ln = {"мелкая", "средняя", "крупная"};
         for (int i = 0; i < 3; i++) { final int k = i; bl[i] = new Button(this); bl[i].setText(ln[i]); bl[i].setAllCaps(false); bl[i].setTextSize(12);
             bl[i].setOnClickListener(v -> { loop[0] = k; upd.run(); }); gl.addView(bl[i]); }
         l.addView(gl);
-        l.addView(text("Слот с пластиком (для узора — фон; остальные заправленные слоты дадут узор)", 14, 0xFF202124, true));
+        l.addView(text("Слот с пластиком (для узора — фон; остальные заправленные слоты дадут узор)", 14, T.fg, true));
         android.widget.GridLayout gt = new android.widget.GridLayout(this); gt.setColumnCount(4);
         for (int i = 0; i < 4; i++) {
             final int k = i; String m = "", c = "";
@@ -1744,7 +1759,8 @@ public class MainActivity extends Activity {
     }
 
     private void settingsMenu(View v) {
-        boolean v2 = oneVar == 2;
+        if (oneVar == 3) { settingsHolo(v); return; }
+        boolean v2 = oneVar != 1;
         menu(v, "Настройки",
                 "🔌 Принтер: " + prefs.getString("ip", Defaults.IP), (Runnable) this::settings,
                 "🎨 Подсветка: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)))], (Runnable) this::pickTheme,
@@ -1756,7 +1772,217 @@ public class MainActivity extends Activity {
                 "📹 Доп. камера", (Runnable) this::cam2Settings,
                 "♻ Копилка: " + Kopilka.summary(this), (Runnable) () -> Kopilka.settings(this),
                 "ℹ Сведения о принтере", (Runnable) () -> new AlertDialog.Builder(this).setTitle("Сведения").setMessage(tvTemps.getText() + "\n\n" + tvFile.getText()).setPositiveButton("OK", null).show(),
-                "🖼 Вид главной: " + (v2 ? "пробирки → карточки" : "карточки → пробирки"), (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); });
+                "🖼 Вид главной: " + (v2 ? "пробирки → карточки" : "карточки → пробирки"), (Runnable) () -> { prefs.edit().putInt("homeVar", v2 ? 1 : 2).apply(); stopCam(); recreate(); },
+                "✨ Включить 3D-голограмму", (Runnable) () -> { prefs.edit().putBoolean("homeHolo", true).apply(); stopCam(); recreate(); });
+    }
+
+    // ================================================================== «голограмма»: 3D-сцена на весь экран, разделы снизу
+    private HoloView holo; private HoloHud holoHud; private LinearLayout heatCard, holoActs, holoDock; private TextView oPlast, holoNote;
+    private View[] holoSec; private ScrollView holoPanel; private int holoTab = -1; private String holoKey = ""; private volatile boolean holoLoading;
+    private static final String[] HOLO_TABS = {"Печать", "Тепло", "Камера", "Помощь", "Файлы"}, HOLO_ICO = {"sliders", "flame", "cam", "robot", "folder"};
+
+    private boolean holoOn() { return prefs.getBoolean("homeHolo", true); }
+
+    private static void unhook(View v) { if (v != null && v.getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) v.getParent()).removeView(v); }
+
+    private View buildHolo(LinearLayout camCard, LinearLayout hero, LinearLayout heat, LinearLayout auto) {
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        holoKey = ""; holoTab = -1; holoLoading = false;
+        holo = new HoloView(this, T.accent, T.accent2);
+        holo.calm = prefs.getBoolean("holoCalm", false);
+        holo.onFail = () -> {                                     // телефон не потянул 3D — прежний экран, без падения
+            prefs.edit().putBoolean("homeHolo", false).apply(); toast("3D на этом телефоне не запустилось — включён прежний вид."); stopCam(); recreate(); };
+        root.addView(holo, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        holoHud = new HoloHud(this, holo, FG, DIM, T.accent);
+        holoHud.tap = k -> { if (k < 4) slotMenu(k); else if (k == 4) editTemp(4); else if (k == 5) editTemp(Math.max(0, holo.st.active)); else openLive(); };
+        root.addView(holoHud, new android.widget.FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        // шапка: имя и состояние, шестерёнка
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL); head.setPadding(px(6), px(4), px(8), 0);
+        LinearLayout hl = new LinearLayout(this); hl.setOrientation(LinearLayout.VERTICAL);
+        TextView title = text("CREATOR 5 PRO", 17, T.accent, true);
+        title.setLetterSpacing(0.14f); title.setShadowLayer(px(10), 0, 0, NeonViews.alpha(T.accent, 0.8f)); title.setSingleLine(true); title.setPadding(px(10), px(6), px(10), px(2));
+        hl.addView(title);
+        LinearLayout sr = new LinearLayout(this); sr.setGravity(Gravity.CENTER_VERTICAL); sr.setPadding(px(10), 0, 0, 0);
+        unhook(oDot); unhook(oSub);
+        oDot = text("●", 11, OK, true); sr.addView(oDot);
+        oSub.setPadding(px(6), 0, 0, 0); oSub.setSingleLine(true); oSub.setEllipsize(android.text.TextUtils.TruncateAt.END); sr.addView(oSub);
+        hl.addView(sr);
+        head.addView(hl, new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.ImageView gear = new android.widget.ImageView(this);
+        gear.setImageDrawable(new NeonViews.Ico("gear", T.accent)); gear.setPadding(px(11), px(11), px(11), px(11));
+        gear.setContentDescription("Настройки"); gear.setOnClickListener(this::settingsMenu);
+        head.addView(gear, new LinearLayout.LayoutParams(px(48), px(48)));
+        col.addView(head);
+        View gap = new View(this); col.addView(gap, new LinearLayout.LayoutParams(-1, 0, 1));       // здесь видна сцена
+
+        // сообщения и действия — всегда на виду, только когда нужны
+        LinearLayout low = new LinearLayout(this); low.setOrientation(LinearLayout.VERTICAL);
+        low.setPadding(px(12), 0, px(12), 0);
+        holoNote = text("", 13.5f, FG, false); holoNote.setGravity(Gravity.CENTER); holoNote.setPadding(px(8), px(4), px(8), px(6)); low.addView(holoNote);
+        for (View v : new View[]{oErr, oQueue, oSuper}) unhook(v);
+        low.addView(oErr); low.addView(oQueue);
+        LinearLayout.LayoutParams sup = new LinearLayout.LayoutParams(-1, -2); sup.setMargins(0, px(4), 0, px(6)); low.addView(oSuper, sup);
+        unhook(oPause); unhook(oStop);
+        holoActs = new LinearLayout(this);
+        holoActs.addView(oPause, new LinearLayout.LayoutParams(0, px(46), 2));
+        LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(0, px(46), 1); stp.setMargins(px(8), 0, 0, 0); holoActs.addView(oStop, stp);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2); alp.setMargins(0, 0, 0, px(8)); low.addView(holoActs, alp);
+        col.addView(low);
+
+        // разделы: у каждой функции одно место
+        for (View v : new View[]{oFile, oBar, oInfoL, liveBox, bLive}) unhook(v);
+        for (int i = hero.getChildCount() - 1; i >= 0; i--) if (hero.getChildAt(i) instanceof Button) hero.removeViewAt(i);   // «файлы на принтере» — в разделе «Файлы»
+        unhook(liveInfo); oFile.setPadding(0, 0, 0, px(4)); hero.addView(oFile, 0); hero.addView(liveInfo);
+        oInfoL.setGravity(Gravity.CENTER); hero.addView(oInfoL, 1);
+        LinearLayout cr = new LinearLayout(this); cr.setPadding(0, px(8), 0, 0);
+        cr.addView(oBtn("Во весь экран", "full", T.accent, v -> openCam()), new LinearLayout.LayoutParams(0, px(46), 1));
+        LinearLayout.LayoutParams cmp = new LinearLayout.LayoutParams(0, px(46), 1); cmp.setMargins(px(8), 0, 0, 0);
+        cr.addView(oBtn("Ещё", "gear", T.accent, this::camMenu), cmp);
+        camCard.addView(cr);
+        LinearLayout files = ocard();
+        String[] fn = {"Нарезка", "Файл с телефона", "На принтере", "Каталог моделей", "Художественная", "План печати"}, fs = {"STL, 3MF, GLB", "готовый G-code", "запустить снова", "выбрать модель", "вязка, бисер, чешуя", ""},
+                fi = {"scissors", "folder", "printer", "grid", "spark", "calendar"};
+        View.OnClickListener[] fa = {v -> openSlicer(null, null), v -> pick(), v -> storedFiles(), v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG), v -> artOpen(), this::plansMenu};
+        LinearLayout[] ft = new LinearLayout[6];
+        for (int i = 0; i < 6; i++) { ft[i] = feat(fi[i], fn[i], fa[i]); featState(ft[i], true, fs[i]); }
+        holoPlan = ft[5];
+        files.addView(hrow(8, ft[4], ft[0])); files.addView(hrow(8, ft[1], ft[2])); files.addView(hrow(8, ft[3], ft[5]));
+        holoSec = new View[]{hero, heat, camCard, auto, files};
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        for (View v : holoSec) {
+            unhook(v); GradientDrawable g = new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xE60B1828, 0xF2060D18});
+            g.setCornerRadius(px(20)); g.setStroke(px(1.2f), NeonViews.alpha(T.accent, 0.45f)); v.setBackground(g); v.setVisibility(View.GONE);
+            android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(-1, -2); p.setMargins(px(12), 0, px(12), px(8)); box.addView(v, p);
+        }
+        holoPanel = new ScrollView(this) {
+            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(Math.round((root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels) * 0.52f), MeasureSpec.AT_MOST)); }
+        };
+        holoPanel.setVerticalFadingEdgeEnabled(true); holoPanel.addView(box); holoPanel.setVisibility(View.GONE);
+        col.addView(holoPanel, new LinearLayout.LayoutParams(-1, -2));
+
+        // нижняя панель
+        holoDock = new LinearLayout(this); holoDock.setPadding(px(8), px(4), px(8), px(6));
+        holoDock.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00060D18, 0xF2060D18}));
+        for (int i = 0; i < HOLO_TABS.length; i++) {
+            final int k = i;
+            LinearLayout it = new LinearLayout(this); it.setOrientation(LinearLayout.VERTICAL); it.setGravity(Gravity.CENTER); it.setPadding(0, px(7), 0, px(7));
+            it.addView(new android.widget.ImageView(this), new LinearLayout.LayoutParams(px(24), px(24)));
+            TextView t = text(HOLO_TABS[i], 12, DIM, true); t.setGravity(Gravity.CENTER); t.setPadding(0, px(3), 0, 0); t.setSingleLine(true); it.addView(t);
+            it.setOnClickListener(v -> holoOpen(holoTab == k ? -1 : k));
+            holoDock.addView(it, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        col.addView(holoDock);
+        root.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // сцена занимает место между шапкой и тем, что внизу
+        col.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> holoPlace(head, low));
+        low.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> holoPlace(head, low));
+        holoOpen(prefs.getInt("holoTab", -1));
+        return root;
+    }
+    private LinearLayout holoPlan;
+
+    private void holoPlace(View head, View low) {
+        float h = holo.getHeight();
+        if (h <= 0) return;
+        holo.stageTop = (head.getBottom() + px(6)) / h; holo.stageBottom = Math.max(holo.stageTop + 0.12f, (low.getTop() - px(holoTab >= 0 ? 24 : 44)) / h);
+        holoHud.compact = holo.small = holoTab >= 0; holoHud.invalidate();
+    }
+
+    /** Открыть раздел (−1 — свернуть, видна вся сцена). Камера работает, пока открыт её раздел. */
+    private void holoOpen(int k) {
+        if (k >= holoSec.length) k = -1;
+        holoTab = k; prefs.edit().putInt("holoTab", k).apply();
+        for (int i = 0; i < holoSec.length; i++) {
+            holoSec[i].setVisibility(i == k ? View.VISIBLE : View.GONE);
+            LinearLayout it = (LinearLayout) holoDock.getChildAt(i);
+            ((android.widget.ImageView) it.getChildAt(0)).setImageDrawable(new NeonViews.Ico(HOLO_ICO[i], i == k ? T.accent : DIM));
+            TextView t = (TextView) it.getChildAt(1); t.setTextColor(i == k ? FG : DIM); t.setShadowLayer(i == k ? px(8) : 0, 0, 0, T.accent);
+        }
+        holoPanel.setVisibility(k < 0 ? View.GONE : View.VISIBLE); holoPanel.scrollTo(0, 0);
+        ui.removeCallbacks(camRetry);
+        if (k != 2) { if (camOn) stopCam(); }
+        else if (resumed && prefs.getBoolean("camAuto", true) && configured()) { camWanted = true; startCam(); }
+    }
+
+    @Override public void onBackPressed() { if (oneVar == 3 && holoTab >= 0) holoOpen(-1); else super.onBackPressed(); }
+
+    /** Данные принтера → сцена и подписи. */
+    private void renderHolo(JSONObject d, boolean printing, boolean paused, boolean bad, double p, String l1, List<Slot> sl, int act) {
+        HoloView.State s = holo.st;
+        boolean has = d != null, going = printing && sane(d) && (d.optDouble("printDuration", 0) > 0 || paused);
+        s.printing = printing; s.paused = paused; s.bad = bad; s.lost = !has || stale(); s.heating = printing && !going; s.progress = (float) p;
+        s.bedHeat = has && d.optDouble("platTargetTemp", 0) > 0 ? (float) Math.min(1, d.optDouble("platTemp", 0) / d.optDouble("platTargetTemp")) : 0;
+        JSONArray nt = has ? d.optJSONArray("nozzleTemps") : null, ntt = has ? d.optJSONArray("nozzleTargetTemps") : null;
+        int now = -1; StringBuilder pt = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            int id = i + 1; Slot x0 = null; for (Slot x : sl) if (x.id == id) x0 = x;
+            boolean hs = x0 != null && x0.has; int col = hs ? color(x0.color, 0xFF888888) : 0xFF556070;
+            int cur = nt == null ? 0 : (int) Math.round(nt.optDouble(i, 0)), tg = ntt == null ? 0 : (int) Math.round(ntt.optDouble(i, 0));
+            ToolTimeline.Info ti = has ? toolInfo(d, id) : null;
+            if (printing && (ti != null ? ti.active : act == i)) now = i;
+            double[] gr = hs ? filamentGrams(d, id, x0.material) : null;
+            float g0 = prefs.getFloat("spoolG_" + id, -1), full = prefs.getFloat("spoolFull_" + id, 1000), left = g0 < 0 ? -1 : (float) Math.max(0, g0 - (printing && gr != null ? gr[0] : 0));
+            s.col[i] = col; s.has[i] = hs; s.hot[i] = tg > 0; s.level[i] = left < 0 ? 0.7f : left / Math.max(1, full);
+            String mat = hs ? (x0.material.isEmpty() ? "?" : x0.material) : "пусто";
+            holoHud.sp1[i] = has ? id + " · " + mat : ""; holoHud.sp2[i] = !has ? "" : cur + "°" + (tg > 0 ? " → " + tg + "°" : "");
+            if (!hs) continue;
+            double need = gr == null ? 0 : Math.max(0, gr[1] - gr[0]);
+            if (pt.length() > 0) pt.append('\n');
+            pt.append(id).append(" · ").append(mat).append(' ').append(LivePrint.colorName(col)).append(": ");
+            pt.append(gr != null && gr[1] > 0.05 ? (need < 0.5 ? "в печати больше не нужен" : String.format(Locale.ROOT, "ещё %.0f г", need)) : "").append(gr != null && gr[1] > 0.05 ? ", " : "");
+            pt.append(left < 0 ? "остаток катушки не указан" : String.format(Locale.ROOT, "на катушке %.0f г", left));
+            if (left >= 0 && need > left) pt.append(" ⚠ не хватит");
+            if (ti != null && !ti.active && ti.left > 0) pt.append(" · снова через ").append(ti.nextMin < 1 ? "минуту" : ToolTimeline.shortText(ti.nextMin));
+        }
+        s.active = now;
+        oPlast.setText(pt.length() == 0 ? "Нет данных о катушках" : pt); oPlast.setVisibility(has ? View.VISIBLE : View.GONE);
+        holoHud.state = bad ? 0xFFFF4D6D : paused ? 0xFFFFB238 : T.accent;
+        holoHud.big = !has ? "" : going ? String.format(Locale.ROOT, "%.0f%%", p * 100) : printing ? "Нагрев" : bad ? "Ошибка" : "Готов";
+        holoHud.bigSub = !has ? "" : going ? (paused ? "пауза · " : "") + "слой " + d.optInt("printLayer") + " из " + d.optInt("targetPrintLayer") : printing ? "первый слой скоро" : "";
+        int dur = has ? (int) d.optDouble("printDuration", 0) : 0; holoHud.right = holoHud.rightSub = "";
+        if (going && p >= 0.02 && dur > 0) {
+            int lf = (int) (dur * (1 - p) / p); java.util.Calendar c = java.util.Calendar.getInstance(); c.add(java.util.Calendar.SECOND, lf);
+            holoHud.right = "ещё " + SliceInfo.hms(lf); holoHud.rightSub = String.format(Locale.ROOT, "готово в %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+        }
+        int bt = has ? (int) Math.round(d.optDouble("platTemp", 0)) : 0, btg = has ? (int) Math.round(d.optDouble("platTargetTemp", 0)) : 0;
+        holoHud.bed = has ? "Стол " + bt + "°" + (btg > 0 ? " → " + btg + "°" : "") : "";
+        holoHud.noz = now >= 0 && nt != null ? "Сопло " + (now + 1) + ": " + Math.round(nt.optDouble(now)) + "°" : "";
+        holoNote.setText(going ? "" : l1); holoNote.setVisibility(going || l1.isEmpty() ? View.GONE : View.VISIBLE);
+        String pl = printing ? plasticLine(d) : ""; oInfoL.setText(pl); oInfoL.setVisibility(pl.isEmpty() ? View.GONE : View.VISIBLE);
+        holoActs.setVisibility(printing || paused ? View.VISIBLE : View.GONE);
+        int np = Plans.list(this).size(); featState(holoPlan, true, np == 0 ? "на заданное время" : "запланировано: " + np);
+    }
+
+    /** Деталь сцены — из того же файла, что и «печать вживую». */
+    private void holoModel() {
+        LivePrint lp = LivePrint.inl;
+        if (holo == null || holoLoading || lp == null || LivePrint.inlKey.isEmpty() || lp.colors == null) return;
+        String key = LivePrint.inlKey + java.util.Arrays.toString(lp.colors);
+        if (key.equals(holoKey)) return;
+        holoLoading = true; final HoloView h = holo; final int[] cols = lp.colors.clone();
+        new Thread(() -> {
+            try { h.setModel(lp, cols, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 90_000 : 40_000); } catch (Throwable ignored) { }   // не хватило памяти — сцена без детали
+            ui.post(() -> { holoKey = key; holoLoading = false; });
+        }).start();
+    }
+
+    private void settingsHolo(View v) {
+        boolean calm = prefs.getBoolean("holoCalm", false);
+        menu(v, "Настройки",
+                "🔌 Принтер: " + prefs.getString("ip", Defaults.IP), (Runnable) this::settings,
+                "✈ Telegram: " + (prefs.getBoolean("bridge", false) || !prefs.getString("tgToken", "").isEmpty() ? "включён" : "выключен"), (Runnable) this::bridgeSettings,
+                "📱 Телефон-мост: " + (!PhoneBridge.on(this) ? "нет" : brSt == null ? "нет связи" : "подключён"), (Runnable) this::phoneBridgeSettings,
+                "💻 Ноутбук-мост: " + (prefs.getString("deskIp", "").isEmpty() ? "нет" : prefs.getString("deskName", "подключён")), (Runnable) this::deskSettings,
+                "🤖 Ключ и камера ИИ", (Runnable) this::aiSettings,
+                "♻ Копилка: " + Kopilka.summary(this), (Runnable) () -> Kopilka.settings(this),
+                "🎨 Цвет: " + Theme.ACCENTS[Math.max(0, Math.min(Theme.ACCENTS.length - 1, prefs.getInt("neonAccent", 2)))], (Runnable) this::pickTheme,
+                "🔋 Анимация: " + (calm ? "спокойная, бережёт батарею" : "полная"), (Runnable) () -> { prefs.edit().putBoolean("holoCalm", !calm).apply(); holo.calm = !calm; },
+                "🖼 Вернуть прежний экран", (Runnable) () -> { prefs.edit().putBoolean("homeHolo", false).apply(); stopCam(); recreate(); },
+                "ℹ Сведения о принтере", (Runnable) () -> new AlertDialog.Builder(this).setTitle("Сведения").setMessage("Приложение " + appVersion() + "\n\n" + tvTemps.getText() + "\n\n" + tvFile.getText()).setPositiveButton("OK", null).show());
     }
 
     private String appVersion() {
@@ -1800,7 +2026,7 @@ public class MainActivity extends Activity {
     private void renderOne(JSONObject dd) {
         if (oSub == null) return;
         JSONObject d = dd != null ? dd : last;
-        boolean v2 = oneVar == 2;
+        boolean v2 = oneVar != 1;
         String st = status(d);
         boolean has = d != null, printing = has && busy(d), paused = st.equals("pause") || st.equals("paused");
         boolean bad = st.equals("error") || (has && !d.optString("errorCode", "").isEmpty());
@@ -1866,6 +2092,8 @@ public class MainActivity extends Activity {
         String pl = printing ? plasticLine(d) : "";
         if (v2) oInfoL.setText((l2.isEmpty() ? l1 : l1 + "\n" + l2) + (pl.isEmpty() ? "" : "\n" + pl));
         else { oInfoL.setText(l1); oInfoR.setText(l2); }
+        if (oneVar == 3) oSub.setText(stale() ? String.format(Locale.ROOT, "нет связи · данные на %tH:%<tM", lastOkAt) : (!has ? "нет связи" : stateRu(d)) + " · " + ip);
+        if (stale()) oDot.setTextColor(BAD);
         // камера: состояния
         if (oCamChip[0] != null) {
             oCamChip[0].setText("📹 Доп. камера: " + (Cam2.url(this).isEmpty() ? "нет" : "есть"));
@@ -1946,6 +2174,7 @@ public class MainActivity extends Activity {
                 oNozFoot[i].setText(done ? (spent.isEmpty() ? "в печати не нужен" : spent + " г · всё") : need.isEmpty() ? (hs ? "остаток? — удержите" : "") : gr != null ? (spent.isEmpty() ? "ещё " + need.replace("г", " г") : spent + " · ещё " + need.replace("г", " г")) : "ост. " + need.replace("г", " г"));
             }
         }
+        if (oneVar == 3 && holo != null) renderHolo(d, printing, paused, bad, p, l1, sl, act);
         // вентиляторы: что отдаёт принтер (ключи у прошивок разные)
         for (int k = 0; k < 2 && oFanSb[k] != null; k++) {
             if (fanTouch[k] || System.currentTimeMillis() - fanSetAt[k] < 8000) continue;
@@ -1962,10 +2191,10 @@ public class MainActivity extends Activity {
         float ct = has ? (float) d.optDouble("chamberTemp", 0) : 0, ctg = has ? (float) d.optDouble("chamberTargetTemp", 0) : 0;
         if (!v2) {
             oBed.setText("🔥 Стол: " + Math.round(bt) + "°/" + (btg > 0 ? Math.round(btg) + "°" : "выкл"));
-            oCh.setText("🌡 Камера: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
+            oCh.setText("🌬 Воздух: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
         } else {
             oBed.setText("🌡 Стол: " + Math.round(bt) + "° " + (btg > 0 ? "→ " + Math.round(btg) + "°" : "выкл"));
-            oCh.setText("📷 Камера: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
+            oCh.setText("🌬 Воздух: " + Math.round(ct) + "° " + (ctg > 0 ? "→ " + Math.round(ctg) + "°" : "выкл"));
             oBedBar.set(btg > 0 ? Math.min(1, bt / btg) : bt / 120f, btg > 0 && bt < btg - 1, 0xFFFF3D3D, 0xFFFFB238);
             oChBar.set(ctg > 0 ? Math.min(1, ct / ctg) : ct / 65f, ctg > 0 && ct < ctg - 1, 0xFF6B7AFF, 0xFFB46BFF);
         }
@@ -2124,7 +2353,7 @@ public class MainActivity extends Activity {
 
     /** Ручной ввод температуры: сейчас → цель, число с клавиатуры или быстрый выбор. */
     private void editTemp(int i) {
-        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Камера"};
+        String[] names = {"Сопло 1", "Сопло 2", "Сопло 3", "Сопло 4", "Стол", "Воздух внутри"};
         int[][] presets = {{0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280}, {0, 210, 230, 255, 260, 280},
                 {0, 55, 60, 85, 100, 110}, {0, 35, 45, 60}};
         int max = i < 4 ? 300 : i == 4 ? 120 : 65;
@@ -2135,7 +2364,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(20), px(8), px(20), 0);
         String now = tempCur[i] == null ? "—" : tempCur[i].getText().toString(), tg = tempTgt[i] == null ? "" : tempTgt[i].getText().toString();
         l.addView(text("Сейчас " + now + (tg.isEmpty() ? "" : ", цель " + tg.replace("→ ", "")) + (mat.isEmpty() ? "" : " · в слоте " + mat)
-                + (i < 4 && Materials.index(mat) >= 0 ? " (рекомендуется " + Materials.NOZZLE[Materials.index(mat)] + "°)" : ""), 14, 0xFF3C4043, false));
+                + (i < 4 && Materials.index(mat) >= 0 ? " (рекомендуется " + Materials.NOZZLE[Materials.index(mat)] + "°)" : ""), 14, T.fg, false));
         final EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setHint("градусы, 0 — выключить (до " + max + "°)");
@@ -2245,7 +2474,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
-        l.addView(text(String.format(Locale.ROOT, "Начало: %td.%<tm в %<tH:%<tM. За 5 минут придёт напоминание с кнопкой «Отменить».", at), 14, 0xFF202124, false));
+        l.addView(text(String.format(Locale.ROOT, "Начало: %td.%<tm в %<tH:%<tM. За 5 минут придёт напоминание с кнопкой «Отменить».", at), 14, T.fg, false));
         final CheckBox lev = new CheckBox(this), beside = new CheckBox(this);
         lev.setText("Выровнять стол перед печатью");
         lev.setChecked(prefs.getBoolean("lev", true));
@@ -2255,7 +2484,7 @@ public class MainActivity extends Activity {
         l.addView(lev); l.addView(beside);
         TextView hint = text(prefs.getString("aiKey", "").isEmpty()
                 ? (prefs.getString("bedRef", "").isEmpty() ? "Внимание: нет ключа нейросети и снимка пустого стола — без проверки стола печать не начнётся. Ещё → «Запомнить пустой стол»."
-                : "Стол будет проверен по снимку пустого стола.") : "Стол проверит нейросеть по кадру камеры.", 12.5f, 0xFF5F6368, false);
+                : "Стол будет проверен по снимку пустого стола.") : "Стол проверит нейросеть по кадру камеры.", 12.5f, T.dim, false);
         l.addView(hint);
         new AlertDialog.Builder(this).setTitle("Запланировать").setView(l)
                 .setPositiveButton("Запланировать", (d, w) -> {
@@ -2335,7 +2564,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(20), px(8), px(20), 0);
         l.addView(text("Принтер виден только из домашней сети. Чтобы управлять им из любого места, дома должно остаться устройство-мост: старый Android-телефон или планшет на зарядке в Wi-Fi с этим приложением. Мост связывается с вашим Telegram-ботом — им вы и управляете.\n\n"
                 + "1. В Telegram откройте @BotFather → /newbot → получите токен.\n2. Вставьте токен ниже на устройстве-мосте и включите «Это устройство — мост».\n3. Напишите своему боту код привязки.\n\n"
-                + "На основном телефоне можно ввести тот же токен без галочки моста — тогда уведомления о браке будут приходить и в Telegram.", 13, 0xFF3C4043, false));
+                + "На основном телефоне можно ввести тот же токен без галочки моста — тогда уведомления о браке будут приходить и в Telegram.", 13, T.fg, false));
         final EditText token = field(l, "Токен бота", prefs.getString("tgToken", ""), "123456:ABC…");
         final CheckBox isBridge = new CheckBox(this);
         isBridge.setText("Это устройство — мост (оставлю дома)");
@@ -2423,7 +2652,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(16), px(8), px(16), px(8));
-        TextView how = text("", 13, 0xFF3C4043, false);
+        TextView how = text("", 13, T.fg, false);
         how.setPadding(px(14), px(12), px(14), px(12));
         GradientDrawable hb = new HudFrame(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFE8F0FE, 0xFFF3E8FD});
         hb.setCornerRadius(px(16));
@@ -2473,12 +2702,12 @@ public class MainActivity extends Activity {
         c.setPadding(px(14), px(10), px(14), px(12));
         GradientDrawable bg = new HudFrame();
         bg.setCornerRadius(px(16));
-        bg.setColor(0xFFF8F9FA);
-        bg.setStroke(px(1), 0xFFE0E3E7);
+        bg.setColor(0x12FFFFFF);
+        bg.setStroke(px(1), NeonViews.alpha(T.accent, 0.35f));
         c.setBackground(bg);
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(text(title, 16, 0xFF202124, true), new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(text(title, 16, T.fg, true), new LinearLayout.LayoutParams(0, -2, 1));
         android.widget.Switch sw = new android.widget.Switch(this);
         sw.setChecked(SmartPrint.on(prefs, flag));
         head.addView(sw);
@@ -2491,8 +2720,8 @@ public class MainActivity extends Activity {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(0, px(8), 0, 0);
-            r.addView(text(label, 13, 0xFF5F6368, false), new LinearLayout.LayoutParams(0, -2, 1));
-            TextView val = text(SmartPrint.v(prefs, key) + unit, 14, 0xFF1A73E8, true);
+            r.addView(text(label, 13, T.dim, false), new LinearLayout.LayoutParams(0, -2, 1));
+            TextView val = text(SmartPrint.v(prefs, key) + unit, 14, T.accent, true);
             r.addView(val);
             body.addView(r);
             android.widget.SeekBar sb = new android.widget.SeekBar(this);
@@ -2720,6 +2949,10 @@ public class MainActivity extends Activity {
         pollFails = 0;
         ui.post(() -> { toast("Принтер нашёлся по новому адресу " + ip + " — сохранил"); if (bPrinter != null) recreate(); });
     }
+    private volatile long lastOkAt;
+    /** Связь пропала (два опроса подряд без ответа) — на экране старые данные. */
+    private boolean stale() { return last != null && pollFails >= 2; }
+
     private void poll() {
         if (!resumed || polling || !configured()) return;
         polling = true;
@@ -2732,7 +2965,7 @@ public class MainActivity extends Activity {
             if (d == null) probeNet();
             final JSONObject fd = d;
             final Throwable fe = err;
-            if (fd != null) pollFails = 0; else pollFails++;
+            if (fd != null) { pollFails = 0; lastOkAt = System.currentTimeMillis(); } else pollFails++;
             if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) try { findPrinter(); } catch (Throwable ignored) { }
             ui.post(() -> {
                 polling = false;
@@ -2909,7 +3142,7 @@ public class MainActivity extends Activity {
         bCatalog.setVisibility(printing ? View.GONE : View.VISIBLE);
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
         if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); return; }
-        if (d == null) return;
+        if (d == null) { if (oneMode) renderOne(null); return; }                 // связи нет — главный экран должен это показать
         int back = LivePrint.critDone(prefs, d, printing);                      // критичное место пройдено — прежняя скорость
         if (back > 0) send(c -> c.speed(back), "Критичное место пройдено — скорость " + back + "%");
         refreshLive(d, printing);
@@ -3256,7 +3489,7 @@ public class MainActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
         float g0 = prefs.getFloat("spoolG_" + id, -1), full = prefs.getFloat("spoolFull_" + id, 1000);
-        l.addView(text("Слот " + id + ". Укажите, сколько пластика на катушке. После каждой печати приложение вычтет израсходованное (по файлу нарезки).", 13.5f, 0xFF3C4043, false));
+        l.addView(text("Слот " + id + ". Укажите, сколько пластика на катушке. После каждой печати приложение вычтет израсходованное (по файлу нарезки).", 13.5f, T.fg, false));
         EditText left = new EditText(this);
         left.setInputType(InputType.TYPE_CLASS_NUMBER);
         left.setHint("остаток, г");
@@ -3319,7 +3552,7 @@ public class MainActivity extends Activity {
             if (q.color != null && q.color.startsWith("#")) pc = q.color; } } catch (Throwable ignored) { }
         final String[] mat = {prefs.getString("slotMat" + i, pm)}, col = {prefs.getString("slotOv" + i, pc)};
         if (mat[0].isEmpty()) mat[0] = pm;
-        TextView cur = text("", 15, 0xFF202124, true);
+        TextView cur = text("", 15, T.fg, true);
         l.addView(cur);
         Runnable upd = () -> cur.setText("Сейчас: " + mat[0] + (col[0].isEmpty() ? "" : " · " + col[0]));
         android.widget.GridLayout mg = new android.widget.GridLayout(this);
@@ -3485,7 +3718,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(px(20), px(8), px(20), 0);
-        TextView msg = text("", 14.5f, 0xFF202124, false);
+        TextView msg = text("", 14.5f, T.fg, false);
         Runnable upd = () -> msg.setText(String.format(Locale.ROOT, "Продолжить «%s» со слоя %d (%.2f мм).\n\nОткроется нарезка того же стола: детали стоят на месте, "
                 + "можно перекрасить по фото, поменять цвета и настройки. Ниже %.2f мм ничего печататься не будет.%s", name, L[0], Z[0], Z[0],
                 prefs.getBoolean("superEst", false) ? "\n\nСлой посчитан примерно. Измерьте высоту модели и поправьте кнопками." : ""));
@@ -3507,7 +3740,7 @@ public class MainActivity extends Activity {
             }
             box.addView(adj);
         }
-        box.addView(text("Дальше печатать:", 14, 0xFF5F6368, true));
+        box.addView(text("Дальше печатать:", 14, T.dim, true));
         final int[] tool = {-1};
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         String[] tn = {"как было (те же головки)", "головкой 1", "головкой 2", "головкой 3", "головкой 4"};
@@ -3620,7 +3853,7 @@ public class MainActivity extends Activity {
     private boolean camOn, camWanted = true;
     private int camFrames;
     private long camFpsAt;
-    private final Runnable camRetry = () -> { if (resumed && camWanted && !camOn) startCam(); };
+    private final Runnable camRetry = () -> { if (resumed && camWanted && !camOn && (oneVar != 3 || holoTab == 2)) startCam(); };
 
     private void startCam() {
         if (cam == null) return;
@@ -3736,7 +3969,7 @@ public class MainActivity extends Activity {
                 + "Если 5 минут нет ответа: нужный пластик заправлен в другое сопло — сам ставит супер-паузу, перекладывает цвета по соплам, "
                 + "перенарезает и продолжает с того же слоя; нужного пластика нет — ещё одно уведомление, печать не трогает, "
                 + "цвет на этой печати больше не проверяет.\n\n"
-                + "Нужен ключ ИИ (тот же, что для «ИИ-слежения»). Каждая проверка тратит запрос из лимита.", 13, 0xFF3C4043, false));
+                + "Нужен ключ ИИ (тот же, что для «ИИ-слежения»). Каждая проверка тратит запрос из лимита.", 13, T.fg, false));
         final CheckBox on = new CheckBox(this);
         on.setText("Включить агента");
         on.setChecked(prefs.getBoolean("agentOn", false));
@@ -3835,7 +4068,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(20), px(8), px(20), 0);
         l.addView(text("На экране ноутбука 4 цифры — введите их. Все настройки (принтер, ключ ИИ, ИИ-агент, доп. камера) уйдут на ноутбук.\n\n"
                 + "Telegram: создайте бота у @BotFather (команда /newbot) и вставьте его токен — ноутбук будет присылать туда тревоги и фото, "
-                + "а кнопками можно управлять печатью. Можно пропустить.", 13, 0xFF3C4043, false));
+                + "а кнопками можно управлять печатью. Можно пропустить.", 13, T.fg, false));
         final EditText code = field(l, "Код с экрана ноутбука", "", "1234");
         code.setInputType(InputType.TYPE_CLASS_NUMBER);
         final EditText tg = field(l, "Токен Telegram-бота (необязательно)", "", "123456:ABC…");
@@ -3870,7 +4103,7 @@ public class MainActivity extends Activity {
         l.addView(text("IP-камера с RTSP рядом с принтером: нейросеть смотрит и в неё, а со звуком можно послушать принтер.\n\n"
                 + "• QR-код с камеры (наклейка или коробка): Ezviz/Hikvision — подключу сам по коду с наклейки. "
                 + "Tapo — сначала в приложении Tapo: Настройки камеры → Учётная запись камеры (логин и пароль), затем введите их ниже.\n"
-                + "• Или QR/адрес вида rtsp://логин:пароль@адрес:554/…", 13, 0xFF3C4043, false));
+                + "• Или QR/адрес вида rtsp://логин:пароль@адрес:554/…", 13, T.fg, false));
         final EditText user = field(l, "Логин камеры (если нет в QR)", prefs.getString("cam2User", "admin"), "admin");
         final EditText pass = field(l, "Пароль камеры", prefs.getString("cam2Pass", ""), "");
         final EditText url = field(l, "Адрес (если знаете)", Cam2.url(this), "rtsp://…");
@@ -3921,7 +4154,7 @@ public class MainActivity extends Activity {
         l.addView(text(cur + "\n\nСтарый телефон у принтера отдаёт камеру, фонарик и микрофон: ИИ смотрит в его камеру (в темноте включает фонарик), "
                 + "микрофон ловит стук, скрежет и тишину — придёт уведомление. Работает и с приложением «КВ Мост».\n\n"
                 + "На старый телефон у принтера ставится отдельное лёгкое приложение «C5 Мост» (файл C5_Most.apk). Дома в одной Wi-Fi: «Снять QR» с его экрана — "
-                + "и дальше этот телефон из любого места управляет принтером и смотрит камеры через мост.", 13, 0xFF3C4043, false));
+                + "и дальше этот телефон из любого места управляет принтером и смотрит камеры через мост.", 13, T.fg, false));
         final EditText a = field(l, "Адрес моста (с экрана моста)", PhoneBridge.on(this) && !PhoneBridge.host(this).startsWith("127.") ? "http://" + PhoneBridge.host(this) + "/?k=" + PhoneBridge.key(this) : "", "http://192.168.0.50:8080/?k=123456");
         AlertDialog d = new AlertDialog.Builder(this).setTitle("📱 Телефон-мост").setView(l)
                 .setPositiveButton("Подключиться", (x, w) -> {
@@ -4014,7 +4247,7 @@ public class MainActivity extends Activity {
                 + "Подключу камеру напрямую по Wi-Fi:\n"
                 + "1. В EZVIZ: камера → ⚙ → Настройки → «Локальная сеть» / «RTSP» — включить.\n"
                 + "2. Введите код проверки — 6 заглавных букв на наклейке снизу камеры (Verification Code). "
-                + "Или нажмите «Снять QR» и снимите QR с самой наклейки — код возьму сам.", 13, 0xFF3C4043, false));
+                + "Или нажмите «Снять QR» и снимите QR с самой наклейки — код возьму сам.", 13, T.fg, false));
         final EditText code = field(l, "Код с наклейки (6 букв)", prefs.getString("cam2Pass", ""), "ABCDEF");
         new AlertDialog.Builder(this).setTitle("📹 EZVIZ — третья камера").setView(l)
                 .setPositiveButton("Найти камеру", (d, w) -> {
@@ -4078,7 +4311,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(20), px(8), px(20), 0);
         l.addView(text("Приложение отправляет кадр с камеры нейросети. Она ищет брак — «лапшу», отрыв детали, ком на сопле (тревога, только если брак виден два раза подряд) — и сразу ставит печать на паузу. В режиме «Авто» подсказывает скорость, перед печатью по плану проверяет, пуст ли стол.\n\n"
                 + "Ключ — любой из двух:\n• Google Gemini: aistudio.google.com → «Get API key» (ключ AIza…). Есть бесплатный лимит запросов в сутки, но небольшой и Google его меняет — ставьте проверку раз в 2–5 минут. Кончится лимит — проверки отложатся, печать не остановится.\n"
-                + "• Claude: console.anthropic.com (ключ sk-ant-…), платно: Haiku ≈ 3–5 центов в час при проверке каждые 20 с.\nКадры уходят в интернет.", 13, 0xFF3C4043, false));
+                + "• Claude: console.anthropic.com (ключ sk-ant-…), платно: Haiku ≈ 3–5 центов в час при проверке каждые 20 с.\nКадры уходят в интернет.", 13, T.fg, false));
         final CheckBox on = new CheckBox(this);
         on.setText("Включить слежение камерой");
         on.setChecked(prefs.getBoolean("aiOn", true));
@@ -4623,7 +4856,7 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(16), px(20), px(8));
-        final TextView msg = text(f == null ? "Запускаю печать…" : "Отправляю файл на принтер…", 15, 0xFF202124, false);
+        final TextView msg = text(f == null ? "Запускаю печать…" : "Отправляю файл на принтер…", 15, T.fg, false);
         final ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(1000);
         l.addView(msg); l.addView(pb);

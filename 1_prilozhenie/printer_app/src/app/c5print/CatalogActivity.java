@@ -159,7 +159,7 @@ public class CatalogActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(new HudSky(this));
         root.setFitsSystemWindows(true);
 
         LinearLayout head = new LinearLayout(this);
@@ -328,7 +328,7 @@ public class CatalogActivity extends Activity {
         Bitmap bm = thumb(it);
         if (bm != null) iv.setImageBitmap(bm);
         l.addView(iv, new LinearLayout.LayoutParams(-1, -2));
-        TextView d = text(it.optString("description"), 14.5f, 0xFF202124, false);
+        TextView d = text(it.optString("description"), 14.5f, T.fg, false);
         d.setPadding(0, px(10), 0, px(6));
         l.addView(d);
         StringBuilder s = new StringBuilder();
@@ -341,7 +341,7 @@ public class CatalogActivity extends Activity {
         }
         if (it.optInt("tool_changes") > 0) s.append("\nСмен головки: ").append(it.optInt("tool_changes"));
         s.append("\nЛицензия: ").append(it.optString("license", "—"));
-        l.addView(text(s.toString(), 13.5f, 0xFF5F6368, false));
+        l.addView(text(s.toString(), 13.5f, T.dim, false));
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
         new AlertDialog.Builder(this).setTitle(it.optString("name")).setView(sv)

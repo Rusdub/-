@@ -28,9 +28,9 @@ public class VideosActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); Theme.current(this);
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFF0B1220);
+        sv.setBackground(new HudSky(this));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(px(16), px(20), px(16), px(24));

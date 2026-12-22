@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HudDialog0" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hud_dialog</item>
+        <item name="android:colorBackground">#FF0A1624</item>
+        <item name="android:colorAccent">#FF00E5FF</item>
+        <item name="android:textColorPrimary">#FFDDEBFA</item>
+        <item name="android:textColorSecondary">#FF9DB9D2</item>
+        <item name="android:textColorAlertDialogListItem">#FFDDEBFA</item>
+        <item name="android:colorButtonNormal">#FF16314A</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="Hud0">
+        <item name="android:alertDialogTheme">@style/HudDialog0</item>
+        <item name="android:colorAccent">#FF00E5FF</item>
+    </style>
+    <style name="HudDialog1" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hud_dialog</item>
+        <item name="android:colorBackground">#FF0A1624</item>
+        <item name="android:colorAccent">#FFFF3DCB</item>
+        <item name="android:textColorPrimary">#FFDDEBFA</item>
+        <item name="android:textColorSecondary">#FF9DB9D2</item>
+        <item name="android:textColorAlertDialogListItem">#FFDDEBFA</item>
+        <item name="android:colorButtonNormal">#FF16314A</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="Hud1">
+        <item name="android:alertDialogTheme">@style/HudDialog1</item>
+        <item name="android:colorAccent">#FFFF3DCB</item>
+    </style>
+    <style name="HudDialog2" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hud_dialog</item>
+        <item name="android:colorBackground">#FF0A1624</item>
+        <item name="android:colorAccent">#FF7CFF4F</item>
+        <item name="android:textColorPrimary">#FFDDEBFA</item>
+        <item name="android:textColorSecondary">#FF9DB9D2</item>
+        <item name="android:textColorAlertDialogListItem">#FFDDEBFA</item>
+        <item name="android:colorButtonNormal">#FF16314A</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="Hud2">
+        <item name="android:alertDialogTheme">@style/HudDialog2</item>
+        <item name="android:colorAccent">#FF7CFF4F</item>
+    </style>
+    <style name="HudDialog3" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hud_dialog</item>
+        <item name="android:colorBackground">#FF0A1624</item>
+        <item name="android:colorAccent">#FFFFB238</item>
+        <item name="android:textColorPrimary">#FFDDEBFA</item>
+        <item name="android:textColorSecondary">#FF9DB9D2</item>
+        <item name="android:textColorAlertDialogListItem">#FFDDEBFA</item>
+        <item name="android:colorButtonNormal">#FF16314A</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="Hud3">
+        <item name="android:alertDialogTheme">@style/HudDialog3</item>
+        <item name="android:colorAccent">#FFFFB238</item>
+    </style>
+    <style name="HudDialog4" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/hud_dialog</item>
+        <item name="android:colorBackground">#FF0A1624</item>
+        <item name="android:colorAccent">#FFB26BFF</item>
+        <item name="android:textColorPrimary">#FFDDEBFA</item>
+        <item name="android:textColorSecondary">#FF9DB9D2</item>
+        <item name="android:textColorAlertDialogListItem">#FFDDEBFA</item>
+        <item name="android:colorButtonNormal">#FF16314A</item>
+        <item name="android:windowMinWidthMinor">92%</item>
+    </style>
+    <style name="Hud4">
+        <item name="android:alertDialogTheme">@style/HudDialog4</item>
+        <item name="android:colorAccent">#FFB26BFF</item>
+    </style>
+</resources>

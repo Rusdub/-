@@ -42,7 +42,7 @@ public class SpectrumActivity extends Activity {
     private int px(float v) { return Math.round(v * dp); }
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); Theme.current(this);
         dp = getResources().getDisplayMetrics().density;
         getWindow().setStatusBarColor(BG);
         int[] ink = getIntent().getIntArrayExtra("ink");

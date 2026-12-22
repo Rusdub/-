@@ -291,7 +291,7 @@ final class LiveViews {
         static final int GREEN = 0xFF2BE38B, YELLOW = 0xFFFFD23F, RED = 0xFFFF3D5A;
         On on; int from, to, fg = 0xFFFFFFFF, dim = 0x99FFFFFF, mode = 1;
         String mms = "—", line1 = "", line2 = "", line3 = "";
-        int pct = 100; boolean live, auto; float flow;
+        int pct = 100; boolean live, auto, names = true; float flow;
         private boolean dragging, pending; private int dragPct; private long pendAt, lastTap, flashAt;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RectF r = new RectF();
@@ -414,7 +414,7 @@ final class LiveViews {
             }
             // подписи зон
             tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); tp.setTextSize(rad * 0.105f);
-            for (int k = 0; k < MARK.length; k++) {
+            if (names) for (int k = 0; k < MARK.length; k++) {
                 double a = Math.toRadians(135 + 270.0 * frac(MARK[k]));
                 boolean act = !auto && mode == k;
                 int zc = k == 0 ? GREEN : k == 1 ? YELLOW : RED;

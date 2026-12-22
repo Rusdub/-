@@ -191,7 +191,7 @@ public class SliceActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new HudFrame(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{T.bg, T.bg2}));
+        root.setBackground(new HudSky(this));
         root.setFitsSystemWindows(true);
         root.setPadding(px(12), px(6), px(12), px(10));
 
@@ -545,12 +545,12 @@ public class SliceActivity extends Activity {
         EditText hgt = num(l, "Высота модели, мм", prefs.getFloat("meshyH", 100));
         android.widget.CheckBox pot = new android.widget.CheckBox(this);
         pot.setText("🪴 Это горшок — сразу сделать полость и дренаж");
-        pot.setTextColor(0xFF202124);
+        pot.setTextColor(T.fg);
         pot.setChecked(prefs.getBoolean("meshyPot", false));
         l.addView(pot);
         android.widget.CheckBox mc = new android.widget.CheckBox(this);
         mc.setText("Раскраска Meshy «для многоцветной печати» (3MF, тратит доп. кредиты; иначе раскрашу сам)");
-        mc.setTextColor(0xFF202124);
+        mc.setTextColor(T.fg);
         mc.setChecked(prefs.getBoolean("meshyCol", false));
         l.addView(mc);
         l.addView(head("Ключ Meshy"));
@@ -561,7 +561,7 @@ public class SliceActivity extends Activity {
         key.setText(prefs.getString("meshyKey", ""));
         l.addView(key);
         TextView hint = text("Модель делает сайт Meshy (как в MakerWorld у Bambu): 1–3 минуты. Нужен ключ API — на meshy.ai в разделе API "
-                + "(платный план Meshy). Фото: предмет целиком, на ровном фоне, без обрезанных краёв. «Проба» — пример без ключа и кредитов.", 12, 0xFF5F6368, false);
+                + "(платный план Meshy). Фото: предмет целиком, на ровном фоне, без обрезанных краёв. «Проба» — пример без ключа и кредитов.", 12, T.dim, false);
         hint.setPadding(0, px(6), 0, 0);
         l.addView(hint);
         ScrollView sv = new ScrollView(this);
@@ -586,10 +586,10 @@ public class SliceActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(22), px(14), px(22), px(4));
-        TextView stage = text("Отправляю фото…", 15, 0xFF202124, false);
+        TextView stage = text("Отправляю фото…", 15, T.fg, false);
         ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(100);
-        TextView note = text("Можно свернуть приложение — модель не потеряется: при следующем «📷 По фото» продолжу.", 12.5f, 0xFF5F6368, false);
+        TextView note = text("Можно свернуть приложение — модель не потеряется: при следующем «📷 По фото» продолжу.", 12.5f, T.dim, false);
         l.addView(stage);
         l.addView(pb, new LinearLayout.LayoutParams(-1, -2));
         l.addView(note);
@@ -651,7 +651,7 @@ public class SliceActivity extends Activity {
         int cur = it.plan.groups.size();
         double ba = it.baseArea();
         TextView st = text(String.format(Locale.ROOT, "Проверка: цвета очищены (крошек %.1f%%, ступень %d), границы сглажены, опора на столе %.0f мм²%s.\nСколько цветов оставить:",
-                it.speckle * 100, it.refineLevel, ba, ba < 80 ? " — маленькая, включена кайма" : " — хорошо"), 13.5f, 0xFF3C4043, false);
+                it.speckle * 100, it.refineLevel, ba, ba < 80 ? " — маленькая, включена кайма" : " — хорошо"), 13.5f, T.fg, false);
         l.addView(st);
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -691,14 +691,14 @@ public class SliceActivity extends Activity {
                 d.setStroke(px(1), 0xFF9AA0A6);
                 sw.setBackground(d);
                 r.addView(sw, new LinearLayout.LayoutParams(px(30), px(30)));
-                TextView pc = text(String.format(Locale.ROOT, " %.0f%%", g.amount * 100 / Math.max(1e-9, all)), 13, 0xFF3C4043, false);
+                TextView pc = text(String.format(Locale.ROOT, " %.0f%%", g.amount * 100 / Math.max(1e-9, all)), 13, T.fg, false);
                 r.addView(pc, new LinearLayout.LayoutParams(px(48), -2));
                 LinearLayout noz = new LinearLayout(this);
                 for (int e = 0; e < 4; e++) {
                     final int ee = e;
-                    TextView b = text(String.valueOf(e + 1), 15, g.ext == e ? 0xFFFFFFFF : 0xFF202124, true);
+                    TextView b = text(String.valueOf(e + 1), 15, g.ext == e ? T.on(T.accent) : T.fg, true);
                     b.setGravity(Gravity.CENTER);
-                    GradientDrawable bg = shape(g.ext == e ? T.accent : 0xFFE8EAED, 8);
+                    GradientDrawable bg = shape(g.ext == e ? T.accent : 0xFF16283C, 8);
                     if (slotHas[e]) bg.setStroke(px(3), color(slotColor[e], 0xFF808080));
                     b.setBackground(bg);
                     b.setOnClickListener(v -> { pushHistory(); g.ext = ee; fill[0].run(); changed(); });
@@ -709,7 +709,7 @@ public class SliceActivity extends Activity {
                 r.addView(noz);
                 rows.addView(r);
             }
-            TextView h = text("Рамка кнопки — цвет пластика в сопле. Одно сопло на два цвета — они напечатаются одним пластиком.", 12, 0xFF5F6368, false);
+            TextView h = text("Рамка кнопки — цвет пластика в сопле. Одно сопло на два цвета — они напечатаются одним пластиком.", 12, T.dim, false);
             h.setPadding(0, px(8), 0, 0);
             rows.addView(h);
         };
@@ -1556,11 +1556,11 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"каждая на свой стол (надёжнее)", "все на этот стол"}, 0, i -> where[0] = i));
         android.widget.CheckBox fill = new android.widget.CheckBox(this);
         fill.setText("Заполнить каждый стол копиями своей части (все низы вместе, все верхи вместе — смены цвета делятся на всех)");
-        fill.setTextColor(0xFF202124);
+        fill.setTextColor(T.fg);
         fill.setChecked(true);
         l.addView(fill);
         TextView h = text("Режу по самым узким местам рядом с равными долями — не через купола и башни. Срез закрыт, шипы печатаются без поддержек. "
-                + "Не понравится — ↶ вернёт целую модель.", 12.5f, 0xFF5F6368, false);
+                + "Не понравится — ↶ вернёт целую модель.", 12.5f, T.dim, false);
         h.setPadding(0, px(8), 0, 0);
         l.addView(h);
         new AlertDialog.Builder(this).setTitle("✂ Разрезать на части").setView(l)
@@ -1685,8 +1685,8 @@ public class SliceActivity extends Activity {
                     cell.addView(iv, new LinearLayout.LayoutParams(-1, -2));
                     java.util.Set<Integer> cs = new java.util.HashSet<>();
                     for (int[] a : v.tc) for (int c : a) { cs.add(c); if (cs.size() > 9) break; }
-                    cell.addView(text(v.name, 14, 0xFF202124, true));
-                    cell.addView(text(v.note + " · цветов " + (cs.size() > 9 ? "много" : String.valueOf(cs.size())), 12, 0xFF5F6368, false));
+                    cell.addView(text(v.name, 14, T.fg, true));
+                    cell.addView(text(v.note + " · цветов " + (cs.size() > 9 ? "много" : String.valueOf(cs.size())), 12, T.dim, false));
                     cell.setOnClickListener(x -> { dlg.dismiss(); applyVariant(it, v); });
                     rowL.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
                 }
@@ -2039,7 +2039,7 @@ public class SliceActivity extends Activity {
         android.widget.GridLayout grid = new android.widget.GridLayout(this);
         grid.setColumnCount(4);
         final String[] pick = {slotColor[e]};
-        TextView cur = text("Выбран: " + Spectrum.SPOOL_NAMES[nearestSpool(color(slotColor[e], Color.GRAY))], 14, 0xFF202124, true);
+        TextView cur = text("Выбран: " + Spectrum.SPOOL_NAMES[nearestSpool(color(slotColor[e], Color.GRAY))], 14, T.fg, true);
         for (int i = 0; i < Spectrum.SPOOL_RGB.length; i++) {
             final int k = i;
             TextView c = text(Spectrum.SPOOL_NAMES[i], 11, Colors.lab(Spectrum.SPOOL_RGB[i])[0] > 60 ? Color.BLACK : Color.WHITE, false);
@@ -2552,7 +2552,7 @@ public class SliceActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(4), px(20), 0);
         l.addView(head("Цвета на фото — отметьте до 4 (столько сопел)"));
-        TextView cnt = text("", 12.5f, 0xFF5F6368, false);
+        TextView cnt = text("", 12.5f, T.dim, false);
         android.widget.GridLayout g = new android.widget.GridLayout(this);
         g.setColumnCount(4);
         TextView[] sw = new TextView[cand.colors.length];
@@ -2594,7 +2594,7 @@ public class SliceActivity extends Activity {
         double[] azs = {0, nowAz, 90, 180, 270};
         l.addView(chips(new String[]{"спереди", "как на экране", "справа", "сзади", "слева"}, 0, i -> side[0] = azs[i]));
         TextView hint = text("Фото — модель прямо спереди, на светлом однотонном фоне. Модель на столе поверните лицом к «перед». "
-                + "Сзади ляжет тот же рисунок, внутри (горшок, ваза) — основной цвет. Мелкие пятна, которые не напечатать, сливаются с соседними.", 12.5f, 0xFF5F6368, false);
+                + "Сзади ляжет тот же рисунок, внутри (горшок, ваза) — основной цвет. Мелкие пятна, которые не напечатать, сливаются с соседними.", 12.5f, T.dim, false);
         hint.setPadding(0, px(8), 0, 0);
         l.addView(hint);
         ScrollView sv = new ScrollView(this);
@@ -2678,10 +2678,10 @@ public class SliceActivity extends Activity {
         l.addView(max, new LinearLayout.LayoutParams(-1, -2));
         android.widget.CheckBox ins = new android.widget.CheckBox(this);
         ins.setText("🪴 Сразу сделать вкладыш-горшок под полость (зазор 0,5 мм, стенка 1,6, дренаж)");
-        ins.setTextColor(0xFF202124);
+        ins.setTextColor(T.fg);
         l.addView(ins);
         TextView hint = text("Полость открыта сверху. Стенка 2,5–4 мм — крепкий горшок; минимум — 1,2 мм (3 линии), дно 1 мм. "
-                + "Вкладыш печатается отдельно и вставляется внутрь — в него сажают растение.", 12.5f, 0xFF5F6368, false);
+                + "Вкладыш печатается отдельно и вставляется внутрь — в него сажают растение.", 12.5f, T.dim, false);
         hint.setPadding(0, px(8), 0, 0);
         l.addView(hint);
         AlertDialog.Builder bd = new AlertDialog.Builder(this).setTitle("🪴 Горшок — объём для вычитания").setView(l)
@@ -2745,7 +2745,7 @@ public class SliceActivity extends Activity {
     private EditText num(LinearLayout parent, String label, double v) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.addView(text(label, 15, 0xFF3C4043, false), new LinearLayout.LayoutParams(0, -2, 1));
+        r.addView(text(label, 15, T.fg, false), new LinearLayout.LayoutParams(0, -2, 1));
         EditText e = new EditText(this);
         e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         e.setTextSize(18);
@@ -2806,7 +2806,7 @@ public class SliceActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.addView(text(names[i], 15, 0xFF3C4043, false), new LinearLayout.LayoutParams(0, -2, 1));
+            r.addView(text(names[i], 15, T.fg, false), new LinearLayout.LayoutParams(0, -2, 1));
             f[i] = new EditText(this);
             f[i].setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
             f[i].setTextSize(20);
@@ -2844,7 +2844,7 @@ public class SliceActivity extends Activity {
             q.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
         l.addView(q);
-        TextView hint = text("Наибольший размер стола 256 × 256 мм, высота до 250 мм.", 12.5f, 0xFF5F6368, false);
+        TextView hint = text("Наибольший размер стола 256 × 256 мм, высота до 250 мм.", 12.5f, T.dim, false);
         hint.setPadding(0, px(6), 0, 0);
         l.addView(hint);
         new AlertDialog.Builder(this).setTitle("Размер детали").setView(l)
@@ -2918,7 +2918,7 @@ public class SliceActivity extends Activity {
         TextView[] tv = new TextView[labels.length];
         for (int i = 0; i < labels.length; i++) {
             final int k = i;
-            tv[i] = text(labels[i], 13.5f, 0xFF202124, false);
+            tv[i] = text(labels[i], 13.5f, T.fg, false);
             tv[i].setPadding(px(12), px(8), px(12), px(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.setMargins(0, 0, px(6), 0);
@@ -2934,8 +2934,8 @@ public class SliceActivity extends Activity {
     }
 
     private void paintChip(TextView t, boolean on) {
-        t.setBackground(shape(on ? T.accent : 0xFFE8EAED, 16));
-        t.setTextColor(on ? T.on(T.accent) : 0xFF202124);
+        t.setBackground(shape(on ? T.accent : 0xFF16283C, 16));
+        t.setTextColor(on ? T.on(T.accent) : T.fg);
     }
 
     private String bandsLine() {
@@ -2992,7 +2992,7 @@ public class SliceActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(16), px(4), px(16), 0);
-        l.addView(text("Выбери вариант — так и напечатается. Одни и те же высоты для всех моделей на столе: одна смена сопла на границу.", 12.5f, 0xFF5F6368, false));
+        l.addView(text("Выбери вариант — так и напечатается. Одни и те же высоты для всех моделей на столе: одна смена сопла на границу.", 12.5f, T.dim, false));
         List<Integer> loaded = new ArrayList<>();
         for (int e = 0; e < 4; e++) if (slotHas[e]) loaded.add(e);
         if (loaded.isEmpty()) for (int e = 0; e < 4; e++) loaded.add(e);
@@ -3017,16 +3017,16 @@ public class SliceActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(px(4), px(4), px(4), px(4));
             card.addView(tv, new LinearLayout.LayoutParams(px(78), px(96)));
-            TextView cap = text((i + 1) + ". " + vars.get(i)[0], 11.5f, 0xFF202124, false);
+            TextView cap = text((i + 1) + ". " + vars.get(i)[0], 11.5f, T.fg, false);
             cap.setGravity(android.view.Gravity.CENTER);
             cap.setMaxWidth(px(84));
             card.addView(cap, new LinearLayout.LayoutParams(px(84), -2));
-            card.setBackground(shape(0xFFE8EAED, 12));
+            card.setBackground(shape(0xFF16283C, 12));
             card.setOnClickListener(v -> {
                 bv.stripes.clear();
                 for (double[] x : st) bv.stripes.add(x.clone());
                 bv.sel = 0; bv.invalidate();
-                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? T.accent : 0xFFE8EAED, 12));
+                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? NeonViews.alpha(T.accent, 0.4f) : 0xFF16283C, 12));
             });
             cards[i] = card;
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
@@ -3037,7 +3037,7 @@ public class SliceActivity extends Activity {
         if (bv.mask != null) for (BandView t : thumbs) t.mask = bv.mask;
         vs.addView(vr);
         l.addView(vs);
-        l.addView(text("Поправить вручную: нажми полосу → кнопка головки; границу тяни пальцем.", 12.5f, 0xFF5F6368, false));
+        l.addView(text("Поправить вручную: нажми полосу → кнопка головки; границу тяни пальцем.", 12.5f, T.dim, false));
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(300));
         bp.setMargins(0, px(8), 0, px(8));
         l.addView(bv, bp);
@@ -3117,7 +3117,7 @@ public class SliceActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(20), px(8), px(20), 0);
         TextView hint = text(String.format(Locale.ROOT, "Высота, мм (модели на столе — до %.1f мм). Посмотреть слои с высотами можно в «Как будет» после нарезки.", maxZ),
-                13, 0xFF5F6368, false);
+                13, T.dim, false);
         l.addView(hint);
         EditText z = new EditText(this);
         z.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -3174,7 +3174,7 @@ public class SliceActivity extends Activity {
             } catch (Exception ignored) { }
             iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             c.addView(iv, new LinearLayout.LayoutParams(px(96), px(80)));
-            TextView t = text(TEX_NAMES[i], 12.5f, 0xFF202124, true);
+            TextView t = text(TEX_NAMES[i], 12.5f, T.fg, true);
             t.setGravity(android.view.Gravity.CENTER);
             c.addView(t, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -3183,16 +3183,16 @@ public class SliceActivity extends Activity {
             cards[i] = c;
             c.setOnClickListener(v -> {
                 opt.tex = TEXES[k]; hint.setText(TEX_HINT[k]);
-                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? T.accent : 0xFFE8EAED, 12));
+                for (int j = 0; j < cards.length; j++) cards[j].setBackground(shape(j == k ? NeonViews.alpha(T.accent, 0.4f) : 0xFF16283C, 12));
             });
-            c.setBackground(shape(TEXES[i].equals(opt.tex) ? T.accent : 0xFFE8EAED, 12));
+            c.setBackground(shape(TEXES[i].equals(opt.tex) ? NeonViews.alpha(T.accent, 0.4f) : 0xFF16283C, 12));
         }
         hs.addView(r);
         return hs;
     }
 
     private TextView head(String s) {
-        TextView t = text(s, 13, 0xFF5F6368, true);
+        TextView t = text(s, 13, T.dim, true);
         t.setPadding(0, px(14), 0, px(6));
         return t;
     }
@@ -3219,7 +3219,7 @@ public class SliceActivity extends Activity {
         l.addView(head("Стенки (сколько линий по краю)"));
         l.addView(chips(new String[]{"1", "2", "3", "4", "5"}, opt.walls - 1, i -> opt.walls = i + 1));
         l.addView(head("Оболочка — структура стенок"));
-        TextView shHint = text(SHELL_HINT[Math.max(0, indexOf(SHELLS, opt.shell))], 12.5f, 0xFF5F6368, false);
+        TextView shHint = text(SHELL_HINT[Math.max(0, indexOf(SHELLS, opt.shell))], 12.5f, T.dim, false);
         l.addView(chips(SHELL_NAMES, Math.max(0, indexOf(SHELLS, opt.shell)), i -> { opt.shell = SHELLS[i]; shHint.setText(SHELL_HINT[i]); }));
         l.addView(shHint);
         l.addView(head("Крышка и дно (сплошных слоёв)"));
@@ -3228,7 +3228,7 @@ public class SliceActivity extends Activity {
         l.addView(chips(new String[]{"сзади", "в углу", "случайно", "кратчайший"}, Math.max(0, indexOf(SEAMS, opt.seam)), i -> opt.seam = SEAMS[i]));
         l.addView(head("🌈 Радуга — цвета по высоте"));
         l.addView(text("Метка: с какой высоты печатать другой головкой — до следующей метки или до верха. "
-                + "Например, одноцветная модель: с 10 мм — головка 2. Принтер сам сменит сопло, нагреет и прочистит его на башне.", 12.5f, 0xFF5F6368, false));
+                + "Например, одноцветная модель: с 10 мм — головка 2. Принтер сам сменит сопло, нагреет и прочистит его на башне.", 12.5f, T.dim, false));
         LinearLayout bandList = new LinearLayout(this);
         bandList.setOrientation(LinearLayout.VERTICAL);
         l.addView(bandList);
@@ -3240,7 +3240,7 @@ public class SliceActivity extends Activity {
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 TextView t = text(String.format(Locale.ROOT, "с %.2f мм — %s", bd[0], bd[1] < 0 ? "как было" : "головка " + ((int) bd[1] + 1) + " (" + opt.mats[(int) bd[1]] + ")"),
-                        14, 0xFF202124, false);
+                        14, T.fg, false);
                 Button del = new Button(this);
                 del.setText("✕");
                 del.setOnClickListener(v -> { opt.bands.remove(bd); showBands[0].run(); });
@@ -3256,11 +3256,11 @@ public class SliceActivity extends Activity {
         addBand.setOnClickListener(v -> bandEditor(showBands[0]));
         l.addView(addBand);
         l.addView(head("Поверхность снаружи (на ощупь)"));
-        TextView texHint = text(TEX_HINT[indexOf(TEXES, opt.tex)], 12.5f, 0xFF5F6368, false);
+        TextView texHint = text(TEX_HINT[indexOf(TEXES, opt.tex)], 12.5f, T.dim, false);
         l.addView(texTiles(texHint));
         l.addView(chips(new String[]{"мелко", "средне", "крупно"}, opt.texSize, i -> opt.texSize = i));
         l.addView(texHint);
-        l.addView(text("Свой узор для цвета (например, белое тело — бисер, шарф — вязка):", 12.5f, 0xFF5F6368, false));
+        l.addView(text("Свой узор для цвета (например, белое тело — бисер, шарф — вязка):", 12.5f, T.dim, false));
         LinearLayout perSlot = new LinearLayout(this);
         for (int e = 0; e < 4; e++) {
             final int ee = e;
@@ -3268,7 +3268,7 @@ public class SliceActivity extends Activity {
             b.setAllCaps(false);
             Runnable lbl = () -> b.setText((ee + 1) + ": " + (opt.texSlot[ee] == null ? "общий" : TEX_NAMES[Math.max(0, indexOf(TEXES, opt.texSlot[ee]))]));
             lbl.run();
-            if (slotHas[ee]) b.setTextColor(color(slotColor[ee], 0xFF202124));
+            if (slotHas[ee]) b.setTextColor(color(slotColor[ee], T.fg));
             b.setOnClickListener(v -> {
                 String[] items = new String[TEX_NAMES.length + 1];
                 items[0] = "как общий";
@@ -3355,7 +3355,7 @@ public class SliceActivity extends Activity {
             dl.setMargins(0, 0, px(8), 0);
             r.addView(dot, dl);
             String brand = prefs.getString("slotBrand" + e, "");
-            TextView lbl = text((e + 1) + (slotHas[e] ? "" : " (пусто)") + (brand.isEmpty() ? "" : "\n" + brand), 13, 0xFF202124, true);
+            TextView lbl = text((e + 1) + (slotHas[e] ? "" : " (пусто)") + (brand.isEmpty() ? "" : "\n" + brand), 13, T.fg, true);
             r.addView(lbl, new LinearLayout.LayoutParams(px(78), -2));
             View.OnClickListener edit = v -> editSlot(ex, g, lbl);
             dot.setOnClickListener(edit); lbl.setOnClickListener(edit);
@@ -3526,9 +3526,9 @@ public class SliceActivity extends Activity {
         android.widget.ImageView img = new android.widget.ImageView(this);
         img.setAdjustViewBounds(true);
         l.addView(img, new LinearLayout.LayoutParams(-1, -2));
-        TextView sum = text("", 14, 0xFF202124, true);
+        TextView sum = text("", 14, T.fg, true);
         l.addView(sum);
-        l.addView(text("Оранжевым — где опора будет, серо-синим — где уберу. Номера на картинке — как в списке (вид спереди и сверху).", 12, 0xFF5F6368, false));
+        l.addView(text("Оранжевым — где опора будет, серо-синим — где уберу. Номера на картинке — как в списке (вид спереди и сверху).", 12, T.dim, false));
         List<android.widget.CheckBox> boxes = new ArrayList<>();
         Runnable refresh = () -> {
             img.setImageBitmap(supportPicture(placed, rs));
@@ -3572,8 +3572,8 @@ public class SliceActivity extends Activity {
         int best = -1;
         for (int e = 0; e < 4; e++) if (slotHas[e] && !opt.mats[e].equals(mMat) && (best < 0 || ("PLA".equals(opt.mats[e]) || "PETG".equals(opt.mats[e])))) best = e;
         if (supSlot == -2) supSlot = best;
-        l.addView(text("Опора мостиками (меньше пластика, легко отламывается)", 14, 0xFF202124, true));
-        l.addView(text("Под нависанием ставятся тонкие рёбра, а между ними потолок печатается мостом по воздуху. Реже — меньше пластика, но потолок может чуть провиснуть. Рёбра: редко 12 / средне 8 / часто 5,5 мм; для TPU чаще — 7 / 5 / 3,5 мм. Для чехлов: «средне».", 12, 0xFF5F6368, false));
+        l.addView(text("Опора мостиками (меньше пластика, легко отламывается)", 14, T.fg, true));
+        l.addView(text("Под нависанием ставятся тонкие рёбра, а между ними потолок печатается мостом по воздуху. Реже — меньше пластика, но потолок может чуть провиснуть. Рёбра: редко 12 / средне 8 / часто 5,5 мм; для TPU чаще — 7 / 5 / 3,5 мм. Для чехлов: «средне».", 12, T.dim, false));
         android.widget.RadioGroup bg = new android.widget.RadioGroup(this);
         bg.setOrientation(LinearLayout.HORIZONTAL);
         String[] bnm = {"обычная", "редко", "средне", "часто"};
@@ -3583,7 +3583,7 @@ public class SliceActivity extends Activity {
         android.widget.HorizontalScrollView bsv = new android.widget.HorizontalScrollView(this);
         bsv.addView(bg);
         l.addView(bsv);
-        l.addView(text("Чем печатать опоры", 14, 0xFF202124, true));
+        l.addView(text("Чем печатать опоры", 14, T.fg, true));
         android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
         android.widget.RadioButton same = new android.widget.RadioButton(this);
         same.setText("Тем же пластиком (" + mMat + ") — с зазором, снимать труднее"); same.setId(100);
@@ -3598,7 +3598,7 @@ public class SliceActivity extends Activity {
         rg.check(supSlot >= 0 ? 101 + supSlot : 100);
         rg.setOnCheckedChangeListener((gr, id) -> supSlot = id == 100 ? -1 : id - 101);
         l.addView(rg);
-        if (best < 0) l.addView(text("Совет: заправьте " + ("PLA".equals(mMat) ? "PETG" : "PLA") + " в свободную головку — опора из него к " + mMat + " не прилипнет и снимется рукой, а низ будет гладким.", 12, 0xFF5F6368, false));
+        if (best < 0) l.addView(text("Совет: заправьте " + ("PLA".equals(mMat) ? "PETG" : "PLA") + " в свободную головку — опора из него к " + mMat + " не прилипнет и снимется рукой, а низ будет гладким.", 12, T.dim, false));
         double low = 0;                                            // критичное место у самого низа — проще утопить модель в стол
         for (Supports.Region r : rs) if (r.level == 2 && r.z1 < 4) low = Math.max(low, r.z1);
         final double sinkBy = Math.ceil((low + 0.05) * 10) / 10;
@@ -3702,11 +3702,11 @@ public class SliceActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(22), px(14), px(22), px(4));
-        TextView stage = text("Готовлю модели…", 15, 0xFF202124, false);
+        TextView stage = text("Готовлю модели…", 15, T.fg, false);
         ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(6);
         pb.setProgress(0);
-        TextView clock = text("", 13, 0xFF5F6368, false);
+        TextView clock = text("", 13, T.dim, false);
         l.addView(stage);
         l.addView(pb, new LinearLayout.LayoutParams(-1, -2));
         l.addView(clock);

@@ -38,7 +38,7 @@ public class ArtActivity extends Activity {
     public static final String EXTRA_MATS = "mats", EXTRA_COLS = "cols", EXTRA_HAS = "has";
     public static final String RES_FILE = "file", RES_NAME = "name";
 
-    private static final int BG = 0xFF14121F, CARD = 0xFF221F33, TXT = 0xFFF2F0FA, DIM = 0xFFA9A3C9, ACC = 0xFFE0457B;
+    private static final int BG = 0xFF060E1A, CARD = 0xE60E2033, TXT = 0xFFDDEBFA, DIM = 0xFF9DB9D2, ACC = 0xFF0A86A8;
     private final Woven.Params p = new Woven.Params();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor();
@@ -60,7 +60,7 @@ public class ArtActivity extends Activity {
     private final Runnable rebuild = this::rebuildNow;
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b);
+        super.onCreate(b); Theme.current(this);
         dp = getResources().getDisplayMetrics().density;
         prefs = getSharedPreferences("printer", MODE_PRIVATE);
         String[] mats = getIntent().getStringArrayExtra(EXTRA_MATS), cols = getIntent().getStringArrayExtra(EXTRA_COLS);
@@ -99,7 +99,7 @@ public class ArtActivity extends Activity {
     private LinearLayout page(String title, String sub) {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+        root.setBackground(new HudSky(this));
         root.setPadding(px(14), px(14), px(14), px(14));
         root.addView(t(title, 20, TXT, true));
         if (sub != null) root.addView(t(sub, 12.5f, DIM, false));
@@ -678,7 +678,7 @@ public class ArtActivity extends Activity {
 
     /** Объёмный вид результата из точек пути сопла в цветах слотов. bmp — своя картинка у каждого окна: общая давала всем значкам одну и ту же модель. */
     private void draw3d(Canvas c, Woven.Result r, String[] cols, float yaw, float pitch, float w, float h, Paint pt, float dotScale, android.graphics.Bitmap[] surfBmp) {
-        c.drawColor(0xFF0E0C17);
+        c.drawColor(0xFF060E1A);
         if (r == null) return;
         boolean small = dotScale > 1.2f;                                   // значок — грубее, редактор — подробно
         if (r.surf == null) r.surf = new WovenSurf[2];
@@ -690,7 +690,7 @@ public class ArtActivity extends Activity {
             int bw = Math.max(1, (int) w), bh = Math.max(1, (int) h);         // программный холст: drawVertices с цветами работает на всех версиях
             if (surfBmp[0] == null || surfBmp[0].getWidth() != bw || surfBmp[0].getHeight() != bh)
                 surfBmp[0] = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
-            Canvas bc = new Canvas(surfBmp[0]); bc.drawColor(0xFF0E0C17);
+            Canvas bc = new Canvas(surfBmp[0]); bc.drawColor(0xFF060E1A);
             Paint vp = new Paint(); vp.setAntiAlias(false);
             bc.drawVertices(Canvas.VertexMode.TRIANGLES, n * 2, ss[si].verts(), 0, null, 0, ss[si].colors(), 0, null, 0, 0, vp);
             c.drawBitmap(surfBmp[0], 0, 0, null);
@@ -735,7 +735,7 @@ public class ArtActivity extends Activity {
         Thumb(int m) { super(ArtActivity.this); this.m = m; }
         @Override protected void onDraw(Canvas c) {
             Woven.Result r = thumbs[m];
-            if (r == null) { c.drawColor(0xFF0E0C17); pt.setColor(DIM); pt.setTextSize(px(11)); c.drawText("…", getWidth() / 2f, getHeight() / 2f, pt); return; }
+            if (r == null) { c.drawColor(0xFF060E1A); pt.setColor(DIM); pt.setTextSize(px(11)); c.drawText("…", getWidth() / 2f, getHeight() / 2f, pt); return; }
             draw3d(c, r, p.cols, (float) ((System.currentTimeMillis() % 20000) / 20000.0 * 2 * Math.PI), 0.35f, getWidth(), getHeight(), pt, 1.4f, bmp);
             if (screen < 2) postInvalidateDelayed(200);
         }
@@ -783,7 +783,7 @@ public class ArtActivity extends Activity {
         }
 
         @Override protected void onDraw(Canvas c) {
-            if (q == null) { c.drawColor(0xFF0E0C17); return; }
+            if (q == null) { c.drawColor(0xFF060E1A); return; }
             draw3d(c, r, q.cols, yaw, pitch, getWidth(), getHeight(), pt, 1f, bmp);
         }
     }
