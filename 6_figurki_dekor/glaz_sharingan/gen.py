@@ -14,7 +14,7 @@ def shape(flat):
     """левый: верх почти плоский (выпуклость гасит движение), правый: купол"""
     global ZE, CAP, RS, ZR1
     ZE, CAP = 4.0, 0.4; RS = (R * R + CAP * CAP) / (2 * CAP); ZR1 = dome(RIN) - 0.5 if flat else 4.2
-RIN = 12.5; EYES = [(108.0, 128.0, True), (148.0, 128.0, False)]
+RIN = 12.2; EYES = [(108.0, 128.0, True), (148.0, 128.0, False)]
 dome = lambda r: ZE + CAP - RS + math.sqrt(max(0, RS * RS - r * r)); rad = lambda z: math.sqrt(max(0, RS * RS - (z - ZE - CAP + RS) ** 2)) if z > ZE else (R if z <= ZE else 0)
 UND = 0.30; TOPC = 0.5                                         # запас под дуговые проходы; чёрное не доходит до поверхности на 0,5
 ZR0 = 1.0; shape(False)
