@@ -1,6 +1,6 @@
 import re
 from PIL import Image,ImageDraw
-s=open('Proba_zalivki_1kr_3prozr_4chern.gcode').read()
+s=open('Zalivka2_1kr_3prozr_4chern.gcode').read()
 E=[float(m) for m in re.findall(r'^G1 E([\d.]+) F1\d\d$',s,re.M)]; print('порция E макс',max(E),'сумма',round(sum(E)),'мм нити')
 i=s.index('M109 S270'); print(s[i-120:i+700]); print('...', s[-1300:-500])
 x=y=0;t=2;L=-1;im=Image.new('RGB',(1100,1000),(60,60,60));d=ImageDraw.Draw(im);S=20

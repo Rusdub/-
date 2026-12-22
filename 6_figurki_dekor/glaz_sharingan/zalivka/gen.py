@@ -95,9 +95,9 @@ for n, (cx, cy, r, m) in enumerate(EYES):
     o.b.append('G0 Z%.3f F1500\nG1 E2 F1200' % (ZR + 8)); o.x, o.y = cx, cy
 print('заливка (способ, Ø, мм3, секунд):', LIV)
 o.et[o.tool] += o.e - o.e0; t = int(o.t + 300); kk = math.pi * (FIL / 2) ** 2 / 1000 * 1.23; g = [e * kk for e in o.et]
-head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S80").replace("M190 S85", "M190 S80").replace("star weave (vaza kally)", "lens pour test")
-with open('Proba_zalivki_1kr_3prozr_4chern.gcode', 'w') as fh:
-    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("\n".join(o.b) + "\n")
+head = HEAD.replace(";C5MODE:slow", ";C5MODE:normal").replace("S236", "S240").replace("M140 S85", "M140 S65").replace("M190 S85", "M190 S65").replace("star weave (vaza kally)", "lens pour test")
+with open('Zalivka2_1kr_3prozr_4chern.gcode', 'w') as fh:
+    fh.write(head.format(hms="%dh %dm %ds" % (t // 3600, t % 3600 // 60, t % 60), slot="1,3,4", t=BLK)); fh.write("M140 S75\n"); fh.write("\n".join(o.b) + "\n")
     fh.write(TAIL.format(t=o.tool, g=",".join("%.2f" % q for q in g), gt=sum(g)).replace("M140 S0", "M104 S0 T0\nM104 S0 T2\nM104 S0 T3\nM140 S0"))
 print("%d ч %d мин, г %s, смен %d, слоёв %d, смена" % (t // 3600, t % 3600 // 60, [round(q, 2) for q in g], o.ch, o.L))
 print('нить/объём:', {t: round(o.et[t] * math.pi * (FIL / 2) ** 2 / VOL[t], 2) for t in (RED, BLK)})
