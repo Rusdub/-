@@ -22,7 +22,9 @@ U = poisson()
 def norm(Z): gy, gx = np.gradient(Z, 1 / S); N = np.stack([-gx, -gy, np.ones_like(Z)], -1); return N / np.linalg.norm(N, axis=-1, keepdims=True)
 MAP = None
 def look(J, W=460, HH=290, sc=13., M=2):
-    D_, cap, ax = J; ZF = 1.2; C = MAP[1].astype(int) if MAP is not None else globals()['C']; ZE = ZF + D_; zin = np.ceil((ZF + D_ * (1 - w) ** 1.15) / H - 1e-6) * H
+    D_, cap, ax = J; ZF = 1.2; C = MAP[1].astype(int) if MAP is not None else globals()['C']; ZE = ZF + D_; IN = globals()['IN'];
+    if MAP is not None: IN = MAP[2] > 0; ZE = MAP[3][0, 0]
+    zin = np.ceil((ZF + D_ * (1 - w) ** 1.15) / H - 1e-6) * H
     Z = np.where(IN, zin, np.maximum(0, ndimage.gaussian_filter(np.where(do < 1.2, ZE + .2, ZE + .2 - .1 * np.maximum(do - 1.2, 0) ** 1.6), 2)))
     if MAP is not None: Z = MAP[0]
     T = np.where(IN & (cap >= 0), ZE + max(cap, 0) * U, -9); NT = norm(np.where(IN, ZE + max(cap, 0) * ndimage.gaussian_filter(U, 3), ZE)); N = norm(ndimage.gaussian_filter(Z, 1.5))
