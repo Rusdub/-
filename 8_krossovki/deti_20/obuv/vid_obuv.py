@@ -18,7 +18,7 @@ def read(F, keep, st):
 def lay(s, v, h, M):                                        # выкройка -> поверхность
     a = s / K; n = f.normal(a); p0 = f.surf(a, f.yfold(a)); tn = np.cross(n, f.AX); tn *= np.where((tn[:, 0] >= 0) == (s >= 0), 1, 1)[:, None]; c = np.cross(f.AX, n); e = np.where((c[:, :1] > 0), c, -c)
     p = (p0 - f.AX * (p0 @ f.AX)[:, None]) * K; return p + v[:, None] * f.AX + h[:, None] * n - np.array([0, 0, g.DZ]), M[:, :1] * e + M[:, 1:2] * f.AX + M[:, 2:] * n
-G = 'Obuv_deti20_cherny_TPU_slot2.gcode'; A = [];
+G = 'Obuv_v2_nosok_zakryt_TPU_slot2.gcode'; A = [];
 bb = lambda T, r: [min(r[0] * T[0] + r[1] * T[1], 1e9)]
 P, N, C = read(G, lambda x, y: x < 104 and not (x > 101.4 and False), .2); m = P[:, 0] < 103.9; P, N = P[m], N[m]
 from shapely import affinity, contains_xy
@@ -48,6 +48,6 @@ def view(v, W=1000, H=800, sc=4.6, cen=(0, 0, 30)):
     for a in (0, 1):
         for e in (0, 1): im[(w[i] + e) * W + u[i] + a] = np.clip(COL[C[i]] * sh[i][:, None], 0, 255)
     return im.reshape(H, W, 3).astype(np.uint8)
-V = [((-.62, .62, .42), 'Слева спереди'), ((.62, .62, .42), 'Справа спереди'), ((-1, 0, .12), 'Сбоку'), ((.5, -.75, .5), 'Сзади')]; I = [view(a) for a, _ in V]; o = Image.fromarray(np.vstack([np.hstack(I[:2]), np.hstack(I[2:])])); D = ImageDraw.Draw(o); ft = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 32)
+V = [((-.62, .62, .42), 'Слева спереди'), ((.62, .62, .42), 'Справа спереди'), ((-1, 0, .12), 'Сбоку'), ((0, 1, .02), 'Носок прямо')]; I = [view(a) for a, _ in V]; o = Image.fromarray(np.vstack([np.hstack(I[:2]), np.hstack(I[2:])])); D = ImageDraw.Draw(o); ft = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 32)
 for i, (_, t) in enumerate(V): D.text((20 + 1000 * (i % 2), 14 + 800 * (i // 2)), t, font=ft, fill='white')
 o.save('vid_obuv.png')

@@ -27,7 +27,7 @@ _t = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; _u = np.linspace(0, _
 for _ in range(60): R_[1:-1] = .5 * R_[1:-1] + .25 * (R_[2:] + R_[:-2])
 BASE = np.r_[R_, (R_ * (-1, 1))[::-1][1:-1]]; BASEP = Polygon(BASE)
 TY = (-26., -5.5, 15., 35.5, 56.); XT0, XT1 = 45.9 - TT - .3, 46.2                # язычки верха; прорезь
-_yy = np.array([-200, -56, -40, -33, 63, 70, 86, 200.]); _rt = np.array([15.0, 15.0, 19.2, ZR_, ZR_, 19.2, 13.5, 13.5]); rimtop = PchipInterpolator(_yy, _rt)
+_yy = np.array([-200, -56, -40, -33, 62, 65.7, 70.4, 77.2, 84.5, 91, 96, 200.]); _rt = np.array([15.0, 15.0, 19.2, ZR_, ZR_, 20.5, 21.8, 21.9, 21.3, 20.8, 20.4, 20.4]); rimtop = PchipInterpolator(_yy, _rt)
 _xi = np.array([(-200, 60), (-52, 60), (-37, 42.0), (66, 42.0), (80, 60), (200, 60)], float)
 INN = BASEP.buffer(-2.7).intersection(Polygon([(x, y) for y, x in _xi] + [(-x, y) for y, x in _xi[::-1]]))
 tri = lambda u: np.abs(((u) % 1.0) * 2 - 1)
@@ -49,7 +49,7 @@ def sole(z):                                                # -> (область
     if z < ZS: Q = O.difference(slots(z)); return Q, Q
     m = rimtop(YB) > z
     if not m.any(): return Polygon(), Polygon()
-    Q = O.difference(INN).difference(slots(z)).intersection(ybands(m)); return Q, Q.intersection(ybands(rimtop(YB) < z + 1.0))
+    Q = O.difference(INN.difference(ledge(z))).difference(slots(z)).intersection(ybands(m)); return Q, Q.intersection(ybands(rimtop(YB) < z + 1.0))
 # ---------- верх: выкройка ----------
 ys = np.linspace(-33, 65, 120); zb = ZR_ + .4; sb = s_at(ys, zb); vb = vof(sb, ys)
 s0 = np.linspace(0, sb[0], 160); e_in = opn(s0) - 2.5; e_in = e_in + (vb[0] - e_in[-1]) * np.clip((s0 - s0[-1] + 16) / 16, 0, 1) ** 2      # край подъёма
@@ -69,6 +69,15 @@ VT = (-12.0, 17.0); T0, T1 = SB + 1.0, SB + 9.4; tun = lambda a, b: both(unary_u
 PAD = both(unary_union([box(float(flat(T0)) - 2.5, v - 7.5, float(flat(T1)) + 2.5, v + 7.5) for v in VT])); RIB_W = tun(3.25, 5.3); ROOF = tun(0, 5.3)
 SHEET = SHEET.union(SLP.buffer(.6)).buffer(3).buffer(-3)      # ушко вокруг прорези ремешка
 UP = unary_union([SHEET, TABS]).difference(SLT); UPS = unary_union([TABS, FOOTS, SLP, PAD]).intersection(UP); NU = 7
+def edge_xy():                                              # передний край верха в плане
+    r = []
+    for a_, v_ in zip(sf, e_fr):
+        a = np.array([a_ / K]); p = f.surf(a, f.yfold(a))[0]; p = (p - f.AX * (p @ f.AX)) * K + v_ * f.AX
+        if p[1] > 64: r.append((p[0], p[1]))
+    return r
+_e = edge_xy(); LID = Polygon(_e + [(60, _e[-1][1]), (60, -60), (-60, -60), (-60, _e[-1][1])] + [(-a, b) for a, b in _e[::-1]][:-1]).buffer(0)
+def ledge(z):                                               # полочка под край верха: растёт внутрь плавно, 0,24 мм на слой
+    d = -1.8 + max(0., 19.2 - z) * .8; return Polygon() if d > 6 else box(-60, 64, 60, 125).difference(LID.buffer(d))
 def upper(j):
     if j < NU: return UP, UPS.union(UP.difference(UP.buffer(-2.0)))
     if j < NU + 7: return RIB_W, RIB_W
@@ -126,14 +135,14 @@ def part(R, S, j, z, n, sp, T, F):
         if not J.is_empty and sp: hatch(J, sp, a, z, F1, 1.0, off=(sp / 2 if (j // 2) % 2 and n else 0))
 TSO = [1, 0, 0, 1, 54.0, 126.0]; TUP = [0, 1, 1, 0, 147.0, 128.0]; TST = [1, 0, 0, 1, 243.5, 128.5]
 if __name__ == '__main__':
-    NL = int(round(ZR_ / H)); only = os.environ.get('ONLY', 'psr')
+    NL = 73; only = os.environ.get('ONLY', 'psr')
     print('выкройка верха', [round(q, 1) for q in UP.bounds], 'край планки щитка на дуге %.1f, петля %.1f..%.1f' % (SB, T0, T1)); print('на столе: подошва X', [round(v, 1) for v in affinity.affine_transform(outline(5.), TSO).bounds], 'верх', [round(v, 1) for v in affinity.affine_transform(UP, TUP).bounds], 'ремешок', [round(v, 1) for v in affinity.affine_transform(STR, TST).bounds])
     for j in range(NL):
         z = round((j + 1) * H, 3); o.L += 1; o.b.append(';LAYER:%d\n;TIME_ELAPSED:%.1f\nG0 Z%.3f F1200\nM106 S%d' % (j, o.t, z, 0 if j == 0 else 130)); zm = z - H / 2
         if 'p' in only: R, S = sole(zm); part(R, S, j, z, 2, 3.4, TSO, 1800)
         if 's' in only: R, S = upper(j); part(R, S, j, z, 1 if j >= NU else 2, 2.9, TUP, 1800)
         if 'r' in only and j < NS: part(STR, STS, j, z, 2, 2.9, TST, 1800)
-    t = int(o.t * 1.06 + 300); g = o.e * A / 1000 * 1.21; gg = ['0.00'] * 4; gg[SLOT - 1] = '%.2f' % g; tl = SLOT - 1; name = D + '/Obuv_deti20_cherny_TPU_slot2.gcode' if only == 'psr' else D + '/_%s.gcode' % only
+    t = int(o.t * 1.06 + 300); g = o.e * A / 1000 * 1.21; gg = ['0.00'] * 4; gg[SLOT - 1] = '%.2f' % g; tl = SLOT - 1; name = D + '/Obuv_v2_nosok_zakryt_TPU_slot2.gcode' if only == 'psr' else D + '/_%s.gcode' % only
     hd = HEAD.replace('S236', 'S225').replace('M140 S85', 'M140 S50').replace('M190 S85', 'M190 S50').replace(';C5MODE:slow', ';C5MODE:normal').replace('star weave (vaza kally)', 'kids shoe TPU weave')
     with open(name, 'w') as fh: fh.write(hd.format(hms='%dh %dm %ds' % (t // 3600, t % 3600 // 60, t % 60), slot=str(SLOT), t=tl)); fh.write('\n'.join(o.b) + '\n'); fh.write(TAIL.format(t=tl, g=','.join(gg), gt=g).replace('PETG;PETG;PETG;PETG', 'PETG;TPU;PETG;PETG'))
     print('%s: %d ч %d мин, %.1f г' % (os.path.basename(name), t // 3600, t % 3600 // 60, g))
