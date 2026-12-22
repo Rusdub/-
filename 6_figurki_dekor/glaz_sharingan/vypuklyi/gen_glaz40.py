@@ -29,9 +29,9 @@ LIGHT = sc(unary_union([affinity.scale(disc(-2.5, 2.35, 1), 1.35, .85), disc(1.7
 DARK = unary_union([sc(unary_union([disc(0, 0, 2.6), disc(0, 0, 6.25).difference(disc(0, 0, 5.45))] + [drop(i) for i in range(3)])), OP.difference(disc(0, 0, 10.6 * SC))]).buffer(.1).buffer(-.1).intersection(OP).difference(LIGHT)
 def regions(z):
     out = OP.buffer(1.2 + (max(ZL - z, 0) / .27) ** .6); G = {BLK: out.difference(OP)}
-    pit = PIT(z); solid = OP.difference(pit); col = unary_union([pit.buffer(.95), PIT(z + H + 1e-6)]).intersection(solid)
+    pit = PIT(z); solid = OP.difference(pit); col = unary_union([pit.buffer(.95), PIT(z + H + 1e-6).buffer(.6), PIT(z + 2 * H + 1e-6)]).intersection(solid)
     if col.area < .1: G[WHT] = solid; return G
-    li = clean(LIGHT.intersection(col)); dk = clean(DARK.intersection(col)).difference(li); rd = clean(col.difference(dk).difference(li)); wh = clean(solid.difference(rd).difference(dk).difference(li))
+    li = clean(LIGHT.intersection(col)); dk = clean(DARK.intersection(col)).difference(li); rd = clean(col.difference(dk).difference(li)); wh = clean(solid.difference(col))
     G[WHT] = unary_union([wh, li]); G[RED] = rd; G[BLK] = unary_union([G[BLK], solid.difference(rd).difference(G[WHT])]).buffer(.01)
     return G
 # ---------- ямка: высота дна Zpit, контуры звёздные относительно зрачка ----------
