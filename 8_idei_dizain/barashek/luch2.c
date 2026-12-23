@@ -48,7 +48,7 @@ static float hit(V o,V d,V*nm,int*col,float tmax,int any){float best=tmax;int go
   return got?best:-1;}
 static inline float rnd(uint32_t*s){*s^=*s<<13;*s^=*s>>17;*s^=*s<<5;return (*s&0xffffff)/16777216.f;}
 /* 0 чёрный 1 красный 2 белый PETG 3 золото 4 розовый 5 пол 6 белый TPU 7 телесный (голова-болванка) */
-static V ALB[]={{.022f,.022f,.026f},{.55f,.018f,.022f},{.82f,.81f,.78f},{.80f,.47f,.10f},{.84f,.40f,.44f},{.56f,.57f,.59f},{.84f,.82f,.77f},{.33f,.34f,.36f}};
+static V ALB[]={{.022f,.022f,.026f},{.55f,.018f,.022f},{.82f,.81f,.78f},{.80f,.47f,.10f},{.84f,.40f,.44f},{.56f,.57f,.59f},{.84f,.82f,.77f},{.33f,.34f,.36f},{.86f,.56f,.012f}};          /* 8 — жёлтый */
 static const float LX=-.42f,LY=.80f,LZ=.62f;
 static V env(V d){float g=.5f+.5f*d.y;V c=add(mul(v(.30f,.30f,.32f),1-g),mul(v(.86f,.89f,.95f),g));V l=norm(v(LX,LY,LZ));float a=dot(d,l);if(a>.93f)c=v(4.6f,4.5f,4.3f);V l2=norm(v(.85f,.25f,.55f));float b=dot(d,l2);if(b>.96f)c=add(c,v(2.2f,2.2f,2.3f));float s=fabsf(d.x);if(d.z<-.2f)c=mul(c,.8f);(void)s;return c;}
 static V back(V d){float g=.5f+.5f*d.y;return add(mul(v(.50f,.51f,.53f),1-g),mul(v(.74f,.75f,.77f),g));}

@@ -1,10 +1,10 @@
-"""Ободок и ушки другим цветом на голове: python3 cveta.py ПАПКА W H лучей УГОЛ выход.jpg — берёт детали, готовые после `vid.py ПАПКА … sbor`."""
+"""Ободок и ушки другим цветом на голове: python3 cveta.py ПАПКА W H лучей УГОЛ выход.jpg [золотой,красный,жёлтый] — берёт детали, готовые после `vid.py ПАПКА … sbor`."""
 import sys, math, pickle, subprocess, os, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 B, W, H, SP, UG, OUT = sys.argv[1], *[int(v) for v in sys.argv[2:6]], sys.argv[6]
 RX = lambda a: np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]]); RY = lambda a: np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
 N, M, G, NH = pickle.load(open(B + '/nabor.pkl', 'rb')); TR = RX(math.radians(12)); cm = np.array([0., 72., 12.]); NG = [(n, TR @ r, TR @ (t - cm) + cm + (0, 0, -8)) for n, r, t in NH]; R = RY(math.radians(UG))
-VAR = [('ЗОЛОТОЙ', 3, (245, 205, 110)), ('КРАСНЫЙ', 1, (255, 130, 130))]; o = Image.new('RGB', (W * 2 + 10, H + 70), (34, 36, 42)); d = ImageDraw.Draw(o); f1 = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 30)
+VAR = [('ЗОЛОТОЙ', 3, (245, 205, 110)), ('КРАСНЫЙ', 1, (255, 130, 130)), ('ЖЁЛТЫЙ', 8, (255, 225, 90))]; VAR = [v for v in VAR if v[0].lower() in sys.argv[7].split(',')] if len(sys.argv) > 7 else VAR[:2]; o = Image.new('RGB', ((W + 10) * len(VAR) - 10, H + 70), (34, 36, 42)); d = ImageDraw.Draw(o); f1 = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 30)
 for i, (nm, c, k) in enumerate(VAR):
     L = []
     for n, r, t in NG:
