@@ -28,7 +28,7 @@ def nabor(A1, A2, kar=None, p=''):
 def razzhat(P):
     """Ободок на голове: концы разжаты до ширины головы."""
     P = np.asarray(P, float); u = np.clip((72. - P[:, 1]) / 143., 0, 1.05); return np.c_[P[:, 0] + np.sign(P[:, 0]) * np.minimum(1., np.abs(P[:, 0]) / 20.) * DTIP * u ** 1.7, P[:, 1]]
-DTIP = 23.                                                  # на сколько отходит каждый конец на манекене, мм
+DTIP = 30.                                                  # на сколько отходит каждый конец на манекене, мм
 def kapsuly(fn, P, Q, r, cvet=6):
     S = np.zeros((len(P), 11), np.float32); S[:, 0] = 3; S[:, 1] = cvet; S[:, 2:5] = P; S[:, 5:8] = Q; S[:, 8] = r; S.tofile(fn)
 RM = 135.                                                   # изгиб маски по лицу на виде
@@ -89,11 +89,11 @@ def niz(L):
         for P in ((np.c_[A[:, 2:4], A[:, 6]], np.c_[A[:, 4:6], A[:, 6]]) if A[0, 0] == 2 else (A[:, 2:5], A[:, 5:8])): m = min(m, float((P @ np.asarray(R).T + T)[:, 1].min()) - .25)
     return m
 def ves():
-    A1 = niti('Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode'); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); return nabor(A1, A2), maska_rez(A3)
+    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); return nabor(A1, A2), maska_rez(A3)
 def sbor():
     """bin-файлы всех деталей и список набора — один раз, дальше виды снимаются отдельно."""
     import pickle
-    A1 = niti('Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode'); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
+    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
     import maska as MK; m, r = MK.sobrat(); g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); zapis(B + '/pm.bin', A3[a], 6, (m.sdv[0] - MK.DYR[0] * MK.KG, m.sdv[1] + MK.DYR[1] * MK.KG, 0)); c = r.K(np.array([r.KN[0]]), np.zeros(1))[0]; zapis(B + '/pr.bin', A3[~a], 6, (c[0], c[1], 0))
 if __name__ == '__main__':
     import pickle
@@ -105,7 +105,7 @@ if __name__ == '__main__':
         snyat(L, B + '/set.ppm', (-20, 100, 860), (8, 7, 40), 29.8, pol)
     TR = RX(math.radians(12)); cm = np.array([0., 72., 12.]); NG = [(n, TR @ r, TR @ (t - cm) + cm + (0, 0, -8)) for n, r, t in NH]          # ободок надет: разжат по голове, макушка впереди, концы за ушами
     if kak == 'golova':
-        R = RY(math.radians(float(sys.argv[6]) if len(sys.argv) > 6 else 24)); L = [(n, R @ r, R @ t) for n, r, t in NG] + [(n, R, np.zeros(3)) for n in G]; snyat(L, B + '/golova%s.ppm' % (sys.argv[6] if len(sys.argv) > 6 else ''), (0, 10, 1000), (0, -20, 0), 20.5, -400)
+        R = RY(math.radians(float(sys.argv[6]) if len(sys.argv) > 6 else 24)); L = [(n, R @ r, R @ t) for n, r, t in NG] + [(n, R, np.zeros(3)) for n in G]; x, y, u = [float(v) for v in sys.argv[7:10]] if len(sys.argv) > 9 else (0., -20., 20.5); snyat(L, B + '/%s%s.ppm' % ('golova' if u > 20 else 'krupno', sys.argv[6] if len(sys.argv) > 6 else ''), (x, y + 30 * u / 20.5, 1000), (x, y, 0), u, -400)          # ещё X Y УГОЛ_ОБЗОРА — крупно
     if kak == 'vmeste':                                     # надето вместе: насколько маска далека от ободка, рогов, ушек и бубенчиков
         from scipy.spatial import cKDTree
         def tch(n, r, t):

@@ -7,7 +7,6 @@ from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
 from puti import parts
 GOLOVA = float(os.environ.get('GOLOVA', 57)); KG = GOLOVA / 57.
-Z = 24.                                                     # глубина ободка (спереди назад)
 HB = 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
 def dense(P, d=.5, closed=False):
     P = np.asarray(P, float); P = np.vstack([P, P[:1]]) if closed else P; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; n = max(2, int(math.ceil(L[-1] / d)) + 1); u = np.linspace(0, L[-1], n); Q = np.c_[np.interp(u, L, P[:, 0]), np.interp(u, L, P[:, 1])]; return Q[:-1] if closed else Q
@@ -22,7 +21,7 @@ class Kriv:
         f = lambda A: np.c_[np.interp(q, s.s, A[:, 0]), np.interp(q, s.s, A[:, 1])]; n = f(s.N); n /= np.hypot(*n.T)[:, None]; return f(s.P), n
     def __call__(s, q, r): p, n = s.at(np.atleast_1d(q)); return p + n * np.reshape(r, (-1, 1)) if np.ndim(r) else p + n * r
 # ---------- дуга: внутренняя линия (голова) от левого кончика через макушку к правому ----------
-_H = [(0, 72), (25, 68.3), (45, 59.5), (59, 45), (68, 26), (71.8, 4), (70.6, -16), (66, -36), (59, -54), (50.5, -71)]          # голова 15 см шириной; концы сведены до 10 см — ободок пружинит и держит рога
+_H = [(0, 72), (25, 68.3), (45, 59.5), (59, 45), (68, 26), (71.6, 4), (69.2, -16), (62.8, -36), (53.8, -54), (43.5, -71)]          # голова 15 см шириной; концы сведены до 9 см — ободок пружинит и держит рога
 _h = np.array(_H, float) * KG; IN = Kriv(spl(np.r_[(_h * (-1, 1))[::-1], _h[1:]], .5))      # нормаль наружу
 _o = IN.P + IN.N * HB
 def _tip(end):
@@ -78,6 +77,6 @@ def rog(side):
     w = np.array([ax[1], -ax[0]]); u, v = P @ ax, (P @ w) * (-1 if side > 0 else 1); u, v = np.r_[-9., u], np.r_[0., v]
     Q = f.c + u[:, None] * f.n + v[:, None] * f.t; K = Kriv(spl(Q, .25)); sk = np.array([K.s[np.argmin(((K.P - q) ** 2).sum(1))] for q in Q])
     r = G(np.interp(K.s, sk, np.r_[_R[0, 2], _R[:, 2]] / 2 * KR), 14, mode='nearest'); return f, K, r, sk[1:]
-UGU, HUA, E0 = 78., 10.5, 4.                                 # ушко: угол площадки, высота язычка, где стоит спина ушка по z ободка
-HRO, Z0R = 20., 0.                                          # рог: высота язычка, спина рога по z ободка
-ZBR, ZBU = 8., 3.                                           # высота бугорка защёлки: рог, ушко (от спины детали)
+UGU, HUA, E0 = 78., 10.5, 0.                                 # ушко: угол площадки, высота язычка, где стоит спина ушка по z ободка
+HRO, Z0R = 13.2, 0.                                        # рог: высота язычка, спина рога по z ободка
+ZBR, ZBU = 5., 3.                                           # высота бугорка защёлки: рог, ушко (от спины детали)

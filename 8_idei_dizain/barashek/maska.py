@@ -8,7 +8,7 @@ import puti as Q_; from puti import *; from forma import spl, dense, KG as KG_
 mat('TPU'); T_ = 0                                          # головка 1
 KG = 1. * KG_; KY = 1.08                                    # маска на пол-лица: голова 25 см высотой и 15 см шириной → 23 × 12 см (без ушек 17 см по дуге лица); KY — вытяжка по высоте к картинке
 def vy(L, k=None, c=0.): return [(x, y * KY if k is None else c * KY + (y - c) * k) for x, y in L]
-H = .3; HM = 1.5                                            # слой; толщина самой маски
+H = .3; HM = .9                                             # слой; толщина самой маски (у дырок под кнопки 1,2)
 _K = [(0, -12.6), (6.5, -14.6), (13, -19.8), (21, -27), (30.5, -33.8), (41.6, -38), (54.6, -38.7), (67.5, -34.8), (77.2, -26.5), (82.4, -15.5), (84.2, -4), (83.2, 7), (80.6, 18), (77.5, 27.5), (72, 36.5), (62.5, 42.8), (50, 46), (30, 49), (12, 52), (0, 52)]
 _E = [(65.2, 13.2), (54.6, 16.6), (41.6, 18.6), (29.2, 16.2), (20.9, 9.2), (17.6, .6), (18.3, -7.2), (26.8, -11.6), (39.8, -13.2), (50, -10.4), (57.6, -3.6), (62.6, 5.2)]
 KUD = [(0, 57, 15.5, 6.8), (0, 39.5, 16.5, 8.4), (0, 24.5, 11.5, 6.2), (20.5, 51.5, 13.5, 6.4), (21, 34.5, 12.2, 6.), (39.5, 42.5, 11., 5.4)]          # кудри: x, y, радиус, высота над маской
@@ -35,10 +35,10 @@ class Maska:
             for sg in (1, -1): t = 1 - ((X / KG - a * sg) ** 2 + (Y / KG - b) ** 2) / r ** 2; k = np.maximum(k, h * np.sqrt(np.clip(t, 0, 1)) ** 1.15)
         V = np.where(k > .3, np.maximum(V, HM + k), V)
         for u, p in zip(s.uh, s.up):                        # ушко: валиком, внутри впадина
-            du = E(shapely.contains_xy(u, X, Y)) * d_; dp = E(~shapely.contains_xy(p, X, Y)) * d_; iu = shapely.contains_xy(u, X, Y); z = HM + 4.4 * np.sqrt(np.clip(1 - (1 - np.clip(du / 6., 0, 1)) ** 2, 0, 1)) * np.clip(dp / 3.2, 0, 1) ** .8; fade = np.clip((np.abs(X) / KG - 76) / 7., 0, 1); V = np.where(iu & m, np.maximum(V, HM + (z - HM) * fade), V); V = np.where(shapely.contains_xy(p, X, Y), 1.2, V)
+            du = E(shapely.contains_xy(u, X, Y)) * d_; dp = E(~shapely.contains_xy(p, X, Y)) * d_; iu = shapely.contains_xy(u, X, Y); z = HM + 4.4 * np.sqrt(np.clip(1 - (1 - np.clip(du / 6., 0, 1)) ** 2, 0, 1)) * np.clip(dp / 3.2, 0, 1) ** .8; fade = np.clip((np.abs(X) / KG - 76) / 7., 0, 1); V = np.where(iu & m, np.maximum(V, HM + (z - HM) * fade), V); V = np.where(shapely.contains_xy(p, X, Y), HM, V)
         V = np.where(dy < 5.4, 1.2, V); s.V = np.where(m, V, -9.); s.top = round(math.floor(s.V.max() / H) * H, 3)
     def sech(s, z):
-        if z < 1.21: return s.kon
+        if z < HM + .01: return s.kon
         from skimage.measure import find_contours
         V = np.pad(s.V, 1, constant_values=-9.); g = Polygon(); f = lambda c, a: np.interp(c - 1, np.arange(len(a)), a)
         for p in sorted([Polygon(np.c_[f(c[:, 1], s.gx), f(c[:, 0], s.gy)]).buffer(0) for c in find_contours(V, z - .02) if len(c) > 8], key=lambda p: -p.area): g = g.symmetric_difference(p)
@@ -57,37 +57,39 @@ def koltsa(o, g, D, k, V, nad=None, w=.5):
             j += 1; g_ += w * .985
         if sk is not None:
             for a in parts(nad.intersection(p.buffer(-.9))):
-                for q in infill(a.buffer(.25), 3., 120 if k % 2 else 30, .8, .5): o.ext(q + D, w, V, wipe=1.5)          # крест-накрест через слой: мосты не длиннее 3 мм
+                for q in infill(a.buffer(.25), 3.5, 120 if k % 2 else 30, .8, .5): o.ext(q + D, w, V, wipe=1.5)          # крест-накрест через слой: мосты не длиннее 3 мм
         for q in L if sk is not None else L[::-1]: o.ext(q + D, w, V if len(q) > 3 else 20, wipe=1.5)          # над редкими стенками — от края внутрь: нить держится за соседнюю
 class Rezinka:
-    """Косичка из двух волнистых прядей (тянется на 20 % силой около 3 Н); на концах лента с кнопкой-грибком."""
-    W, LM, KN, KON = 11.6, 10., (6.,), 16.; TL = 1.5; top = TL + HN + 2.4
+    """Косичка из двух волнистых прядей по две нити, печатается одним контуром с глазками; на концах лента с кнопкой-грибком."""
+    W, LM, KN, KON, WP, HP = 11.6, 14., (6.,), 16., .6, 1.8; TL = 1.5; top = TL + HN + 2.4
     def __init__(s, c, a, b, dl):
         """Дуга со скруглёнными плечами длиной dl, концами вниз."""
         from forma import Kriv
         t = np.radians(np.linspace(-40, 220, 6000)); f = lambda v: np.sign(v) * np.abs(v) ** (2 / 2.7); P = dense(np.c_[a * f(np.cos(t)), b * f(np.sin(t))] + c, .25); q = Kriv(P); m = np.abs(q.s - q.L / 2) <= dl / 2; s.K = Kriv(P[m]); s.L = s.K.L
+        q = np.linspace(0., s.KON, 60); w = np.minimum(s.W / 2, np.sqrt(np.clip(s.W ** 2 / 4 - np.clip(s.W / 2 - q, 0, None) ** 2, 0, None)) + .05); s.lenta = [Polygon(np.vstack([s.K(f(q), w), s.K(f(q), -w)[::-1]])).buffer(0) for f in (lambda q: q, lambda q: s.K.L - q)]
+        n = round((s.L - 2 * s.KON + 2.4) / s.LM); q = np.linspace(s.KON - 1.2, s.L - s.KON + 1.2, n * 28 + 1); A = s.W / 2 - s.WP; s.kosa = unary_union([LineString(s.K(q, A * np.sin(2 * math.pi * n * (q - q[0]) / (q[-1] - q[0]) + i * math.pi))).buffer(s.WP, cap_style=2, join_style=1) for i in (0, 1)]).buffer(.12).buffer(-.12)
     def grib(s, h):
         """Радиус кнопки на высоте h над лентой: ножка, скос 45°, шляпка, купол."""
         n = HN + .02; return RN if h <= n else min(RSH, RN + (h - n) * 1.05) if h < n + 1.2 else RSH * math.sqrt(max(0., 1 - ((h - n - 1.) / 1.45) ** 2 * .8))
     def sloi(s, o, z, k):
-        K = s.K; V = 26 if k else 18; h = z - s.TL
-        for end in (0, 1):
-            f = (lambda q: q) if not end else (lambda q: K.L - q); q = np.linspace(0., s.KON, 60); w = np.minimum(s.W / 2, np.sqrt(np.clip(s.W ** 2 / 4 - np.clip(s.W / 2 - q, 0, None) ** 2, 0, None)) + .05)
-            if z <= s.TL + .01: koltsa(o, Polygon(np.vstack([K(f(q), w), K(f(q), -w)[::-1]])).buffer(0), np.zeros(2), k, V)
-            else:
+        V = 26 if k else 18; h = z - s.TL; z0 = z <= s.TL + .01; nul = np.zeros(2)
+        if z <= s.HP + .01:                                 # наружные нити — одной линией вдоль всей резинки, внутренние — глазками
+            g = unary_union([s.kosa] + s.lenta) if z0 else s.kosa.difference(unary_union(s.lenta).buffer(-.6)); w = s.WP
+            for P, e in sorted(rings(g, w / 2), key=lambda q: (not q[1], q[0][0][0])): o.ext(np.vstack([P, P[:1]]), w, V, wipe=1.5)
+            for a in parts(g.buffer(-w - .02).buffer(.08)):
+                if z0 and a.area > 30: koltsa(o, a, nul, k, V)
+                elif a.area > .12: [o.ext(q, min(.6, max(.3, a.area / length(q))), 20) for q in thin(a, .4) if length(q) > .4]
+        if not z0:
+            for f in (0., s.K.L):
                 for x in s.KN:
-                    c = K(f(np.array([x])), np.zeros(1))[0]; r = s.grib(h)
-                    if r > .5: koltsa(o, Point(*c).buffer(r, 24), np.zeros(2), k, 16)
-        if z > 2.11: return
-        q = np.arange(s.KON - 1.6, K.L - s.KON + 1.7, .5); ph = 2 * math.pi * (q - q[0]) / s.LM; A = (s.W - 1.6) / 2
-        for i in range(2):
-            for j, dw in enumerate((-.5, 0., .5)): P = K(q, A * np.sin(ph + i * math.pi) + dw); o.ext(P if (j + k + i) % 2 else P[::-1], .52, V, wipe=1.5)
+                    c = s.K(np.array([abs(f - x)]), np.zeros(1))[0]; r = s.grib(h)
+                    if r > .5: koltsa(o, Point(*c).buffer(r, 24), nul, k, 16)
 def sobrat():
     m = Maska((0, 0)); x0, y0, x1, y1 = m.kon.bounds; m.sdv = np.array([128. - (x0 + x1) / 2, 16.2 - y0]); return m, Rezinka((128., 128.), 117.5, 106., 337.)
 def main(fn='Barashek_3_maska_rezinka_belyi_TPU.gcode'):
     m, r = sobrat(); o = Out(T_); n = round(m.top / H); S = [m.sech((k + 1) * H) for k in range(n)]
     for k in range(n):
-        z = round((k + 1) * H, 4); o.layer(z, H); o.blow(0 if k < 2 else 60); g = S[k]; nad = S[k + 3].buffer(-.7).buffer(.1) if 3 < k < n - 3 else None
+        z = round((k + 1) * H, 4); o.layer(z, H); o.blow(0 if k < 2 else 60); g = S[k]; nad = S[k + 3].buffer(-.7).buffer(.1) if 1 < k < n - 3 else None
         koltsa(o, g, m.sdv, k, 20 if k == 0 else 26, nad)
         if z <= r.top + .01: r.sloi(o, z, k)
     import vremya; what = 'sheep mask with elastic strap'; slot = 'slot1 white TPU'; finish(o, fn, slot, 0, what); T, tc = vremya.est(fn); sec = int(sum(T.values())); w = finish(o, fn, slot, sec, what)
