@@ -1,21 +1,16 @@
 """Спинка и верх сумочки «Щелкунчик»: спинка вставная (бусины вверх), золотая крышка-лента на защёлках (стоит на заднем крае), бант из бусин на двух грибках.
-python3 gen_verh.py → Sumka_2_spinka_verh.gcode"""
+python3 gen_verh.py → Sumka_2_spinka_verh.gcode (19 см); SUMKA=255 python3 gen_verh.py → razmer_255/Sumka255_2_spinka_verh.gcode (25,5 см)"""
 import sys, time
 from obsh import *
-t_start = time.time(); OUT = 'Sumka_2_spinka_verh.gcode'
+t_start = time.time(); OUT = 'razmer_255/Sumka255_2_spinka_verh.gcode' if BIG else 'Sumka_2_spinka_verh.gcode'
 ORD = [K_, R_, W_, G_]; ZAD = pattern('zad'); YH = XY(0, 1.46)[1]; ALL = box(-300, -300, 600, 600); HAT = box(-300, YH, 600, 600)
 # ---------- раскладка на столе ----------
-PX = 75.5 - 128.                                         # спинка: сдвиг по X (вид сзади, бусины вверх)
-LX = 140. + 2.65 - (128 - 14 * U)                        # крышка: сдвиг по X, по Y стоит как в сумке
-BX, BY_ = 176., 104.                                     # середина банта на столе
-TW = (226., 58.)
+# места деталей на столе — в obsh.py: PX (спинка), KRY (крышка), BX, BY_ (бант), TW (башня)
 # ---------- высоты ----------
-ZB = [.3, .6, .9, 1.2]; HBS = ZB[-1]; ZC = HBS + .65          # полотно спинки 1,2 мм (в пазу корпуса запас 0,17 мм); середина бусин
-LB = [(-.65 + .3 * (i + 1), .3) for i in range(6)]; SL1 = [(1.4, .25), (1.6, .2), (1.8, .2)]; SL2 = [(2., .2)] + [(2. + .13 * (i + 1), .13) for i in range(5)]
-GR = [[l] for l in LB] + [SL1, SL2]
-ZL = ZB + [round(HBS + .3 * (i + 1), 3) for i in range(88)]; HL = ZL[-1]          # слои крышки: 27,6 мм
+ZB = [.3, .6, .9, 1.2]; HBS = ZB[-1]; ZC = HBS + DC          # полотно спинки 1,2 мм (в пазу корпуса запас 0,17 мм); середина бусин
+ZL = ZB + [round(HBS + .3 * (i + 1), 3) for i in range(NR - 16)]; HL = ZL[-1]          # слои крышки: 27,6 мм (большая — 28,8): на 0,4 мм ниже полотна лица
 ZW = [.3, .6, .9, 1.2, 1.5, 1.8, 2.1, 2.4, 2.7, 3., 3.3, 3.6, 3.9, 4.1, 4.3, 4.42, 4.54, 4.65, 4.95, 5.25, 5.5, 5.7, 5.9, 6.05, 6.2, 6.32, 6.43, 6.54, 6.65]          # слои банта: у верхушек бусин тоньше
-ZIN = 2.8                                                # спинка в сумке: её стол-сторона на высоте 2,8 мм корпуса; z корпуса = ZIN − z
+if BIG: ZW = ZW[:15] + [4.6, 4.9, 5.2, 5.45, 5.65, 5.83, 5.98, 6.08, 6.18, 6.275, 6.5, 6.7, 6.9, 7.05, 7.19, 7.32, 7.45, 7.575]
 # ---------- спинка: контур ----------
 PR = A0.buffer(-1.32, join_style=2).buffer(-1.).buffer(1.).intersection(box(0, 0, 256, YH + .01))
 EDGE = [q for q in ZAD if A0.exterior.distance(Point(*XY(*q))) < .1]; EH = [q for q in EDGE if q[1] < 1.5]
@@ -30,13 +25,13 @@ def bead_lim(zb):
     return unary_union([A0.buffer(-1.35, join_style=2).difference(unary_union([strip(*q, -1, a).buffer(.3) for q in SNAP] + [strip(*q, -1, b).buffer(.3) for q in LIP])), HAT])
 BE = {c: [q for q in ZAD if ZAD[q] == c and not (q in EDGE and q[1] > 1.5)] for c in ORD}
 # ---------- крышка: контур по слоям ----------
-TL = 1.5; HC = [(14, 1), (3, -10), (-3, -10), (-14, 1)]; seg = LineString([XY(*q) for q in HC]); NS = 36
-ROWS = [2.9 + (HL - 5.8) / 6 * j for j in range(7)]
+TL = 1.5; HC = [(14, 1), (3, -10), (-3, -10), (-14, 1)]; seg = LineString([XY(*q) for q in HC]); NS = 36; NRW = 5 if BIG else 7
+ROWS = [R + .25 + (HL - 2 * R - .5) / (NRW - 1) * j for j in range(NRW)]
 LBE = [(*seg.interpolate(seg.length * i / NS).coords[0], z) for j, z in enumerate(ROWS) for i in range(NS + 1) if i % 2 == j % 2]
 TON = []
 for s in (1, -1):
-    x = lambda v: 128 + s * v; y = lambda r: XY(0, r)[1]
-    TON.append(unary_union([Polygon([(x(48.2), y(.1)), (x(50.2), y(.1)), (x(50.2), y(7.)), (x(48.6), y(7.2)), (x(48.2), y(7.2))]), Polygon([(x(50.1), y(5.85)), (x(51.1), y(6.115)), (x(51.1), y(6.33)), (x(50.1), y(7.05))])]).intersection(A0.buffer(-.4)))
+    x = lambda v: X0 + s * (14 * U - v); y = lambda q: XY(0, RL + q * QL)[1]          # v — мм внутрь от середин бусин, q — от зацепа, в шагах малой сумки
+    TON.append(unary_union([Polygon([(x(4.3), y(-5.75)), (x(2.3), y(-5.75)), (x(2.3), y(1.15)), (x(3.9), y(1.35)), (x(4.3), y(1.35))]), Polygon([(x(2.4), y(0)), (x(1.4), y(.265)), (x(1.4), y(.48)), (x(2.4), y(1.2))])]).intersection(A0.buffer(-.4)))
 A0H = A0.intersection(HAT); INL = A0.buffer(-TL, join_style=2)
 LO = [None] * len(ZL)
 for k in range(len(ZL) - 1, -1, -1):
@@ -51,8 +46,9 @@ for k in range(len(ZL)):
     for j in range(k + 1, min(k + 4, len(ZL))): g = g.intersection(LO[j])
     if k + 3 >= len(ZL) or k < 2: g = Polygon()
     LHOL[k] = g.buffer(-.45).difference(A05)
+if BIG: LHOL = svod(LHOL)
 # ---------- бант: свои координаты, (0,0) — середина между грибками ----------
-S1, S2 = (-5.625, -5.625), (5.625, 5.625); SLOT = HBS; ZCAV = 3.3; ZROOF = 4.3; ZBB = 4.0; ZLP = 2.0
+S1, S2 = (-1.5 * U, -1.5 * U), (1.5 * U, 1.5 * U); SLOT = HBS; ZCAV = 3.3; ZROOF = 4.3; ZBB = 4.0; ZLP = 2.7 if BIG else 2.0
 def rect(x0, y0, x1, y1, r=.0): return box(x0, y0, x1, y1) if not r else box(x0 + r, y0 + r, x1 - r, y1 - r).buffer(r, 8)
 slot = []; cav = []; hull = []
 for sx, sy in (S1, S2):
@@ -62,13 +58,13 @@ for sx, sy in (S1, S2):
     slot.append(unary_union([sl.difference(bump), slit])); cav.append(unary_union([rect(sx - 2.8, sy - 7.8, sx + 2.8, sy + 2.8, .6), box(sx + 1, sy - 5.2, sx + 3.8, sy + 1.9)])); hull.append(rect(sx - 4.2, sy - 9.2, sx + 5.2, sy + 4.2, 1.5))
 SLOTS, CAV, HULL = unary_union(slot), unary_union(cav), unary_union(hull).convex_hull
 LAT = [(S1[0] + a * U, S1[1] + b * U) for a in range(-6, 12) for b in range(-6, 12) if (a + b) % 2 == 0]
-KN = [p for p in LAT if HULL.buffer(.9).contains(Point(*p))]
-BLK = unary_union([HULL.buffer(-.6)] + [Point(*p).buffer(2.6, 24) for p in KN]).buffer(.15).buffer(-.15)
+KN = [p for p in LAT if HULL.buffer(1.9 if BIG else .9).contains(Point(*p))]
+BLK = unary_union([HULL.buffer(-.6)] + [Point(*p).buffer(R - .05, 24) for p in KN]).buffer(.15).buffer(-.15)
 def loop(ang, L, wd, u0=0.):
     a = math.radians(ang); t = np.linspace(0, 2 * np.pi, 400); u = u0 + L * (1 - np.cos(t)) / 2; v = wd / 2 * np.sin(t) * (1 - .18 * np.cos(t)); P = np.c_[u * math.cos(a) - v * math.sin(a), u * math.sin(a) + v * math.cos(a)]
-    ls = LineString(P); n = int(round(ls.length / 5.05)); Q = [ls.interpolate(ls.length * i / n).coords[0] for i in range(n)]
+    ls = LineString(P); n = int(round(ls.length / (6.81 if BIG else 5.05))); Q = [ls.interpolate(ls.length * i / n).coords[0] for i in range(n)]
     return ls, [q for q in Q if BLK.distance(Point(*q)) > 1.2]
-LOOPS = [loop(128, 33, 16), loop(66, 31, 15.5), loop(190, 31, 15.5), loop(250, 24, 11)]
+LOOPS = [loop(a, L * (1.348 if BIG else 1), w * (1.348 if BIG else 1)) for a, L, w in ((128, 33, 16), (66, 31, 15.5), (190, 31, 15.5), (250, 24, 11))]
 STR = unary_union([l.buffer(1.2) for l, _ in LOOPS]); LPB = [q for _, b in LOOPS for q in b]
 def bow(z, h):
     """Бант в слое: (область, отдельные бусины [(x, y, радиус)])."""
@@ -79,7 +75,7 @@ def bow(z, h):
     if abs(zm - ZLP) < R:
         rr = math.sqrt(R * R - (zm - ZLP) ** 2)
         for p in LPB:
-            if zm - ZLP > .9 and (top or BLK.distance(Point(*p)) > rr + .05): B.append((*p, rr))
+            if zm - ZLP > (1.2 if BIG else .9) and (top or BLK.distance(Point(*p)) > rr + .05): B.append((*p, rr))
             else: g.append(Point(*p).buffer(rr, 24))
     if not g: return None, B
     g = unary_union(g)
@@ -88,7 +84,7 @@ def bow(z, h):
     if z < .31: g = g.buffer(-.12)
     return g.buffer(.06).buffer(-.12).buffer(.06), B
 # ---------- печать ----------
-o = Out(G_); tw = Tower(*TW); IN55 = A0.buffer(-.55)
+o = Out(G_); tw = Tower(*TW, line=TWL); IN55 = A0.buffer(-.55)
 def emit(paths, tmin):
     if not paths: return
     t = sum(float((np.hypot(*np.diff(p[0], axis=0).T) / np.broadcast_to(p[2], (len(p[0]) - 1,))).sum()) + .12 for p in paths); k = max(.4, min(1., t / tmin))
@@ -112,15 +108,16 @@ def contour(reg, hol, h, hide=None, first=False, vo=50., vi=68., vf=52., we=1.6,
         for L, w in fill_conc(core.buffer(-.02).buffer(.02)): P.append((L, w * h, 22. if first else vf, .6, None))
     return P
 def sh(P, dx, dy): return [(np.asarray(p[0]) + (dx, dy),) + tuple(p[1:]) for p in P]
+def put_lid(P): return [(KRY(np.asarray(p[0])),) + tuple(p[1:]) for p in P]
 hid_lid = lambda c: A0.exterior.distance(Point(*c)) if A0.contains(Point(*c)) else -1.
-def lid_paths(k): z = ZL[k]; h = z - (ZL[k - 1] if k else 0); return sh(contour(LREG[k], LHOL[k], h, hid_lid, k == 0), LX, 0)
+def lid_paths(k): z = ZL[k]; h = z - (ZL[k - 1] if k else 0); return put_lid(contour(LREG[k], LHOL[k], h, hid_lid, k == 0))
 def bow_paths(k):
     z = ZW[k]; h = z - (ZW[k - 1] if k else 0); g, B = bow(z, h); P = []
     if g is not None and not g.is_empty:
         if abs(z - (ZCAV + .3)) < .01: P = contour(g, g.buffer(1), h, None, False, 30., 30., 30.) + [(L, W * h, 26., .8, None) for L in infill(g.buffer(-W + .05), W, 0)]          # потолок над пазами: край и прямые мосты поперёк
         else: P = [(p[0], p[1], np.minimum(p[2], 36.), p[3], p[4]) for p in contour(g, None, h, lambda c: -BLK.distance(Point(*c)) - .01 * math.hypot(*c), k == 0)]
     for i, (x, y, rr) in enumerate(B):
-        Q, A, V = bead_path(rr, h, math.pi / 4 + math.pi / 2 * ((k + i) % 4), last=rr < .8 and k + 1 in (18, len(ZW))); P.append((Q + (x, y), A, np.where(V > 0, 46., 34.), .9, 'fix'))
+        Q, A, V = bead_path(rr, h, math.pi / 4 + math.pi / 2 * ((k + i) % 4), last=rr < .8 and (abs(z - ZLP - R) < .01 or k + 1 == len(ZW))); P.append((Q + (x, y), A, np.where(V > 0, 46., 34.), .9, 'fix'))
     return sh(P, BX, BY_)
 from multiprocessing import get_context
 with get_context('fork').Pool(4) as pool: LID = pool.map(lid_paths, range(len(ZL)), chunksize=4); BOW = pool.map(bow_paths, range(len(ZW)), chunksize=2)
@@ -160,7 +157,7 @@ for j, z in enumerate(ZB):
         if c == G_: gold_to(z); o.layer(z, h); emit(sh(contour(hat.difference(AIN), None, h, hid_lid, first), PX, 0), 6.)
         else:
             BP = unary_union([AIN.buffer(.01), ring]).buffer(.05).buffer(-.05 - W / 2)
-            for p in parts(BP): L = loop_from(ring_pts(p.exterior), (128, 60)); o.ext(L + (PX, 0), W * h, 26. if first else 52., wipe=1.5)
+            for p in parts(BP): L = loop_from(ring_pts(p.exterior), (X0, 60)); o.ext(L + (PX, 0), W * h, 26. if first else 52., wipe=1.5)
             wi = W if first else .6
             for L in order([(L, None) for L in infill(BP.buffer(-W / 2 + .06), wi, 0 if j % 2 == 0 else 90)], o.x - PX, o.y): o.ext(L[0] + (PX, 0), wi * h, 32. if first else 52., wipe=1.)
 print('полотно спинки готово; смен', len(o.chg), 'время', round(o.t / 3600, 2), 'ч', flush=True)
@@ -171,7 +168,7 @@ def cut_paths(p, h):
     for P in contour(p, None, h, lambda c: 0, False, 30., 30., 38., .8, .9): r.append((P[0], P[1], P[2], P[3], P[4]))
     return r
 for gi, g in enumerate(GR):
-    Ht = ZC + g[-1][0]; o.mark(Ht); left = 3; o.hopd = 5.6 if len(g) > 1 else 9.; seq = od if gi % 2 == 0 else od[::-1]
+    Ht = ZC + g[-1][0]; o.mark(Ht); left = 3; o.hopd = HOPG if len(g) > 1 else HOP1; seq = od if gi % 2 == 0 else od[::-1]
     if seq[0] != o.T: seq = [o.T] + [c for c in seq if c != o.T]
     if gi == len(GR) - 1: seq = [c for c in seq if c != G_] + [G_]
     for c in seq:
@@ -181,7 +178,7 @@ for gi, g in enumerate(GR):
             zt = ZC + dz; o.layer(zt, h); dm = dz - h / 2; rho = math.sqrt(max(0, R * R - dm * dm)); L = TO[c] if nn % 2 == 0 else TO[c][::-1]; nn += 1; LM = bead_lim(ZIN - (zt - h / 2)); LMi = LM.buffer(-rho) if LM is not ALL else None; hi = h > .22
             for bi, (x, y) in enumerate(L):
                 if LMi is None or LMi.contains(Point(x, y)):
-                    P, A, V = bead_path(rho, h, math.pi / 4 + math.pi / 2 * ((nn + bi) % 4), last=dz > 2.6 and rho < .8, sparse=dz < .9); o.ext(P + (x + PX, y), A, np.where(V > 0, 60. if hi else 55., 45. if hi else 38.), wipe=.9 if rho > .8 else 1.1)
+                    P, A, V = bead_path(rho, h, math.pi / 4 + math.pi / 2 * ((nn + bi) % 4), last=dz > R - .05 and rho < .8, sparse=dz < SPARSE); o.ext(P + (x + PX, y), A, np.where(V > 0, VI[0] if hi else VI[1], VO[0] if hi else VO[1]), wipe=.9 if rho > .8 else 1.1)
                 else:
                     ncut += 1; p = Point(x, y).buffer(rho, 24).intersection(LM).buffer(-.2).buffer(.2)
                     for q in sh(cut_paths(p, h), PX, 0): o.ext(q[0], q[1], q[2], wipe=q[3])

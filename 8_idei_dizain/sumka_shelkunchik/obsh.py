@@ -1,13 +1,18 @@
-"""Сумочка «Щелкунчик»: общее для обеих печатей — решётка бусин, контур, пути, вывод G-code со сменой головок и башней."""
+"""Сумочка «Щелкунчик»: общее для обеих печатей — решётка бусин, контур, пути, вывод G-code со сменой головок и башней.
+Размер: без ничего — 19 см; SUMKA=255 перед командой — 25,5 см под телефон Pova 6 в чехле (файлы в razmer_255/)."""
 import json, math, os, numpy as np
 from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union, polygonize
 from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
-U, R = 3.75, 2.65                      # шаг решётки и радиус бусины: соседи касаются (5,30 мм)
+BIG = os.environ.get('SUMKA') == '255' # SUMKA=255 — большая, 25,5 см, под телефон; иначе 19 см
+U, R = (5.055, 3.575) if BIG else (3.75, 2.65)          # шаг решётки и радиус бусины: соседи касаются
+QL = 3.75 / U                          # замки и ушки у обоих размеров одинаковы в миллиметрах
 W, T = 0.5, 1.0                        # нить стенки, толщина стенки в две нити
 FLOW, TEMP, IDLE, BED = 1.03, 240, 200, 80
-X0, YT = 128.0, 128 + 24.5 * U         # середина и ряд −10
+X0, YT = (84.0 if BIG else 128.0), 128 + 24.5 * U         # середина и ряд −10
+NR = 108 if BIG else 104               # слоёв борта по 0,3 мм
+DC = .35 if BIG else .65               # середина бусин над полотном
 K_, R_, W_, G_ = 0, 1, 2, 3            # слоты 1–4: чёрный, красный, белый, золотой
 CMAP = {'R': R_, 'W': W_, 'K': K_, 'G': G_, 'S': G_, 'B': G_, 'P': G_}
 UZ = json.load(open(HERE + '/uzor_video.json'))
@@ -33,8 +38,28 @@ def mir(L): return [x for (c, r), (e, q) in L for x in (((c, r), (e, q)), ((-c, 
 SNAP = mir([((14, 3.4), (14, 6.4)), ((14, 17.4), (14, 20.4)), ((14, 23.6), (14, 26.6))])          # защёлки спинки
 LIP = mir([((3.4, 39), (6.6, 39))])                                                              # губки в сапогах: низ спинки заводится под них
 LEDGE = mir([((14, 7.5), (14, 8.7)), ((12.9, 10.1), (11.2, 11.8)), ((14, 15.6), (14, 16.8)), ((14, 21.2), (14, 22.8)), ((14, 27.2), (14, 28.4)), ((8, 34.6), (8, 37.4)), ((3.2, 39), (6.8, 39)), ((2, 34.6), (2, 37.4))]) + [((-.8, 32), (.8, 32))]
-RIB = [Polygon([XY(s * (14 - T / U + .01), 5.0), XY(s * (14 - (T + 1) / U), 5.65), XY(s * (14 - (T + 1) / U), 5.85), XY(s * (14 - T / U + .01), 6.12)]) for s in (1, -1)]
+RL = 1.52 + 4.33 * QL                                                                           # ряд, где зацеп крышки: 16,2 мм от края борта
+RIB = [Polygon([XY(s * (14 - T / U + .01), RL - .85 * QL), XY(s * (14 - (T + 1) / U), RL - .2 * QL), XY(s * (14 - (T + 1) / U), RL), XY(s * (14 - T / U + .01), RL + .27 * QL)]) for s in (1, -1)]
+# ---------- слои бусин над полотном: (верх от середины бусины, толщина); группа печатается одной головкой подряд ----------
+if BIG: GR = [[(-DC + .3 * (i + 1), .3)] for i in range(6)] + [[(1.75, .3), (2.05, .3), (2.3, .25), (2.5, .2), (2.7, .2), (2.9, .2)] + [(2.9 + .135 * (i + 1), .135) for i in range(5)]]
+else: GR = [[(-DC + .3 * (i + 1), .3)] for i in range(6)] + [[(1.4, .25), (1.6, .2), (1.8, .2)], [(2., .2)] + [(2. + .13 * (i + 1), .13) for i in range(5)]]
+SPARSE = 1.8 if BIG else .9                             # ниже этого бусина внутри через кольцо
+HOP1, HOPG = (12., 7.6) if BIG else (9., 5.6)           # дальше этого переезд с подъёмом: обычный слой, группа слоёв
+VI, VO = ((65., 60.), (50., 42.)) if BIG else ((60., 55.), (45., 38.))          # середина бусины и наружный круг: слой 0,3, тонкий слой
+# ---------- вторая печать: где деталь стоит на столе и как она ложится в сумку ----------
+PX = (76. if BIG else 75.5) - X0                        # спинка: сдвиг по X (вид сзади, бусины вверх)
+KX, KY = 176.5, 180.                                    # большая крышка повёрнута на 90°: верхом шапки вправо
+def KRY(P): return np.c_[KX + P[:, 1] - XY(0, 1.46)[1], KY - P[:, 0] + X0] if BIG else P + (140. + 2.65 - (128 - 14 * U), 0)
+BX, BY_ = (192., 50.) if BIG else (176., 104.)          # середина банта
+TW, TWL = ((228., 58.), (165., 195.)) if BIG else ((226., 58.), None)
+ZIN, ZKR, ZBA = 2.8, 3.2, NR * .3 + 1.2 + DC + R        # спинка: z сумки = ZIN − z; крышка: z + ZKR; бант: z + ZBA
+def V_SUMKU(d, x, y):
+    """Точка детали со стола → место в сумке: d — 'с' спинка, 'к' крышка, 'б' бант."""
+    if d == 'с': return 2 * X0 + PX - x, y
+    if d == 'к': return (X0 + KY - y, x - KX + XY(0, 1.46)[1]) if BIG else (x - (140. + 2.65 - (128 - 14 * U)), y)
+    return x - BX + XY(-5.5, 0)[0], y - BY_ + XY(0, -5.5)[1]
 # ---------- вывод ----------
+F_G0, F_G1 = ('G0 X%.2f Y%.2f%s', 'G1 X%.2f Y%.2f E%.4f%s') if BIG else ('G0 X%.3f Y%.3f%s', 'G1 X%.3f Y%.3f E%.5f%s')          # большой файл — короче: сотых долей мм хватает
 class Out:
     RET = 0.8
     def __init__(s, tool):
@@ -61,7 +86,7 @@ class Out:
         if hop is None: hop = d > s.hopd or (s.high is not None and d > .3 and s.high.intersects(LineString([(s.x, s.y), (x, y)])))
         if hop: s.zto(max(s.top, s.zl) + .35)
         elif s.zl > s.z: s.zto(s.zl)                    # на новый слой — сначала вверх, потом вбок
-        s.w('G0 X%.3f Y%.3f%s' % (x, y, s._f(250)), d / 250 + .025); s.x, s.y = x, y
+        s.w(F_G0 % (x, y, s._f(250)), d / 250 + .025); s.x, s.y = x, y
         s.zto(s.zl)
     def ext(s, P, A, v, wipe=0., hop=None):
         """Нить по точкам P сечением A мм² (число или по отрезкам), скорость v (число или по отрезкам); wipe — протянуть по следу без нити."""
@@ -71,7 +96,7 @@ class Out:
         D = np.hypot(*np.diff(P, axis=0).T); A = np.broadcast_to(np.asarray(A, float), (n,)); v = np.broadcast_to(np.asarray(v, float), (n,)); e = D * A * FLOW / 2.40528; ev = s.ev
         for i in range(n):
             if D[i] < 1e-3: continue
-            ev.append(('G1 X%.3f Y%.3f E%.5f%s' % (P[i + 1][0], P[i + 1][1], e[i], s._f(v[i])), D[i] / v[i])); s.t += D[i] / v[i]
+            ev.append((F_G1 % (P[i + 1][0], P[i + 1][1], e[i], s._f(v[i])), D[i] / v[i])); s.t += D[i] / v[i]
         s.vol[s.T] += float((D * A).sum()) * FLOW; s.x, s.y = float(P[-1][0]), float(P[-1][1]); s.top = max(s.top, s.zl); s.t += .015
         if wipe:
             s.retract()
@@ -81,7 +106,7 @@ class Out:
             for a, b in q[1:]:
                 d = math.hypot(a - px, b - py)
                 if d < .05: continue
-                k = min(1., (wipe - L) / d); px, py = px + (a - px) * k, py + (b - py) * k; L += d * k; s.w('G0 X%.3f Y%.3f%s' % (px, py, s._f(120)), d * k / 120)
+                k = min(1., (wipe - L) / d); px, py = px + (a - px) * k, py + (b - py) * k; L += d * k; s.w(F_G0 % (px, py, s._f(120)), d * k / 120)
                 if L >= wipe - 1e-6: break
             s.x, s.y = px, py
     def layer(s, z, h):
@@ -91,7 +116,7 @@ class Out:
         s.nl += 1; s.w(';LAYER:%d\n;TIME_ELAPSED:%d' % (s.nl, s.t))
 # ---------- башня очистки: два кольца рядом, растут вместе с деталью ----------
 class Tower:
-    def __init__(s, x=213., y=90., a=14., b=12.): s.x, s.y, s.a, s.b = x, y, a, b; s.H = [0., 0.]; s.todo = 0.
+    def __init__(s, x=213., y=90., a=14., b=12., line=None): s.x, s.y, s.a, s.b = x, y, a, b; s.H = [0., 0.]; s.todo = 0.; s.line = line or (196., y - 10)          # line — где первые прочистки головок
     def ring(s, j, g):
         y = s.y + j * (s.b - .15); return [(s.x + g, y + g), (s.x + s.a - g, y + g), (s.x + s.a - g, y + s.b - g), (s.x + g, y + s.b - g), (s.x + g, y + g)]
     def pad(s, o):
@@ -112,8 +137,8 @@ def change(o, tw, t, Ht, left, first_y=None):
     o.w('M104 S%d T%d' % (IDLE, o.T)); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (TEMP, t), 1.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0
     new = t not in o.used; o.ret = o.kept.get(t, 0.)
     if new:
-        o.used.add(t); o.w('SET_PRESSURE_ADVANCE ADVANCE=0.0325'); o.layer(.28, .28); y = tw.y - 10 - 5 * len(o.used); o.x, o.y = 250., y; o.go(236, y, True)
-        o.w('G1 E6 F250', 1.5); o.vol[t] += 14; o.ext([(236, y), (196, y), (196, y + 1.2), (232, y + 1.2)], .5 * .5, 18, wipe=8)
+        o.used.add(t); o.w('SET_PRESSURE_ADVANCE ADVANCE=0.0325'); o.layer(.28, .28); a = tw.line[0]; y = tw.line[1] - 5 * len(o.used); o.x, o.y = a + 54., y; o.go(a + 40, y, True)
+        o.w('G1 E6 F250', 1.5); o.vol[t] += 14; o.ext([(a + 40, y), (a, y), (a, y + 1.2), (a + 36, y + 1.2)], .5 * .5, 18, wipe=8)
     tw.unit(o, Ht, left)
 def finish(o, fn, slot_txt, sec, lead=22.):
     """Дописать подогрев головок заранее, шапку и хвост."""
@@ -151,6 +176,21 @@ def loop_from(P, start, gap=.25):
     i = int(((P - np.asarray(start)) ** 2).sum(1).argmin()); Q = np.vstack([roll(P, i), P[i:i + 1]]); d = np.hypot(*(Q[-1] - Q[-2]))
     if d > gap + .05: Q[-1] = Q[-1] + (Q[-2] - Q[-1]) * gap / d
     return Q
+def svod(HOL, h=.3):
+    """Пустоты внутри бусин: свод сходится под 45°, чтобы ни одно кольцо не висело. Идём сверху вниз: пустота слоя не дальше 0,32 мм от пустоты слоя над ним;
+    новая пустота начинается под сплошным слоем полоской не шире 0,6 мм."""
+    up = Polygon()
+    for k in range(len(HOL) - 1, -1, -1):
+        g = HOL[k]
+        if g.is_empty: up = g; continue
+        seed = []                                       # места, над которыми пустоты уже нет: оставить только середину
+        for p in parts(g):
+            if p.intersection(up).area < .02:
+                r = 0.
+                while not p.buffer(-r - .05).is_empty: r += .05
+                if r > .3: seed.append(p.buffer(-max(0., r - .3)))
+        up = HOL[k] = unary_union([g.intersection(up.buffer(.32))] + seed)
+    return HOL
 def thin(poly, w):
     """Узкая полоска: одна нить посередине. Возвращает точки и среднюю ширину."""
     for e in (w / 2 - .04, w / 4, w / 8, .03):
@@ -175,7 +215,7 @@ def fill_conc(reg, w=W):
             if not q: break
             for a in q:
                 for r in [a.exterior] + list(a.interiors):
-                    P = ring_pts(r, .015)
+                    P = ring_pts(r, .035 if BIG else .015)
                     if len(P) >= 3 and r.length > .8: L.append(np.vstack([P, P[:1]]))
             g += w
         rest = p
@@ -225,10 +265,10 @@ def bead_path(rho, h, a0, w=.45, last=False, sparse=False):
     if rho < .78:
         rc = max(.2, rho - .22); n = max(8, int(2 * math.pi * rc / .3)); th = a0 + np.linspace(0, 2 * math.pi * (.86 if last else .97), n + 1); L = 2 * math.pi * rc * (.86 if last else .97); ar = math.pi * rho * rho * h / L
         return np.c_[rc * np.cos(th), rc * np.sin(th)], np.full(n, min(ar, 1.3 * w * h)), np.zeros(n)
-    n = max(14, int(round(2 * math.pi * rc / .52))); th = a0 + np.linspace(0, 2 * math.pi, n + 1); C = np.c_[rc * np.cos(th), rc * np.sin(th)]; st = np.array([[(rc - .42) * math.cos(a0 - .35 / rc), (rc - .42) * math.sin(a0 - .35 / rc)]])
+    n = max(14, int(round(2 * math.pi * rc / (.68 if BIG else .52)))); th = a0 + np.linspace(0, 2 * math.pi, n + 1); C = np.c_[rc * np.cos(th), rc * np.sin(th)]; st = np.array([[(rc - .42) * math.cos(a0 - .35 / rc), (rc - .42) * math.sin(a0 - .35 / rc)]])
     P = [st, C]; A = [np.array([.5 * w * h]), np.full(n, w * h)]; V = [np.zeros(1), np.zeros(n)]; ri = rho - w; m = max(1, int(round(ri / (.56 if h > .22 else .5)))); p = ri / m; a = a0
     cen = [ri - p * (j + .5) for j in range(m)]; Lc = sum(2 * math.pi * r for r in cen); ar = min(math.pi * ri * ri * h / Lc, 1.35 * p * h) if Lc else 0
     for jj, r in enumerate(cen):
-        if sparse and jj % 2: continue                  # низ бусины внутри — через кольцо
-        a += .5; k = max(6, int(round(2 * math.pi * r / .75))); t = a + np.linspace(0, 2 * math.pi * (1 - min(.12, .1 / r)), k + 1); q = np.c_[r * np.cos(t), r * np.sin(t)]; P.append(q); A.append(np.full(k + 1, ar)); V.append(np.ones(k + 1)); a = t[-1]
+        if sparse and jj % 2 != BIG: continue           # низ бусины внутри — через кольцо
+        a += .5; k = max(6, int(round(2 * math.pi * r / (1. if BIG and r > 1.2 else .75)))); t = a + np.linspace(0, 2 * math.pi * (1 - min(.12, .1 / r)), k + 1); q = np.c_[r * np.cos(t), r * np.sin(t)]; P.append(q); A.append(np.full(k + 1, ar)); V.append(np.ones(k + 1)); a = t[-1]
     return np.vstack(P), np.concatenate(A), np.concatenate(V)
