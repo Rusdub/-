@@ -60,16 +60,20 @@ static V shade(V o,V d,int dep,uint32_t*s){V n;int c;float t=hit(o,d,&n,&c,1e8f,
     V am;float th=hit(po,hd,&m,&q,1e8f,0);if(th<0){float g=.5f+.5f*hd.y;am=add(mul(v(.34f,.34f,.36f),1-g),mul(v(.84f,.87f,.92f),g));}else am=mul(ALB[q],c==5?.42f:.55f);out=add(out,mul(had(al,am),.46f));}
   if(c!=5&&dep<2){float co=-dot(n,d);if(co<0)co=0;float f=.045f+.955f*powf(1-co,5);float ro=c==3?.10f:c==6?.5f:.10f;V rd=sub(d,mul(n,2*dot(n,d)));rd=norm(add(rd,mul(v(rnd(s)-.5f,rnd(s)-.5f,rnd(s)-.5f),ro)));if(dot(rd,n)>0){V rc=shade(po,rd,dep+1,s);if(c==3)out=add(mul(out,.42f),had(rc,mul(v(1.f,.68f,.25f),.55f+.45f*f)));else out=add(out,mul(rc,f*(c==6?.5f:.9f)));}}
   return out;}
-int main(int ac,char**av){FILE*L=fopen(av[1],"r");char fn[512];float q[12];if(ac>13)FL=atof(av[13]);
+static int zagruz(const char*spisok){FILE*L=fopen(spisok,"r");char fn[512];float q[12];if(!L)return 1;
   while(fscanf(L,"%500s %f %f %f %f %f %f %f %f %f %f %f %f",fn,q,q+1,q+2,q+3,q+4,q+5,q+6,q+7,q+8,q+9,q+10,q+11)==13){O*o=&ob[no++];cur=o;memcpy(o->R,q,36);memcpy(o->T,q+9,12);FILE*f=fopen(fn,"rb");if(!f){fprintf(stderr,"нет %s\n",fn);return 1;}fseek(f,0,SEEK_END);o->np=ftell(f)/sizeof(P);rewind(f);o->pr=malloc(o->np*sizeof(P));if(fread(o->pr,sizeof(P),o->np,f)!=(size_t)o->np)return 1;fclose(f);
     o->bb=malloc(o->np*24L);o->id=malloc(o->np*4L);o->nd=malloc(sizeof(N)*(2L*o->np+4));o->nn=0;
     for(int i=0;i<o->np;i++){o->id[i]=i;float*g=o->pr[i].p,*b=o->bb[i];float t=o->pr[i].t;if(t>2.5f){for(int k=0;k<3;k++){b[k]=fminf(g[k],g[k+3])-g[6];b[k+3]=fmaxf(g[k],g[k+3])+g[6];}}
       else if(t>1.5f){b[0]=fminf(g[0],g[2])-g[5];b[3]=fmaxf(g[0],g[2])+g[5];b[1]=fminf(g[1],g[3])-g[5];b[4]=fmaxf(g[1],g[3])+g[5];b[2]=g[4]-g[6];b[5]=g[4]+g[6];}
       else for(int k=0;k<3;k++){b[k]=fminf(g[k],fminf(g[k+3],g[k+6]))-1e-4f;b[k+3]=fmaxf(g[k],fmaxf(g[k+3],g[k+6]))+1e-4f;}}
     build(0,o->np);}
+  fclose(L);return 0;}
+#ifndef BEZ_MAIN
+int main(int ac,char**av){if(ac>13)FL=atof(av[13]);if(zagruz(av[1]))return 1;
   int W=atoi(av[3]),H=atoi(av[4]),sp=atoi(av[5]);V e=v(atof(av[6]),atof(av[7]),atof(av[8])),t=v(atof(av[9]),atof(av[10]),atof(av[11]));float fov=atof(av[12]);V d=norm(sub(t,e)),rt=norm(cross(d,v(0,1,0))),u2=cross(rt,d);float px=2*tanf(fov*.00872665f)/W;
   unsigned char*im=malloc(W*H*3);
   #pragma omp parallel for schedule(dynamic,4)
   for(int y=0;y<H;y++)for(int x=0;x<W;x++){uint32_t s=(y*9781u+x*6271u+1)*2654435761u|1;for(int k=0;k<5;k++)rnd(&s);V c={0,0,0};for(int k=0;k<sp;k++){float a=(x+rnd(&s)-W*.5f)*px,b=(H*.5f-y-rnd(&s))*px;V r=norm(add(d,add(mul(rt,a),mul(u2,b))));V z=shade(e,r,0,&s);z.x=fminf(z.x,5);z.y=fminf(z.y,5);z.z=fminf(z.z,5);c=add(c,z);}c=mul(c,1.f/sp);
     float g[3]={c.x,c.y,c.z};for(int k=0;k<3;k++){float h=g[k]*.86f;h=h*(2.51f*h+.03f)/(h*(2.43f*h+.59f)+.14f);h=h<0?0:h>1?1:h;im[(y*W+x)*3+k]=(unsigned char)(255*powf(h,1/2.2f)+.5f);}}
   FILE*f=fopen(av[2],"wb");fprintf(f,"P6\n%d %d\n255\n",W,H);fwrite(im,1,W*H*3,f);fclose(f);return 0;}
+#endif

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Барашек, набор в 3D</title>
+<meta name="claude:search" content="3D-просмотр набора «Барашек» для 3D-печати: ободок с рогами и ушками, маска на резинке. Модель собрана из нитей самих файлов печати (G-code), её крутят пальцем, приближают, смотрят спереди, сбоку и сзади. Ползунок показывает каждый файл на столе по слоям и что внутри. Белая модель на розовом фоне, просмотрщик G-code, G-code viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e6a3ae,#4a1c2a);--ink:light-dark(#35101c,#ffeef0);--pan:light-dark(#ffffff,#2b0d17);--on:light-dark(#35101c,#f0b93c);--onink:light-dark(#ffffff,#2b0d17);--lin:light-dark(#35101c30,#ffffff38)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Rubik,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+main{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header{padding:calc(14px + env(safe-area-inset-top)) 16px 0}
+h1{margin:0 0 4px;font-size:34px;line-height:1.05;font-weight:700}
+header p{margin:0;max-width:62ch}
+#okno{position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas:active{cursor:grabbing}
+#zhdi{position:absolute;inset:auto 16px 12px;margin:0;text-align:center;pointer-events:none;font-weight:500}
+#zhdi:empty{display:none}
+#okno img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#pult{background:var(--pan);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:grid;gap:10px}
+#sloi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center}
+#sloi[hidden]{display:none}
+#sloi label{grid-column:1/-1}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:#c98a1b;font-size:16px}
+.ryad{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
+button{min-height:44px;padding:0 8px;border:1px solid var(--lin);border-radius:12px;background:none;color:inherit;font:500 15px/1.15 Rubik,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+button[aria-pressed=true],button[aria-selected=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+:focus-visible{outline:3px solid #c98a1b;outline-offset:2px}
+#igrat{padding:0 14px}
+@media(max-width:360px){button{font-size:13px;padding:0 4px}}
+@media(min-width:900px){
+ main{grid-template:"t o" auto "p o" 1fr/360px minmax(0,1fr)}
+ header{grid-area:t;padding:32px 28px 0}h1{font-size:48px;margin-bottom:12px}
+ #okno{grid-area:o}#pult{grid-area:p;align-self:end;background:none;padding:28px}
+ .ryad{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-height:560px) and (max-width:899px){h1{font-size:22px}header p{font-size:14px}#pult{gap:6px;padding-top:8px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Барашек</h1><p id="opis">Весь набор на голове 25 × 15 см. Собран из нитей самих файлов печати.</p></header>
+<div id="okno"><canvas id="pole" tabindex="0" role="img" aria-label="Набор «Барашек» в 3D. Стрелки поворачивают, плюс и минус меняют размер."></canvas><p id="zhdi" role="status">Загружаю нити…</p></div>
+<section id="pult" aria-label="Управление видом">
+ <div id="sloi" hidden><label for="sloy" id="podpis">Слой</label><input type="range" id="sloy" min="1" max="1" value="1"><button id="igrat" type="button">По слоям</button></div>
+ <div class="ryad" id="vidy"></div>
+ <div class="ryad" id="tabs" role="tablist" aria-label="Что показать"></div>
+</section>
+</main>
+<script>
+{
+const $ = i => document.getElementById(i), cv = $('pole');
+// v — откуда смотреть: название, поворот, наклон (градусы)
+const NAD = [['Спереди', 0, 4], ['Сбоку', 62, 8], ['Сзади', 180, 8]], STOL = [['Сверху', 0, 89], ['Сбоку', -28, 32], ['Снизу', 0, -89]];
+const S = {
+ golova: {im: 'Набор', mb: 3479233, v: NAD, t: 'Весь набор на голове 25 × 15 см. Собран из нитей самих файлов печати.'},
+ obodok: {im: 'Ободок', mb: 794491, v: STOL, t: 'Ободок и ушки: звёздное плетение, PETG. 1 ч 22 мин, 45 г. Слоты 2 розовый и 3 белый. Полоски у края стола — прочистка сопел.'},
+ roga: {im: 'Рога', mb: 1416021, v: STOL, t: 'Рога и бубенчики: витая стенка, внутри пусто, PETG. 1 ч 12 мин, 37 г. Слот 4 золотой.'},
+ maska: {im: 'Маска', mb: 978876, v: STOL, t: 'Маска с кудрями и резинка на кнопках, TPU. 2 ч 23 мин, 31 г. Слот 1 белый.'}
+};
+let tab = 'golova', golova = true, gl, pn, pm, pp, ugol, kvad, K = {}, zhdem = 0, ts = 1, tyanut = false;
+
+// ---------- шейдеры ----------
+const SVET = `
+uniform vec3 Lk, U, bk; const vec3 AL[8] = vec3[8](vec3(.02), vec3(.55,.02,.02), vec3(.80,.79,.77), vec3(.80,.43,.07), vec3(.80,.30,.37), vec3(.05), vec3(.80,.785,.75), vec3(.23,.13,.16));
+vec3 osvet(vec3 n, vec3 m, float op, int c, vec3 V){
+ float t = smoothstep(.0, .55, dot(m, Lk) * .55 + op - .5), d = max(dot(n, Lk), 0.) * t, z = max(dot(n, bk), 0.);
+ vec3 a = AL[c], r = a * (op * mix(vec3(.30,.25,.27), vec3(.62,.64,.68), .5 + .5 * dot(n, U)) + d * vec3(.92,.88,.82) + z * op * .10);
+ vec3 H = normalize(Lk + V); float s = max(dot(n, H), 0.), f = pow(1. - max(dot(n, V), 0.), 4.);
+ if (c == 3) r = r * .62 + vec3(1.,.70,.28) * (pow(s, 26.) * .75 * t + (.16 + .30 * f) * op * (.4 + .6 * smoothstep(-.3, .8, dot(reflect(-V, n), U))));
+ else if (c == 6) r += vec3(pow(s, 14.) * .05 * t);
+ else r += vec3(pow(s, 60.) * .28 * t + f * .06 * op);
+ return pow(clamp(r * 1.02, 0., 1.), vec3(1. / 2.2));
+}`;
+const VN = `#version 300 es
+precision highp float; precision highp int;
+layout(location=0) in vec2 k; layout(location=1) in ivec4 a; layout(location=2) in ivec4 b; layout(location=3) in vec4 o; layout(location=4) in uint cv;
+uniform mat4 VP; uniform vec3 eye, up; uniform float px, sr;
+out vec3 na, nb, nm, V; out float s, op, ch; flat out int c;
+vec3 okt(vec2 e){ e = e * 2. - 1.; vec3 v = vec3(e, 1. - abs(e.x) - abs(e.y)); if (v.z < 0.) v.xy = (1. - abs(v.yx)) * vec2(v.x < 0. ? -1. : 1., v.y < 0. ? -1. : 1.); return normalize(v); }
+void main(){
+ vec3 A = vec3(a.xyz) * .01, B = vec3(b.xyz) * .01, D = B - A; float l = length(D);
+ if (cv == 255u || l < 1e-3) { gl_Position = vec4(2., 2., 2., 1.); return; }
+ D /= l; vec3 P = k.y < .5 ? A : B; V = eye - P; float L = length(V); V /= L; int wh = a.w & 65535; float w = float(wh & 255) * .01, h = float(wh >> 8) * .01;
+ vec3 X = normalize(cross(abs(dot(D, up)) > .95 ? up.yzx : up, D)), Y = cross(D, X), Sx = normalize(cross(D, V)), T = cross(Sx, D);
+ vec2 q = vec2(w * dot(Sx, X), h * dot(Sx, Y)); float e = length(q); q /= e; vec2 r = vec2(-q.y, q.x); if (w * r.x * dot(T, X) + h * r.y * dot(T, Y) < 0.) r = -r;
+ vec2 p = k.x == 0. ? r : q * k.x; P += w * p.x * X + h * p.y * Y + D * (k.y * 2. - 1.) * w * (k.x == 0. ? .85 : .3);
+ na = q.x / w * X + q.y / h * Y; nb = r.x / w * X + r.y / h * Y; s = k.x; ch = clamp((2. * e * px / L - 1.) / 3.5, 0., 1.);
+ nm = okt(o.xy); op = .22 + .78 * o.z; float sv = smoothstep(sr - 1.6, sr, P.z); op = mix(op, .95, sv); nm = normalize(mix(nm, vec3(0., 0., 1.), sv * .8)); c = int(cv); gl_Position = VP * vec4(P, 1.);
+}`;
+const FN = `#version 300 es
+precision highp float; precision highp int; in vec3 na, nb, nm, V; in float s, op, ch; flat in int c; out vec4 F; ${SVET}
+void main(){ vec3 n = normalize(s * na + sqrt(max(0., 1. - s * s)) * nb), m = normalize(nm); n = normalize(mix(m, n, .30 + .70 * ch)); F = vec4(osvet(n, m, op, c, normalize(V)), 1.); }`;
+const VM = `#version 300 es
+precision highp float; layout(location=0) in vec3 p; layout(location=1) in vec3 n; uniform mat4 VP; uniform vec3 eye; out vec3 N, V; void main(){ N = n; V = eye - p; gl_Position = VP * vec4(p, 1.); }`;
+const FM = `#version 300 es
+precision highp float; precision highp int; in vec3 N, V; out vec4 F; ${SVET} void main(){ vec3 n = normalize(N); F = vec4(osvet(n, n, 1., 7, normalize(V)), 1.); }`;
+const VP_ = `#version 300 es
+precision highp float; layout(location=0) in vec2 p; uniform mat4 VP; out vec2 q; void main(){ q = p * 256.; gl_Position = VP * vec4(q, -.02, 1.); }`;
+const FP = `#version 300 es
+precision highp float; in vec2 q; out vec4 F; float lin(float d){ vec2 g = abs(fract(q / d - .5) - .5) * d, f = fwidth(q); vec2 a = clamp(1. - g / (f * 1.1), 0., 1.) * min(vec2(1.), .22 * d / (f * 3.)); return max(a.x, a.y); }
+void main(){ vec3 c = mix(vec3(.235, .20, .215), vec3(.42, .36, .38), lin(10.) * .55); c = mix(c, vec3(.60, .52, .54), lin(50.) * .7); F = vec4(c, 1.); }`;
+function prog(v, f){
+ const p = gl.createProgram();
+ for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); }
+ gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+ const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+ return {p, u};
+}
+const buf = d => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); return b; };
+
+// ---------- данные ----------
+const raz = s => { const t = atob(s), a = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; };
+async function gruz(k){
+ const r = await fetch(k + '.json'); if (!r.ok) throw Error('файл ' + k + ' не открылся (' + r.status + ')');
+ if (!r.body) return r.json();
+ const rd = r.body.getReader(), ch = []; let n = 0;
+ for (;;) { const {done, value} = await rd.read(); if (done) break; ch.push(value); n += value.length; if (k === tab) $('zhdi').textContent = 'Загружаю нити… ' + Math.min(99, Math.round(n / S[k].mb * 100)) + ' %'; }
+ const a = new Uint8Array(n); let p = 0; for (const c of ch) { a.set(c, p); p += c.length; }
+ return JSON.parse(new TextDecoder().decode(a));
+}
+function sobrat(k, d){
+ // ломаные → точки по 12 байт: x y z, полуширина и полувысота; свет и цвет (255 — конец ломаной)
+ const L = raz(d.lom), nl = L.length / 6, dv = new DataView(L.buffer), T = new Int16Array(raz(d.tochki).buffer), O = raz(d.svet), n = d.n, st = !!d.sloi, A = new Int16Array(n * 4), C = new Uint8Array(n * 4), q = S[k], fit = []; let v = 0, sl = 0;
+ if (st) q.konec = [];
+ for (let i = 0; i < nl; i++) {
+  if (st) while (i >= d.sloi[sl][1]) { q.konec.push(v); sl++; }
+  const m = dv.getUint16(i * 6, true), w = L[i * 6 + 2], h = L[i * 6 + 3], c = L[i * 6 + 4], wh = w | h << 8, z = st ? Math.round(d.sloi[sl][0] * 100) - h : 0;
+  for (let j = 0; j < m; j++, v++) {
+   if (st) { A[v * 4] = T[v * 2]; A[v * 4 + 1] = T[v * 2 + 1]; A[v * 4 + 2] = z; } else { A[v * 4] = T[v * 3]; A[v * 4 + 1] = T[v * 3 + 1]; A[v * 4 + 2] = T[v * 3 + 2]; }
+   A[v * 4 + 3] = wh; C[v * 4] = O[v * 3]; C[v * 4 + 1] = O[v * 3 + 1]; C[v * 4 + 2] = O[v * 3 + 2]; C[v * 4 + 3] = j === m - 1 ? 255 : c;
+   if (v % 97 === 0) fit.push([A[v * 4] / 100, A[v * 4 + 1] / 100, A[v * 4 + 2] / 100]);
+  }
+ }
+ if (st) { while (q.konec.length < d.sloi.length) q.konec.push(v); q.z = d.sloi.map(x => x[0]); q.sloy = q.sloy || d.sloi.length; }
+ q.n = n; q.st = st; q.up = d.verh || [0, 0, 1]; q.fit = fit; const b1 = buf(A), b2 = buf(C);
+ q.vao = gl.createVertexArray(); gl.bindVertexArray(q.vao);
+ gl.bindBuffer(gl.ARRAY_BUFFER, ugol); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+ gl.bindBuffer(gl.ARRAY_BUFFER, b1); for (const i of [1, 2]) { gl.enableVertexAttribArray(i); gl.vertexAttribIPointer(i, 4, gl.SHORT, 8, (i - 1) * 8); gl.vertexAttribDivisor(i, 1); }
+ gl.bindBuffer(gl.ARRAY_BUFFER, b2); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.UNSIGNED_BYTE, true, 4, 0); gl.vertexAttribDivisor(3, 1); gl.enableVertexAttribArray(4); gl.vertexAttribIPointer(4, 1, gl.UNSIGNED_BYTE, 4, 3); gl.vertexAttribDivisor(4, 1);
+ if (d.setki) {
+  const P = [], N = [], I = [];
+  for (const g of d.setki) {
+   const t = new Int16Array(raz(g.t).buffer), o = P.length / 3, at = (r, c) => { const i = (r * g.c + c) * 3; return [t[i] / 100, t[i + 1] / 100, t[i + 2] / 100]; };
+   for (let r = 0; r < g.r; r++) for (let c = 0; c < g.c; c++) {
+    const w = g.c - 1, a = at(Math.max(0, r - 1), c), b = at(Math.min(g.r - 1, r + 1), c), e = at(r, (c + 1) % w), f = at(r, (c - 1 + w) % w), x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], y = [e[0] - f[0], e[1] - f[1], e[2] - f[2]];
+    P.push(...at(r, c)); N.push(...ed([x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]));
+    if (r && c) { const i = o + r * g.c + c; I.push(i, i - 1, i - g.c, i - 1, i - g.c - 1, i - g.c); }
+   }
+  }
+  q.gv = gl.createVertexArray(); gl.bindVertexArray(q.gv); buf(new Float32Array(P)); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0); buf(new Float32Array(N)); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(I), gl.STATIC_DRAW); q.gn = I.length;
+ }
+ gl.bindVertexArray(null);
+}
+
+// ---------- камера ----------
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], ed = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); }, plus = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const FY = 1 / Math.tan(13 * Math.PI / 180);
+function osi(st){
+ const U = st ? [0, 0, 1] : [0, 1, 0], F = st ? [0, -1, 0] : [0, 0, 1], R = [1, 0, 0], cy = Math.cos(K.y), sy = Math.sin(K.y), cp = Math.cos(K.p), sp = Math.sin(K.p);
+ const b = F.map((_, i) => cp * (cy * F[i] + sy * R[i]) + sp * U[i]), r = F.map((_, i) => cy * R[i] - sy * F[i]), u = [b[1] * r[2] - b[2] * r[1], b[2] * r[0] - b[0] * r[2], b[0] * r[1] - b[1] * r[0]]; return {b, r, u, U};
+}
+function vmestit(){
+ const q = S[tab]; if (!q.fit) return;
+ const {b, r, u} = osi(q.st), as = cv.clientWidth / Math.max(1, cv.clientHeight), tch = q.st ? q.fit : golova ? q.fit.concat([[0, 71, 0], [0, -125, 70]]) : q.fit, ax = [r, u, b].map(e => { let a = 1e9, z = -1e9; for (const p of tch) { const v = dot(p, e); if (v < a) a = v; if (v > z) z = v; } return (a + z) / 2; });
+ K.t = [0, 1, 2].map(i => r[i] * ax[0] + u[i] * ax[1] + b[i] * ax[2]); let d = 0; for (const p of tch) { const v = plus(p, K.t, -1), z = dot(v, b); d = Math.max(d, z + Math.abs(dot(v, r)) * FY / as / .93, z + Math.abs(dot(v, u)) * FY / .93); }
+ K.d = K.d0 = d;
+}
+function vid(i){ const v = S[tab].v[i]; K.y = v[1] * Math.PI / 180; K.p = v[2] * Math.PI / 180; K.v = i; vmestit(); knopki(); ris(); }
+let zhd = 0, proshl = 0, medl = 0;
+function ris(){ if (!zhd) zhd = requestAnimationFrame(kadr); }
+function kadr(t){
+ zhd = 0; const q = S[tab]; if (!gl) return;
+ if (tyanut && proshl && t - proshl < 400) { medl = medl * .7 + (t - proshl) * .3; if (medl > 48) ts = Math.max(.45, ts * .85); } proshl = t;
+ const m = Math.min(devicePixelRatio || 1, 2) * (tyanut ? ts : 1), W = Math.max(1, Math.round(cv.clientWidth * m)), H = Math.max(1, Math.round(cv.clientHeight * m)); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+ gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); if (!q.vao || !K.t) return;
+ const {b, r, u, U} = osi(q.st), e = plus(K.t, b, K.d), nr = Math.max(2, K.d - 420), fr = K.d + 520, fx = FY * H / W, A = (fr + nr) / (nr - fr), B = 2 * fr * nr / (nr - fr), x = -dot(r, e), y = -dot(u, e), z = -dot(b, e);
+ const M = new Float32Array([fx * r[0], FY * u[0], A * b[0], -b[0], fx * r[1], FY * u[1], A * b[1], -b[1], fx * r[2], FY * u[2], A * b[2], -b[2], fx * x, FY * y, A * z + B, -z]);
+ const Lk = ed(plus(plus(b.map(v => v * .72), u, .62), r, -.5)), obsh = p => { gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.VP, false, M); if (p.u.eye) gl.uniform3fv(p.u.eye, e); if (p.u.Lk) gl.uniform3fv(p.u.Lk, Lk); if (p.u.U) gl.uniform3fv(p.u.U, U); if (p.u.bk) gl.uniform3fv(p.u.bk, b); };
+ gl.enable(gl.DEPTH_TEST);
+ if (q.gv && golova) { obsh(pm); gl.bindVertexArray(q.gv); gl.drawElements(gl.TRIANGLES, q.gn, gl.UNSIGNED_INT, 0); }
+ if (q.st && b[2] > .02) { obsh(pp); gl.bindVertexArray(kvad); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+ obsh(pn); gl.uniform3fv(pn.u.up, q.up); gl.uniform1f(pn.u.px, FY * H / 2); const ves = !q.st || q.sloy === q.konec.length; gl.uniform1f(pn.u.sr, ves ? 1e4 : q.z[q.sloy - 1]);
+ gl.bindVertexArray(q.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 6, (q.st ? q.konec[q.sloy - 1] : q.n) - 1); gl.bindVertexArray(null);
+}
+
+// ---------- кнопки ----------
+function knopki(){
+ const q = S[tab]; $('opis').textContent = q.t; $('sloi').hidden = !q.konec;
+ for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.k === tab);
+ const v = $('vidy'); v.replaceChildren(...q.v.map((x, i) => kn(x[0], () => vid(i), K.v === i)));
+ if (tab === 'golova') v.append(kn('Голова', () => { golova = !golova; knopki(); ris(); }, golova));
+ if (q.konec) { const s = $('sloy'); s.max = q.konec.length; s.value = q.sloy; podpis(); }
+}
+function kn(t, f, on){ const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.setAttribute('aria-pressed', !!on); b.onclick = f; return b; }
+function podpis(){ const q = S[tab]; $('podpis').textContent = `Слой ${q.sloy} из ${q.konec.length}, высота ${q.z[q.sloy - 1].toFixed(1).replace('.', ',')} мм`; }
+let igra = 0;
+function stop(){ cancelAnimationFrame(igra); igra = 0; $('igrat').textContent = 'По слоям'; }
+$('sloy').oninput = e => { stop(); S[tab].sloy = +e.target.value; podpis(); ris(); };
+$('igrat').onclick = () => {
+ if (igra) return stop();
+ const q = S[tab], n = q.konec.length; let t0 = 0; $('igrat').textContent = 'Стоп';
+ const shag = t => { t0 = t0 || t; q.sloy = Math.min(n, 1 + Math.floor((t - t0) / 9000 * n)); $('sloy').value = q.sloy; podpis(); ris(); if (q.sloy < n) igra = requestAnimationFrame(shag); else stop(); }; igra = requestAnimationFrame(shag);
+};
+async function pokazat(k){
+ stop(); tab = k; const q = S[k]; K = {y: 0, p: 0, v: k === 'golova' ? 0 : 1}; knopki(); ris();
+ if (!q.vao) {
+  $('zhdi').textContent = 'Загружаю нити…'; q.zh = q.zh || gruz(k).then(d => sobrat(k, d));
+  try { await q.zh; } catch (e) { q.zh = null; if (tab === k) $('zhdi').textContent = 'Не загрузилось: ' + e.message + '. Нажмите вкладку ещё раз.'; return; }
+  if (tab !== k) return;
+ }
+ $('zhdi').textContent = ''; vid(K.v);
+}
+for (const k in S) { const b = kn(S[k].im, () => pokazat(k)); b.removeAttribute('aria-pressed'); b.setAttribute('role', 'tab'); b.dataset.k = k; $('tabs').append(b); }
+
+// ---------- пальцы, мышь, клавиши ----------
+const P = new Map(); let shch = null, tap = 0;
+const snyat = () => { if (K.v >= 0) { K.v = -1; for (const b of [...$('vidy').children].slice(0, 3)) b.setAttribute('aria-pressed', false); } };
+const dvig = (dx, dy) => { const {r, u} = osi(S[tab].st), m = 2 * K.d / FY / cv.clientHeight; K.t = plus(plus(K.t, r, -dx * m), u, dy * m); };
+const zum = k => { K.d = Math.min(K.d0 * 2.5, Math.max(K.d0 * .07, K.d * k)); };
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.clientX, e.clientY]); shch = null; tyanut = true; medl = proshl = 0; if (P.size === 1) { if (e.timeStamp - tap < 300 && K.v !== undefined) vid(tab === 'golova' ? 0 : 1); tap = e.timeStamp; } });
+cv.addEventListener('pointermove', e => {
+ const o = P.get(e.pointerId); if (!o || !K.t) return; const dx = e.clientX - o[0], dy = e.clientY - o[1]; P.set(e.pointerId, [e.clientX, e.clientY]);
+ if (P.size === 1) { if (e.shiftKey || e.buttons === 2) dvig(dx, dy); else { K.y -= dx * .008; K.p = Math.max(-1.55, Math.min(1.55, K.p + dy * .008)); } if (Math.abs(dx) + Math.abs(dy) > 1) snyat(); }
+ else { const [a, b] = [...P.values()], s = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (shch) { zum(shch.s / s); dvig(m[0] - shch.m[0], m[1] - shch.m[1]); } shch = {s, m}; }
+ ris();
+});
+for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, e => { P.delete(e.pointerId); shch = null; if (!P.size) { tyanut = false; ris(); } });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => { e.preventDefault(); if (K.t) { zum(Math.exp(e.deltaY * .0012)); ris(); } }, {passive: false});
+cv.addEventListener('keydown', e => { const s = {ArrowLeft: [-.12, 0], ArrowRight: [.12, 0], ArrowUp: [0, .1], ArrowDown: [0, -.1]}[e.key]; if (s) { K.y += s[0]; K.p = Math.max(-1.55, Math.min(1.55, K.p + s[1])); snyat(); } else if (e.key === '+' || e.key === '=') zum(.88); else if (e.key === '-') zum(1.14); else return; e.preventDefault(); ris(); });
+new ResizeObserver(() => { if (K.v >= 0) vmestit(); ris(); }).observe(cv);
+
+// ---------- начало ----------
+try {
+ gl = cv.getContext('webgl2', {antialias: true, alpha: true}); if (!gl) throw Error('нет WebGL2');
+ pn = prog(VN, FN); pm = prog(VM, FM); pp = prog(VP_, FP); ugol = buf(new Float32Array([-1, 0, -1, 1, 0, 0, 0, 1, 1, 0, 1, 1]));
+ kvad = gl.createVertexArray(); gl.bindVertexArray(kvad); buf(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1])); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null);
+ cv.addEventListener('webglcontextlost', e => e.preventDefault()); cv.addEventListener('webglcontextrestored', () => location.reload());
+ const nach = d => pokazat(d && S[d.tab] ? d.tab : 'golova'); window.claude?.hot?.snapshot?.(() => ({tab})); if (window.claude?.hot?.ready) window.claude.hot.ready(nach); else nach(window.claude?.hot?.data);
+} catch (e) {
+ gl = null; const i = new Image(); i.src = 'vid.jpg'; i.alt = 'Набор «Барашек»: ободок с рогами и ушками, маска, всё на манекене'; cv.replaceWith(i); $('pult').hidden = true; $('pult').style.display = 'none'; $('zhdi').textContent = 'Телефон не показал 3D, вот картинка.'; console.warn(e);
+}
+}
+</script>
+</body>
+</html>

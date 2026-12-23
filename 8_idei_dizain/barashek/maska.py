@@ -1,5 +1,5 @@
 """Файл 3: белый TPU — маска овечки (спиной на столе, рельеф вверх) и резинка-косичка; замки — кнопки-грибки на концах резинки, щёлкают в дырки маски сзади.
-Нить идёт волнами по форме лица (кольцами от краёв), кудри на лбу — завитки. python3 maska.py → Barashek_3_maska_rezinka_belyi_TPU.gcode"""
+Нить идёт волнами по форме лица (кольцами от краёв), кудри на лбу — завитки. python3 maska.py → Barashek_3_maska_rezinka_belyi_TPU_v2.gcode"""
 import math, sys, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
@@ -43,12 +43,27 @@ class Maska:
         V = np.pad(s.V, 1, constant_values=-9.); g = Polygon(); f = lambda c, a: np.interp(c - 1, np.arange(len(a)), a)
         for p in sorted([Polygon(np.c_[f(c[:, 1], s.gx), f(c[:, 0], s.gy)]).buffer(0) for c in find_contours(V, z - .02) if len(c) > 8], key=lambda p: -p.area): g = g.symmetric_difference(p)
         return g.buffer(-.12).buffer(.12).simplify(.04).intersection(s.kon)
-def koltsa(o, g, D, k, V, nad=None, w=.5):
-    """Кольца от края внутрь — нить повторяет форму лица волнами; nad — где сверху ещё три слоя: там вместо колец редкие строчки крест-накрест."""
+def zapolnit(o, R, D, V):
+    """Клинышки и дырочки между кольцами шире 0,15 мм — короткими тонкими нитями, иначе на просвет виден пунктир."""
+    Q = []
+    for a in parts(R):
+        e = .1 if not a.buffer(-.1).is_empty else .075
+        if a.buffer(-e).is_empty: continue
+        P = np.array(a.minimum_rotated_rectangle.exterior.coords)[:4]; u, v = sorted((P[1] - P[0], P[2] - P[1]), key=lambda q: -(q @ q)); lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < min(1.8 * lv, 1.4) and a.area > .5 * lu * lv: t = np.linspace(0, 2 * math.pi, 9); Q.append((np.array(a.centroid.coords[0]) + a.area / math.pi * np.c_[np.cos(t), np.sin(t)], .5)); continue          # круглая ямка (макушка кудри) — точкой: нить ровно на её площадь
+        M = [np.vstack([P_, P_[:1]]) for b in parts(a.buffer(-e)) if len(b.interiors) for P_ in [ring_pts(b.exterior)]] + [q for b in parts(a.buffer(-e)) if not len(b.interiors) for q in thin(b.buffer(e), .08 + 2 * e) if length(q) > .5]          # замкнутая щель вокруг глаза — целым кольцом
+        if M: w = min(.5, max(.2, a.area / sum(map(length, M)))); Q += [(q, w) for q in M]; continue
+        l = max(.3, lu - .3); u = u / lu * l / 2; Q.append((np.array([P.mean(0) - u, P.mean(0) + u]), min(.5, max(.2, a.area / l))))
+    p = np.array([o.x, o.y]) - D
+    while Q:                                                # по очереди — ближайший
+        d = [min(math.hypot(*(q[0] - p)), math.hypot(*(q[-1] - p))) for q, w in Q]; q, w = Q.pop(int(np.argmin(d))); q = q if math.hypot(*(q[0] - p)) <= math.hypot(*(q[-1] - p)) else q[::-1]; o.ext(q + D, w, V); p = q[-1]
+def koltsa(o, g, D, k, V, nad=None, w=.5, zal=None, shtrih=False):
+    """Кольца от края внутрь — нить повторяет форму лица волнами; nad — где сверху ещё три слоя: там вместо колец редкие строчки крест-накрест;
+    zal — где закрыть клинышки между кольцами (то, что видно сверху); shtrih — внутри сплошные строчки под 45°: держат кольца соседних слоёв и закрывают их стыки."""
     sk = g.difference(nad) if nad is not None and not nad.is_empty else None
     for p in sorted(parts(g), key=lambda p: p.bounds[0] if k % 2 else -p.bounds[0]):
         j = 0; g_ = w / 2; L = []
-        while True:
+        while not (shtrih and j > 1):
             r = rings(p, g_)
             if not r: break
             for P, e in r:
@@ -59,6 +74,9 @@ def koltsa(o, g, D, k, V, nad=None, w=.5):
             for a in parts(nad.intersection(p.buffer(-.9))):
                 for q in infill(a.buffer(.25), 3.5, 120 if k % 2 else 30, .8, .5): o.ext(q + D, w, V, wipe=1.5)          # крест-накрест через слой: мосты не длиннее 3 мм
         for q in L if sk is not None else L[::-1]: o.ext(q + D, w, V if len(q) > 3 else 20, wipe=1.5)          # над редкими стенками — от края внутрь: нить держится за соседнюю
+        if shtrih:
+            for q, we in core(p.buffer(-2 * w * .985 - .12), 45, w): o.ext(q + D, we, V, wipe=1.5)
+        elif zal is not None: zapolnit(o, p.intersection(zal).difference(unary_union([LineString(q).buffer(w / 2 + .01) for q in L])), D, V)
 class Rezinka:
     """Косичка из двух волнистых прядей по две нити, печатается одним контуром с глазками; на концах лента с кнопкой-грибком."""
     W, LM, KN, KON, WP, HP = 11.6, 14., (6.,), 16., .6, 1.8; TL = 1.5; top = TL + HN + 2.4
@@ -83,14 +101,14 @@ class Rezinka:
             for f in (0., s.K.L):
                 for x in s.KN:
                     c = s.K(np.array([abs(f - x)]), np.zeros(1))[0]; r = s.grib(h)
-                    if r > .5: koltsa(o, Point(*c).buffer(r, 24), nul, k, 16)
+                    if r > .5: b = Point(*c).buffer(r, 24); koltsa(o, b, nul, k, 16, zal=b)
 def sobrat():
     m = Maska((0, 0)); x0, y0, x1, y1 = m.kon.bounds; m.sdv = np.array([128. - (x0 + x1) / 2, 16.2 - y0]); return m, Rezinka((128., 128.), 117.5, 106., 337.)
-def main(fn='Barashek_3_maska_rezinka_belyi_TPU.gcode'):
+def main(fn='Barashek_3_maska_rezinka_belyi_TPU_v2.gcode'):
     m, r = sobrat(); o = Out(T_); n = round(m.top / H); S = [m.sech((k + 1) * H) for k in range(n)]
     for k in range(n):
         z = round((k + 1) * H, 4); o.layer(z, H); o.blow(0 if k < 2 else 60); g = S[k]; nad = S[k + 3].buffer(-.7).buffer(.1) if 1 < k < n - 3 else None
-        koltsa(o, g, m.sdv, k, 20 if k == 0 else 26, nad)
+        koltsa(o, g, m.sdv, k, 20 if k == 0 else 26, nad, zal=(g.difference(S[k + 1].buffer(-.45).buffer(.55)) if k < n - 1 else g) if k > 1 else None, shtrih=k == 1)          # кусочек уже 0,9 мм сам не печатается — макушку под ним тоже закрыть
         if z <= r.top + .01: r.sloi(o, z, k)
     import vremya; what = 'sheep mask with elastic strap'; slot = 'slot1 white TPU'; finish(o, fn, slot, 0, what); T, tc = vremya.est(fn); sec = int(sum(T.values())); w = finish(o, fn, slot, sec, what)
     print(fn, 'слоёв', n, 'высота', m.top, 'резинка %.0f мм' % r.L, 'время %d ч %02d мин' % (sec // 3600, sec % 3600 // 60), 'вес %.1f' % sum(w))

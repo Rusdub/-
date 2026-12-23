@@ -1,5 +1,5 @@
 """Файл 2: золотой PETG — два рога (намотка: каждый виток нити виден валиком, 14 колец как на картинке) и бубенчики с колечками.
-Рог лежит плоской спиной на столе, внутри пустой; стенка — одна нить 0,7 мм, к верху от стенок навстречу друг другу растёт крышка. python3 roga.py → Barashek_2_roga_zoloto_PETG.gcode"""
+Рог лежит плоской спиной на столе, внутри пустой; стенка — одна нить 0,7 мм, к верху от стенок навстречу друг другу растёт крышка. python3 roga.py → Barashek_2_roga_zoloto_PETG_v2.gcode"""
 import math, sys, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
@@ -120,18 +120,20 @@ class Bub:
                 if r > 1.6 and (zb < 2.2 or zb > 6.):
                     for q, w in core(b.buffer(-.92), 45): o.ext(q + D, w, 30)
 class Kol:
-    """Колечко-серёжка с разрезом: разогнуть вбок, надеть, отпустить."""
-    top = 2.1
+    """Колечко-серёжка: цельное, в четыре нити, с разрезом 1,5 мм — ушко 1,9 мм проходит нажимом, само не соскочит."""
+    top = 2.1; RS = 5.3; GAP = 1.5
     def __init__(s, x, y): s.c = np.array([x, y])
-    def sech(s, z): a = np.radians(np.linspace(9, 351, 60)); return LineString(np.c_[5.3 * np.cos(a), 5.3 * np.sin(a)]).buffer(.95, cap_style=1) if z < s.top + .01 else Polygon()
-    def sloi(s, o, z, k):
-        a = np.radians(np.linspace(9, 351, 60)); V = 18 if k == 0 else 28
-        for r in (5.3 - .475 , 5.3 + .475): q = np.c_[r * np.cos(a), r * np.sin(a)] + s.c; o.ext(q if (r < 5.3) else q[::-1], .48, V)
+    def put(s):
+        P = []
+        for i, r in enumerate(s.RS + (np.arange(4) - 1.5) * .475): a = np.linspace(*(lambda q: (q, 2 * math.pi - q))(math.asin((s.GAP / 2 + .24) / r)), 60); q = np.c_[r * np.cos(a), r * np.sin(a)]; P.append(q[::-1] if i % 2 else q)
+        return np.vstack(P)
+    def sech(s, z): return LineString(s.put()).buffer(.25) if z < s.top + .01 else Polygon()
+    def sloi(s, o, z, k): q = s.put() + s.c; o.ext(q if k % 2 else q[::-1], .485, 18 if k == 0 else 28)
 def sobrat():
     a = Rog(-1, (0, 0)); b = Rog(1, (0, 0)); a.sdv = np.array([127.14 + 29, 128 - 38.7]); b.sdv = np.array([-33.7 + 128 + 2.5, 128 - 38.7])
     a.sdv = np.array([127.14 + 31, 118 - 38.7]); b.sdv = np.array([-33.7 + 132, 118 - 38.7])
     return [a, b, Bub(70, 72), Bub(110, 72), Kol(140, 72), Kol(158, 72), Kol(140, 92), Kol(158, 92)]
-def main(fn='Barashek_2_roga_zoloto_PETG.gcode'):
+def main(fn='Barashek_2_roga_zoloto_PETG_v2.gcode'):
     W = sobrat(); top = max(w.top for w in W); o = Out(T_); k = 0; z = H1
     while z < top - .05:
         o.layer(z, H1 if k == 0 else H); o.blow(0 if k < 2 else 90)

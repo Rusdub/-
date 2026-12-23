@@ -65,10 +65,13 @@ class Golova:
     def sech(s, y, g=0.):
         """Обвод головы на высоте y с зазором g: точки от середины лба вправо по кругу."""
         t = np.clip((s.Y1 - y) / 250., 0, 1); a = np.linspace(0, 2 * math.pi, 2001); w, f, b = s.w(t) + g, s.f(t) + g, s.b(t) + g; return np.c_[w * np.sin(a), np.where(np.cos(a) > 0, f, b) * np.cos(a)]
-    def setka(s, fn, nt=150, na=220):
+    def setki(s, nt=150, na=220):
+        """Сетки точек головы и шеи: (ряды, na+1, 3)."""
         t = np.linspace(0, 1, nt); a = np.linspace(0, 2 * math.pi, na + 1); Y = s.Y1 - 250 * t; w, f, b = s.w(t), s.f(t), s.b(t); X = w[:, None] * np.sin(a); Z_ = np.where(np.cos(a) > 0, f[:, None], b[:, None]) * np.cos(a); u = np.clip((t - .5) / .19, 0, 1); nos = np.where(t < .69, 22 * u ** 1.4, 22 * np.exp(-((t - .69) / .018) ** 2)); Z_ = Z_ + nos[:, None] * np.exp(-(X / (8.5 + 5 * u[:, None])) ** 2) * (np.cos(a) > 0); P = np.stack([X, np.repeat(Y[:, None], na + 1, 1), Z_], 2)
-        n = 40; q = np.linspace(0, 1, n); N = np.stack([(40 + 15 * np.clip(q[:, None] * 4, 0, 1)) * np.sin(a) * (1 + .5 * q[:, None] ** 3), np.repeat((-70 - 170 * q)[:, None], na + 1, 1), -20 + (40 + 15 * np.clip(q[:, None] * 4, 0, 1)) * np.cos(a) * (1 + .3 * q[:, None] ** 3)], 2); R = []
-        for G in (P, N): A, B_, C, D = G[:-1, :-1], G[:-1, 1:], G[1:, 1:], G[1:, :-1]; R += [np.concatenate([A, B_, C], 2).reshape(-1, 9), np.concatenate([A, C, D], 2).reshape(-1, 9)]
+        n = 40; q = np.linspace(0, 1, n); N = np.stack([(40 + 15 * np.clip(q[:, None] * 4, 0, 1)) * np.sin(a) * (1 + .5 * q[:, None] ** 3), np.repeat((-70 - 170 * q)[:, None], na + 1, 1), -20 + (40 + 15 * np.clip(q[:, None] * 4, 0, 1)) * np.cos(a) * (1 + .3 * q[:, None] ** 3)], 2); return P, N
+    def setka(s, fn, nt=150, na=220):
+        R = []
+        for G in s.setki(nt, na): A, B_, C, D = G[:-1, :-1], G[:-1, 1:], G[1:, 1:], G[1:, :-1]; R += [np.concatenate([A, B_, C], 2).reshape(-1, 9), np.concatenate([A, C, D], 2).reshape(-1, 9)]
         R = np.vstack(R); S = np.zeros((len(R), 11), np.float32); S[:, 0] = 1; S[:, 1] = 7; S[:, 2:] = R; S.tofile(fn)
 def na_golove(A3):
     """Маска обёрнута по лицу, резинка вокруг головы. -> bin-файлы в осях ободка"""
@@ -89,11 +92,11 @@ def niz(L):
         for P in ((np.c_[A[:, 2:4], A[:, 6]], np.c_[A[:, 4:6], A[:, 6]]) if A[0, 0] == 2 else (A[:, 2:5], A[:, 5:8])): m = min(m, float((P @ np.asarray(R).T + T)[:, 1].min()) - .25)
     return m
 def ves():
-    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); return nabor(A1, A2), maska_rez(A3)
+    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG_v2.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02); return nabor(A1, A2), maska_rez(A3)
 def sbor():
     """bin-файлы всех деталей и список набора — один раз, дальше виды снимаются отдельно."""
     import pickle
-    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
+    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG_v2.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
     import maska as MK; m, r = MK.sobrat(); g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); zapis(B + '/pm.bin', A3[a], 6, (m.sdv[0] - MK.DYR[0] * MK.KG, m.sdv[1] + MK.DYR[1] * MK.KG, 0)); c = r.K(np.array([r.KN[0]]), np.zeros(1))[0]; zapis(B + '/pr.bin', A3[~a], 6, (c[0], c[1], 0))
 if __name__ == '__main__':
     import pickle
