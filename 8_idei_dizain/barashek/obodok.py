@@ -113,9 +113,10 @@ class Obodok:
     def __init__(s, sdv): s.sdv = np.array(sdv, float)
     def sloi(s, o, z, k):
         D = s.sdv; V = lambda v: 24 if k == 0 else v; solid = k < 4 or z > ZC_ - 1.25; ex = lambda P, w, v, wipe=0.: o.ext(P + D, w, V(v), wipe=wipe)
-        for g_ in ((1.75, 1.25, .75, .25) if solid else (.75, .25)) if z <= ZC_ + .05 else ():
-            for P, e in rings(DUGA, g_): i = nach_(P, IN.P[0]); ex(np.vstack([roll(P, i), P[i:i + 1]]), .5, 75 if g_ > .3 else 50, 2. if g_ < .3 else 0.)
-        if not solid and z <= ZC_: n = int(IN.L / 2.6); a = np.linspace(1.2, IN.L - 1.2, n); ex(IN(a, HB / 2 + (1.02 if 1 else 0) * np.where(np.arange(n) % 2, 1, -1)), .45, 70)
+        sh = HB / 8 if solid else .5
+        for g_ in ([sh * (i + .5) for i in (3, 2, 1, 0)] if solid else (.75, .25)) if z <= ZC_ + .05 else ():
+            for P, e in rings(DUGA, g_): i = nach_(P, IN.P[0]); ex(np.vstack([roll(P, i), P[i:i + 1]]), sh, 75 if g_ > .3 else 50, 2. if g_ < .3 else 0.)
+        if not solid and z <= ZC_: n = int(IN.L / 2.6); a = np.linspace(1.2, IN.L - 1.2, n); ex(IN(a, HB / 2 + (HB / 2 - .98) * np.where(np.arange(n) % 2, 1, -1)), .45, 70)
         cut = []                                            # площадки замков
         for f, z0, Hz, zb in ZAM:
             zt = z0 + Hz + .3
@@ -182,7 +183,7 @@ def kusok(s, p, sol, z, k, ex):
                 for q, w in core(zz, -14 * s.side if k % 2 else 76): ex(q, w, 60)
             else:                                           # под открытыми местами — сплошной слой поперёк распорок, внутри — редкие распорки
                 kr = zz.difference(nad).buffer(-.2).buffer(.2)
-                for q, w in core(kr, (15 if k % 2 else -75) * s.side) if kr.area > .8 else []: ex(q, w, 55)
+                for q, w in core(kr, (60 if k % 2 else -30) * s.side) if kr.area > .8 else []: ex(q, w, 55)
                 for g in parts(zz.difference(kr.buffer(-.4))):
                     if g.area > 6:
                         for q in infill(g, 3.6, (60 if k % 2 else -30) * s.side, 1., .5): ex(q, .45, 70)
@@ -194,9 +195,10 @@ def kusok(s, p, sol, z, k, ex):
             for P, e in rings(a, g_): ex(np.vstack([P, P[:1]]), .45, 35)
         if not R_:
             for q in thin(a, .45): ex(q, .45, 35)
+MESTO = [(128 + 41., 128 + 27.), (128 - 41., 128 - 32.)]                # где на столе стоит ушко (середина его замка): внутри дуги
 def main(fn='Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode'):
     ob = Obodok((128., 128.)); uh = [Uho(-1), Uho(1)]
-    uh[0].sdv = np.array([128 + 41., 128 + 27.]) - uh[0].f.c; uh[1].sdv = np.array([128 - 41., 128 - 32.]) - uh[1].f.c
+    uh[0].sdv = np.array(MESTO[0]) - uh[0].f.c; uh[1].sdv = np.array(MESTO[1]) - uh[1].f.c
     o = Out(TB); n = SH.n
     for k in range(n):
         z = round((k + 1) * H, 4); o.layer(z, H); o.blow(0 if k < 3 else 60)

@@ -26,7 +26,9 @@ outer = cov.buffer(0.5).buffer(-0.5)   # контур слоя
 holes = [p for p in getattr(outer.difference(cov), 'geoms', []) if p.geom_type == 'Polygon' and p.area > 0.5 and not p.buffer(-0.25).is_empty]   # дыра шире 0,5 мм
 S = 4; im = Image.new('RGB', (256 * S, 256 * S), 'white'); d = ImageDraw.Draw(im)
 for s in segs: d.line([(a * S, (256 - c) * S) for a, c in s.coords], fill=(60, 60, 60), width=1)
-for p in holes: d.polygon([(a * S, (256 - c) * S) for a, c in p.exterior.coords], fill=(220, 0, 0))
+for p in holes:   # красным только сами широкие места: щель, что тянется кольцом, раньше закрашивала всё внутри себя
+    w = p.buffer(-0.25).buffer(0.25)
+    for q in getattr(w, 'geoms', [w]): d.polygon([(a * S, (256 - c) * S) for a, c in q.exterior.coords], fill=(220, 0, 0))
 png = F.rsplit('.', 1)[0] + '_proverka.png'; im.save(png)
 if holes: bad.append('дыр в слое %d шире 0,5 мм: %d (см. %s)' % (LL, len(holes), png))
 air = subprocess.run([sys.executable, '-I', '/home/user/-/2_svetilniki/jaryq/aircheck.py', F], capture_output=True, text=True).stdout.strip().split('\n')[-1]

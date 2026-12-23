@@ -8,7 +8,7 @@ from shapely.ops import unary_union
 from puti import parts
 GOLOVA = float(os.environ.get('GOLOVA', 57)); KG = GOLOVA / 57.
 Z = 24.                                                     # глубина ободка (спереди назад)
-HB = 4.0                                                    # толщина дуги: две нити + зигзаг + две нити
+HB = 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
 def dense(P, d=.5, closed=False):
     P = np.asarray(P, float); P = np.vstack([P, P[:1]]) if closed else P; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; n = max(2, int(math.ceil(L[-1] / d)) + 1); u = np.linspace(0, L[-1], n); Q = np.c_[np.interp(u, L, P[:, 0]), np.interp(u, L, P[:, 1])]; return Q[:-1] if closed else Q
 def spl(P, d=.5, closed=False):
@@ -22,7 +22,7 @@ class Kriv:
         f = lambda A: np.c_[np.interp(q, s.s, A[:, 0]), np.interp(q, s.s, A[:, 1])]; n = f(s.N); n /= np.hypot(*n.T)[:, None]; return f(s.P), n
     def __call__(s, q, r): p, n = s.at(np.atleast_1d(q)); return p + n * np.reshape(r, (-1, 1)) if np.ndim(r) else p + n * r
 # ---------- дуга: внутренняя линия (голова) от левого кончика через макушку к правому ----------
-_H = [(0, 72), (25, 68.3), (45, 59.5), (59, 45), (68, 26), (72, 4), (72, -16), (69.5, -36), (65, -54), (59.5, -71)]
+_H = [(0, 72), (25, 68.3), (45, 59.5), (59, 45), (68, 26), (71.8, 4), (70.6, -16), (66, -36), (59, -54), (50.5, -71)]          # голова 15 см шириной; концы сведены до 10 см — ободок пружинит и держит рога
 _h = np.array(_H, float) * KG; IN = Kriv(spl(np.r_[(_h * (-1, 1))[::-1], _h[1:]], .5))      # нормаль наружу
 _o = IN.P + IN.N * HB
 def _tip(end):

@@ -3,25 +3,32 @@ python3 vid.py ПАПКА W H лучей sbor — подготовить дет�
 import sys, os, math, subprocess, numpy as np, shapely
 from scena import niti, zapis
 from forma import *
-from obodok import Uho, Obodok
+from obodok import Uho, Obodok, MESTO
 import roga as RG
 B = sys.argv[1]; W_, H_, SP = [int(v) for v in sys.argv[2:5]] if len(sys.argv) > 4 else (1000, 640, 4)
 RX = lambda a: np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]]); RY = lambda a: np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]); RZ = lambda a: np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]])
 def v_kuske(A, g): m = np.c_[(A[:, 1] + A[:, 3]) / 2, (A[:, 2] + A[:, 4]) / 2]; return shapely.contains_xy(g, m[:, 0], m[:, 1])
-def nabor(A1, A2):
-    """-> [(имя bin, R, T)] в осях набора"""
-    out = []; uh = [Uho(-1), Uho(1)]; uh[0].sdv = np.array([128 + 41., 128 + 27.]) - uh[0].f.c; uh[1].sdv = np.array([128 - 41., 128 - 32.]) - uh[1].f.c; I = np.eye(3); used = A1[:, 1] > 230
+def nabor(A1, A2, kar=None, p=''):
+    """-> [(имя bin, R, T)] в осях набора; kar(x, y) — надетый ободок разжат по голове"""
+    f_ = kar or (lambda P: P)
+    def zap(n, A, c, D):
+        A = A.copy(); A[:, 1:3] = f_(A[:, 1:3] - np.array(D[:2])); A[:, 3:5] = f_(A[:, 3:5] - np.array(D[:2])); zapis(B + '/' + p + n, A, c, (0, 0, D[2])); return B + '/' + p + n
+    out = []; uh = [Uho(-1), Uho(1)]; uh[0].sdv = np.array(MESTO[0]) - uh[0].f.c; uh[1].sdv = np.array(MESTO[1]) - uh[1].f.c; I = np.eye(3); used = A1[:, 1] > 230
     for i, u in enumerate(uh):
-        g = shapely.affinity.translate(unary_union([u.kon, u.tab, u.f.poly([(-9, -6), (9, -6), (9, 6), (-9, 6)])]).buffer(2.5), *u.sdv); m = v_kuske(A1, g) & ~used; used |= m; zapis(B + '/uho%d.bin' % i, A1[m], np.where(A1[m][:, 8] == 1, 4, 2), (u.sdv[0], u.sdv[1], -E0)); out.append((B + '/uho%d.bin' % i, I, np.zeros(3)))
-    zapis(B + '/ob.bin', A1[~used], 2, (128, 128, 0)); out.append((B + '/ob.bin', I, np.zeros(3)))
+        g = shapely.affinity.translate(unary_union([u.kon, u.tab, u.f.poly([(-9, -6), (9, -6), (9, 6), (-9, 6)])]).buffer(2.5), *u.sdv); m = v_kuske(A1, g) & ~used; used |= m; out.append((zap('uho%d.bin' % i, A1[m], np.where(A1[m][:, 8] == 1, 4, 2), (u.sdv[0], u.sdv[1], -E0)), I, np.zeros(3)))
+    out.append((zap('ob.bin', A1[~used], 2, (128, 128, 0)), I, np.zeros(3)))
     W = RG.sobrat(); used = np.zeros(len(A2), bool)
     for i, r in enumerate(W[:2]):
-        g = shapely.affinity.translate(unary_union([p for z in (.3, 6., 12., 20.) for p in r.sech(z)]).buffer(2.), *r.sdv); m = v_kuske(A2, g) & ~used; used |= m; zapis(B + '/rog%d.bin' % i, A2[m], 3, (r.sdv[0], r.sdv[1], -Z0R)); out.append((B + '/rog%d.bin' % i, I, np.zeros(3)))
+        g = shapely.affinity.translate(unary_union([p for z in (.3, 6., 12., 20.) for p in r.sech(z)]).buffer(2.), *r.sdv); m = v_kuske(A2, g) & ~used; used |= m; out.append((zap('rog%d.bin' % i, A2[m], 3, (r.sdv[0], r.sdv[1], -Z0R)), I, np.zeros(3)))
     M = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float); b = W[2]
     m = v_kuske(A2, Point(b.c).buffer(15)); zapis(B + '/bub.bin', A2[m], 3, (b.c[0], b.c[1], 0)); k = W[4]; m = v_kuske(A2, Point(k.c).buffer(8)); zapis(B + '/kol.bin', A2[m], 3, (k.c[0], k.c[1], k.top / 2)); hh = b.z2 - 1.2 + 3.6
     for i, u in enumerate(uh):
-        q = np.array([u.bell[0], u.bell[1], E0 + 1.05]); out.append((B + '/kol.bin', RZ(math.pi / 2) @ RX(0) if 0 else np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float), q + (0, -4.2, 0))); out.append((B + '/bub.bin', RY(.35 * (1 if i else -1)) @ M, q + (0, -8.6 - hh, 0)))
+        q = np.r_[f_(np.array([u.bell]))[0], E0 + 1.05]; out.append((B + '/kol.bin', np.array([[0, 0, 1], [1, 0, 0], [0, 1, 0]], float), q + (0, -4.2, 0))); out.append((B + '/bub.bin', RY(.35 * (1 if i else -1)) @ M, q + (0, -8.6 - hh, 0)))
     return out
+def razzhat(P):
+    """Ободок на голове: концы разжаты до ширины головы."""
+    P = np.asarray(P, float); u = np.clip((72. - P[:, 1]) / 143., 0, 1.05); return np.c_[P[:, 0] + np.sign(P[:, 0]) * np.minimum(1., np.abs(P[:, 0]) / 20.) * DTIP * u ** 1.7, P[:, 1]]
+DTIP = 23.                                                  # на сколько отходит каждый конец на манекене, мм
 def kapsuly(fn, P, Q, r, cvet=6):
     S = np.zeros((len(P), 11), np.float32); S[:, 0] = 3; S[:, 1] = cvet; S[:, 2:5] = P; S[:, 5:8] = Q; S[:, 8] = r; S.tofile(fn)
 RM = 135.                                                   # изгиб маски по лицу на виде
@@ -53,8 +60,8 @@ Y0 = 122.                                                   # макушка м�
 class Golova:
     """Манекен: голова 25 см от подбородка до макушки, 15 см в ширину. Оси: x вправо, y вверх (0 — как у ободка), z вперёд."""
     from scipy.interpolate import PchipInterpolator as _P
-    Y1 = 71.; T = [0, .02, .06, .12, .2, .32, .45, .56, .66, .76, .86, .95, 1.]
-    w = _P(T, [2, 20, 36, 49, 61, 71, 75, 74.5, 71, 64, 53, 38, 20]); f = _P(T, [2, 24, 44, 61, 75, 86, 90, 89, 90, 90, 90, 86, 70]); b = _P(T, [2, 26, 48, 68, 83, 95, 95, 88, 76, 62, 52, 48, 46])
+    Y1 = 71.; T = [0, .01, .046, .104, .18, .3, .45, .56, .66, .76, .86, .95, 1.]
+    w = _P(T, [2, 21, 42, 56.5, 66, 73, 75, 74.5, 71, 64, 53, 38, 20]); f = _P(T, [2, 25, 50, 68, 80, 88, 90, 89, 90, 90, 90, 86, 70]); b = _P(T, [2, 26, 52, 72, 86, 95, 95, 88, 76, 62, 52, 48, 46])
     def sech(s, y, g=0.):
         """Обвод головы на высоте y с зазором g: точки от середины лба вправо по кругу."""
         t = np.clip((s.Y1 - y) / 250., 0, 1); a = np.linspace(0, 2 * math.pi, 2001); w, f, b = s.w(t) + g, s.f(t) + g, s.b(t) + g; return np.c_[w * np.sin(a), np.where(np.cos(a) > 0, f, b) * np.cos(a)]
@@ -66,7 +73,7 @@ class Golova:
 def na_golove(A3):
     """Маска обёрнута по лицу, резинка вокруг головы. -> bin-файлы в осях ободка"""
     import maska as MK
-    m, r = MK.sobrat(); G = Golova(); y0 = G.Y1 - Y0 - 3.7; hy = MK.DYR[1] * MK.KG; g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); Am, Ar = A3[a], A3[~a]; D = m.sdv; rad = lambda A: np.sqrt(A[:, 6] * A[:, 7]) * 1.22
+    m, r = MK.sobrat(); G = Golova(); y0 = G.Y1 - Y0 - 2.9; hy = MK.DYR[1] * MK.KG; g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); Am, Ar = A3[a], A3[~a]; D = m.sdv; rad = lambda A: np.sqrt(A[:, 6] * A[:, 7]) * 1.22
     C = G.sech(y0 + hy, 2.); l = np.r_[0, np.cumsum(np.hypot(*np.diff(C, axis=0).T))]; LL = l[-1]; T = np.gradient(C, l, axis=0); T[0] = T[-1] = (1, 0); T /= np.hypot(*T.T)[:, None]; N = np.c_[-T[:, 1], T[:, 0]]; N = -N if N[0, 1] < 0 else N; f = lambda A, s: np.c_[np.interp(s % LL, l, A[:, 0]), np.interp(s % LL, l, A[:, 1])]
     mm = lambda x, y, z: (lambda X: np.c_[X[:, 0], y + y0, X[:, 1]])(f(C, x - D[0]) + f(N, x - D[0]) * z[:, None]); M = lambda A, i: mm(A[:, i], A[:, i + 1] - D[1], A[:, 5] - A[:, 7]); kapsuly(B + '/gmaska.bin', M(Am, 1), M(Am, 3), rad(Am))
     from scipy.spatial import cKDTree
@@ -86,18 +93,27 @@ def ves():
 def sbor():
     """bin-файлы всех деталей и список набора — один раз, дальше виды снимаются отдельно."""
     import pickle
-    A1 = niti('Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode'); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3)), open(B + '/nabor.pkl', 'wb'))
+    A1 = niti('Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode'); A2 = niti('Barashek_2_roga_zoloto_PETG.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
     import maska as MK; m, r = MK.sobrat(); g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); zapis(B + '/pm.bin', A3[a], 6, (m.sdv[0] - MK.DYR[0] * MK.KG, m.sdv[1] + MK.DYR[1] * MK.KG, 0)); c = r.K(np.array([r.KN[0]]), np.zeros(1))[0]; zapis(B + '/pr.bin', A3[~a], 6, (c[0], c[1], 0))
 if __name__ == '__main__':
     import pickle
     kak = sys.argv[5]
     if kak == 'sbor': sbor(); sys.exit()
-    N, M, G = pickle.load(open(B + '/nabor.pkl', 'rb')); I = np.eye(3)
+    N, M, G, NH = pickle.load(open(B + '/nabor.pkl', 'rb')); I = np.eye(3)
     if kak == 'set':
         R = RY(math.radians(21)) @ RX(math.radians(-4)); L = [(n, R @ r, R @ t + (-42, 0, 0)) for n, r, t in N]; pol = niz(L); Rm = RY(math.radians(20)) @ RX(math.radians(-24)); tm = np.array([96., 0., 128.]); tm[1] = pol - niz([(n, Rm, tm) for n in M[:1]]); L += [(n, Rm, tm) for n in M]
         snyat(L, B + '/set.ppm', (-20, 100, 860), (8, 7, 40), 29.8, pol)
+    TR = RX(math.radians(12)); cm = np.array([0., 72., 12.]); NG = [(n, TR @ r, TR @ (t - cm) + cm + (0, 0, -8)) for n, r, t in NH]          # ободок надет: разжат по голове, макушка впереди, концы за ушами
     if kak == 'golova':
-        R = RY(math.radians(float(sys.argv[6]) if len(sys.argv) > 6 else 24)); L = [(n, R @ r, R @ (t + (0, 0, -8))) for n, r, t in N] + [(n, R, np.zeros(3)) for n in G]; snyat(L, B + '/golova%s.ppm' % (sys.argv[6] if len(sys.argv) > 6 else ''), (0, 20, 1000), (0, -14, 0), 22.5, -400)
+        R = RY(math.radians(float(sys.argv[6]) if len(sys.argv) > 6 else 24)); L = [(n, R @ r, R @ t) for n, r, t in NG] + [(n, R, np.zeros(3)) for n in G]; snyat(L, B + '/golova%s.ppm' % (sys.argv[6] if len(sys.argv) > 6 else ''), (0, 10, 1000), (0, -20, 0), 20.5, -400)
+    if kak == 'vmeste':                                     # надето вместе: насколько маска далека от ободка, рогов, ушек и бубенчиков
+        from scipy.spatial import cKDTree
+        def tch(n, r, t):
+            A = np.fromfile(n, np.float32).reshape(-1, 11).astype(float); P, Q = (np.c_[A[:, 2:4], A[:, 6]], np.c_[A[:, 4:6], A[:, 6]]) if A[0, 0] == 2 else (A[:, 2:5], A[:, 5:8]); return ((P + Q) / 2)[::2] @ np.asarray(r).T + t
+        V = {n.split('/')[-1] + str(i): tch(n, r, t) for i, (n, r, t) in enumerate(NG)}
+        for g, nm in ((G[0], 'маска'), (G[1], 'резинка')):
+            q = cKDTree(tch(g, np.eye(3), np.zeros(3)))
+            for k, P in V.items(): d, i = q.query(P, distance_upper_bound=25., workers=-1); j = d.argmin(); print(nm, '—', k.replace('.bin', ' '), 'ближе всего %.1f мм' % d[j], 'место', P[j].round(0).tolist()) if d[j] < 25 else None
     if kak in ('rog', 'ushko'):                             # вид сзади: деталь выдвинута назад из паза
         i = 1 if kak == 'rog' else 1; sd = -1; f = Rama((34. if kak == 'rog' else UGU) * -sd); Z0 = f.c if hasattr(f, 'c') else None; R = RX(math.radians(28)) @ RY(math.radians(180 - 28)) @ RZ(math.radians(34 if kak == 'rog' else UGU)); c = np.array([f.c[0], f.c[1], 6.]); L = []
         for n, r, t in N:

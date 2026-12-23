@@ -130,7 +130,7 @@ def sobrat():
     return [a, b, Bub(70, 72), Bub(110, 72), Kol(140, 72), Kol(158, 72), Kol(140, 92), Kol(158, 92)]
 def main(fn='Barashek_2_roga_zoloto_PETG.gcode'):
     W = sobrat(); top = max(w.top for w in W); o = Out(T_); k = 0; z = H1
-    while z <= top + .01:
+    while z < top - .05:
         o.layer(z, H1 if k == 0 else H); o.blow(0 if k < 2 else 90)
         for w in W:
             if z <= w.top + .01: w.sloi(o, z - (0 if k == 0 else 0), k)
