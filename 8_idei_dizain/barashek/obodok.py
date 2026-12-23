@@ -47,10 +47,15 @@ class Uho:
     MIN = [(92, 250), (180, 232), (280, 256), (380, 296), (470, 324), (612, 318), (565, 368), (480, 407), (400, 424), (300, 421), (200, 384), (130, 326)]
     def __init__(s, side, sdv=(0, 0)):
         s.f = f = Rama(UGU * side); s.side = side; s.sdv = np.array(sdv, float); m = -1 if side > 0 else 1
-        g = lambda L: np.array([((x - 690) * s.KU * m, -(y - 158) * s.KU) for x, y in L]) + f.c          # левое ушко: кончик влево
-        ko = spl(g(s.KON), 1.); s.cut = f.poly([(-60, 0), (60, 0), (60, 120), (-60, 120)]); s.kon = Polygon(ko).buffer(0).intersection(s.cut); s.pink = Polygon(spl(g(s.MIN), 1., True)).buffer(0).intersection(s.kon.buffer(-5.2))
+        g = lambda L: np.array([((x - 690) * s.KU * USHI * m, -(y - 158) * s.KU * USHI) for x, y in L]) + f.c          # левое ушко: кончик влево
+        K_ = g(s.KON)
+        if USHI < 1: K_[[0, -1], 1] = f.c[1] + (K_[[0, -1], 1] - f.c[1]) / USHI; K_[[0, -1], 0] = f.c[0] + 3.2 * m; K_[1, 1] = f.c[1] + (K_[1, 1] - f.c[1]) / USHI * .85          # у маленького ушка корень остаётся во всю площадку замка
+        ko = spl(K_, 1.); s.cut = f.poly([(-60, 0), (60, 0), (60, 120), (-60, 120)]); s.kon = Polygon(ko).buffer(0).intersection(s.cut); s.pink = Polygon(spl(g(s.MIN), 1., True)).buffer(0).intersection(s.kon.buffer(-5.2))
+        if USHI < 1: s.pink = max(parts(s.pink.intersection(f.poly([(-60, 8.5), (60, 8.5), (60, 120), (-60, 120)])).buffer(-1.5).buffer(1.5)), key=lambda a: a.area)          # розовое не ближе 8,5 мм к замку
         x0 = f.c[0]; up = Polygon(np.vstack([spl(g(s.MIN[:6] + [(760, 320)]), 1.), g([(760, -200), (-200, -200), (-200, 262)])])).buffer(0); s.flap0 = s.kon.intersection(up); s.rim0 = s.kon.difference(up).difference(s.pink)
-        s.root = f.poly([(-9.5, 0), (9.5, 0), (9.5, 7), (-9.5, 7)]).intersection(s.kon); t = g([(515, 470)])[0]; s.tab = LineString([t + (0, 5), t + (0, -1.6)]).buffer(3.9); s.hol = Point(*(t + (0, -1.4))).buffer(2.2); s.bell = t + (0, -1.4); s._pole()
+        w = 9.5 if USHI >= 1 else 7.6; s.root = f.poly([(-w, 0), (w, 0), (w, 7), (-w, 7)]).intersection(s.kon); t = g([(515, 470)])[0]; s.tab = LineString([t + (0, 5), t + (0, -1.6)]).buffer(3.9); s.hol = Point(*(t + (0, -1.4))).buffer(2.2); s.bell = t + (0, -1.4)
+        if not SERGI: s.tab = s.hol = Polygon()
+        s._pole()
     def _pole(s):
         """Высота шерсти ушка на сетке: клапан и нижний валик, комками."""
         from scipy.ndimage import distance_transform_edt as E; import shapely

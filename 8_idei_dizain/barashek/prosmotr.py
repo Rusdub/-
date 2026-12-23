@@ -4,7 +4,7 @@ import sys, os, json, base64, subprocess, math, numpy as np, shapely
 B = sys.argv[1]; sys.argv = [sys.argv[0], B]
 from scena import niti, zapis
 import vid
-F = [('obodok', 'Barashek_1z_obodok_ushki_zvezda_PETG.gcode', 1.03), ('roga', 'Barashek_2_roga_zoloto_PETG_v2.gcode', 1.03), ('maska', 'Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02)]
+F = [('obodok', vid.F1, 1.03), ('roga', vid.F2, 1.03), ('maska', vid.F3, 1.02)]
 CV = {0: 6, 1: 4, 2: 2, 3: 3}                               # головка → цвет: белый TPU, розовый, белый PETG, золото
 b64 = lambda a: base64.b64encode(np.ascontiguousarray(a).tobytes()).decode()
 def lom(A, tol=.05, dl=6., dw=.05):

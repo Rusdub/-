@@ -132,14 +132,14 @@ class Kol:
 def sobrat():
     a = Rog(-1, (0, 0)); b = Rog(1, (0, 0)); a.sdv = np.array([127.14 + 29, 128 - 38.7]); b.sdv = np.array([-33.7 + 128 + 2.5, 128 - 38.7])
     a.sdv = np.array([127.14 + 31, 118 - 38.7]); b.sdv = np.array([-33.7 + 132, 118 - 38.7])
-    return [a, b, Bub(70, 72), Bub(110, 72), Kol(140, 72), Kol(158, 72), Kol(140, 92), Kol(158, 92)]
-def main(fn='Barashek_2_roga_zoloto_PETG_v2.gcode'):
+    return [a, b] + ([Bub(70, 72), Bub(110, 72), Kol(140, 72), Kol(158, 72), Kol(140, 92), Kol(158, 92)] if SERGI else [])
+def main(fn=F2):
     W = sobrat(); top = max(w.top for w in W); o = Out(T_); k = 0; z = H1
     while z < top - .05:
         o.layer(z, H1 if k == 0 else H); o.blow(0 if k < 2 else 90)
         for w in W:
             if z <= w.top + .01: w.sloi(o, z - (0 if k == 0 else 0), k)
         k += 1; z = round(z + H, 4)
-    import vremya; g = finish(o, fn, 'slot4 gold PETG', 0, 'sheep costume: horns and bells, wound thread'); T, tc = vremya.est(fn); sec = int(sum(T.values()) + tc * 10); g = finish(o, fn, 'slot4 gold PETG', sec, 'sheep costume: horns and bells, wound thread')
+    import vremya; g = finish(o, fn, 'slot4 gold PETG', 0, 'sheep costume: horns%s, wound thread' % (' and bells' if SERGI else '')); T, tc = vremya.est(fn); sec = int(sum(T.values()) + tc * 10); g = finish(o, fn, 'slot4 gold PETG', sec, 'sheep costume: horns%s, wound thread' % (' and bells' if SERGI else ''))
     print(fn, 'слоёв', k, 'высота %.1f' % top, 'время %d ч %02d мин' % (sec // 3600, sec % 3600 // 60), 'вес %.1f г' % sum(g))
 if __name__ == '__main__': main()

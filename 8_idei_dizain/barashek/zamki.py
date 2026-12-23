@@ -6,7 +6,8 @@ from multiprocessing import Pool
 from scena import niti
 from forma import *
 import obodok as OB, roga as RG
-def telo(A): return unary_union(shapely.buffer(shapely.linestrings(np.stack([A[:, 1:3], A[:, 3:5]], 1)), A[:, 6])) if len(A) else Polygon()
+def telo(A):
+    A = A[np.hypot(A[:, 3] - A[:, 1], A[:, 4] - A[:, 2]) > .03]; return unary_union(shapely.buffer(shapely.linestrings(np.stack([A[:, 1:3], A[:, 3:5]], 1)), A[:, 6])) if len(A) else Polygon()
 def blizko(A, c, r): m = np.hypot((A[:, 1] + A[:, 3]) / 2 - c[0], (A[:, 2] + A[:, 4]) / 2 - c[1]) < r; return A[m]
 def raz(a):
     """Один слой: паз ободка против язычка. -> (z, зазор сбоку, зазор до дна, нахлёст мм²)"""
@@ -27,7 +28,7 @@ def prohod(A1, A, d, name, z0):
     b = A.copy(); b[:, [1, 3]] -= d.sdv[0]; b[:, [2, 4]] -= d.sdv[1]; g = unary_union([d.kon, d.tab]).buffer(1.) if hasattr(d, 'kon') else unary_union([p for z in (.3, 8., 16.) for p in d.sech(z)]).buffer(1.); m = np.c_[(b[:, 1] + b[:, 3]) / 2, (b[:, 2] + b[:, 4]) / 2]; b = b[shapely.contains_xy(g, m[:, 0], m[:, 1])]; L = f.loc(np.c_[b[:, 1], b[:, 2]]); b = b[L[:, 1] > .3]
     e = E(~pole_(a)) * .25; q = pole_(b); w = np.where(q, e, 99.); i = np.unravel_index(w.argmin(), w.shape); print('     место', f.loc(np.array([[i[1] * .25 - 137, i[0] * .25 - 137]])).round(1).tolist(), 'точек ближе 0,6 мм:', int((w < .6).sum())); print('   путь', name, 'до шерсти по осям нитей: ближе всего %.2f мм (нить 0,45: зазор %.2f)' % (e[q].min(), e[q].min() - .45))
 if __name__ == '__main__':
-    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG_v2.gcode'); uh = [OB.Uho(-1), OB.Uho(1)]; uh[0].sdv = np.array(OB.MESTO[0]) - uh[0].f.c; uh[1].sdv = np.array(OB.MESTO[1]) - uh[1].f.c; ro = RG.sobrat()[:2]; L1 = np.unique(A1[:, 5]); L2 = np.unique(np.round(A2[:, 5], 3)); J = []; nm = []
+    A1 = niti(F1); A2 = niti(F2); uh = [OB.Uho(-1), OB.Uho(1)]; uh[0].sdv = np.array(OB.MESTO[0]) - uh[0].f.c; uh[1].sdv = np.array(OB.MESTO[1]) - uh[1].f.c; ro = RG.sobrat()[:2]; L1 = np.unique(A1[:, 5]); L2 = np.unique(np.round(A2[:, 5], 3)); J = []; nm = []
     for name, d, A, zs, z0, Hz in (('рог лев', ro[0], A2, L2, Z0R, HRO), ('рог прав', ro[1], A2, L2, Z0R, HRO), ('ушко лев', uh[0], A1, L1, E0, HUA), ('ушко прав', uh[1], A1, L1, E0, HUA)):
         f = d.f
         for z in np.arange(z0 + .3, z0 + Hz + .3, .6):
@@ -39,7 +40,7 @@ if __name__ == '__main__':
     for n in dict.fromkeys(nm):
         q = [x for x, m in zip(r, nm) if m == n and x[1] is not None]; print(n, 'сбоку %.2f…%.2f мм' % (min(x[1] for x in q), max(x[1] for x in q)), '| до дна паза', ' '.join('%.1f:%.2f' % (x[0], x[2]) for x in q if x[2] is not None)[:150], '| нахлёст %.3f мм²' % max(x[3] for x in q))
     import maska as MK                                      # кнопка резинки и дырка маски
-    A3 = niti('Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02); m, r3 = MK.sobrat(); K = r3.K; kr = lambda A, c: (np.hypot(A[:, [1, 3]] - c[0], A[:, [2, 4]] - c[1]), A[:, 6])
+    A3 = niti(F3, 1.02); m, r3 = MK.sobrat(); K = r3.K; kr = lambda A, c: (np.hypot(A[:, [1, 3]] - c[0], A[:, [2, 4]] - c[1]), A[:, 6])
     for sg, q in ((1, K.L - r3.KN[0]), (-1, r3.KN[0])):
         c = np.array([MK.DYR[0] * MK.KG * sg, MK.DYR[1] * MK.KG]) + m.sdv; b = K(np.array([q]), np.zeros(1))[0]; dy = []; kn = []; tk = 0
         for k in range(int(A3[:, 0].max()) + 1):

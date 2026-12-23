@@ -20,6 +20,7 @@ def nabor(A1, A2, kar=None, p=''):
     W = RG.sobrat(); used = np.zeros(len(A2), bool)
     for i, r in enumerate(W[:2]):
         g = shapely.affinity.translate(unary_union([p for z in (.3, 6., 12., 20.) for p in r.sech(z)]).buffer(2.), *r.sdv); m = v_kuske(A2, g) & ~used; used |= m; out.append((zap('rog%d.bin' % i, A2[m], 3, (r.sdv[0], r.sdv[1], -Z0R)), I, np.zeros(3)))
+    if not SERGI: return out
     M = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float); b = W[2]
     m = v_kuske(A2, Point(b.c).buffer(15)); zapis(B + '/bub.bin', A2[m], 3, (b.c[0], b.c[1], 0)); k = W[4]; m = v_kuske(A2, Point(k.c).buffer(8)); zapis(B + '/kol.bin', A2[m], 3, (k.c[0], k.c[1], k.top / 2)); hh = b.z2 - 1.2 + 3.6
     for i, u in enumerate(uh):
@@ -92,11 +93,11 @@ def niz(L):
         for P in ((np.c_[A[:, 2:4], A[:, 6]], np.c_[A[:, 4:6], A[:, 6]]) if A[0, 0] == 2 else (A[:, 2:5], A[:, 5:8])): m = min(m, float((P @ np.asarray(R).T + T)[:, 1].min()) - .25)
     return m
 def ves():
-    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG_v2.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02); return nabor(A1, A2), maska_rez(A3)
+    A1 = niti(F1); A2 = niti(F2); A3 = niti(F3, 1.02); return nabor(A1, A2), maska_rez(A3)
 def sbor():
     """bin-файлы всех деталей и список набора — один раз, дальше виды снимаются отдельно."""
     import pickle
-    A1 = niti(os.environ.get('OBODOK', 'Barashek_1_obodok_ushki_belyi_rozovyi_PETG.gcode')); A2 = niti('Barashek_2_roga_zoloto_PETG_v2.gcode'); A3 = niti('Barashek_3_maska_rezinka_belyi_TPU_v2.gcode', 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
+    A1 = niti(F1); A2 = niti(F2); A3 = niti(F3, 1.02); pickle.dump((nabor(A1, A2), maska_rez(A3), na_golove(A3), nabor(A1, A2, razzhat, 'g')), open(B + '/nabor.pkl', 'wb'))
     import maska as MK; m, r = MK.sobrat(); g = shapely.affinity.translate(m.kon.buffer(2.), *m.sdv); a = v_kuske(A3, g); zapis(B + '/pm.bin', A3[a], 6, (m.sdv[0] - MK.DYR[0] * MK.KG, m.sdv[1] + MK.DYR[1] * MK.KG, 0)); c = r.K(np.array([r.KN[0]]), np.zeros(1))[0]; zapis(B + '/pr.bin', A3[~a], 6, (c[0], c[1], 0))
 if __name__ == '__main__':
     import pickle

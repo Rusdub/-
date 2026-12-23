@@ -90,8 +90,9 @@ class UhoZ(Uho):
     def _pole(s):
         x0, y0, x1, y1 = s.kon.buffer(3).bounds; s.d = .25; s.gx = np.arange(x0, x1, s.d); s.gy = np.arange(y0, y1, s.d); s.X, s.Y = X, Y = np.meshgrid(s.gx, s.gy); f = s.f
         ext = unary_union([s.kon, f.poly([(-40, -30), (40, -30), (40, .6), (-40, .6)])]); s.pol = s.pink.buffer(1.); s.D1, D2 = s.vnutri(ext), s.snaruzhi(s.pol); h1, h2 = 1.5 + .84 * s.D1, 1.2 + .95 * D2
-        s.HP = np.maximum(np.minimum(h1, h2), np.minimum(11.6 - 1.3 * np.clip(s.snaruzhi(s.root) - .8, 0, None), 1.5 + 6. * s.D1)); s.HP[(D2 <= 0) | ~shapely.contains_xy(s.kon, X, Y)] = -9.; s.roz = h2 < h1          # roz — скат к розовому
+        s.HP = np.maximum(np.minimum(h1, h2), np.minimum(11.6 - 1.3 * np.clip(s.snaruzhi(s.root) - .8, 0, None), 1.5 + 6. * s.D1)); s.HP[(D2 <= 0) | ~shapely.contains_xy(s.kon, X, Y)] = -9.; s.roz = h2 < h1; s.PL = np.minimum(h1, h2) - np.minimum(11.6 - 1.3 * np.clip(s.snaruzhi(s.root) - .8, 0, None), 1.5 + 6. * s.D1)          # roz — скат к розовому, PL — далеко ли от плеча
         s.DR = s.snaruzhi(s.root); s.ZT = s.top = round(math.floor(s.HP.max() / H) * H, 3); s.baza = []; s.glub = f.poly([(-30, 2.4), (30, 2.4), (30, 30), (-30, 30)]).difference(s.tab.buffer(.6))
+        q = np.array(s.pol.minimum_rotated_rectangle.exterior.coords)[:3]; q = np.diff(q, axis=0); q = q[np.hypot(*q.T).argmax()]; s.os = q / math.hypot(*q)          # ось розового
         for g in (s.kon, s.pol):
             r = np.array(g.simplify(.01).exterior.coords)[:-1]; r = r if Polygon(r).exterior.is_ccw else r[::-1]; i = int(((r - f.c) @ f.n).argmax()); l = LineString(np.vstack([roll(r, i), r[i:i + 1]])); s.baza.append((l, max(1, round(l.length / SHAG)) * SHAG / l.length))
     def vnutri(s, g): return EDT(shapely.contains_xy(g, s.X, s.Y)) * s.d
@@ -115,8 +116,11 @@ class UhoZ(Uho):
                     Q = P[:, None] + N[:, None] * t[None, :, None]; e = s.v(E, Q); plo = e < t[None] + WS / 2 - .3; M = np.where(plo.any(1), t[plo.argmax(1)], t[-1]) + WS / 2; g = np.clip(M - .75, 0, GL)          # до середины куска
                     if S is not None: b = s.v(S, Q) < WS / 2; g = np.minimum(g, np.where(b.any(1), t[b.argmax(1)], 9.))          # до сплошного корня
                     g *= np.clip((s.v(s.DR, P) - 1.5) / 3., 0, 1); g[np.abs((P - s.f.c) @ s.f.n) < WS / 2 + .2] = 0.;          # у корня — гладкое плечо
+                    if USHI < 1: g *= np.clip(s.v(s.PL, P) / 2.5, 0, 1)          # плечо у замка гладкое до самого перегиба, зубцы — за ним
                     g = G1(MN(g, 5, mode='wrap'), 1.6, mode='wrap')
-                    rz = s.v(s.roz.astype(float), P + N * .4, 0) > .5; u = np.zeros(len(P)); u_ = [shapely.line_locate_point(l, shapely.points(P)) * k for l, k in s.baza]; u = np.where(rz, u_[1], u_[0]); du = np.abs(np.roll(u, -2) - np.roll(u, 2)) / 1.; g = G1(g * np.clip((du - .35) / .35, 0, 1) * np.clip((2.3 - du) / .7, 0, 1), 1.6, mode='wrap')          # где зубцы сжались бы или растянулись — гладко
+                    rz = s.v(s.roz.astype(float), P + N * .4, 0) > .5; u = np.zeros(len(P)); u_ = [shapely.line_locate_point(l, shapely.points(P)) * k for l, k in s.baza]
+                    if USHI < 1: u_[1] = (P - s.f.c) @ s.os          # у маленького ушка зубцы над розовым отсчитаны вдоль оси: в изгибе они не сжимаются
+                    u = np.where(rz, u_[1], u_[0]); du = np.abs(np.roll(u, -2) - np.roll(u, 2)) / 1.; g = G1(g * np.clip((du - .35) / .35, 0, 1) * np.clip((2.3 - du) / .7, 0, 1), 1.6, mode='wrap')          # где зубцы сжались бы или растянулись — гладко
                     K = P + N * (g * zub(u, z))[:, None]; i = int(((K - s.f.c) @ s.f.n).argmin()); K = roll(K, i); K = np.vstack([K, K[:1]]); R.append(K); Z.append((K, j))
         for q in parts(p.difference(w.buffer(.02))):
             if q.area > .5: R += thin(q, .5)
@@ -152,7 +156,7 @@ def uho_sloi(s, o, z, k, tool):
             for a in parts(g):
                 if a.area > .8:
                     for q, w in elka(a, f) if kr and z > 11.3 else core(a, (45 if k % 2 else -45) if kr else -14 * s.side if k % 2 else 76, .5 if kr else .6, .5 if kr else .6): o.ext(q + D, w, 32 if k == 0 else 45 if kr else 56)
-def main(fn='Barashek_1z_obodok_ushki_zvezda_PETG.gcode'):
+def main(fn=F1):
     D = np.array([128., 128.]); uh = [UhoZ(-1), UhoZ(1)]
     for u, m in zip(uh, MESTO): u.sdv = np.array(m) - u.f.c
     o = Out(TB); n = max([PO.n] + [round(u.ZT / H) for u in uh])
