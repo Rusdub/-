@@ -38,7 +38,7 @@ static float hit(V o,V d,V*nm,int*col,int*ty,float tmax,int any){
   if(bi<0)return -1;*nm=bn;*col=(int)pr[bi].c;*ty=(int)pr[bi].t;return best;}
 static inline float rnd(uint32_t*s){*s^=*s<<13;*s^=*s>>17;*s^=*s<<5;return (*s&0xffffff)/16777216.f;}
 /* цвета: 0 чёрный 1 красный 2 белый 3 золото(мятое) 4 жёлтый 5 стол/фон 6 золото гладкое */
-static V ALB[]={{.022f,.022f,.026f},{.55f,.018f,.022f},{.80f,.80f,.77f},{.40f,.23f,.035f},{.80f,.50f,.03f},{.42f,.45f,.50f},{.62f,.36f,.06f}};
+static V ALB[]={{.022f,.022f,.026f},{.55f,.018f,.022f},{.80f,.80f,.77f},{.40f,.23f,.035f},{.80f,.50f,.03f},{.42f,.45f,.50f},{.62f,.36f,.06f},{.03f,.42f,.80f}};
 static V env(V d){float g=.5f+.5f*d.z;V c=add(mul(v(.34f,.36f,.40f),1-g),mul(v(.80f,.84f,.92f),g));
   V l=norm(v(-.45f,.55f,.95f));float a=dot(d,l);if(a>.955f)c=v(7.f,6.8f,6.4f); V l2=norm(v(.8f,-.35f,.6f));float b=dot(d,l2);if(b>.972f)c=add(c,v(2.6f,2.7f,3.f));return c;}
 static float hs(int x,int y,int z){uint32_t h=x*374761393u+y*668265263u+z*2147483647u;h=(h^(h>>13))*1274126177u;return ((h^(h>>16))&0xffff)/65535.f;}
