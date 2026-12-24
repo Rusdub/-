@@ -12,10 +12,10 @@ from puti import parts, rings, infill, thin, matched, length, roll, Out, Tower, 
 W, HL = .42, .3; KISS = .18; N = 140; M = 5760                 # ширина нити, слой, полразноса нитей в сцепке, камышинок, точек по кругу
 ZF = .9; ZB = 19.; ZE = 96.; ZR = 156.; ZT = 167.4               # дно, низ пояса, край крыши, низ и верх шаңырақа
 CH, KR, SIN, ZEL = 0, 2, 1, 3; C4 = '4' in sys.argv[2:]           # 4 — пояс и дверь красные, верхний аркан синий, треугольники зелёные, обод красный
-SLOT = 'slot 1 black TPU 95A, slot 2 blue TPU, slot 3 red TPU 85A' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
+SLOT = 'slot 1 black TPU 95A, slot 2 blue TPU, slot 3 red TPU 85A, slot 4 green TPU' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
 def prz(z):
     """Какой прозрачный цвет на высоте z."""
-    return KR if not C4 or z < 85 else SIN
+    return KR if not C4 or z < 85 or z > ZR - 1 else SIN if z < ZE + 2 else ZEL
 KB = .55                                                     # чёрная петля: наружная нить от середины стенки в сцепке; внутренняя на 0,38 ближе
 ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
 def osi(z):
@@ -91,10 +91,12 @@ def uzor_steny(z):
     s = np.abs((U + .5) % 1 - .5) * 470
     if arkan(z): return None
     if ZE + 4 <= z < ZE + 12: S = np.where(uz.tumar(U, z - ZE - 4) > 0, 1, -1); c = np.nonzero(S != np.roll(S, 1))[0]; S = np.where((S > 0) & (np.abs(vglub(S, 470.)) < .9), -1, S) if len(c) else S; return S if (S > 0).any() else None
-    if z >= uz.DH + 3.6: return None
-    e = min(z - ZB, ZB + uz.HB - z); x = np.abs((U * 36) % 1 - .5) * 470 / 36                    # полоски по краям пояса — чёрные «Х» насквозь: ровной границы цвета по кругу нет
-    S = np.full(M, -1)
-    if ZB <= z < ZB + uz.HB: S = np.where(uz.poyas(U, z - ZB) > 0, 1, -1); S = np.where(np.abs(x - 6.5 * abs(e / (uz.H0 + .6) * 2 - 1)) < 1.9, -1, S) if e < uz.H0 + .6 else S
+    if z >= uz.DH + 3.6 and not any(a - 2.7 < z < b + 2.1 for a, b, _ in ARK): return None
+    zub = np.abs((U * 44) % 1 - .5) * 2; S = np.full(M, -1)                                          # «молния»: 44 зубца по кругу, на смене цвета чёрный и цветной заходят друг в друга
+    for a, b, _ in ARK:
+        for h, H in ((a - z, 2.7), (z - b, 2.1)):
+            if 0 < h < H: S = np.where(zub * H > h + .1, 1, -1)
+    if ZB <= z < ZB + uz.HB: e = min(z - ZB, ZB + uz.HB - z); S = np.where((uz.poyas(U, z - ZB) > 0) & (e > 4.4 * (1 - zub) - .2), 1, -1)
     return np.where(s < uz.DW - 2., 1, np.where(s < uz.DW + 5., -1, S))                                 # за дверью светло, по бокам от неё тёмная кайма
 def vglub(S, P):
     """Сколько мм от каждой точки до границы узора: + внутри чёрного, − внутри прозрачного."""
@@ -130,7 +132,7 @@ def solid(p, w=W):
     return r
 def cvet(z):
     """Каким цветом стена там, где узора нет."""
-    return CH                                                  # каркас: чёрный без перерыва от дна до верха, цвет — только вставками в узоре
+    return prz(z) if z >= ZR - .6 or arkan(z) else CH
 DD, R1, R2, POL = 5.25, .8, 2.5, 2.6                          # дверь: вынос от стенки, радиусы у стенки и наружного угла, ширина полки, которой край приварен к стенке
 def kraya(z, P, V, ex=0.):
     """Середина боковых краёв двери (слева и справа) от полки к полотну: (вдоль стенки, от стенки). V — где наружная нить стенки, полка лежит на ней."""
@@ -202,9 +204,9 @@ def plan(k):
     if z < ZF:
         b = .85 + .35 * min(1., z / .9); q, f = scepki(ZF + .15, None, P); V = KB + .9 * linza(ZF + .15, q, P, .222 * P / N); d = os_dveri(z, C, Nn, P, V); s = ((U + .5) % 1 - .5) * P; i = np.nonzero(np.abs(s) < uz.DW + POL)[0]; i = i[np.argsort(-s[i])]; poly = Polygon(C + Nn * b).union(Polygon(np.vstack([d, C[i]])).buffer(.62)).buffer(0)
         if k == 0:
-            zn = znak(); [add(KR, solid(p)) for p in parts(zn)]
-            for p in parts(poly.difference(zn)): add(CH, ploskoe(p, 45) if p.area > 80 else solid(p))
-        else: add(CH, ploskoe(poly, (45, -45)[k % 2]))
+            zn = znak(); [add(CH, solid(p)) for p in parts(zn)]
+            for p in parts(poly.difference(zn)): add(KR, ploskoe(p, 45) if p.area > 80 else solid(p))
+        else: add(KR, ploskoe(poly, (45, -45)[k % 2]))
         return o
     if z < ZT:
         if z < ZR - .6:
@@ -234,12 +236,12 @@ def plan(k):
                     if len(ix) > 4: g = Polygon(np.vstack([C[ix] + Nn[ix] * t[ix, None], (C[ix] - Nn[ix] * t[ix, None])[::-1]])).buffer(0); kus.append((((a + ((b - a) % M) / 2) / M) % 1, 'shnur', [q for p in parts(g) if p.area > .5 for q in solid(p)]))
                 if kus: add(CH, obhod(kus, k))
         else:
-            a, b, bb = kanat(z, C, Nn, P); w2 = W / 2; add(CH, [('ring', zamk(C + Nn * (a - w2)[:, None]), W), ('ring', zamk(C + Nn * (b + w2)[:, None]), W)])
+            a, b, bb = kanat(z, C, Nn, P); w2 = W / 2; add(KR, [('ring', zamk(C + Nn * (a - w2)[:, None]), W), ('ring', zamk(C + Nn * (b + w2)[:, None]), W)])
             e = bb - W; h = bb - 1.25 * min(1., bb / 3.2) - .6 * W
             if z > ZT - 1.35:                                    # верх — сплошной, кольцами
-                while e > .3: add(CH, [('ring', zamk(C + Nn * np.maximum(a - w2 - (bb - e), 0)[:, None]), W), ('ring', zamk(C + Nn * np.minimum(b + w2 + (bb - e), 0)[:, None]), W)]); e -= W
-                if e > .1: add(CH, [('ring', zamk(C), min(.6, max(.3, 2 * e)))])
-            elif h > .45: i = np.linspace(0, M, 113)[:-1].astype(int); sg = np.where(np.arange(112) % 2, 1., -1.); add(CH, [('ring', C[i] + Nn[i] * (sg * h)[:, None], W)])   # внутри — пружинка-зигзаг, на неё ложится верх
+                while e > .3: add(KR, [('ring', zamk(C + Nn * np.maximum(a - w2 - (bb - e), 0)[:, None]), W), ('ring', zamk(C + Nn * np.minimum(b + w2 + (bb - e), 0)[:, None]), W)]); e -= W
+                if e > .1: add(KR, [('ring', zamk(C), min(.6, max(.3, 2 * e)))])
+            elif h > .45: i = np.linspace(0, M, 113)[:-1].astype(int); sg = np.where(np.arange(112) % 2, 1., -1.); add(KR, [('ring', C[i] + Nn[i] * (sg * h)[:, None], W)])   # внутри — пружинка-зигзаг, на неё ложится верх
         if ZF <= z < uz.DH + 3.4:
             D, kr = dver(z, C, Nn, P, V, .16 if ar and min(z - ARK[0][0], ARK[0][1] - z) < .2 else 0.)
             if kr is not None: add(KR, solid(kr))
