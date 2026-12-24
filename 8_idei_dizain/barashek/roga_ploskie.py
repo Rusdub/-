@@ -1,10 +1,10 @@
 """Файл 2, быстрый (24.12.2026, владелец: «метод крепления и размер оставить, убрать толщину»): рога той же величины спереди и с тем же язычком, но плоские.
-Пластина 0,6 мм (два слоя крест-накрест), по ней валики намотки поперёк рога (к середине выше), кромка 3 мм для жёсткости, у ободка 5,1 мм (там рог ломается); язычок держат два подкоса. python3 roga_ploskie.py → Barashek_2_roga_ploskie_PETG_slot4.gcode"""
+Пластина 0,6 мм (два слоя крест-накрест), по ней валики намотки поперёк рога (к середине выше), кромка 3 мм для жёсткости, у ободка 5,1 мм (там рог ломается); язычок держат два подкоса. python3 roga_ploskie.py → Barashek_2_roga_ploskie_PETG_slot3.gcode (другой слот: SLOTR=4 python3 roga_ploskie.py)"""
 import math, os, numpy as np, shapely
 from shapely.geometry import Polygon, LineString
 from shapely.ops import unary_union
 import roga as G; from roga import *
-mat('PETG'); FN = 'Barashek_2_roga_ploskie_PETG_slot4.gcode'; HK, HKR, WK, PV = 3., 5.1, .8, 2.6          # кромка: высота, высота у ободка, ширина нити; шаг валиков
+mat('PETG'); SLOT = int(os.environ.get('SLOTR', 3)); FN = 'Barashek_2_roga_ploskie_PETG_slot%d.gcode' % SLOT; HK, HKR, WK, PV = 3., 5.1, .8, 2.6          # кромка: высота, высота у ободка, ширина нити; шаг валиков
 class RogP(Rog):
     def __init__(s, side, sdv):
         super().__init__(side, sdv); i = np.r_[np.arange(0, len(s.S), 3), len(s.S) - 1]; a, n, w = s.p[i], s.n[i], np.maximum(s.R[i], .05)[:, None]; q = np.stack([a[:-1] + n[:-1] * w[:-1], a[1:] + n[1:] * w[1:], a[1:] - n[1:] * w[1:], a[:-1] - n[:-1] * w[:-1]], 1)
@@ -49,11 +49,11 @@ class RogP(Rog):
         elif k < 7:
             for q in s.valiki((1., .9, .76, .58, .36)[k - 2]): o.ext(q + D, .7, 50)
 def main(fn=FN):
-    a = RogP(-1, (0, 0)); b = RogP(1, (0, 0)); a.sdv = np.array([158.14, 79.3]); b.sdv = np.array([98.3, 79.3]); o = Out(3); n = int(round(HRO / .3))
+    a = RogP(-1, (0, 0)); b = RogP(1, (0, 0)); a.sdv = np.array([158.14, 79.3]); b.sdv = np.array([98.3, 79.3]); o = Out(SLOT - 1); n = int(round(HRO / .3))
     for k in range(n):
         z = round(.3 * (k + 1), 4); o.layer(z, .3); o.blow(0 if k < 2 else 90 if z <= HKR + .01 else 160)
         for w in (a, b) if k % 2 else (b, a): w.sloi(o, z, k)
-    import vremya; wh = 'sheep costume: flat horns, wound relief'; finish(o, fn, 'slot4 gold PETG', 0, wh); T, tc = vremya.est(fn); sec = int(sum(T.values())); g = finish(o, fn, 'slot4 gold PETG', sec, wh)
+    import vremya; wh = 'sheep costume: flat horns, wound relief'; finish(o, fn, 'slot%d gold PETG' % SLOT, 0, wh); T, tc = vremya.est(fn); sec = int(sum(T.values())); g = finish(o, fn, 'slot%d gold PETG' % SLOT, sec, wh)
     print(fn, 'слоёв', n, 'время %d мин %02d с' % (sec // 60, sec % 60), 'вес %.1f г' % sum(g), 'площадь спереди %.0f см²' % ((a.sil.area + b.sil.area) / 100)); return T
 if __name__ == '__main__':
     T = main(); v = list(T.values()) if isinstance(T, dict) else T; print('по слоям, с:', [round(x) for x in v[:12]], '…', [round(x) for x in v[-6:]])
