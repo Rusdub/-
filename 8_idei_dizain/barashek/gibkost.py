@@ -21,6 +21,6 @@ def zhgut(T, fi):
     return pz[-1], px[-1], ka
 print('сила резинки → маска уходит назад у виска, полуширина, самый крутой изгиб, растяжение листа')
 for T in (.5, 1., 1.5, 2., 3.):
-    g, b, ka = zhgut(T, math.radians(20)); print('  %.1f Н (%3.0f г): назад %4.1f мм, полуширина %4.1f мм, радиус %3.0f мм, растяжение %.2f %%' % (T, T * 102, g, b, 1 / ka.max(), 100 * (ka * np.maximum(.5 - z0, z0))[top < .6].max()))
+    g, b, ka = zhgut(T, math.radians(20)); print('  %.1f Н (%3.0f г): назад %4.1f мм, полуширина %4.1f мм, радиус %3.0f мм, растяжение %.2f %%' % (T, T * 102, g, b, 1 / ka.max(), 100 * (ka * np.maximum(.5 - z0, z0)).max()))
 A_, rh, w, hh = P.Zmeika.A, P.Zmeika.LM / 4, P.Zmeika.WP, P.Zmeika.HP; J = hh * w ** 3 / 12; c = A_ - rh; y2 = 4 / 3 * c ** 3 + 2 * rh * (math.pi * c * c + 4 * c * rh + math.pi * rh * rh / 2); z = P.Zmeika(); L0 = z.L - 2 * z.KON; Lk = z.L - 2 * z.KN
 for ob in (520, 550, 570, 600): d = ob - 2 * (P.XB + P.DL) - Lk; T = max(0, d) / L0 * P.Zmeika.LM * E * J / y2; print('  голова %d мм: змейка тянется на %.0f мм, сила %.1f Н (%.0f г), напряжение %.0f МПа (предел PETG около 45–50)' % (ob, d, T, T * 102, T * A_ * w / 2 / J))

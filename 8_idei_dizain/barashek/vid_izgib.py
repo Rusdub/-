@@ -5,7 +5,7 @@ from scena import niti
 from PIL import Image, ImageDraw, ImageFont
 from scipy.spatial import cKDTree
 B = upr.PAPKA; OUT = VYH; P = upr.P; att = upr.att; a = upr.reshit(1.0); print({k: round(float(a[k]), 2) for k in ('ob', 'T', 'zaz', 'naz', 'shir')})
-A = niti(P.FP, 1.03); A = A[(A[:, 2] + A[:, 4]) / 2 > 5]; m_ = np.maximum(1, np.ceil(np.hypot(A[:, 3] - A[:, 1], A[:, 4] - A[:, 2]) / 1.5)).astype(int); r_ = np.repeat(np.arange(len(A)), m_); j_ = np.arange(len(r_)) - np.repeat(np.cumsum(m_) - m_, m_); Q = A[r_].copy(); d_ = (A[:, 3:5] - A[:, 1:3])[r_]; Q[:, 1:3] = A[r_, 1:3] + d_ * (j_ / m_[r_])[:, None]; Q[:, 3:5] = A[r_, 1:3] + d_ * ((j_ + 1) / m_[r_])[:, None]; A = Q          # длинные нити — на кусочки по 1,5 мм
+A = niti(os.environ.get('FAIL') or P.FP, 1.03); A = A[(A[:, 2] + A[:, 4]) / 2 > 5]; m_ = np.maximum(1, np.ceil(np.hypot(A[:, 3] - A[:, 1], A[:, 4] - A[:, 2]) / 1.5)).astype(int); r_ = np.repeat(np.arange(len(A)), m_); j_ = np.arange(len(r_)) - np.repeat(np.cumsum(m_) - m_, m_); Q = A[r_].copy(); d_ = (A[:, 3:5] - A[:, 1:3])[r_]; Q[:, 1:3] = A[r_, 1:3] + d_ * (j_ / m_[r_])[:, None]; Q[:, 3:5] = A[r_, 1:3] + d_ * ((j_ + 1) / m_[r_])[:, None]; A = Q          # длинные нити — на кусочки по 1,5 мм
 ma = (A[:, 2] + A[:, 4]) / 2 < 140; Am, Ar = A[ma], A[~ma]; x0, y0_, x1, y1 = P.kon.bounds; D = (128. - (x0 + x1) / 2, 16.2 - y0_); rad = lambda A: np.sqrt(A[:, 6] * A[:, 7]) * 1.22; yk = upr.y0
 G = upr.G; zt = np.asarray(a['W'].exterior.coords)[:, 1].max()
 def krivaya(q):                                             # полная симметричная кривая по длине s, за концом — прямо

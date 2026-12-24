@@ -1,25 +1,27 @@
 """Файл 3, запасной (24.12.2026: TPU сырой, забивает сопло, остался жёлтый PETG). Маска, которая гнётся по лицу сама, без нагрева:
-лист 0,5 мм — строчки поперёк лица и кольца от краёв; кудри, нос и ушки — невысокие завитки одной нитью; между столбиками завитков лист чистый, там он и гнётся; кромка 0,8 мм; сбоку прорези «замочной скважиной» под кнопки.
-Вместо резинки — змейка-пружинка из той же нити с кнопками. python3 maska_petg.py → Barashek_3_maska_zheltyi_PETG_slot3.gcode"""
+лист 0,5 мм — строчки поперёк лица и кольца от краёв; кудри, нос и ушки — невысокие завитки одной нитью; завитки в один слой: высокие (2 мм) давали изломы между столбиками, низкие — ровную дугу (izgib.py); кромка 0,8 мм; сбоку прорези «замочной скважиной» под кнопки.
+Вместо резинки — змейка-пружинка из той же нити с кнопками. python3 maska_petg.py → Barashek_3_maska_plavnaya_PETG_slot3.gcode (прежняя, с высокими завитками: RELEF=6,6,6 SGIB=1)"""
 import math, os, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, LinearRing, Point
 from shapely.ops import unary_union
 import maska as M
 from puti import *
 from forma import spl, dense
-mat('PETG'); SLOT = int(os.environ.get('SLOTP', 3)); T_ = SLOT - 1; FP = 'Barashek_3_maska_zheltyi_PETG_slot%d.gcode' % SLOT
+mat('PETG'); SLOT = int(os.environ.get('SLOTP', 3)); T_ = SLOT - 1; FP = 'Barashek_3_maska_plavnaya_PETG_slot%d.gcode' % SLOT
 SLOI = [.3, .5] + [round(.8 + .3 * i, 2) for i in range(15)]; KG = M.KG; W0 = .6; SH = 2.1                         # слой; нить листа; шаг завитка
 V0, V1, VR = 42, 60, 45                                      # скорость: первый слой, лист, рельеф
 pol = lambda L: Polygon(spl(np.array(L, float) * KG, .5, True)).buffer(0)
 lob = Polygon(spl(M.simm(M._K), .6, True)).buffer(0); eye = [pol(M._E), pol(M.mr(M._E))]; uh = [pol(M.UH), pol(M.mr(M.UH))]; up = [pol(M.UP), pol(M.mr(M.UP))]
 KR = [(x * sg * KG, y * KG, r * KG) for x, y, r in ((0, 60, 15.), (24.8, 53, 12.8), (45.5, 43.5, 10.6)) for sg in ((1, -1) if x else (1,))]          # волны верхнего края
-SGIB = unary_union([shapely.box(sg * x - .5 * b, -99, sg * x + .5 * b, 99) for x, b in ((13.5, 3.2), (36., 2.8), (58., 2.8)) for sg in (1, -1)])          # промежутки, где лист гнётся: ни завитков, ни кромки
+SGIB = unary_union([shapely.box(sg * x - .5 * b, -99, sg * x + .5 * b, 99) for x, b in ((13.5, 3.2), (36., 2.8), (58., 2.8)) for sg in (1, -1)]) if os.environ.get('SGIB', '0') == '1' else Polygon()          # промежутки, где лист гнётся: ни завитков, ни кромки
 XB, YB, DL, RB, RS = 72.2 * KG, M.DYR[1] * KG, 6.5, 3.9, 2.65   # скважина: круг под шляпку Ø6,9, прорезь наружу под ножку Ø4,8
 skv = [unary_union([Point(XB * g, YB).buffer(RB, 32), LineString([(XB * g, YB), ((XB + DL) * g, YB)]).buffer(RS, 32)]) for g in (1, -1)]
 kon = unary_union([lob] + uh + [Point(x, y).buffer(r, 48) for x, y, r in KR]).buffer(1.2).buffer(-2.4).buffer(1.2).difference(unary_union(eye + skv))
 pyat = unary_union([s.buffer(4.2) for s in skv]).intersection(kon); obod = unary_union([kon.difference(kon.buffer(-1.1)).difference(SGIB), pyat]).buffer(.01)
 zona = kon.buffer(-1.6).difference(pyat.buffer(.5))
 KUDRI = [(0, 60, 11.5), (0, 35, 11.5), (0, 17.2, 4.6), (24.8, 53, 9.5), (24.8, 32.2, 9.), (45.5, 43.5, 8.), (45.5, 29.8, 4.4), (9.2, 47.5, 2.8), (18.1, 42.7, 2.5), (31.5, 42.7, 2.5), (8.4, 21.6, 2.9)]          # завитки: x, y, радиус
+RELEF = [int(v) for v in os.environ.get('RELEF', '1,1,1').split(',')]          # сколько слоёв рельефа у завитков: середина, дальше, у висков
+def visota(x): x = abs(x) / KG; return RELEF[0 if x < 12 else 1 if x < 37 else 2]
 KV = [(x * sg * KG, y * KG, r * KG) for x, y, r in KUDRI for sg in ((1, -1) if x else (1,))]
 def spiral(x, y, r, j0, sx=1.):
     """Завиток: наружный виток — полный круг, дальше к центру с шагом SH. j0 — с какого витка (выше — уже)."""
@@ -44,7 +46,7 @@ def maska(o, k, D):
         M.koltsa(o, obod, D, k, VR, zal=obod, w=.55)
         for q in veki: o.ext(np.array(q.coords) + D, .6, VR, wipe=1.5)
     if k == 3: M.koltsa(o, pyat, D, k, VR, zal=pyat, w=.55)          # пятачки у прорезей толще
-    J = [spiral(x, y, r, max(0, k - 3)) for x, y, r in KV] if k < 8 else []; J += [spiral(*NOS, max(0, k - 3), .74)] if k < 6 else []; J = [q for q in J if q is not None]
+    J = [spiral(x, y, r, max(0, k - 3)) for x, y, r in KV if k < 2 + min(6, visota(x))]; J += [spiral(*NOS, max(0, k - 3), .74)] if k < 2 + min(4, visota(0)) else []; J = [q for q in J if q is not None]
     J += [zakr(P) for U in UK for P, g in U if g >= (.5, .5, 2., 3.5, 9., 9., 9.)[min(k - 2, 6)]]
     p = np.array([o.x, o.y]) - D
     while J: d = [math.hypot(*(q[0] - p)) for q in J]; q = J.pop(int(np.argmin(d))); o.ext(q + D, .6, VR, wipe=1.5); p = q[-1]

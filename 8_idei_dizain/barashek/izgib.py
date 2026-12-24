@@ -3,14 +3,14 @@ PAPKA=папка_для_временных python3 izgib.py → таблица: 
 import sys, os, tempfile, math, io, contextlib, numpy as np, shapely, pickle
 D0 = os.path.dirname(os.path.abspath(__file__)); PAPKA = os.environ.get('PAPKA') or tempfile.mkdtemp(); sys.path.insert(0, D0); os.chdir(D0); sys.argv = ['vid.py', PAPKA, '100', '100', '1', 'none']
 import vid
-B0 = sys.argv; sys.argv = ['gibkost.py']; b = io.StringIO()
+B0 = sys.argv; sys.argv = ['gibkost.py'] + ([os.environ['FAIL']] if os.environ.get('FAIL') else []); b = io.StringIO()
 with contextlib.redirect_stdout(b): import gibkost as K
 sys.argv = B0
 from shapely.geometry import Polygon, Point
 from shapely.ops import unary_union
 from scipy.optimize import minimize
 P = K.P; E = K.E; att = P.XB + P.DL; G = vid.Golova(); y0 = G.Y1 - vid.Y0 - 2.9; hy = P.YB
-n = 39; ds = att / n; sx = (np.arange(n) + .5) * ds; EI = np.maximum(np.interp(sx, K.x, K.I), 1e-4) * E          # Н·мм²
+n = 39; ds = att / n; sx = (np.arange(n) + .5) * ds; EI = E * np.array([1 / np.mean(1 / np.maximum(K.I[(K.x >= c - ds / 2) & (K.x < c + ds / 2)], 1e-3)) for c in sx])          # Н·мм²
 from scipy.ndimage import map_coordinates
 def pole(W):
     """Поле расстояний до головы: < 0 внутри. Шаг 1 мм."""
