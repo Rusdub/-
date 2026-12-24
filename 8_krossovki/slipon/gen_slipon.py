@@ -14,6 +14,7 @@ LEV = os.environ.get('LEV') == '1'; TOOL = {'S': 0, 'R': 2, 'C': 3}
 SLOT = 'slot1 black TPU, slot3 red TPU, slot4 blue TPU (slot2 not used)'
 UG = math.radians(-45); CA, SA = math.cos(UG), math.sin(UG); CX = CY = 0.
 GP, KZ, ZR = 8.4, 1.2, (20. - f.DZ) * K                               # ячейки: период, вытянутость вверх; с высоты ZR нить у стопы красная
+KP = int(np.searchsorted(Z, f.GLUB * K)) + 3                # до этого слоя — протектор и корка над его канавками
 W2 = .42                                                    # вторая нить борта тоньше: легче
 PIT = 1.25                                                  # змейка в толще
 L = []
@@ -90,7 +91,7 @@ def geo(k):
     """Подошва в слое k по кускам: контур, вторая нить, что внутри сплошное, где стелька начинается редкой, ячейки, пустой борт."""
     if k in _g: return _g[k]
     S = L[k]['S']; res = []; n3, n2 = cover(k, 3)[0], cover(k, 2)[0]; px = S; zn, hv = zona(k), polost(k)
-    if 3 <= k < 9:
+    if 3 <= k < KP:
         for j in (1, 2): px = pol(px.intersection(L[k - j]['A']))             # над канавками протектора — сплошь, два слоя
     for p in parts(S):
         if p.area < .4: continue

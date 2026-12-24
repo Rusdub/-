@@ -46,12 +46,14 @@ def bort():
 BORT = bort()
 _bv = PC([-160, -135, -90, 0, 70, 138, 160], [5, 5, 3, 2.5, 4.5, 9, 9])
 def protektor():
-    """Канавки снизу: звезда с лучами под пяткой, дальше «ёлочка»."""
-    c = np.array([.5, -84.]); t = np.linspace(0, 2 * math.pi, 241); ast = lambda a, b, p=3.: np.c_[c[0] + a * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** p, c[1] + b * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** p]; L = [ast(24, 32), ast(11, 15)]
-    A = np.radians(np.arange(186, 355.1, 12)); L.append(np.array([c + np.array([math.cos(a), math.sin(a)]) * (np.array([17., 17.]) if i % 2 == 0 else np.array([39., 47.])) for i, a in enumerate(A)]))
-    for y in np.arange(-66., 150, 9.): L.append(np.array([(-64, y + 30), (0, y), (64, y + 30)]))
-    ins = Polygon(C0).buffer(-3.5); hole = uni(Polygon(ast(29, 37)), Polygon([c + np.array([math.cos(a), math.sin(a)]) * np.array([44., 52.]) for a in np.radians(np.arange(176, 366, 10))] + [tuple(c + (30, 6)), tuple(c + (-30, 6))])); Q = [LineString(p).intersection(ins if i < 3 else ins.difference(hole)) for i, p in enumerate(L)]; P = [np.array(g.segmentize(.25).coords) for q in Q for g in getattr(q, 'geoms', [q]) if g.geom_type == 'LineString' and g.length > 6]; return cKDTree(np.vstack(P)), P
-PROT, PROTL = protektor()
+    """Зимний протектор: широкая «ёлочка» с выходом на край, посередине каждого зуба тонкая прорезь; под пяткой звезда с лучами, между лучами выходы назад.
+    -> [(точки канавки, полуширина у земли, до какой высоты стенка прямая)]; выше стенки сходятся сводом 45° — канавка печатается без мостов."""
+    c = np.array([.5, -84.]); t = np.linspace(0, 2 * math.pi, 241); ast = lambda a, b, p=3.: np.c_[c[0] + a * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** p, c[1] + b * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** p]; V = lambda y: LineString([(-68, y + 31.9), (0, y), (68, y + 31.9)])
+    A = np.radians(np.arange(186, 355.1, 12)); sv = Polygon(ast(24, 32)); r = [c + np.array([math.cos(a), math.sin(a)]) * (np.array([17., 17.]) if i % 2 == 0 else np.array([39., 47.])) for i, a in enumerate(A)]; zv = [LineString(ast(24, 32)), LineString(ast(11, 15)), LineString(r).difference(sv.buffer(1.))] + [LineString([p, c + (p - c) * 1.6]) for p in r[1::2]]
+    hole = uni(Polygon(ast(30, 38.5)), Polygon([c + np.array([math.cos(a), math.sin(a)]) * np.array([70., 70.]) for a in np.radians(np.arange(174, 368, 10))] + [tuple(c + (30, 6)), tuple(c + (-30, 6))])); Y = np.arange(-64., 124, SHAG); vn = Polygon(C0).buffer(-3.)
+    def tochki(Q): return np.vstack([np.array(g.segmentize(.25).coords) for q in Q for g in getattr(q, 'geoms', [q]) if g.geom_type == 'LineString' and g.length > 6])
+    return [(cKDTree(tochki(q)), w, s) for q, w, s in (([V(y).difference(hole) for y in Y], 1.85, 1.45), (zv, 1.15, 1.1), ([V(y + SHAG / 2).intersection(vn).difference(hole.buffer(3)) for y in Y if y < 112], .6, .2))]
+SHAG = 11.5; PROT = protektor(); GLUB = max(s + w / .95 for _, w, s in PROT)       # шаг «ёлочки»; глубина протектора
 # ---------- верх: фигуры на развёртке (|g|, r) ----------
 RV = .25; _g1 = np.arange(0, 90, RV); _r1 = np.arange(-20, 150, RV); GG, RR = np.meshgrid(_g1, _r1)
 MOLN = Polygon([(45.5, 15), (31.2, 43.6), (15.5, 76), (32.4, 63.6), (33.6, 46.2), (43.6, 41.6)]); YAZ = Polygon([(-9, -20), (54, -20), (47.4, 13), (29.4, 43.2), (13.4, 75), (0, 86), (-9, 86)])
@@ -115,9 +117,13 @@ def layer(g, z):
         tp = g.zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0); fv = -D.astype(np.float32)
         if z > 12: m = (D > -.5) & (D < 26); fv[m] = inner(X[m], Y[m], z, D[m])
         S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - z))              # внутри борта всё до поверхности верха — подошва: щели у носка нет
-        if z - DZ < 1.0: 
-            if g.pr is None: m = D > 1; g.pr = np.full(D.shape, 9., np.float32); g.pr[m] = PROT.query(np.c_[X[m], Y[m]], distance_upper_bound=8.)[0].clip(0, 9)
-            S = np.minimum(S, g.pr - (1.0 - .9 * (z - DZ)))
+        if z - DZ < GLUB:
+            if g.pr is None:
+                m = D > -8; g.pr = np.full((len(PROT),) + D.shape, 9., np.float32)
+                for i, (t, _, _) in enumerate(PROT): g.pr[i][m] = t.query(np.c_[X[m], Y[m]], distance_upper_bound=8.)[0].clip(0, 9)
+            for p, (_, w, s) in zip(g.pr, PROT):
+                w -= .95 * max(0, z - DZ - s)
+                if w > .1: S = np.minimum(S, p - w)
         F = S.astype(np.float32); C[F > -1] = SOLE
     if z > 28:
         f = np.full(D.shape, 99., np.float32); m = (D > -14) & (z > g.zt - .6); f[m] = chest(g, z)[m]; m = m & (f > -1.2) & (f < np.where(Y < -118, 13., 9.)) & (Y > -141)

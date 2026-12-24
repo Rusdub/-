@@ -8,11 +8,11 @@ g = np.hypot(A[:, 2] - A[:, 0], A[:, 3] - A[:, 1]) * A[:, 5] * A[:, 6] * 1.02 * 
 A[:, 7] = t; vg_niti = vg.niti; vg.niti = lambda _: A; _, n = vg.obem(fn, .25); nx, ny, nz = n; s, x0, y0 = [float(a) for a in open(S + 'dim').read().split()[3:]]
 F, C = np.fromfile(S + 'f.bin', np.int8).reshape(nz, ny, nx), np.fromfile(S + 'c.bin', np.uint8).reshape(nz, ny, nx); W, HH = 900, 640; vid.S = S; VI = dict(vid.VI); VI['z'] = (-116, 20, 900, 2900, 0, -20, 42); VI['k'] = (70, 42, 400, 2100, 0, 60, 62)
 VI['n'] = (90, 40, 900, 2700, 0, 20, 40)
-P = {c: vid.kadr(VI[c], W, HH, pal, 2) for c in 'sk'}; F2 = F.copy(); F2[:, :, int((-4 - x0) / s):] = -127; F2.tofile(S + 'f.bin'); P['r'] = vid.kadr((14, 20, 900, 2700, 0, 0, 40), W, HH, pal, 2); P['q'] = vid.kadr((8, 12, 420, 2700, 0, -92, 18), W, HH, pal, 2)
-F2 = F.copy(); F2[int(7.2 / s):] = -127; F2.tofile(S + 'f.bin'); P['v'] = vid.kadr((28, 52, 900, 2700, 0, 0, 4), W, HH, pal, 2); F.tofile(S + 'f.bin'); del F2
+VI['d'] = (90, -89, 900, 2010, 0, 0, 10); VI['b'] = (22, 7, 420, 2500, 0, 66, 17)          # снизу; носок сбоку у самой земли
+P = {c: vid.kadr(VI[c], W, HH, pal, 2) for c in 'db'}; F2 = F.copy(); F2[:, :, int((-4 - x0) / s):] = -127; F2.tofile(S + 'f.bin'); P['r'] = vid.kadr((14, 20, 900, 2700, 0, 0, 40), W, HH, pal, 2); P['q'] = vid.kadr((8, 12, 420, 2700, 0, -92, 18), W, HH, pal, 2)
 R = S + 'para/'; os.makedirs(R, exist_ok=True); os.path.exists(R + 'svet') or os.symlink(os.path.realpath(S + 'svet'), R + 'svet'); gap = int(16 / s); e = np.full((nz, ny, gap), -127, np.int8); np.concatenate([F[:, :, ::-1], e, F], 2).tofile(R + 'f.bin'); np.concatenate([C[:, :, ::-1], np.zeros_like(e, np.uint8), C], 2).tofile(R + 'c.bin'); open(R + 'dim', 'w').write('%d %d %d %g %g %g' % (2 * nx + gap, ny, nz, s, -(nx + gap / 2) * s, y0)); vid.S = R
 B = vid.kadr((66, 31, 1100, 4350, 0, 6, 34), 2 * W + 8, 1060, pal, 2); fb = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 30); o = Image.new('RGB', (2 * W + 8, 1060 + 2 * (HH + 8)), 'white')
 def nad(im, txt): h = im.height; d = ImageDraw.Draw(im); b = d.textbbox((22, h - 54), txt, font=fb); d.rounded_rectangle((b[0] - 12, b[1] - 9, b[2] + 12, b[3] + 9), 8, fill=(255, 255, 255)); d.text((22, h - 54), txt, font=fb, fill=(25, 25, 28)); return im
 o.paste(nad(B, 'Подошва чёрная, верх красный, остальное синее'), (0, 0))
-for i, (c, txt) in enumerate((('r', 'Разрез вдоль: борт внутри пустой'), ('q', 'Пятка в разрезе: ячейки-пружинки'), ('v', 'Подошва без стельки, вид сверху'), ('s', 'Сбоку — вид прежний'))): o.paste(nad(P[c], txt), ((i % 2) * (W + 8), 1068 + (i // 2) * (HH + 8)))
+for i, (c, txt) in enumerate((('d', 'Снизу: канавки 3,4 мм, выход на край'), ('b', 'Носок у земли: зубья протектора'), ('r', 'Разрез вдоль: зубья, над ними ячейки'), ('q', 'Пятка в разрезе: ячейки-пружинки'))): o.paste(nad(P[c], txt), ((i % 2) * (W + 8), 1068 + (i // 2) * (HH + 8)))
 o.save(out, quality=90)
