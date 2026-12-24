@@ -1,11 +1,11 @@
 """Файл 3: белый TPU — маска овечки (спиной на столе, рельеф вверх) и резинка-косичка; замки — кнопки-грибки на концах резинки, щёлкают в дырки маски сзади.
-Нить идёт волнами по форме лица (кольцами от краёв), кудри на лбу — завитки. python3 maska.py → Barashek_3_maska_rezinka_belyi_TPU_v2.gcode"""
+Нить идёт волнами по форме лица (кольцами от краёв), кудри на лбу — завитки. SLOT3=2 python3 maska.py → Barashek_3_maska_belyi_TPU_slot2.gcode"""
 import math, sys, numpy as np, shapely
 from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
 from shapely import affinity
-import puti as Q_; from puti import *; from forma import spl, dense, KG as KG_
-mat('TPU'); T_ = 0                                          # головка 1
+import puti as Q_; from puti import *; from forma import spl, dense, KG as KG_, SLOT3, F3
+mat('TPU'); T_ = SLOT3 - 1                                  # головка = слот белого TPU
 KG = 1. * KG_; KY = 1.08                                    # маска на пол-лица: голова 25 см высотой и 15 см шириной → 23 × 12 см (без ушек 17 см по дуге лица); KY — вытяжка по высоте к картинке
 def vy(L, k=None, c=0.): return [(x, y * KY if k is None else c * KY + (y - c) * k) for x, y in L]
 H = .3; HM = .9                                             # слой; толщина самой маски (у дырок под кнопки 1,2)
@@ -104,12 +104,12 @@ class Rezinka:
                     if r > .5: b = Point(*c).buffer(r, 24); koltsa(o, b, nul, k, 16, zal=b)
 def sobrat():
     m = Maska((0, 0)); x0, y0, x1, y1 = m.kon.bounds; m.sdv = np.array([128. - (x0 + x1) / 2, 16.2 - y0]); return m, Rezinka((128., 128.), 117.5, 106., 337.)
-def main(fn='Barashek_3_maska_rezinka_belyi_TPU_v2.gcode'):
+def main(fn=F3):
     m, r = sobrat(); o = Out(T_); n = round(m.top / H); S = [m.sech((k + 1) * H) for k in range(n)]
     for k in range(n):
         z = round((k + 1) * H, 4); o.layer(z, H); o.blow(0 if k < 2 else 60); g = S[k]; nad = S[k + 3].buffer(-.7).buffer(.1) if 1 < k < n - 3 else None
         koltsa(o, g, m.sdv, k, 20 if k == 0 else 26, nad, zal=(g.difference(S[k + 1].buffer(-.45).buffer(.55)) if k < n - 1 else g) if k > 1 else None, shtrih=k == 1)          # кусочек уже 0,9 мм сам не печатается — макушку под ним тоже закрыть
         if z <= r.top + .01: r.sloi(o, z, k)
-    import vremya; what = 'sheep mask with elastic strap'; slot = 'slot1 white TPU'; finish(o, fn, slot, 0, what); T, tc = vremya.est(fn); sec = int(sum(T.values())); w = finish(o, fn, slot, sec, what)
+    import vremya; what = 'sheep mask with elastic strap'; slot = 'slot%d white TPU' % SLOT3; finish(o, fn, slot, 0, what); T, tc = vremya.est(fn); sec = int(sum(T.values())); w = finish(o, fn, slot, sec, what)
     print(fn, 'слоёв', n, 'высота', m.top, 'резинка %.0f мм' % r.L, 'время %d ч %02d мин' % (sec // 3600, sec % 3600 // 60), 'вес %.1f' % sum(w))
 if __name__ == '__main__': main()

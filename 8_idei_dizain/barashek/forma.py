@@ -11,7 +11,8 @@ USHI = float(os.environ.get('USHI', .67))                   # размер уш�
 SERGI = os.environ.get('SERGI', '0') == '1'                 # бубенчики и петли под них: 23.12 владелец просил убрать. Первый вариант: USHI=1 SERGI=1
 F1 = os.environ.get('OBODOK') or ('Barashek_1_obodok_malye_ushki_PETG.gcode' if USHI < 1 else 'Barashek_1z_obodok_ushki_zvezda_PETG.gcode')
 F2 = 'Barashek_2_roga_zoloto_PETG_v2.gcode' if SERGI else 'Barashek_2_roga_bez_seryog_PETG.gcode'
-F3 = 'Barashek_3_maska_rezinka_belyi_TPU_v2.gcode'
+SLOT3 = int(os.environ.get('SLOT3', 2))                    # слот белого TPU: у владельца с 24.12.2026 во втором
+F3 = 'Barashek_3_maska_belyi_TPU_slot%d.gcode' % SLOT3
 HB = 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
 def dense(P, d=.5, closed=False):
     P = np.asarray(P, float); P = np.vstack([P, P[:1]]) if closed else P; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; n = max(2, int(math.ceil(L[-1] / d)) + 1); u = np.linspace(0, L[-1], n); Q = np.c_[np.interp(u, L, P[:, 0]), np.interp(u, L, P[:, 1])]; return Q[:-1] if closed else Q
