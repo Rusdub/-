@@ -52,10 +52,8 @@ def cveta(O, A):
 def every(sl=slice(None)):
     with get_context('fork').Pool(4) as p: L = p.map(one, range(len(Z))[sl], chunksize=3)
     while L and not L[-1]: L.pop()
-    sl = Polygon(f.C0 * K).buffer(1.)
-    for k in range(int(np.searchsorted(Z, f.GLUB * K)) + 1):   # протектор: тонкие острые кончики зубьев и крошечные островки убрать — оторвутся
-        A = L[k]['A']; t = unary_union([p for p in parts(A.difference(opn(A, .8)).intersection(sl)) if p.area > .8] or [Polygon()]).buffer(.02)
-        for n in ('A', 'S'): L[k][n] = big(L[k][n].difference(t), 12.)
+    for k in range(6):                                      # крошечные отдельные островки протектора убрать
+        for n in ('A', 'S'): L[k][n] = big(L[k][n], 12.)
     return L
 def podrezat(L):
     """Ни один край не висит: слой не дальше LIM от предыдущего (внизу — фаска борта)."""

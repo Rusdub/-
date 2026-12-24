@@ -1,6 +1,6 @@
 """Слипон из TPU по ролику (зимние слипоны Anta), своя форма. X поперёк (+ наружу стопы), Y к носку, Z вверх; мм для стопы 25,5 см, деталь = форма × K. Правый; левый — зеркало.
 Печать подошвой вниз, без опор: свод над пальцами уходит назад не положе 0,4 мм вверх на 1 мм, каждый слой сдвинут не дальше 0,4 мм от предыдущего.
-Подошва — резной узор, верх — вязка, низ верха — тканьё «ёлочкой», ворот — резинка, пояс и кант — коса. Стопа: STOPA=200 перед командой — 20 см."""
+Подошва — резной узор, верх — вязка, низ верха — тканьё «ёлочкой», ворот — резинка, пояс и кант — коса. Стопа: STOPA=215 NOSOK=100 перед командой — 21,5 см в длину и 10 см в пальцах."""
 import math, os, numpy as np, shapely
 from scipy.spatial import cKDTree
 from scipy.interpolate import PchipInterpolator as PC
@@ -9,10 +9,13 @@ from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
 from shapely import affinity
 STOPA = float(os.environ.get('STOPA', 255)); K = STOPA / 255.
+NOSOK = float(os.environ.get('NOSOK', 100 * K)); SH = NOSOK / (100 * K)          # ширина стопы в пальцах, мм; во сколько раз она шире обычной для своей длины
 T0 = 1.05 / K                                               # толщина верха без рисунка: ровно две нити
-DZ = .5                                                     # низ подошвы срезан на столько: легче; высоты формы считаются от прежнего низа
+DZ = 1.5                                                    # низ подошвы срезан на столько: легче; высоты формы считаются от прежнего низа
 SOLE, BASE, WHT, ACC = 1, 2, 3, 4                           # цвета: подошва, верх, белое (коса, шнур), яркое (молнии, бусина)
 def ss(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+def shk(y): return 1 + (SH - 1) * (1 + .35 * ss((10 - np.asarray(y, float)) / 60.))      # форма шире: у пальцев в SH раз, к пятке чуть больше
+SHM = float(max(shk(-60.), SH, 1.))
 def rid(d, w, h): return h * np.sqrt(np.clip(1 - (d / w) ** 2, 0, 1))          # валик шириной 2w, высотой h
 def rmax(a, b, r):                                          # пересечение двух поверхностей со скруглением r
     return np.where((a > -r) & (b > -r), np.hypot(np.maximum(a + r, 0), np.maximum(b + r, 0)) - r, np.maximum(a, b))
@@ -31,7 +34,7 @@ class SD:
         for a in (-1, 0):
             A = s.C[(i + a) % s.n]; B = s.C[(i + a + 1) % s.n]; v = B - A; w = np.clip(((q - A) * v).sum(1) / (v * v).sum(1), 0, 1); d = np.hypot(*(q - A - v * w[:, None]).T); m = d < best; best = np.where(m, d, best); u = np.where(m, ((i + a) % s.n + w) * s.L / s.n, u)
         ins = shapely.contains_xy(s.P, q[:, 0], q[:, 1]); return np.where(ins, best, -best).reshape(np.shape(x)), u.reshape(np.shape(x))
-C0, LC = closed(LAT + MED); SDC = SD(C0, LC); UT = float(C0[:, 1].argmax()) * LC / len(C0)          # длина контура и место носка на нём
+C0, LC = closed([(x * float(shk(y)), y) for x, y in LAT + MED]); LC0 = closed(LAT + MED)[1]; KU = LC / LC0; SDC = SD(C0, LC); UT = float(C0[:, 1].argmax()) * LC / len(C0)          # длина контура и место носка на нём
 def ut_(u): return np.where(u <= UT, (UT - u) * (LC / 2) / UT, (u - UT) * (LC / 2) / (LC - UT))       # от носка назад по каждой стороне, до пятки LC/2
 # ---------- высоты ----------
 zin = PC([-160, -129, -90, -40, 10, 50, 100, 138, 160], [17, 17, 16.6, 14.6, 12, 10.7, 10.4, 11.4, 11.8])                       # стелька
@@ -42,11 +45,11 @@ rcy = PC([-60, 0, 23, 53, 88, 120, 160], [42, 44, 54, 70, 84, 94, 96]); xcr = PC
 zt = PC([-160, -131, -112, -90, -66, -45, -28, -14, -4, 3, 8, 12, 20], [79.5, 79.5, 77.4, 73.8, 71.4, 71.8, 74.0, 77.6, 81.8, 86.6, 91.6, 97, 109])                      # край входа, вид сбоку
 _t = np.array([0, 20, 35, 50, 62, 75, 95, 130.]); _sb, _sk, _sf = PC(_t, [0, 0, 1.4, 4.0, 6.4, 9.5, 14, 22]), PC(_t, [0, 0, .6, 2.4, 4.2, 6.5, 10, 16]), PC(_t, [0, 0, 1.0, 3.6, 7.2, 12.5, 24, 46])
 def lean(t, y):                                             # насколько стенка на высоте t над стелькой уходит внутрь: бока, задник, перед
-    b = ss((-y - 96) / 26.); f = ss((y + 25) / 35.); return (_sb(t) * (1 - f) + _sf(t) * f) * (1 - b) + _sk(t) * b
+    b = ss((-y - 96) / 26.); f = ss((y + 25) / 35.); return (_sb(t) * (1 - f) + _sf(t) * f) * (1 - b) + _sk(t) * b + (shk(y) - 1) * 22. * ss((t - 8) / 50.) * (1 - f) * (1 - b)          # широкая форма к щиколотке сужается обратно
 def inner(x, y, z, D=None):
     """Расстояние наружу от полости для стопы (внутри −)."""
     D = SDC(x, y)[0] if D is None else D; t = np.clip(z - zin(np.clip(y, -160, 160)), 0, 130); l = lean(t, y); dl = (lean(t + .5, y) - l) / .5; a = -(D - l) / np.sqrt(1 + dl * dl)
-    Y = np.clip(y, -60, 160); R = rcy(Y); dx = np.clip(x - xcr(Y), -.95 * R, .95 * R); w = np.sqrt(R * R - dx * dx); zr = zc(Y) - R + w; s = zc.derivative()(Y); return rmax(a, (z - zr) / np.sqrt(1 + s * s + (dx / w) ** 2), rsh(Y))
+    Y = np.clip(y, -60, 160); R = rcy(Y); sx = shk(Y); dx = np.clip(x / sx - xcr(Y), -.95 * R, .95 * R); w = np.sqrt(R * R - dx * dx); zr = zc(Y) - R + w; s = zc.derivative()(Y); return rmax(a, (z - zr) / np.sqrt(1 + s * s + (dx / w / sx) ** 2), rsh(Y))
 # ---------- край входа ----------
 _ey = np.arange(-160, 20.01, .1); _ez = zt(_ey); _et = cKDTree(np.c_[_ey, _ez])
 def qedge(y, z):                                            # расстояние от края входа вниз по верху (вид сбоку), выше края −
@@ -65,18 +68,18 @@ ztc = lambda y: zt(np.clip(y, -160, 20)); KRAI = Kriv(luchi((0., -58.), ztc, T0 
 zch = PC([-160, -131, -88, -54, -22, 4, 28, 48, 66, 95, 119, 160], [47.5, 47.5, 45.6, 45.0, 49.0, 53.6, 54.2, 51.6, 48.2, 44.2, 42.4, 41.8])                             # пояс-коса, вид сбоку
 POYAS = Kriv(luchi((0., 6.), zch, T0))
 # ---------- развёртка верха: g — вбок от гребня по поверхности (+ наружу), r — вдоль от y = 0 ----------
-def razvertka(y0=-14., y1=127., sy=1.5, sg=.8, gm=86.):
+def razvertka(y0=-14., y1=127., sy=1.5, sg=.8, gm=86. * SHM):
     from skimage.measure import find_contours
-    yy = np.arange(y0, y1 + .1, sy); x = np.arange(-64, 64.01, .8); z = np.arange(20, 112, .8); XX, ZZ = np.meshgrid(x, z); gg = np.arange(-gm, gm + .1, sg); P = np.full((len(yy), len(gg), 3), np.nan)
+    yy = np.arange(y0, y1 + .1, sy); x = np.arange(-64 * SHM, 64 * SHM + .01, .8); z = np.arange(20, 112, .8); XX, ZZ = np.meshgrid(x, z); gg = np.arange(-gm, gm + .1, sg); P = np.full((len(yy), len(gg), 3), np.nan)
     for i, y in enumerate(yy):
-        c = max(find_contours(inner(XX, np.full_like(XX, y), ZZ) - T0, 0.), key=len); X = np.interp(c[:, 1], np.arange(len(x)), x); Z = np.interp(c[:, 0], np.arange(len(z)), z); j = int(np.argmin(np.abs(X - float(xcr(y))) + 5 * (Z < Z.max() - 6))); L = np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Z)))]; L -= L[j]
+        c = max(find_contours(inner(XX, np.full_like(XX, y), ZZ) - T0, 0.), key=len); X = np.interp(c[:, 1], np.arange(len(x)), x); Z = np.interp(c[:, 0], np.arange(len(z)), z); j = int(np.argmin(np.abs(X - float(xcr(y) * shk(y))) + 5 * (Z < Z.max() - 6))); L = np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Z)))]; L -= L[j]
         if X[-1] < X[0]: L, X, Z = -L[::-1], X[::-1], Z[::-1]
         ok = (gg >= L[0]) & (gg <= L[-1]); P[i, ok] = np.c_[np.interp(gg[ok], L, X), np.full(ok.sum(), y), np.interp(gg[ok], L, Z)]
     d = np.sqrt((np.diff(P, axis=0) ** 2).sum(2)); d = np.where(np.isfinite(d), d, sy); r = np.vstack([np.zeros(len(gg)), np.cumsum(d, 0)]); i0 = int(np.argmin(np.abs(yy))); r -= r[i0]; return yy, gg, P, r
 _yy, _gg, _P, _r = razvertka(); _tg = np.gradient(_P, axis=1); _tr = np.gradient(_P, axis=0); _tg /= np.linalg.norm(_tg, axis=2, keepdims=True) + 1e-9; _tr -= (_tr * _tg).sum(2, keepdims=True) * _tg; _tr /= np.linalg.norm(_tr, axis=2, keepdims=True) + 1e-9
 _ok = np.isfinite(_P).all(2) & np.isfinite(_tg).all(2) & np.isfinite(_tr).all(2); _T = cKDTree(_P[_ok]); _A = np.c_[np.broadcast_to(_gg, _r.shape)[_ok], _r[_ok]]; _PG, _TG, _TR = _P[_ok], _tg[_ok], _tr[_ok]
 _i0 = int(np.argmin(np.abs(_yy))); _row = _P[_i0]; _half = {s: (np.isfinite(_row[:, 0]) & (np.sign(_gg) == s) & (np.abs(_gg) > 12)) for s in (1, -1)}; _gz = {s: (_row[m, 2][::1 if s < 0 else -1], np.abs(_gg)[m][::1 if s < 0 else -1]) for s, m in _half.items()}
-_u0 = {1: float(SDC(np.array([48.]), np.array([0.]))[1][0]), -1: float(SDC(np.array([-42.]), np.array([0.]))[1][0])}
+_u0 = {1: float(SDC(np.array([48. * float(shk(0.))]), np.array([0.]))[1][0]), -1: float(SDC(np.array([-42. * float(shk(0.))]), np.array([0.]))[1][0])}
 def razv(x, y, z, u):
     """Точка у поверхности -> (g со знаком, r)."""
     P = np.c_[x, y, np.broadcast_to(z, np.shape(x))]; g = np.zeros(len(P)); r = np.zeros(len(P)); f = y > 0

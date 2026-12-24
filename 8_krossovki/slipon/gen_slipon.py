@@ -1,4 +1,4 @@
-"""Слипон из TPU одной деталью, без опор: python3 gen_slipon.py [выход.gcode]; LEV=1 — левый, STOPA=200 — другой размер.
+"""Слипон из TPU одной деталью, без опор: python3 gen_slipon.py [выход.gcode]; LEV=1 — левый, STOPA=215 NOSOK=100 — другая стопа (длина и ширина в пальцах, мм), VES=32 — вес хозяина, кг.
 Слоты: 1 чёрный (подошва), 3 красный (верх, уходит внутрь борта до высоты 20 мм), 4 синий (косы, шнур, молнии, петля). Слот 2 свободен.
 Подошва мягкая: под стопой ячейки-пружинки (гироид; под пяткой и пальцами нить толще, в своде тоньше), борт внутри пустой, с рёбрышками, у стопы стенка в одну нить."""
 import sys, math, os, numpy as np, shapely
@@ -13,8 +13,8 @@ from puti import W, ring_pts, roll, rings, infill, core, thin, matched, length, 
 LEV = os.environ.get('LEV') == '1'; TOOL = {'S': 0, 'R': 2, 'C': 3}
 SLOT = 'slot1 black TPU, slot3 red TPU, slot4 blue TPU (slot2 not used)'
 UG = math.radians(-45); CA, SA = math.cos(UG), math.sin(UG); CX = CY = 0.
+VES = float(os.environ.get('VES', 80 if f.STOPA > 235 else 32)); MY = (.55, .45) if VES > 55 else (.5, .4)          # нить ячеек под пяткой и подушечками; под пальцами
 GP, KZ, ZR = 8.4, 1.2, (20. - f.DZ) * K                               # ячейки: период, вытянутость вверх; с высоты ZR нить у стопы красная
-KP = int(np.searchsorted(Z, f.GLUB * K)) + 3                # до этого слоя — протектор и корка над его канавками
 W2 = .42                                                    # вторая нить борта тоньше: легче
 PIT = 1.25                                                  # змейка в толще
 L = []
@@ -56,8 +56,8 @@ def _korka():
     return r
 KORKA = _korka()
 def shir(x, y):
-    """Ширина нити ячеек: пятка и подушечки .55 (под шагом 600 Н проседают примерно на треть), свод .4, пальцы .45, по краям .4."""
-    x, y = np.asarray(x) / K, np.asarray(y) / K; return np.round(np.where(f.SDC(x, y)[0] < 5., .4, np.interp(y, [-160, -66, -44, 4, 24, 98, 112, 160], [.55, .55, .40, .40, .55, .55, .45, .45])) / .05) * .05
+    """Ширина нити ячеек: пятка и подушечки .55 (взрослый, шаг 600 Н) или .5 (ребёнок 32 кг, 350 Н) — проседают примерно на треть; свод и края .4."""
+    x, y = np.asarray(x) / K, np.asarray(y) / K; return np.round(np.where(f.SDC(x, y)[0] < 5., .4, np.interp(y, [-160, -66, -44, 4, 24, 98, 112, 160], [MY[0], MY[0], .40, .40, MY[0], MY[0], MY[1], MY[1]])) / .05) * .05
 def giroid(k, reg):
     """Ячейки-пружинки в слое k: линии одной поверхности, каждая лежит на такой же слоем ниже. -> [(точки, ширина)]"""
     from skimage.measure import find_contours
@@ -91,7 +91,7 @@ def geo(k):
     """Подошва в слое k по кускам: контур, вторая нить, что внутри сплошное, где стелька начинается редкой, ячейки, пустой борт."""
     if k in _g: return _g[k]
     S = L[k]['S']; res = []; n3, n2 = cover(k, 3)[0], cover(k, 2)[0]; px = S; zn, hv = zona(k), polost(k)
-    if 3 <= k < KP:
+    if 3 <= k < 9:
         for j in (1, 2): px = pol(px.intersection(L[k - j]['A']))             # над канавками протектора — сплошь, два слоя
     for p in parts(S):
         if p.area < .4: continue
