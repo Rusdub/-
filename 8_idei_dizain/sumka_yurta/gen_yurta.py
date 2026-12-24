@@ -15,7 +15,7 @@ CH, KR, SIN, ZEL = 0, 2, 1, 3; C4 = '4' in sys.argv[2:]           # 4 — поя
 SLOT = 'slot 1 black TPU 95A, slot 2 blue TPU, slot 3 red TPU 85A, slot 4 green TPU' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
 def prz(z):
     """Какой прозрачный цвет на высоте z."""
-    return KR if not C4 or z < 85 or z > ZR - 1 else SIN if z < ZE + 2 else ZEL
+    return KR if not C4 or z < 85 or z > ZR - 4 else SIN if z < ZE + 2 else ZEL
 KB = .55                                                     # чёрная петля: наружная нить от середины стенки в сцепке; внутренняя на 0,38 ближе
 ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
 def osi(z):
@@ -91,12 +91,14 @@ def uzor_steny(z):
     s = np.abs((U + .5) % 1 - .5) * 470
     if arkan(z): return None
     if ZE + 4 <= z < ZE + 12: S = np.where(uz.tumar(U, z - ZE - 4) > 0, 1, -1); c = np.nonzero(S != np.roll(S, 1))[0]; S = np.where((S > 0) & (np.abs(vglub(S, 470.)) < .9), -1, S) if len(c) else S; return S if (S > 0).any() else None
+    if ZR - 3.3 < z < ZR - .6: return np.where(np.abs((U * 32) % 1 - .5) * 2 * 2.7 > ZR - .5 - z, 1, -1)       # «молния» под ободом: красный заходит в чёрную крышу
     if z >= uz.DH + 3.6 and not any(a - 2.7 < z < b + 2.1 for a, b, _ in ARK): return None
     zub = np.abs((U * 44) % 1 - .5) * 2; S = np.full(M, -1)                                          # «молния»: 44 зубца по кругу, на смене цвета чёрный и цветной заходят друг в друга
     for a, b, _ in ARK:
         for h, H in ((a - z, 2.7), (z - b, 2.1)):
             if 0 < h < H: S = np.where(zub * H > h + .1, 1, -1)
     if ZB <= z < ZB + uz.HB: e = min(z - ZB, ZB + uz.HB - z); S = np.where((uz.poyas(U, z - ZB) > 0) & (e > 4.4 * (1 - zub) - .2), 1, -1)
+    if z >= uz.DH + 3.6: return S
     return np.where(s < uz.DW - 2., 1, np.where(s < uz.DW + 5., -1, S))                                 # за дверью светло, по бокам от неё тёмная кайма
 def vglub(S, P):
     """Сколько мм от каждой точки до границы узора: + внутри чёрного, − внутри прозрачного."""
@@ -211,8 +213,9 @@ def plan(k):
     if z < ZT:
         if z < ZR - .6:
             S = uzor_steny(z); S = ubrat(S, P) if S is not None else None; q, f = scepki(z, S, P); A = .222 * P / N; ar = aline(z); lens = linza(z, q, P, A); okn = OKNA[0][0] - RC - 1.8 < z < ZA + RC + 1.8
-            hem = 1.5 * max(0., 1 - abs(z - ZE - .6) / 1.7) if not ar else 0.                               # край войлока крыши — валик
+            hem = 1.5 * max(0., 1 - abs(z - ZE - 1.6) / 1.7) if not ar else 0.                               # край войлока крыши — валик
             if S is None and ZE + 2.8 <= z < ZE + 4: w = (z - ZE - 2.55) / 1.2; lens = (1 - w) * lens + w * linza(z, scepki(z, ubrat(uzor_steny(ZE + 4.15), P), P)[0], P, A)   # перед треугольниками камышинки плавно встают на новые места
+            if S is None and ZR - 5.2 <= z <= ZR - 3.3: w = min(1., (z - ZR + 5.2) / 1.8); lens = (1 - w) * lens + w * linza(z, scepki(z, ubrat(uzor_steny(ZR - 3.2), P), P)[0], P, A)   # то же перед «молнией» обода
             if okn: cut, tw, pl = do_okon(z, P); lens = lens * (1 - pl) + .22 * pl
             else: cut = np.zeros(M, bool)
             kus = []
@@ -225,7 +228,7 @@ def plan(k):
             if S is None:
                 t = cvet(z)
                 if ar: l0 = linza(z, scepki(z, None, P, False)[0], P, 1.); za = ss((np.abs(((U + .5) % 1 - .5) * P) - uz.DW - POL - .4) / 3.5) if z < uz.DH else 1.; lens = np.maximum(0, ar[2] * za * linza(z, q, P, 1., False) + (1 - ar[2] * za) * l0 - .1) / .9; d1 = KISS + (A + ar[0] * za) * lens; d2 = -KISS - A * lens
-                else: d1 = KISS + lens * (1 + hem / A); d2 = -KISS - lens
+                else: d1 = KISS + lens * (1 + hem / A); d2 = -KISS - lens - (.3 * min(1., max(0., z - ZR + 5.2) / 1.8))      # перед ободом задняя нить чёрного заранее сдвигается внутрь: на неё ляжет красная
                 add(t, chain((d1, d2))); V = d1
             else:
                 d1, d2 = niti2(ss((vglub(S, P) + .45) / .9), lens); add(prz(z), [('ring', zamk(C + Nn * d[:, None]), WS) for d in (d1, d2)]); add(CH, petli(C, Nn, S, lens, P / M)); V = np.where(S < 0, KB + .9 * lens, d1)
