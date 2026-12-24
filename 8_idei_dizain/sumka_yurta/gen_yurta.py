@@ -22,12 +22,12 @@ def osi(z):
     """Полуоси стенки (середина) и скруглённость на высоте z."""
     w = 1 - max(0., 1 - z / 70.) ** 2; t = min(1., max(0., (z - ZE) / (ZR - .6 - ZE))); f = .5 * t + .5 * t * t
     return 90.5 + 4 * w - 29. * f, 37. + 2.5 * w - 12. * f, 2.55 - .3 * f
-KA, KH, KN = .9, 4.2, 35                                      # корзинное плетение: выпуклость, высота ряда, пар клеток по кругу
+KA, KH, KN = .9, 6.3, 32                                      # корзинное плетение: выпуклость, высота ряда, пар клеток по кругу
 def korzina(z):
     """Насколько вся стенка выгнута наружу (+) или внутрь (−): клетки в шахматном порядке. У дна, арканов, края крыши и обода стенка ровная."""
-    f = lambda x: np.tanh(1.6 * x) / math.tanh(1.6); w = min(1., max(0., (z - ZF - .3) / 2.5), 1.) * min(1., max(0., (ZR - 2.5 - z) / 4.))
+    f = lambda x: np.tanh(1.6 * x) / math.tanh(1.6); fz = lambda x: math.tanh(.7 * x) / math.tanh(.7); w = min(1., max(0., (z - ZF - .3) / 2.5), 1.) * min(1., max(0., (ZR - 2.5 - z) / 4.))
     for a, b in ((ARK[0][0], ARK[0][1]), (ARK[1][0], ZE + 2.6)): w *= min(1., max(0., a - z, z - b) / 2.5)
-    return KA * w * f(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
+    return KA * w * fz(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
 def vdali(z, P):
     """0 у края окон (там стенка ровная), 1 подальше от них."""
     v = np.ones(M)
@@ -35,6 +35,7 @@ def vdali(z, P):
         if OKNA[i][0] - 7 < z < OK_[i][0] + 7:
             s = np.abs((U * P + sh) % (P / 2) - P / 4); n = np.nonzero(s < OKNA[i][1] + 7)[0]; v[n] = np.minimum(v[n], np.clip((shapely.distance(OK_[i][1], shapely.points(s[n], np.full(len(n), z))) - 2.6) / 3.2, 0, 1))
     return v
+WS = .58                                                     # нити стенки шире: слой крепче держится за прошлый (проба порвалась по слою 24.12.2026)
 def krug(z):
     """Точки середины стенки через равную длину: u=0 — середина двери, дальше вправо. -> точки, нормали, длина"""
     a, b, n = osi(z); t = np.linspace(0, 2 * math.pi, 7201) - math.pi / 2; c, s = np.cos(t), np.sin(t); P = np.c_[a * np.sign(c) * np.abs(c) ** (2 / n), b * np.sign(s) * np.abs(s) ** (2 / n)]
@@ -60,7 +61,7 @@ def do_okon(z, P):
 def aline(z):
     """Аркан на высоте z: (выпуклость, сдвиг витка) или None"""
     for a, b, h in ARK:
-        if a <= z <= b: c, r = (a + b) / 2, (b - a) / 2; return min(h * math.sqrt(max(0., 1 - ((z - c) / (r + .35)) ** 2)), .1 + (z - a), max(0., b - z - .15)), z - c, max(0., min(1., (z - a - .15) / 1.5, (b - z - .15) / 1.5))
+        if a <= z <= b: c, r = (a + b) / 2, (b - a) / 2; return min(h * math.sqrt(max(0., 1 - ((z - c) / (r + .35)) ** 2)), .1 + .5 * (z - a), max(0., .5 * (b - z - .15))), z - c, max(0., min(1., (z - a - .15) / 1.5, (b - z - .15) / 1.5))
 def scepki(z, S, P, ark=True):
     """Где нити сцеплены: у камышинок и там, где меняется узор. S — кто снаружи (+1 цвет, −1 стена) или None. -> места (доли круга), какие из них — перекрёсток"""
     ar = aline(z) if ark else None
@@ -213,7 +214,7 @@ def plan(k):
             kus = []
             def chain(offs):
                 """Нити по кругу; где окно — отдельные куски стенки, их порядок — в obhod."""
-                if not cut.any(): return [('ring', zamk(C + Nn * d[:, None]), W) for d in offs]
+                if not cut.any(): return [('ring', zamk(C + Nn * d[:, None]), WS) for d in offs]
                 st = np.nonzero(~cut & np.roll(cut, 1))[0]; en = np.nonzero(~cut & np.roll(cut, -1))[0]
                 for a in st: b = en[((en - a) % M).argmin()]; ix = np.arange(a - 3, a + (b - a) % M + 4) % M; kus.append((((a + ((b - a) % M) / 2) / M) % 1, 'nit', (C[ix] + Nn[ix] * offs[0][ix, None], C[ix] + Nn[ix] * offs[1][ix, None])))
                 return []
@@ -223,7 +224,7 @@ def plan(k):
                 else: d1 = KISS + lens * (1 + hem / A); d2 = -KISS - lens
                 add(t, chain((d1, d2))); V = d1
             else:
-                d1, d2 = niti2(ss((vglub(S, P) + .45) / .9), lens); add(prz(z), [('ring', zamk(C + Nn * d[:, None]), W) for d in (d1, d2)]); add(CH, petli(C, Nn, S, lens, P / M)); V = np.where(S < 0, KB + .9 * lens, d1)
+                d1, d2 = niti2(ss((vglub(S, P) + .45) / .9), lens); add(prz(z), [('ring', zamk(C + Nn * d[:, None]), WS) for d in (d1, d2)]); add(CH, petli(C, Nn, S, lens, P / M)); V = np.where(S < 0, KB + .9 * lens, d1)
             if okn:
                 t = tw; on = t > .3; st = np.nonzero(on & ~np.roll(on, 1))[0]; en = np.nonzero(on & ~np.roll(on, -1))[0]
                 for a in st:
@@ -268,7 +269,7 @@ def main(fn):
     o.layer(HL, HL); o.blow(0); first_lines(o, [t for t in (SIN, ZEL, KR) if any(t in q for q in need)] + [CH], *LIN); tw.shire(0.); tw.pad(o)
     for k, L in enumerate(PL):
         if k: o.layer(ZZ[k], HL)
-        z = ZZ[k]; o.blow(0 if k == 0 else 120 if z < 4 else 200 if z < ZE else 230); od = ([o.T] if o.T in need[k] else []) + [t for t in need[k] if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * HL / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 16 else max(.3, tl / 16); i = 0
+        z = ZZ[k]; o.blow(0 if k < 3 else 70 if z < ZE else 90); od = ([o.T] if o.T in need[k] else []) + [t for t in need[k] if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * HL / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 16 else max(.3, tl / 16); i = 0
         if k == 0: o.slow = .72
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
