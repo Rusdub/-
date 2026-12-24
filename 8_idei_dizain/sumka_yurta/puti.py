@@ -75,6 +75,7 @@ def waves(poly, s, wall):
         q = transform(segmentize(p, 1.), lambda P: sh(P, -1)).buffer(0)
         for P in infill(q, s, 90, 1.1, .5, wl): L = LineString(P); out.append(np.array(LineString(sh(np.array(L.segmentize(1.1).coords), 1)).simplify(.03).coords))
     return out
+QT = {}                                                      # свой предел подачи у головки, мм³/с
 class Out:
     RET = 1.2
     def __init__(s, tool): s.ev = []; s.T = tool; s.x, s.y, s.z = 216., 0., .2; s.zl = .3; s.f = 0; s.ret = 0.; s.top = 0.; s.vol = [0.] * 4; s.kept = {}; s.off = {}; s.chg = []; s.used = {tool}; s.pend = None; s.ins = None; s.nl = -1; s.t = 0.; s.slow = 1.; s.fan = -1
@@ -108,7 +109,7 @@ class Out:
         """Нить по точкам P шириной wd; скорость не выше предела подачи TPU; wipe — протереть по следу без нити."""
         P = np.asarray(P, float); n = len(P) - 1
         if n < 1: return
-        s.go(P[0][0], P[0][1], hop); s.prime(); a = wd * s.h; v = max(6., min(v, QMAX / a / FLOW) * s.slow); D = np.hypot(*np.diff(P, axis=0).T); e = D * a * FLOW / 2.40528; ev = s.ev
+        s.go(P[0][0], P[0][1], hop); s.prime(); a = wd * s.h; v = max(6., min(v, QT.get(s.T, QMAX) / a / FLOW) * s.slow); D = np.hypot(*np.diff(P, axis=0).T); e = D * a * FLOW / 2.40528; ev = s.ev
         for i in range(n):
             if D[i] < 5e-3: continue
             ev.append(('G1 X%.2f Y%.2f E%.4f%s' % (P[i + 1][0], P[i + 1][1], e[i], s._f(v)), D[i] / v)); s.t += D[i] / v

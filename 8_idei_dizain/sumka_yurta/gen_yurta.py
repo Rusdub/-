@@ -12,10 +12,10 @@ from puti import parts, rings, infill, thin, matched, length, roll, Out, Tower, 
 W, HL = .42, .3; KISS = .18; N = 140; M = 5760                 # ширина нити, слой, полразноса нитей в сцепке, камышинок, точек по кругу
 ZF = .9; ZB = 19.; ZE = 96.; ZR = 156.; ZT = 167.4               # дно, низ пояса, край крыши, низ и верх шаңырақа
 CH, KR, SIN, ZEL = 0, 2, 1, 3; C4 = '4' in sys.argv[2:]           # 4 — пояс и дверь красные, верхний аркан синий, треугольники зелёные, обод красный
-SLOT = 'slot 1 black, slot 2 blue, slot 3 red, slot 4 green (all TPU 95A)' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
+SLOT = 'slot 1 black TPU 95A, slot 2 blue TPU, slot 3 red TPU 85A' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
 def prz(z):
     """Какой прозрачный цвет на высоте z."""
-    return KR if not C4 or z < 85 or z > ZR - 1 else SIN if z < ZE + 2 else ZEL
+    return KR if not C4 or z < 85 else SIN
 KB = .55                                                     # чёрная петля: наружная нить от середины стенки в сцепке; внутренняя на 0,38 ближе
 ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
 def osi(z):
@@ -27,7 +27,7 @@ def korzina(z):
     """Насколько вся стенка выгнута наружу (+) или внутрь (−): клетки в шахматном порядке. У дна, арканов, края крыши и обода стенка ровная."""
     f = lambda x: np.tanh(1.6 * x) / math.tanh(1.6); fz = lambda x: math.tanh(.7 * x) / math.tanh(.7); w = min(1., max(0., (z - ZF - .3) / 2.5), 1.) * min(1., max(0., (ZR - 2.5 - z) / 4.))
     for a, b in ((ARK[0][0], ARK[0][1]), (ARK[1][0], ZE + 2.6)): w *= min(1., max(0., a - z, z - b) / 2.5)
-    return KA * w * fz(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
+    return KA * (.65 if z > ZE else 1) * w * fz(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
 def vdali(z, P):
     """0 у края окон (там стенка ровная), 1 подальше от них."""
     v = np.ones(M)
@@ -90,9 +90,11 @@ def uzor_steny(z):
     """+1 — прозрачно, −1 — поверх лежит чёрная петля; None — слой одного цвета."""
     s = np.abs((U + .5) % 1 - .5) * 470
     if arkan(z): return None
-    if ZE + 4 <= z < ZE + 12: S = np.where(uz.tumar(U, z - ZE - 4) > 0, 1, -1); return S if (S > 0).any() else None
+    if ZE + 4 <= z < ZE + 12: S = np.where(uz.tumar(U, z - ZE - 4) > 0, 1, -1); c = np.nonzero(S != np.roll(S, 1))[0]; S = np.where((S > 0) & (np.abs(vglub(S, 470.)) < .9), -1, S) if len(c) else S; return S if (S > 0).any() else None
     if z >= uz.DH + 3.6: return None
-    S = np.where(uz.poyas(U, z - ZB) > 0, 1, -1) if ZB <= z < ZB + uz.HB else np.full(M, -1)
+    e = min(z - ZB, ZB + uz.HB - z); x = np.abs((U * 36) % 1 - .5) * 470 / 36                    # полоски по краям пояса — чёрные «Х» насквозь: ровной границы цвета по кругу нет
+    S = np.full(M, -1)
+    if ZB <= z < ZB + uz.HB: S = np.where(uz.poyas(U, z - ZB) > 0, 1, -1); S = np.where(np.abs(x - 6.5 * abs(e / (uz.H0 + .6) * 2 - 1)) < 1.9, -1, S) if e < uz.H0 + .6 else S
     return np.where(s < uz.DW - 2., 1, np.where(s < uz.DW + 5., -1, S))                                 # за дверью светло, по бокам от неё тёмная кайма
 def vglub(S, P):
     """Сколько мм от каждой точки до границы узора: + внутри чёрного, − внутри прозрачного."""
@@ -128,7 +130,7 @@ def solid(p, w=W):
     return r
 def cvet(z):
     """Каким цветом стена там, где узора нет."""
-    return prz(z) if z >= ZR - .6 or arkan(z) else CH
+    return CH                                                  # каркас: чёрный без перерыва от дна до верха, цвет — только вставками в узоре
 DD, R1, R2, POL = 5.25, .8, 2.5, 2.6                          # дверь: вынос от стенки, радиусы у стенки и наружного угла, ширина полки, которой край приварен к стенке
 def kraya(z, P, V, ex=0.):
     """Середина боковых краёв двери (слева и справа) от полки к полотну: (вдоль стенки, от стенки). V — где наружная нить стенки, полка лежит на ней."""
@@ -160,7 +162,7 @@ def dver(z, C, Nn, P, V, ex=0.):
     return {KR: [('ring', zamk(np.vstack([kr[-1][0], B + n * (DD + d1)[:, None], kr[1][0][::-1], kr[1][1], (B + n * (DD + d2)[:, None])[::-1], kr[-1][1][::-1]])), W)], CH: petli(B, n, S, g, P / M, DD)}, None
 def kanat(z, C, Nn, P):
     """Шаңырақ — толстый витой аркан: наружный и внутренний край, сколько сплошного."""
-    zc, ro = ZR + 5.4, 5.2; up = z > zc; b = ro * math.sqrt(max(0., 1 - ((z - zc) / (ZT - zc + .25)) ** 2)) if up else min(ro, .78 + (z - ZR + .6) * 1.03); f = math.asin(max(-1., min(1., (z - zc) / 6.2))); lp = P / 36; s = U * P; gd = 1.25 * min(1., b / 3.2)
+    zc, ro = ZR + 5.4, 4.5; up = z > zc; b = ro * math.sqrt(max(0., 1 - ((z - zc) / (ZT - zc + .25)) ** 2)) if up else min(ro, .7 + (z - ZR + .6) * .64); f = math.asin(max(-1., min(1., (z - zc) / 6.2))); lp = P / 36; s = U * P; gd = 1.25 * min(1., b / 3.2)
     gr = lambda fi: 1 - np.abs(np.sin(np.pi * (s / lp - 3 * fi / 2 / math.pi))) ** .7
     return b - gd * gr(f), -(b - gd * gr(math.pi - f)), b
 def obhod(kus, k):
@@ -200,9 +202,9 @@ def plan(k):
     if z < ZF:
         b = .85 + .35 * min(1., z / .9); q, f = scepki(ZF + .15, None, P); V = KB + .9 * linza(ZF + .15, q, P, .222 * P / N); d = os_dveri(z, C, Nn, P, V); s = ((U + .5) % 1 - .5) * P; i = np.nonzero(np.abs(s) < uz.DW + POL)[0]; i = i[np.argsort(-s[i])]; poly = Polygon(C + Nn * b).union(Polygon(np.vstack([d, C[i]])).buffer(.62)).buffer(0)
         if k == 0:
-            zn = znak(); [add(CH, solid(p)) for p in parts(zn)]
-            for p in parts(poly.difference(zn)): add(KR, ploskoe(p, 45) if p.area > 80 else solid(p))
-        else: add(KR, ploskoe(poly, (45, -45)[k % 2]))
+            zn = znak(); [add(KR, solid(p)) for p in parts(zn)]
+            for p in parts(poly.difference(zn)): add(CH, ploskoe(p, 45) if p.area > 80 else solid(p))
+        else: add(CH, ploskoe(poly, (45, -45)[k % 2]))
         return o
     if z < ZT:
         if z < ZR - .6:
@@ -232,12 +234,12 @@ def plan(k):
                     if len(ix) > 4: g = Polygon(np.vstack([C[ix] + Nn[ix] * t[ix, None], (C[ix] - Nn[ix] * t[ix, None])[::-1]])).buffer(0); kus.append((((a + ((b - a) % M) / 2) / M) % 1, 'shnur', [q for p in parts(g) if p.area > .5 for q in solid(p)]))
                 if kus: add(CH, obhod(kus, k))
         else:
-            a, b, bb = kanat(z, C, Nn, P); w2 = W / 2; add(KR, [('ring', zamk(C + Nn * (a - w2)[:, None]), W), ('ring', zamk(C + Nn * (b + w2)[:, None]), W)])
+            a, b, bb = kanat(z, C, Nn, P); w2 = W / 2; add(CH, [('ring', zamk(C + Nn * (a - w2)[:, None]), W), ('ring', zamk(C + Nn * (b + w2)[:, None]), W)])
             e = bb - W; h = bb - 1.25 * min(1., bb / 3.2) - .6 * W
             if z > ZT - 1.35:                                    # верх — сплошной, кольцами
-                while e > .3: add(KR, [('ring', zamk(C + Nn * np.maximum(a - w2 - (bb - e), 0)[:, None]), W), ('ring', zamk(C + Nn * np.minimum(b + w2 + (bb - e), 0)[:, None]), W)]); e -= W
-                if e > .1: add(KR, [('ring', zamk(C), min(.6, max(.3, 2 * e)))])
-            elif h > .45: i = np.linspace(0, M, 113)[:-1].astype(int); sg = np.where(np.arange(112) % 2, 1., -1.); add(KR, [('ring', C[i] + Nn[i] * (sg * h)[:, None], W)])   # внутри — пружинка-зигзаг, на неё ложится верх
+                while e > .3: add(CH, [('ring', zamk(C + Nn * np.maximum(a - w2 - (bb - e), 0)[:, None]), W), ('ring', zamk(C + Nn * np.minimum(b + w2 + (bb - e), 0)[:, None]), W)]); e -= W
+                if e > .1: add(CH, [('ring', zamk(C), min(.6, max(.3, 2 * e)))])
+            elif h > .45: i = np.linspace(0, M, 113)[:-1].astype(int); sg = np.where(np.arange(112) % 2, 1., -1.); add(CH, [('ring', C[i] + Nn[i] * (sg * h)[:, None], W)])   # внутри — пружинка-зигзаг, на неё ложится верх
         if ZF <= z < uz.DH + 3.4:
             D, kr = dver(z, C, Nn, P, V, .16 if ar and min(z - ARK[0][0], ARK[0][1] - z) < .2 else 0.)
             if kr is not None: add(KR, solid(kr))
@@ -262,6 +264,7 @@ def krugom(o, K, put):
         q = P[0] - P[-1]; R = P.copy(); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .15 / max(e, .01)); o.ext(R, w, 30, wipe=min(4., max(.8, length(P) / 4 - .4)))
     o.sled(); o.RET = Out.RET; o.retract()
 def main(fn):
+    puti.QT[KR] = 2.8; puti.TEMP = 235                          # красный 85A мягкий — подавать медленнее; чуть горячее — слои крепче
     with get_context('fork').Pool(4) as p: PL = p.map(plan, range(NU), chunksize=4); print('петель', sum(q[0] == 'petlya' for L in PL for q in L.get(CH, [])), 'на слой до', max(sum(q[0] == 'petlya' for q in L.get(CH, [])) for L in PL))
     while not PL[-1]: PL.pop()
     v = [sum(length(q[1]) * q[2] * HL * puti.FLOW * 1.22 / 1000 for k, L in enumerate(PL) if a <= ZZ[k] - HL / 2 < b for t in L for q in L[t]) for a, b in ((0, ZF), (ZF, ZE), (ZE, ZR - .6), (ZR - .6, 999))]; dv = sum(length(q[1]) * q[2] * HL * puti.FLOW * 1.22 / 1000 for k, L in enumerate(PL) if ZF <= ZZ[k] - HL / 2 < uz.DH - .1 for t in L for q in L[t] if q[0] == 'line'); print('граммы: дно %.0f, стены %.0f (из них дверь %.0f), крыша %.0f, шаңырақ %.0f' % (v[0], v[1], dv, v[2], v[3]))
@@ -287,6 +290,6 @@ def main(fn):
                 else:
                     if a == 'line' and ((P[-1] - (o.x, o.y)) ** 2).sum() < ((P[0] - (o.x, o.y)) ** 2).sum(): P = P[::-1]
                     o.ext(P, w, 32, wipe=3. if length(P) > 4 else 0)
-            if K: krugom(o, K, bed([q[1] for q in L[next(c for c in L if c != CH)] if q[0] == 'ring'][1]))
+            if K: krugom(o, K, bed(max(([q[1] for q in L[c] if q[0] == 'ring'] for c in L), key=lambda r: (len(r) > 1, len(r)))[1]))
     o.retract(); import vremya; finish(o, fn, SLOT, int(o.t)); T, tc = vremya.est(fn); s = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, SLOT, int(s)); print('слоёв %d, верх %.1f мм, смен %d, время %d ч %02d мин, г (чёрный, синий, красный, зелёный): %s, вместе %.0f, МБ %.1f' % (len(PL), ZZ[len(PL) - 1], len(o.chg), s // 3600, s % 3600 // 60, ', '.join('%.0f' % x for x in g), sum(g), os.path.getsize(fn) / 1e6), {a: round(b / 60) for a, b in T.items()})
 if __name__ == '__main__': main(sys.argv[1])
