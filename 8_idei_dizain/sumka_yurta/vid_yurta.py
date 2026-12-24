@@ -48,8 +48,8 @@ def kadr(v, W, H, cv, n, lo, st, spp, noch=False, f='f.bin'):
     az, el, di, fo, cx, cy, cz = v; m = S + 'mat_%s.txt' % cv; open(m, 'w').write('1 0 .020 .020 .023 .55\n2 1 %s .3\n3 0 .80 .62 .22 .5\n4 1 %s .3\n5 1 %s .3\n' % (CV[cv], CV['s'], CV['z'])); o = S + 'k%d.f32' % os.getpid(); a = [S + 'steklo', S + f, S + 'c.bin', *map(str, n), '%g' % st, str(az), str(el), str(di), str(fo), str(W), str(H), o, str(cx - lo[0]), str(cy - lo[1]), str(cz), m, str(spp), '0' if el < 0 else '1', '.07' if noch else '1']
     if noch: a += [str(-lo[0]), str(-lo[1]), '47', '19', '3.2']
     subprocess.run(a, check=True); A, B = np.fromfile(o, np.float32).reshape(2, H, W, 3); os.remove(o); k = 1.25 if noch else .62; return Image.fromarray((255 * chisto(ton(A, k), ton(B, k))).clip(0, 255).astype(np.uint8))
-VS = {'g': (-62, 21, 1000, 5750, 2, 0, 80), 'z': (78, 10, 1000, 3150, 0, 0, 84), 'n': (-62, 17, 1000, 3100, 2, 0, 80), 'd': (-66, 6, 400, 3000, 58, -38, 50), 's': (-64, 19, 1000, 3000, 0, 0, 74), 'v': (-116, 19, 1000, 3000, 0, 0, 74)}
-KD = {'g': ('k', 0), 'z': ('k', 0), 'n': ('k', 1), 'd': ('k', 0), 's': ('s', 0), 'v': ('z', 0)}
+VS = {'g': (-62, 21, 1000, 5750, 2, 0, 80), 'b': (-12, 14, 1000, 3000, 0, 0, 84), 'z': (78, 10, 1000, 3150, 0, 0, 84), 'n': (-62, 17, 1000, 3100, 2, 0, 80), 'd': (-66, 6, 400, 3000, 58, -38, 50), 's': (-64, 19, 1000, 3000, 0, 0, 74), 'v': (-116, 19, 1000, 3000, 0, 0, 74)}
+KD = {'g': ('k', 0), 'b': ('k', 0), 'z': ('k', 0), 'n': ('k', 1), 'd': ('k', 0), 's': ('s', 0), 'v': ('z', 0)}
 def sdelat(q, n, lo, st, spp, W=760, H=640):
     t = time.time(); cv, noch = KD[q]; kadr(VS[q], *((1540, 1290) if q == 'g' else (W, H)), cv, n, lo, st, spp * 2 if noch else spp, bool(noch), 'f3.bin' if noch else 'f.bin').save(S + 'v_%s.png' % q); print('кадр', q, '%.0f с' % (time.time() - t), flush=True)
 def list_(out):

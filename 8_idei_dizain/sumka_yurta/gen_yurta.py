@@ -28,14 +28,21 @@ def korzina(z):
     f = lambda x: np.tanh(1.6 * x) / math.tanh(1.6); w = min(1., max(0., (z - ZF - .3) / 2.5), 1.) * min(1., max(0., (ZR - 2.5 - z) / 4.))
     for a, b in ((ARK[0][0], ARK[0][1]), (ARK[1][0], ZE + 2.6)): w *= min(1., max(0., a - z, z - b) / 2.5)
     return KA * w * f(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
+def vdali(z, P):
+    """0 у края окон (там стенка ровная), 1 подальше от них."""
+    v = np.ones(M)
+    for i, sh in enumerate((P / 4, 0.)):
+        if OKNA[i][0] - 7 < z < OK_[i][0] + 7:
+            s = np.abs((U * P + sh) % (P / 2) - P / 4); n = np.nonzero(s < OKNA[i][1] + 7)[0]; v[n] = np.minimum(v[n], np.clip((shapely.distance(OK_[i][1], shapely.points(s[n], np.full(len(n), z))) - 2.6) / 3.2, 0, 1))
+    return v
 def krug(z):
     """Точки середины стенки через равную длину: u=0 — середина двери, дальше вправо. -> точки, нормали, длина"""
     a, b, n = osi(z); t = np.linspace(0, 2 * math.pi, 7201) - math.pi / 2; c, s = np.cos(t), np.sin(t); P = np.c_[a * np.sign(c) * np.abs(c) ** (2 / n), b * np.sign(s) * np.abs(s) ** (2 / n)]
-    L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.linspace(0, L[-1], M + 1)[:-1]; C = np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]; d = np.roll(C, -6, 0) - np.roll(C, 6, 0); d /= np.hypot(*d.T)[:, None]; n = np.c_[d[:, 1], -d[:, 0]]; return C + (n * korzina(z)[:, None] * (1 - (np.clip((58 - np.abs(C[:, 0])) / 8, 0, 1) if 104 < z < 116 else 0) * np.clip((6 - abs(z - 110)) / 2.5, 0, 1))[:, None] if 104 < z < 116 else n * korzina(z)[:, None]), n, L[-1]
+    L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.linspace(0, L[-1], M + 1)[:-1]; C = np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]; d = np.roll(C, -6, 0) - np.roll(C, 6, 0); d /= np.hypot(*d.T)[:, None]; n = np.c_[d[:, 1], -d[:, 0]]; return C + n * (korzina(z) * vdali(z, L[-1]))[:, None], n, L[-1]
 U = np.arange(M) / M
 ARK = ((6.3, 12.0, 1.9), (88.2, 93.9, 1.9))                   # красные арканы: низ, верх, выпуклость
 RC = 1.75                                                    # радиус шнура по краю окон
-OKNA = ((110.6, 44., 7., 1.24, 2.), (137.6, 7.6, 3.5, 1.2, 3.))  # окна-тұмар (треугольники): низ, полуширина, радиус угла, наклон, прямой кусок: два под пальцы и два по бокам под ремешок
+OKNA = ((110.6, 44., 7., 1.24, 2.), (131.6, 10.5, 3.5, 1.2, 3.))  # окна-тұмар (треугольники): низ, полуширина, радиус угла, наклон, прямой кусок: два под пальцы и два по бокам под ремешок
 def _okno(z0, w, r, k, pr):
     """Край окна (правая половина): точки (по стенке, высота). Верх сходится углом — мостика нет."""
     a = np.linspace(-math.pi / 2, 0, 24); q = [(0., z0)] + [(w - r + r * math.cos(c), z0 + r + r * math.sin(c)) for c in a]; s, z = w, z0 + r
