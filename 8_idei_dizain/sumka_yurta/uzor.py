@@ -25,10 +25,12 @@ def dver(x, z):
     """Дверь (карман): цветное полотно, на нём рама и «төрт құлақ» — четыре рога крестом нитью стены."""
     x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float)); ax = np.abs(x); m = DH / 2 - .5; dz = np.abs(z - m); w = 1.75
     d = np.minimum(_do(ROG[0], ax, dz - 4.5), _do(ROG[1], ax, dz - 4.5)) - w; d = np.minimum(d, -np.maximum(romb(ax, dz, 7.4, 9.), -99)); d = np.maximum(d, romb(ax, dz, 3.4, 4.4))
-    fr = np.abs(np.maximum(ax - (DW - 4.9), dz - (DH / 2 - 5.2))) - 1.05; d = np.minimum(d, fr)
+    fr = np.abs(np.maximum(ax - (DW - 5.4), dz - (DH / 2 - 5.6))) - 1.6; d = np.minimum(d, fr)
     ug = -romb(ax - (DW - 11.4), dz - (DH / 2 - 12.2), 2.8, 3.4); return np.minimum(d, ug)
-TR = 42                                                     # треугольников-тұмарша по краю крыши
-def tumar(u, z, h=8.): a = np.abs((TR * np.asarray(u, float) + .5) % 1 - .5) * 2; return ((1 - a) * h - z) * .45
+TR = 28                                                     # треугольников-тұмар по краю крыши
+def tumar(u, z, h=8.):
+    """Прозрачные треугольники на чёрном; внизу между ними 4 мм чёрного, чтобы петли TPU не были мелкими."""
+    a = np.abs((TR * np.asarray(u, float) + .5) % 1 - .5) * 2 * 8.35; return 6.35 * (1 - z / h) - a
 if __name__ == '__main__':
     import sys
     from PIL import Image
