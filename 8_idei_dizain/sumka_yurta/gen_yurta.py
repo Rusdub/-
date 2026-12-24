@@ -9,7 +9,7 @@ from multiprocessing import get_context
 from scipy.spatial import cKDTree
 import uzor as uz, puti
 from puti import parts, rings, infill, thin, matched, length, roll, Out, Tower, change, first_lines, finish
-W, HL = .42, .3; KISS = .18; N = 138; M = 5760                 # ширина нити, слой, полразноса нитей в сцепке, камышинок, точек по кругу
+W, HL = .42, .3; KISS = .18; N = 140; M = 5760                 # ширина нити, слой, полразноса нитей в сцепке, камышинок, точек по кругу
 ZF = .9; ZB = 19.; ZE = 96.; ZR = 156.; ZT = 167.4               # дно, низ пояса, край крыши, низ и верх шаңырақа
 CH, KR, SIN, ZEL = 0, 2, 1, 3; C4 = '4' in sys.argv[2:]           # 4 — пояс и дверь красные, верхний аркан синий, треугольники зелёные, обод красный
 SLOT = 'slot 1 black, slot 2 blue, slot 3 red, slot 4 green (all TPU 95A)' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
@@ -22,10 +22,16 @@ def osi(z):
     """Полуоси стенки (середина) и скруглённость на высоте z."""
     w = 1 - max(0., 1 - z / 70.) ** 2; t = min(1., max(0., (z - ZE) / (ZR - .6 - ZE))); f = .5 * t + .5 * t * t
     return 90.5 + 4 * w - 29. * f, 37. + 2.5 * w - 12. * f, 2.55 - .3 * f
+KA, KH, KN = .9, 4.2, 35                                      # корзинное плетение: выпуклость, высота ряда, пар клеток по кругу
+def korzina(z):
+    """Насколько вся стенка выгнута наружу (+) или внутрь (−): клетки в шахматном порядке. У дна, арканов, края крыши и обода стенка ровная."""
+    f = lambda x: np.tanh(1.6 * x) / math.tanh(1.6); w = min(1., max(0., (z - ZF - .3) / 2.5), 1.) * min(1., max(0., (ZR - 2.5 - z) / 4.))
+    for a, b in ((ARK[0][0], ARK[0][1]), (ARK[1][0], ZE + 2.6)): w *= min(1., max(0., a - z, z - b) / 2.5)
+    return KA * w * f(math.sin(math.pi * z / KH)) * f(np.sin(2 * math.pi * KN * np.arange(M) / M))
 def krug(z):
     """Точки середины стенки через равную длину: u=0 — середина двери, дальше вправо. -> точки, нормали, длина"""
     a, b, n = osi(z); t = np.linspace(0, 2 * math.pi, 7201) - math.pi / 2; c, s = np.cos(t), np.sin(t); P = np.c_[a * np.sign(c) * np.abs(c) ** (2 / n), b * np.sign(s) * np.abs(s) ** (2 / n)]
-    L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.linspace(0, L[-1], M + 1)[:-1]; C = np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]; d = np.roll(C, -6, 0) - np.roll(C, 6, 0); d /= np.hypot(*d.T)[:, None]; return C, np.c_[d[:, 1], -d[:, 0]], L[-1]
+    L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; q = np.linspace(0, L[-1], M + 1)[:-1]; C = np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]; d = np.roll(C, -6, 0) - np.roll(C, 6, 0); d /= np.hypot(*d.T)[:, None]; n = np.c_[d[:, 1], -d[:, 0]]; return C + (n * korzina(z)[:, None] * (1 - (np.clip((58 - np.abs(C[:, 0])) / 8, 0, 1) if 104 < z < 116 else 0) * np.clip((6 - abs(z - 110)) / 2.5, 0, 1))[:, None] if 104 < z < 116 else n * korzina(z)[:, None]), n, L[-1]
 U = np.arange(M) / M
 ARK = ((6.3, 12.0, 1.9), (88.2, 93.9, 1.9))                   # красные арканы: низ, верх, выпуклость
 RC = 1.75                                                    # радиус шнура по краю окон
