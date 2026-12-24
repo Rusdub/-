@@ -11,7 +11,11 @@ import uzor as uz, puti
 from puti import parts, rings, infill, thin, matched, length, roll, Out, Tower, change, first_lines, finish
 W, HL = .42, .3; KISS = .18; N = 138; M = 5760                 # ширина нити, слой, полразноса нитей в сцепке, камышинок, точек по кругу
 ZF = .9; ZB = 19.; ZE = 96.; ZR = 156.; ZT = 167.4               # дно, низ пояса, край крыши, низ и верх шаңырақа
-CH, KR = 0, 2; SLOT = 'slot 1 black TPU, slot 3 transparent red TPU'
+CH, KR, SIN, ZEL = 0, 2, 1, 3; C4 = '4' in sys.argv[2:]           # 4 — пояс и дверь красные, верхний аркан синий, треугольники зелёные, обод красный
+SLOT = 'slot 1 black, slot 2 blue, slot 3 red, slot 4 green (all TPU 95A)' if C4 else 'slot 1 black TPU, slot 3 transparent red TPU'
+def prz(z):
+    """Какой прозрачный цвет на высоте z."""
+    return KR if not C4 or z < 85 or z > ZR - 1 else SIN if z < ZE + 2 else ZEL
 KB = .55                                                     # чёрная петля: наружная нить от середины стенки в сцепке; внутренняя на 0,38 ближе
 ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
 def osi(z):
@@ -110,7 +114,7 @@ def solid(p, w=W):
     return r
 def cvet(z):
     """Каким цветом стена там, где узора нет."""
-    return KR if z >= ZR - .6 or arkan(z) else CH
+    return prz(z) if z >= ZR - .6 or arkan(z) else CH
 DD, R1, R2, POL = 5.25, .8, 2.5, 2.6                          # дверь: вынос от стенки, радиусы у стенки и наружного угла, ширина полки, которой край приварен к стенке
 def kraya(z, P, V, ex=0.):
     """Середина боковых краёв двери (слева и справа) от полки к полотну: (вдоль стенки, от стенки). V — где наружная нить стенки, полка лежит на ней."""
@@ -145,6 +149,18 @@ def kanat(z, C, Nn, P):
     zc, ro = ZR + 5.4, 5.2; up = z > zc; b = ro * math.sqrt(max(0., 1 - ((z - zc) / (ZT - zc + .25)) ** 2)) if up else min(ro, .78 + (z - ZR + .6) * 1.03); f = math.asin(max(-1., min(1., (z - zc) / 6.2))); lp = P / 36; s = U * P; gd = 1.25 * min(1., b / 3.2)
     gr = lambda fi: 1 - np.abs(np.sin(np.pi * (s / lp - 3 * fi / 2 / math.pi))) ** .7
     return b - gd * gr(f), -(b - gd * gr(math.pi - f)), b
+def obhod(kus, k):
+    """Слой крыши с окнами одним обходом: от заднего окна вперёд по наружным нитям и шнурам, назад по внутренним. Переднее окно сопло не пересекает совсем, заднее — один раз за слой: меньше волосков."""
+    H = {1: [], -1: []}
+    for u, vid, q in kus: h = 1 if min(u, 1 - u) < .01 or .01 <= u < .49 else -1; H[h].append(((.5 - (0 if u > .99 else u)) if h > 0 else u - .5, vid, q))
+    r = []
+    for h in ((1, -1), (-1, 1))[k % 2]:
+        t = sorted(H[h], key=lambda q: q[0]); nz = []
+        for _, vid, q in t:
+            if vid == 'shnur': r += [('r1' if a == 'ring' else 'l1', P, w) for a, P, w in q]
+            else: f, z = (q[0][::-1], q[1][::-1]) if h > 0 else q; r.append(('l1', pr(np.vstack([f, z[-1:]])), W)); e = f[0] - z[0]; nz.append(('l1', pr(np.vstack([z[::-1], z[:1] + e * .8])), W))
+        r += nz[::-1]
+    return r
 def znak():
     """Знак на дне: шаңырақ (круг и крест из трёх дуг) и лучи-уықи вокруг."""
     r = [Point(0, 0).buffer(20.5, 64).difference(Point(0, 0).buffer(17.2, 64))]
@@ -181,24 +197,26 @@ def plan(k):
             if S is None and ZE + 2.8 <= z < ZE + 4: w = (z - ZE - 2.55) / 1.2; lens = (1 - w) * lens + w * linza(z, scepki(z, ubrat(uzor_steny(ZE + 4.15), P), P)[0], P, A)   # перед треугольниками камышинки плавно встают на новые места
             if okn: cut, tw, pl = do_okon(z, P); lens = lens * (1 - pl) + .22 * pl
             else: cut = np.zeros(M, bool)
+            kus = []
             def chain(offs):
-                """Нити по кругу; где окно — две отдельные петли, наружная и внутренняя нить соединены у края."""
+                """Нити по кругу; где окно — отдельные куски стенки, их порядок — в obhod."""
                 if not cut.any(): return [('ring', zamk(C + Nn * d[:, None]), W) for d in offs]
-                r = []; st = np.nonzero(~cut & np.roll(cut, 1))[0]; en = np.nonzero(~cut & np.roll(cut, -1))[0]
-                for a in st: b = en[((en - a) % M).argmin()]; ix = np.arange(a - 3, a + (b - a) % M + 4) % M; r.append(('ring', zamk(np.vstack([C[ix] + Nn[ix] * offs[0][ix, None], (C[ix] + Nn[ix] * offs[1][ix, None])[::-1]])), W))
-                return r
+                st = np.nonzero(~cut & np.roll(cut, 1))[0]; en = np.nonzero(~cut & np.roll(cut, -1))[0]
+                for a in st: b = en[((en - a) % M).argmin()]; ix = np.arange(a - 3, a + (b - a) % M + 4) % M; kus.append((((a + ((b - a) % M) / 2) / M) % 1, 'nit', (C[ix] + Nn[ix] * offs[0][ix, None], C[ix] + Nn[ix] * offs[1][ix, None])))
+                return []
             if S is None:
                 t = cvet(z)
-                if ar: l0 = linza(z, scepki(z, None, P, False)[0], P, 1.); za = ss((np.abs(((U + .5) % 1 - .5) * P) - uz.DW - POL - .4) / 3.5) if z < uz.DH else 1.; lens = ar[2] * za * linza(z, q, P, 1., False) + (1 - ar[2] * za) * l0; d1 = KISS + (A + ar[0] * za) * lens; d2 = -KISS - A * lens
-                else: d1 = KISS + lens + hem; d2 = -KISS - lens
+                if ar: l0 = linza(z, scepki(z, None, P, False)[0], P, 1.); za = ss((np.abs(((U + .5) % 1 - .5) * P) - uz.DW - POL - .4) / 3.5) if z < uz.DH else 1.; lens = np.maximum(0, ar[2] * za * linza(z, q, P, 1., False) + (1 - ar[2] * za) * l0 - .1) / .9; d1 = KISS + (A + ar[0] * za) * lens; d2 = -KISS - A * lens
+                else: d1 = KISS + lens * (1 + hem / A); d2 = -KISS - lens
                 add(t, chain((d1, d2))); V = d1
             else:
-                d1, d2 = niti2(ss((vglub(S, P) + .45) / .9), lens); add(KR, [('ring', zamk(C + Nn * d[:, None]), W) for d in (d1, d2)]); add(CH, petli(C, Nn, S, lens, P / M)); V = np.where(S < 0, KB + .9 * lens, d1)
+                d1, d2 = niti2(ss((vglub(S, P) + .45) / .9), lens); add(prz(z), [('ring', zamk(C + Nn * d[:, None]), W) for d in (d1, d2)]); add(CH, petli(C, Nn, S, lens, P / M)); V = np.where(S < 0, KB + .9 * lens, d1)
             if okn:
                 t = tw; on = t > .3; st = np.nonzero(on & ~np.roll(on, 1))[0]; en = np.nonzero(on & ~np.roll(on, -1))[0]
                 for a in st:
                     b = en[((en - a) % M).argmin()]; ix = np.arange(a, a + (b - a) % M + 1) % M
-                    if len(ix) > 4: g = Polygon(np.vstack([C[ix] + Nn[ix] * t[ix, None], (C[ix] - Nn[ix] * t[ix, None])[::-1]])).buffer(0); [add(CH, solid(p)) for p in parts(g) if p.area > .5]
+                    if len(ix) > 4: g = Polygon(np.vstack([C[ix] + Nn[ix] * t[ix, None], (C[ix] - Nn[ix] * t[ix, None])[::-1]])).buffer(0); kus.append((((a + ((b - a) % M) / 2) / M) % 1, 'shnur', [q for p in parts(g) if p.area > .5 for q in solid(p)]))
+                if kus: add(CH, obhod(kus, k))
         else:
             a, b, bb = kanat(z, C, Nn, P); w2 = W / 2; add(KR, [('ring', zamk(C + Nn * (a - w2)[:, None]), W), ('ring', zamk(C + Nn * (b + w2)[:, None]), W)])
             e = bb - W; h = bb - 1.25 * min(1., bb / 3.2) - .6 * W
@@ -211,7 +229,7 @@ def plan(k):
             if kr is not None: add(KR, solid(kr))
             else: [add(t, q) for t, q in D.items() if q]
     return o
-BX, BY = 112., 160.
+BX, BY = 112., 100.
 def bed(P): return P + [BX, BY]
 class Net:
     """Без башни: последняя смена головки, дальше башня была бы слишком высокой для мягкого TPU."""
@@ -220,11 +238,11 @@ def krugom(o, K, put):
     """Чёрные петли одна за другой по кругу; между ними сопло едет не по воздуху, а по верху стенки, с отведённой нитью."""
     n = max(200, int(length(np.vstack([put, put[:1]])) / .5)); L_ = LineString(np.vstack([put, put[:1]])); W_ = shapely.get_coordinates(shapely.line_interpolate_point(L_, np.arange(n) * L_.length / n)); W_ = W_ if Polygon(put).exterior.is_ccw else W_[::-1]; T_ = cKDTree(W_); ug = lambda x, y: math.atan2((y - BY) / 39., (x - BX) / 94.); d0 = [math.hypot(P[0][0] - o.x, P[0][1] - o.y) for _, P, _ in K]; a0 = ug(*K[int(np.argmin(d0))][1][0]); K = sorted(K, key=lambda q: (ug(*q[1][0]) - a0 + 1e-6) % (2 * math.pi))
     for i, (_, P, w) in enumerate(K):
-        o.RET = Out.RET if i == 0 else .6                             # между петлями отвод короче: TPU меньше ходит туда-сюда под шестернёй
+        o.RET = Out.RET                                              # между петлями на стенке отвод короче: TPU меньше ходит туда-сюда под шестернёй
         if i:
             (r0, i0), (r1, i1) = T_.query((o.x, o.y)), T_.query(P[0]); d = (i1 - i0 + n // 2) % n - n // 2
             if r0 < 2.6 and r1 < 2.6:
-                o.retract(); o.zto(max(o.top, o.zl) + .12)
+                o.RET = .6; o.retract(); o.zto(max(o.top, o.zl) + .12)
                 for x, y in [W_[(i0 + q) % n] for q in range(int(math.copysign(2, d)), d, int(math.copysign(4, d)))] + [P[0]]: q = math.hypot(x - o.x, y - o.y); o.w('G0 X%.2f Y%.2f%s' % (x, y, o._f(180)), q / 180 + .002); o.x, o.y = x, y
                 o.zto(o.zl)
         q = P[0] - P[-1]; R = P.copy(); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .15 / max(e, .01)); o.ext(R, w, 30, wipe=min(4., max(.8, length(P) / 4 - .4)))
@@ -233,8 +251,8 @@ def main(fn):
     with get_context('fork').Pool(4) as p: PL = p.map(plan, range(NU), chunksize=4); print('петель', sum(q[0] == 'petlya' for L in PL for q in L.get(CH, [])), 'на слой до', max(sum(q[0] == 'petlya' for q in L.get(CH, [])) for L in PL))
     while not PL[-1]: PL.pop()
     v = [sum(length(q[1]) * q[2] * HL * puti.FLOW * 1.22 / 1000 for k, L in enumerate(PL) if a <= ZZ[k] - HL / 2 < b for t in L for q in L[t]) for a, b in ((0, ZF), (ZF, ZE), (ZE, ZR - .6), (ZR - .6, 999))]; dv = sum(length(q[1]) * q[2] * HL * puti.FLOW * 1.22 / 1000 for k, L in enumerate(PL) if ZF <= ZZ[k] - HL / 2 < uz.DH - .1 for t in L for q in L[t] if q[0] == 'line'); print('граммы: дно %.0f, стены %.0f (из них дверь %.0f), крыша %.0f, шаңырақ %.0f' % (v[0], v[1], dv, v[2], v[3]))
-    TWR, LIN = (212., 34.), (190., 15.2); o = Out(CH); tw = Tower(*TWR); need = [set(q) for q in PL]; last = max(k for k in range(1, len(PL)) if ZZ[k] < ZE + 14 and (len(need[k]) > 1 or need[k] != need[k - 1])); G = {}
-    o.layer(HL, HL); o.blow(0); first_lines(o, [KR, CH], *LIN); tw.shire(0.); tw.pad(o)
+    TWR, LIN = (225., BY - 8.5), (190., 15.2); o = Out(CH); tw = Tower(*TWR); need = [set(q) for q in PL]; last = max(k for k in range(1, len(PL)) if ZZ[k] < ZE + 14 and (len(need[k]) > 1 or need[k] != need[k - 1])); G = {}
+    o.layer(HL, HL); o.blow(0); first_lines(o, [t for t in (SIN, ZEL, KR) if any(t in q for q in need)] + [CH], *LIN); tw.shire(0.); tw.pad(o)
     for k, L in enumerate(PL):
         if k: o.layer(ZZ[k], HL)
         z = ZZ[k]; o.blow(0 if k == 0 else 120 if z < 4 else 200 if z < ZE else 230); od = ([o.T] if o.T in need[k] else []) + [t for t in need[k] if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * HL / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 16 else max(.3, tl / 16); i = 0
@@ -247,14 +265,14 @@ def main(fn):
             if vy: j = min(range(len(Q)), key=lambda j: np.abs(Q[j][1][:, 0] - BX).max()); o.x, o.y = BX + 50., BY; a, P, w = Q[j]; Q = [Q[j]] + Q[:j] + Q[j + 1:]; print('шаңырақ начат внутри, слой', k)
             K = [q for q in Q if q[0] == 'petlya']; Q = [q for q in Q if q[0] != 'petlya']; tyl = np.vstack([bed(q[1]) for q in L.get(CH, []) if q[0] == 'petlya'] or [np.zeros((0, 2))])
             while Q:
-                j = min(range(len(Q)), key=lambda j: ((Q[j][1] if Q[j][0] == 'ring' else Q[j][1][[0, -1]]) - (o.x, o.y)).__pow__(2).sum(1).min()); a, P, w = Q.pop(j)
-                if a == 'ring':
+                j = 0 if Q[0][0] in ('r1', 'l1') else min(range(len(Q)), key=lambda j: ((Q[j][1] if Q[j][0] == 'ring' else Q[j][1][[0, -1]]) - (o.x, o.y)).__pow__(2).sum(1).min()); a, P, w = Q.pop(j)
+                if a in ('ring', 'r1'):
                     e = ((P - (o.x, o.y)) ** 2).sum(1)
-                    if t == KR and len(tyl): h = cKDTree(tyl).query(P)[0]; e = e + 1e6 * (h > (.62 if h.min() < .5 else 1.))                    # шов прозрачной нити — за чёрным узором
+                    if t != CH and len(tyl): h = cKDTree(tyl).query(P)[0]; e = e + 1e6 * (h > (.62 if h.min() < .5 else 1.))                    # шов прозрачной нити — за чёрным узором
                     i0 = int(e.argmin()); R = np.vstack([roll(P, i0), P[i0:i0 + 1]]); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .2 / max(e, .01)); o.ext(R, w, 32, wipe=4.)
                 else:
-                    if ((P[-1] - (o.x, o.y)) ** 2).sum() < ((P[0] - (o.x, o.y)) ** 2).sum(): P = P[::-1]
+                    if a == 'line' and ((P[-1] - (o.x, o.y)) ** 2).sum() < ((P[0] - (o.x, o.y)) ** 2).sum(): P = P[::-1]
                     o.ext(P, w, 32, wipe=3. if length(P) > 4 else 0)
-            if K: krugom(o, K, bed([q[1] for q in L[KR] if q[0] == 'ring'][1]))
-    o.retract(); import vremya; finish(o, fn, SLOT, int(o.t)); T, tc = vremya.est(fn); s = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, SLOT, int(s)); print('слоёв %d, верх %.1f мм, смен %d, время %d ч %02d мин, г: чёрный %.0f, красный %.0f, вместе %.0f, МБ %.1f' % (len(PL), ZZ[len(PL) - 1], len(o.chg), s // 3600, s % 3600 // 60, g[CH], g[KR], sum(g), os.path.getsize(fn) / 1e6), {a: round(b / 60) for a, b in T.items()})
+            if K: krugom(o, K, bed([q[1] for q in L[next(c for c in L if c != CH)] if q[0] == 'ring'][1]))
+    o.retract(); import vremya; finish(o, fn, SLOT, int(o.t)); T, tc = vremya.est(fn); s = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, SLOT, int(s)); print('слоёв %d, верх %.1f мм, смен %d, время %d ч %02d мин, г (чёрный, синий, красный, зелёный): %s, вместе %.0f, МБ %.1f' % (len(PL), ZZ[len(PL) - 1], len(o.chg), s // 3600, s % 3600 // 60, ', '.join('%.0f' % x for x in g), sum(g), os.path.getsize(fn) / 1e6), {a: round(b / 60) for a, b in T.items()})
 if __name__ == '__main__': main(sys.argv[1])

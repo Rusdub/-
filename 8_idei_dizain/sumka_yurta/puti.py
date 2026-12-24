@@ -97,7 +97,9 @@ class Out:
         d = math.hypot(x - s.x, y - s.y)
         if d < .02 and abs(s.z - s.zl) < 1e-4: s.pend = None; return
         if 1.2 < d < 30 and hop is None and s.ret < 1e-6 and s.ins is not None and s.ins.covers(LineString([(s.x, s.y), (x, y)])): s.pend = None; hop = False
-        elif d > 1.2: s.retract(); d = math.hypot(x - s.x, y - s.y)
+        elif d > 1.2:
+            if d > 15 and s.pend: s.pend = (s.pend[0], max(s.pend[1], 9.))       # далёкий переезд: протереть сопло дольше и отвести больше — меньше волосков
+            s.retract(max(s.RET, 1.6) if d > 15 else None); d = math.hypot(x - s.x, y - s.y)
         else: s.pend = None
         if d > 2.5 if hop is None else hop: s.zto(max(s.top, s.zl) + .4)
         elif s.zl > s.z: s.zto(s.zl)
@@ -138,9 +140,10 @@ class Tower:
         e = 5. * max(0., 1 - z / 70.); x, y, a, b = s.b0; s.x, s.y, s.a, s.b = x - e, y - e, a + 2 * e, b + 2 * e
     def part(s, o, i, n):
         s.shire(o.zl); P = np.array(s.ring(.3)[:-1] + [(s.x + .3, s.y + .55)] + s.ring(.8)); L = LineString(P); a, b = L.length * i / n, L.length * (i + 1) / n; t = [a] + [q for q in np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))] if a + .05 < q < b - .05] + [b]
-        o.ext([L.interpolate(q).coords[0] for q in t], .5, 40, wipe=7, hop=True)
+        o.ext([L.interpolate(q).coords[0] for q in t], .5, 40, wipe=16, hop=True)
 def change(o, tw, t, i, n, extra=0.):
     if t == o.T: return
+    if o.pend: o.pend = (o.pend[0], max(o.pend[1], 9.))
     o.retract(1.8); o.kept[o.T] = o.ret; o.off[o.T] = o.t; extra += 2.2 if o.t - o.off.get(t, 0.) > 900 else 0.; o.zto(max(o.top, o.z) + 2.)          # головка долго стояла холодной — выдавить больше
     o.w('M104 S%d T%d' % (IDLE, o.T)); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (TEMP, t), 1.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0; o.ret = o.kept.get(t, 0.); o.blow(o.fan, True)
     if extra: o.ret += extra

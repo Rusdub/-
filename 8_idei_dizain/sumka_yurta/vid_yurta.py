@@ -18,10 +18,10 @@ def niti(fn):
         if l[0] == 'T' and l[1:2].isdigit(): t = int(l[1]); continue
         if l[:3] not in ('G0 ', 'G1 '): continue
         v = {a: float(b) for a, b in r.findall(l.split(';')[0])}; nx, ny, z = v.get('X', x), v.get('Y', y), v.get('Z', z); d = math.hypot(nx - x, ny - y); e = v.get('E', 0.)
-        if L >= 0 and e > 0 and d > 1e-3 and not (max(nx, x) > 180 and max(ny, y) < 66): R.append((x - g.BX, y - g.BY, nx - g.BX, ny - g.BY, z, h, min(e * 2.40528 / h / d / 1.02, 1.1), 1 if t == 0 else 2))
+        if L >= 0 and e > 0 and d > 1e-3 and max(nx, x) < 212 and max(ny, y) > 40: R.append((x - g.BX, y - g.BY, nx - g.BX, ny - g.BY, z, h, min(e * 2.40528 / h / d / 1.02, 1.1), {0: 1, 1: 4, 2: 2, 3: 5}[t]))
         x, y = nx, ny
     return np.array(R, np.float32)
-CV = {'k': '.93 .14 .17', 's': '.10 .34 .90', 'z': '.14 .80 .30'}          # пропускание на 1 мм: красный, синий, зелёный
+CV = {'k': '.965 .50 .36', 's': '.22 .58 .92', 'z': '.66 .85 .46'}         # пропускание на 1 мм: красный, синий, зелёный — подобрано по фото напечатанной пробы 24.12.2026
 def obem(A, st):
     A.tofile(S + 'niti.f32'); P = np.vstack([A[:, :2], A[:, 2:4]]); lo = P.min(0) - 1.5; hi = P.max(0) + 1.5; n = [int((hi[0] - lo[0]) / st), int((hi[1] - lo[1]) / st), int((A[:, 4].max() + 1) / st)]
     subprocess.run([S + 'vid_gcode', S + 'niti.f32', str(len(A))] + ['%g' % q for q in (*lo, 0)] + [str(q) for q in n] + [str(st), S + 'f.bin', S + 'c.bin'], check=True); return n, lo
@@ -45,7 +45,7 @@ def chisto(A, B, r=5, k=.55):
     with ThreadPoolExecutor(4) as p: R = list(p.map(odin, [sh[i::4] for i in range(4)]))
     return sum(sum(q[0][i] for q in R) / sum(q[1][i] for q in R)[..., None] for i in (0, 1)) / 2
 def kadr(v, W, H, cv, n, lo, st, spp, noch=False, f='f.bin'):
-    az, el, di, fo, cx, cy, cz = v; m = S + 'mat_%s.txt' % cv; open(m, 'w').write('1 0 .020 .020 .023 .55\n2 1 %s .3\n3 0 .80 .62 .22 .5\n' % CV[cv]); o = S + 'k%d.f32' % os.getpid(); a = [S + 'steklo', S + f, S + 'c.bin', *map(str, n), '%g' % st, str(az), str(el), str(di), str(fo), str(W), str(H), o, str(cx - lo[0]), str(cy - lo[1]), str(cz), m, str(spp), '0' if el < 0 else '1', '.07' if noch else '1']
+    az, el, di, fo, cx, cy, cz = v; m = S + 'mat_%s.txt' % cv; open(m, 'w').write('1 0 .020 .020 .023 .55\n2 1 %s .3\n3 0 .80 .62 .22 .5\n4 1 %s .3\n5 1 %s .3\n' % (CV[cv], CV['s'], CV['z'])); o = S + 'k%d.f32' % os.getpid(); a = [S + 'steklo', S + f, S + 'c.bin', *map(str, n), '%g' % st, str(az), str(el), str(di), str(fo), str(W), str(H), o, str(cx - lo[0]), str(cy - lo[1]), str(cz), m, str(spp), '0' if el < 0 else '1', '.07' if noch else '1']
     if noch: a += [str(-lo[0]), str(-lo[1]), '47', '19', '3.2']
     subprocess.run(a, check=True); A, B = np.fromfile(o, np.float32).reshape(2, H, W, 3); os.remove(o); k = 1.25 if noch else .62; return Image.fromarray((255 * chisto(ton(A, k), ton(B, k))).clip(0, 255).astype(np.uint8))
 VS = {'g': (-62, 21, 1000, 5750, 2, 0, 80), 'z': (78, 10, 1000, 3150, 0, 0, 84), 'n': (-62, 17, 1000, 3100, 2, 0, 80), 'd': (-66, 6, 400, 3000, 58, -38, 50), 's': (-64, 19, 1000, 3000, 0, 0, 74), 'v': (-116, 19, 1000, 3000, 0, 0, 74)}
