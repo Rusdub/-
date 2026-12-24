@@ -13,7 +13,8 @@ F1 = os.environ.get('OBODOK') or ('Barashek_1_obodok_malye_ushki_PETG.gcode' if 
 F2 = os.environ.get('ROGA') or 'Barashek_2_roga_zoloto_PETG_v2.gcode' if SERGI or os.environ.get('ROGA') else 'Barashek_2_roga_bez_seryog_PETG.gcode'
 SLOT3 = int(os.environ.get('SLOT3', 2))                    # слот белого TPU: у владельца с 24.12.2026 во втором
 F3 = 'Barashek_3_maska_belyi_TPU_slot%d.gcode' % SLOT3
-HB = 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
+DV = os.environ.get('DUGA', '1')                           # 2 — дуга шире и тоньше (24.12.2026, владелец: первая маленькая и жёсткая), её печатает duga2.py; замки те же
+HB = 2.6 if DV == '2' else 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
 def dense(P, d=.5, closed=False):
     P = np.asarray(P, float); P = np.vstack([P, P[:1]]) if closed else P; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; n = max(2, int(math.ceil(L[-1] / d)) + 1); u = np.linspace(0, L[-1], n); Q = np.c_[np.interp(u, L, P[:, 0]), np.interp(u, L, P[:, 1])]; return Q[:-1] if closed else Q
 def spl(P, d=.5, closed=False):
@@ -28,6 +29,7 @@ class Kriv:
     def __call__(s, q, r): p, n = s.at(np.atleast_1d(q)); return p + n * np.reshape(r, (-1, 1)) if np.ndim(r) else p + n * r
 # ---------- дуга: внутренняя линия (голова) от левого кончика через макушку к правому ----------
 _H = [(0, 72), (25, 68.3), (45, 59.5), (59, 45), (68, 26), (71.6, 4), (69.2, -16), (62.8, -36), (53.8, -54), (43.5, -71)]          # голова 15 см шириной; концы сведены до 9 см — ободок пружинит и держит рога
+if DV == '2': _H = [(0, 74), (26, 70.2), (47, 61.2), (62, 46.5), (71.8, 27), (76, 4), (75, -17), (71, -37), (65.5, -52), (60, -64)]          # внутри 152 мм, между концами 120: на голову 15 см садится почти без натяга
 _h = np.array(_H, float) * KG; IN = Kriv(spl(np.r_[(_h * (-1, 1))[::-1], _h[1:]], .5))      # нормаль наружу
 _o = IN.P + IN.N * HB
 def _tip(end):
@@ -40,7 +42,7 @@ def gde(ug):
     a = np.degrees(np.arctan2(OUT.N[:, 0], OUT.N[:, 1])); m = (OUT.s > 12) & (OUT.s < OUT.L - 12); i = np.where(m)[0]; return float(np.interp(ug, a[i], OUT.s[i]))
 # ---------- замок «ласточкин хвост» с щелчком: местные оси t (вдоль дуги), n (наружу), 0 — лицо площадки ----------
 ZN, ZW, ZD, CL = 5.0, 7.5, 5.0, .2                          # полуширина шейки, полуширина хвоста, глубина, зазор на сторону
-PLH, PLW = 6.6, 11.5                                        # площадка: высота над дугой, полуширина
+PLH, PLW = 6.6, 9.5 if DV == '2' else 11.5                                        # площадка: высота над дугой, полуширина
 BUG = .5                                                    # бугорок защёлки
 class Rama:
     """Местные оси замка на ободке: c — середина лица площадки, n — наружу, t — вправо по ходу дуги."""
