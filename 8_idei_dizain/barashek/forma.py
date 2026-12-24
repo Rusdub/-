@@ -10,7 +10,7 @@ GOLOVA = float(os.environ.get('GOLOVA', 57)); KG = GOLOVA / 57.
 USHI = float(os.environ.get('USHI', .67))                   # размер ушка: 1 — первый вариант, 81 мм; .67 — 54 мм (владелец 23.12 просил меньше). Замок и ширина корня не меняются
 SERGI = os.environ.get('SERGI', '0') == '1'                 # бубенчики и петли под них: 23.12 владелец просил убрать. Первый вариант: USHI=1 SERGI=1
 F1 = os.environ.get('OBODOK') or ('Barashek_1_obodok_malye_ushki_PETG.gcode' if USHI < 1 else 'Barashek_1z_obodok_ushki_zvezda_PETG.gcode')
-F2 = 'Barashek_2_roga_zoloto_PETG_v2.gcode' if SERGI else 'Barashek_2_roga_bez_seryog_PETG.gcode'
+F2 = os.environ.get('ROGA') or 'Barashek_2_roga_zoloto_PETG_v2.gcode' if SERGI or os.environ.get('ROGA') else 'Barashek_2_roga_bez_seryog_PETG.gcode'
 SLOT3 = int(os.environ.get('SLOT3', 2))                    # слот белого TPU: у владельца с 24.12.2026 во втором
 F3 = 'Barashek_3_maska_belyi_TPU_slot%d.gcode' % SLOT3
 HB = 4.4                                                    # толщина дуги: две нити + зигзаг + две нити
