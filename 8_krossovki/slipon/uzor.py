@@ -111,13 +111,13 @@ def layer(g, z):
     """Поле слоя (внутри +, мм) и цвета."""
     D, X, Y = g.D, g.X, g.Y; F = np.full(D.shape, -9., np.float32); C = np.zeros(D.shape, np.uint8)
     if z < float(g.zt.max()) + .5:
-        k = (z / RU) - .5; i = int(np.clip(math.floor(k), 0, len(BORT) - 2)); w = min(max(k - i, 0), 1); row = BORT[i] * (1 - w) + BORT[i + 1] * w; E = 5.0 + .8 * np.sin(math.pi * np.clip(z / g.zt, 0, 1)) - np.maximum(0, g.bv - .9 * z) + np.interp(g.U, _U, row); De = D + E; q = 2.4
+        k = (z / RU) - .5; i = int(np.clip(math.floor(k), 0, len(BORT) - 2)); w = min(max(k - i, 0), 1); row = BORT[i] * (1 - w) + BORT[i + 1] * w; E = 5.0 + .8 * np.sin(math.pi * np.clip(z / g.zt, 0, 1)) - np.maximum(0, g.bv - .9 * (z - DZ)) + np.interp(g.U, _U, row); De = D + E; q = 2.4
         tp = g.zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0); fv = -D.astype(np.float32)
         if z > 12: m = (D > -.5) & (D < 26); fv[m] = inner(X[m], Y[m], z, D[m])
         S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - z))              # внутри борта всё до поверхности верха — подошва: щели у носка нет
-        if z < 1.0: 
+        if z - DZ < 1.0: 
             if g.pr is None: m = D > 1; g.pr = np.full(D.shape, 9., np.float32); g.pr[m] = PROT.query(np.c_[X[m], Y[m]], distance_upper_bound=8.)[0].clip(0, 9)
-            S = np.minimum(S, g.pr - (1.0 - .9 * z))
+            S = np.minimum(S, g.pr - (1.0 - .9 * (z - DZ)))
         F = S.astype(np.float32); C[F > -1] = SOLE
     if z > 28:
         f = np.full(D.shape, 99., np.float32); m = (D > -14) & (z > g.zt - .6); f[m] = chest(g, z)[m]; m = m & (f > -1.2) & (f < np.where(Y < -118, 13., 9.)) & (Y > -141)
@@ -129,8 +129,8 @@ def layer(g, z):
             fade = np.clip((tl - 3.2) / 1.2, 0, 1); dl = np.where(up, np.where(sc > 0, rezinka(eE) * np.clip((sc - 1.2) / .8, 0, 1), knit(G_, R_) * np.clip((-sc - 1.1) / .9, 0, 1) * np.clip((-sm - .7) / .9, 0, 1) * np.clip((dz - 2.5) / .9, 0, 1)) * fade, twill(u, z) * np.clip((-tl - 3.2) / 1., 0, 1) * np.clip((dk - .8) / .7, 0, 1)); c = np.full(len(x), BASE, np.uint8)
             dl = np.maximum(dl, np.where(up, rid(sc, 1.1, 1.15) * fade, rid(np.where(np.isfinite(dk), dk, 9.), .85, .85) * np.clip((-tl - 3) / .6, 0, 1))); dl = np.maximum(dl, np.where(up & (sc < 0), rid(dz - 1.45, .85, .9) * fade, 0))
             dl = np.where(sm > 0, .95 * np.clip(sm / .5, 0, 1) + .22 * np.cos((G_ * np.sign(G_) * .55 + R_ * .85) * 2 * math.pi / 1.9) * np.clip(sm / 1.2 - .4, 0, 1), dl); lm = sm > -.05; dp = np.full(len(x), 1.0)
-            be = np.abs(tl) < 3.05; ph = 2 * math.pi * sP / PP; w1, w2 = 1.55 * np.sin(ph), -1.55 * np.sin(ph); co = 1 / np.sqrt(1 + (1.55 * 2 * math.pi / PP * np.cos(ph)) ** 2); kos = np.maximum(rid((tl - w1) * co, .92, 1.0) + .28 * np.cos(ph), rid((tl - w2) * co, .92, 1.0) - .28 * np.cos(ph)); dl = np.where(be, np.maximum(.45 + kos * np.clip((2.9 - np.abs(tl)) / .4, 0, 1), rid(np.abs(tl) - 2.75, .5, .95)), dl)
-            tr = q < WK; lst = np.maximum(list_(eE, q - 2.3, PE, .62), list_(eE + PE / 2, q - 7.9, PE, -.62)); zv = .95 * np.sqrt(np.clip(1 - ((((eE / PE * 1.5) % 1.) - .5) / .47) ** 2, 0, 1)) * np.sqrt(np.clip(1 - ((q - 5.1) / 1.25) ** 2, 0, 1)); dl = np.where(tr, .75 + np.maximum(lst, zv), dl); dl = np.where((q > WK - .1) & (q < WK + 1.2) & (np.abs(tl) > 3), np.maximum(dl, rid(q - WK - .3, .9, 1.3)), dl)
+            be = np.abs(tl) < 3.05; ph = 2 * math.pi * sP / PP; w1, w2 = 1.55 * np.sin(ph), -1.55 * np.sin(ph); co = 1 / np.sqrt(1 + (1.55 * 2 * math.pi / PP * np.cos(ph)) ** 2); kos = np.maximum(rid((tl - w1) * co, .92, 1.0) + .28 * np.cos(ph), rid((tl - w2) * co, .92, 1.0) - .28 * np.cos(ph)); dl = np.where(be, np.maximum(.65 + kos * np.clip((2.9 - np.abs(tl)) / .4, 0, 1), rid(np.abs(tl) - 2.75, .5, 1.15)), dl)
+            tr = q < WK; lst = np.maximum(list_(eE, q - 2.3, PE, .62), list_(eE + PE / 2, q - 7.9, PE, -.62)); zv = .95 * np.sqrt(np.clip(1 - ((((eE / PE * 1.5) % 1.) - .5) / .47) ** 2, 0, 1)) * np.sqrt(np.clip(1 - ((q - 5.1) / 1.25) ** 2, 0, 1)); dl = np.where(tr, .62 + np.maximum(lst, zv), dl); dl = np.where((q > WK - .1) & (q < WK + 1.2) & (np.abs(tl) > 3), np.maximum(dl, rid(q - WK - .3, .9, 1.3)), dl)
             TT = T0 + dl; FF = np.minimum(np.minimum(fi, TT - fi), z - g.zt[m] + .02); r1, r2 = 1.7, 1.1; ed = q < 2.; FF = np.where(ed, np.minimum(FF, np.minimum(r1 - np.hypot(np.maximum(r1 - q, 0), np.maximum(r1 - (TT - fi), 0)), r2 - np.hypot(np.maximum(r2 - q, 0), np.maximum(r2 - fi, 0)))), FF); FF = np.where(q < 0, -9., FF)
             su = TT - fi; cv = fi > 1.05 / K; c[(sm > 0) & cv] = ACC; c[be & cv] = WHT; c[tr & (cv | (q < 2.2))] = WHT; c[tr & cv & (np.abs(q - 5.1) < 1.35)] = ACC      # под цветом всегда ровные 1,05 мм основы — две нити
             a = (R_ > 2) & (R_ < 90) & (np.abs(G_) < 34) & (y > -2) & (n > -.6)

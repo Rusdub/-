@@ -3,7 +3,7 @@ import os, sys, numpy as np, posadka as p, forma as f
 S = os.environ.get('VID', '/tmp/claude-0/s/129253375569/scratchpad/slip/g/'); nx, ny, nz, s, x0, y0 = [float(a) for a in open(S + 'dim').read().split()]; nx, ny, nz = int(nx), int(ny), int(nz)
 V = np.memmap(S + 'f.bin', np.int8, 'r', shape=(nz, ny, nx))
 import pickle; Z, H, L = pickle.load(open(sys.argv[1], 'rb')); import vid_gcode; ox, oy = vid_gcode.sdvig(L)
-def solid(x, y, z): i = ((np.asarray(x) - ox - x0) / s).astype(int).clip(0, nx - 1); j = ((np.asarray(y) - oy - y0) / s).astype(int).clip(0, ny - 1); k = (np.asarray(z) / s).astype(int).clip(0, nz - 1); return V[k, j, i] > 0
+def solid(x, y, z): i = ((np.asarray(x) - ox - x0) / s).astype(int).clip(0, nx - 1); j = ((np.asarray(y) - oy - y0) / s).astype(int).clip(0, ny - 1); k = ((np.asarray(z) - f.DZ) / s).astype(int).clip(0, nz - 1); return V[k, j, i] > 0
 def run(x, y, z, d, m=200.):
     """Свободный ход от точки по направлению d, мм."""
     t = np.arange(0, m, .1); h = solid(x + d[0] * t, y + d[1] * t, z + d[2] * t); return float(t[h.argmax()]) if h.any() else m

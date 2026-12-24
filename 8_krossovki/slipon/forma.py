@@ -9,7 +9,8 @@ from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union
 from shapely import affinity
 STOPA = float(os.environ.get('STOPA', 255)); K = STOPA / 255.
-T0 = 1.3 / K                                                # толщина верха без рисунка
+T0 = 1.05 / K                                               # толщина верха без рисунка: ровно две нити
+DZ = 1.5                                                    # низ подошвы срезан на столько: легче; высоты формы считаются от прежнего низа
 SOLE, BASE, WHT, ACC = 1, 2, 3, 4                           # цвета: подошва, верх, белое (коса, шнур), яркое (молнии, бусина)
 def ss(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 def rid(d, w, h): return h * np.sqrt(np.clip(1 - (d / w) ** 2, 0, 1))          # валик шириной 2w, высотой h
