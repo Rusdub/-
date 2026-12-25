@@ -228,6 +228,10 @@ def emit(o, G):
 def seq(cur, need, nxt):
     r = [cur] if cur in need else []; rest = [t for t in (0, 2, 3) if t in need and t not in r]; last = [t for t in rest if t in nxt][-1:]; return r + [t for t in rest if t not in last] + last
 TWR = (212., 34.); LIN = (190., 15.2)                        # башня и линии прочистки — в свободном углу
+def obduv(k, z):
+    """Обдув TPU: сильный только там, где нити идут по воздуху (ячейки подошвы), стенки верха — около 30 %.
+    Было 180 и 230 из 255: с таким обдувом сумочка порвалась в руках по слоям (24.12.2026)."""
+    return 0 if k == 0 else 120 if z < 16 else 75 if z < 88 else 100
 def main(fn):
     global L, PLAN
     import pickle
@@ -241,7 +245,7 @@ def main(fn):
     o.layer(.3, .3); o.blow(0); first_lines(o, [3, 2, 0], *LIN); tw.shire(0.); tw.pad(o)
     for k in range(len(PL)):
         if k: o.layer(Z[k], H[k])
-        z = Z[k] / K; o.blow(0 if k == 0 else 120 if z < 6 else 180 if z < 36 else 230); order = seq(o.T, need[k], need[k + 1] if k + 1 < len(PL) else set()); n = sum(1 for a, b in zip([o.T] + order, order) if a != b)
+        z = Z[k] / K; o.blow(obduv(k, z)); order = seq(o.T, need[k], need[k + 1] if k + 1 < len(PL) else set()); n = sum(1 for a, b in zip([o.T] + order, order) if a != b)
         T = sum(length(q[1]) / min(q[3], puti.QMAX / q[2] / H[k]) for t in order for _, g in PL[k][t] for q in g) + n * 10; o.slow = 1. if T > 16 else max(.3, T / 16); i = 0
         if k == 0: o.slow = .72
         if n == 0 and 0 < k <= lastch: tw.part(o, 0, 1)
@@ -250,7 +254,7 @@ def main(fn):
             emit(o, PL[k][t])
     o.retract(); return o, finish(o, fn, SLOT, int(o.t))
 if __name__ == '__main__':
-    fn = sys.argv[1] if len(sys.argv) > 1 else 'Slipon_%s_%s_1ch_3kr_4sin_TPU.gcode' % ('levyi' if LEV else 'pravyi', ('%g' % (f.STOPA / 10)).replace('.', '_'))
+    fn = sys.argv[1] if len(sys.argv) > 1 else 'Slipon2_%s_%s_1ch_3kr_4sin_TPU.gcode' % ('levyi' if LEV else 'pravyi', ('%g' % (f.STOPA / 10)).replace('.', '_'))
     o, g = main(fn); import vremya; T, tc = vremya.est(fn); s = sum(T.values()) + 9. * tc + 60; o.t = s; finish(o, fn, SLOT, int(s))         # в шапке — честное время с разгонами
     v = lambda n, t: sum(length(q[1]) * q[2] * H[k] for k, q in t if q[0] == n) / 1000
     for t, nm in ((0, 'чёрный'), (2, 'красный'), (3, 'синий')): q = [(k, a) for k, l in enumerate(PLAN) for _, g_ in l.get(t, ()) for a in g_]; print(nm, 'см³: кольца %.1f, строчки %.1f, ячейки %.1f' % (v('ring', q), v('line', q), v('wave', q)))
