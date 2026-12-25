@@ -1,4 +1,4 @@
-"""Вид ёлки по нитям из обоих файлов: python3 vid.py низ.gcode верх.gcode выход.png [день|вечер|изнутри|стык] [цвет=красный] [путей] [ширина] [высота]"""
+"""Вид ёлки по нитям из обоих файлов: python3 vid.py низ.gcode верх.gcode выход.png [день|вечер|изнутри|стык|низ|верх] [цвет=красный] [путей] [ширина] [высота]"""
 import sys, re, os, math, subprocess, tempfile, numpy as np
 from gen_elka import ZS as STYK                                     # высота стыка: на столько поднята верхняя часть
 from PIL import Image
@@ -31,5 +31,5 @@ def cam(kind):
     return (0, -640, 520), (0, 0, 210), 1.09
 if __name__ == '__main__':
     a, b, out = sys.argv[1:4]; kind = sys.argv[4] if len(sys.argv) > 4 else 'день'; col = CV[sys.argv[5] if len(sys.argv) > 5 else 'красный']; spp = int(sys.argv[6]) if len(sys.argv) > 6 else 32; W = int(sys.argv[7]) if len(sys.argv) > 7 else 760; H = int(sys.argv[8]) if len(sys.argv) > 8 else 1100
-    Q = np.concatenate([niti(a), niti(b, STYK)]); ev = kind == 'вечер'; e, l, f = cam(kind); L = ogni() if ev else []
+    Q = niti(a) if kind == 'низ' else niti(b) if kind == 'верх' else np.concatenate([niti(a), niti(b, STYK)]); ev = kind == 'вечер'; e, l, f = cam(kind); L = ogni() if ev else []
     im = snimok(Q, L, e, l, f * H, W, H, spp, col, .22, .05 if ev else .95, .35 if ev else 6.5, (.012, .012, .016) if ev else (.62, .50, .36), (.10, .075, .055) if ev else (.045, .038, .034), 620.); im.save(out); print(out, im.size, len(Q))
