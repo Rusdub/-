@@ -14,7 +14,7 @@ from puti import Out, Tower, change, first_lines, finish, length, rings, roll, p
 from uzor_z import NET, GOL, SVE, ZOK, BER, ZEM, BEL, SHN, ZAM, TEA, SER, SNE, CHE, NM
 CH, SI, BE, ZE = 0, 1, 2, 3                                     # головки: слот 1 чёрный, 2 синий, 3 белый, 4 зелёный
 IM = 'slot 1 black, slot 2 blue, slot 3 white (dry), slot 4 green (all TPU)'
-BX, BY, BASH = 103.6, 130., (223.5, 118., 19., 24.)
+BX, BY, BASH = 103.6, 48., (223.5, 218., 19., 24.)      # сумка и башня в противоположных углах (просил владелец): вплотную к торцу (21 мм) волоски сбились бы в ком, как у сумки-юрты
 HD = {GOL: SI, SVE: SI, BER: SI, ZAM: SI, ZOK: ZE, ZEM: ZE, SHN: ZE, BEL: BE, SNE: BE, CHE: CH}; NP = {GOL: 2, SVE: 1, BER: 1, ZAM: 1, ZOK: 3, ZEM: 2, SHN: 3, BEL: 2, SNE: 2, CHE: 1}
 WF, WC, WP = .46, .48, .42                                    # ширина: каркас, цвет, подкладка крышки
 REC, ZAZ, RAMP, KAN = 2.4, 1.0, 5., 4.4                       # утопление стенки под крышкой, просвет между серединами нитей по краю крышки, длина перехода, кайма
@@ -337,14 +337,14 @@ def raschet():
     return PL
 def main(fn):
     PL = raschet(); puti.TEMP = 235; golova.HEAD = golova.HEAD.replace('woven yurt bag', 'woven bag Earth')
-    o = Out(BE); tw = Bash(*BASH); need = [set(q) for q in PL]; last = max(k for k in range(1, len(PL)) if len(need[k]) > 1); o.layer(f.ZB[0], f.HS[0]); o.blow(0); first_lines(o, [CH, SI, ZE, BE], 190., 15.2); tw.shire(0.); tw.pad(o); vh = np.array([BX + 88., BY - 8.])      # первая нить после башни — на ближнем боку, не на лице
+    o = Out(BE); tw = Bash(*BASH); need = [set(q) for q in PL]; last = max(k for k in range(1, len(PL)) if len(need[k]) > 1); o.layer(f.ZB[0], f.HS[0]); o.blow(0); first_lines(o, [CH, SI, ZE, BE], 190., 110.); tw.shire(0.); tw.pad(o); VH = [np.array([BX + a, BY + 45.]) for a in np.random.default_rng(5).permutation(np.linspace(-80, 95, 24))]; nv = 0      # первая нить после башни — сзади, каждый раз в другом месте
     for k, L in enumerate(PL):
         if k: o.layer(f.ZB[k], f.HS[k])
         z = f.ZB[k]; o.blow(0 if k < 3 else 90 if z < 16 else 70 if z < 138 else 100); od = ([o.T] if o.T in need[k] else []) + sorted(t for t in need[k] if t != o.T); n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * f.HS[k] / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = .72 if k == 0 else 1. if tl > 16 else max(.3, tl / 16); i = 0
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
             v0 = t != o.T
-            if v0: change(o, tw, t, i, n); i += 1
+            if v0: change(o, tw, t, i, n); i += 1; nv += 1; vh = VH[nv % 24]
             Q = [(a, bed(P), w) for a, P, w in L[t]]; ends = [q[1] if q[0] == 'ring' else q[1][[0, -1]] for q in Q]; rm_ = False; c = np.array([o.x, o.y]) if not v0 else vh; live = list(range(len(Q)))
             while live:
                 j = min(live, key=lambda j: ((ends[j] - c) ** 2).sum(1).min()); live.remove(j); a, P, w = Q[j]

@@ -13,7 +13,7 @@ def sloi(fn):
         if l.startswith(';H') and l[2:3].isdigit(): h = float(l[2:]); continue
         if l[:3] not in ('G0 ', 'G1 '): continue
         v = {a: float(b) for a, b in r.findall(l)}; nx, ny = v.get('X', x), v.get('Y', y); d = math.hypot(nx - x, ny - y)
-        if v.get('E', 0) > 0 and d > 1e-3 and k >= 0 and 205.9 > max(x, nx) and min(y, ny) > 80 and max(y, ny) < 180: R[-1].append((x - BX, y - BY, nx - BX, ny - BY, v['E'] * 2.40528 / h / d / 1.02))
+        if v.get('E', 0) > 0 and d > 1e-3 and k >= 0 and 205.9 > max(x, nx) and min(y, ny) > BY - 50 and max(y, ny) < BY + 50: R[-1].append((x - BX, y - BY, nx - BX, ny - BY, v['E'] * 2.40528 / h / d / 1.02))
         x, y = nx, ny
     return R
 C, N, KR = None, None, None
