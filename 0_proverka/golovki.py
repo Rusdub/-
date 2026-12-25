@@ -22,4 +22,4 @@ for n,l in enumerate(open(fn),1):
             ex[cur]+=e; first.setdefault(cur,(n,lay,z)); mx=[min(mx[0],nx),max(mx[1],nx),min(mx[2],ny),max(mx[3],ny)]; q=e*2.40528/d*f; vmax=max(vmax,q if d>.3 else 0); zone+=nx>206 and ny<14
             if nz<z-1e-6: low.append(n)
         t+=max(d/max(f,1),abs(e)/max(f,1)) if d or e else 0; x,y,z=nx,ny,nz
-g=w[5:]; print('nan',open(fn).read().lower().count('nan'),'смен',nT,'холодных',len(bad),'первое',first,'рамка',[round(a,1) for a in mx],'зона прочистки',zone,'г',[round(q*2.40528/1000*1.22,1) for q in ex],'подача до %.2f мм³/с'%vmax,'прогрев мин %.0f медиана %.0f с'%(min(g),sorted(g)[len(g)//2]))
+g=w[5:] or w or [0.]; print('nan',open(fn).read().lower().count('nan'),'смен',nT,'холодных',len(bad),'первое',first,'рамка',[round(a,1) for a in mx],'зона прочистки',zone,'г',[round(q*2.40528/1000*1.22,1) for q in ex],'подача до %.2f мм³/с'%vmax,'прогрев мин %.0f медиана %.0f с'%(min(g),sorted(g)[len(g)//2]))
