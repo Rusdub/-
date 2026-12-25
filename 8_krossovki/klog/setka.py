@@ -11,6 +11,7 @@ def one(i):
     F, C = k.layer(g, z); F = F.astype(np.float32)
     if abs(z - PZ) < RO + 5:
         m = np.abs(g.Y - PY) < RO + 5; n = f.inner(g.X[m], g.Y[m], z, g.D[m]); ro = np.hypot(g.Y[m] - PY, z - PZ); w = np.minimum(np.minimum(n, k.T + .3 - n), RO + 4.2 - ro); a = F[m]; b = w > a; a = np.where(b, w, a); c = C[m]; c[b & (w > -.8)] = k.GR; C[m] = c; F[m] = np.where((n > -4) & (n < 12), np.minimum(a, ro - RO), a)
+    if os.environ.get('CVET') != '1': C = np.full(C.shape, k.GR, np.uint8)          # владелец 25.12.2026: весь зелёный
     return np.clip(F, -3, 3), C
 if __name__ == '__main__':
     with get_context('fork').Pool(4) as p: L = p.map(one, range(N), chunksize=3)

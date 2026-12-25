@@ -22,11 +22,16 @@ def _pov(st=1.5):
 _PV, _PN = _pov(); _PT = cKDTree(_PV)
 def chest(P): d, i = _PT.query(P, k=4, workers=1); q = 1 / np.maximum(d, .1) ** 2; return (((P[:, None] - _PV[i]) * _PN[i]).sum(2) * q).sum(1) / q.sum(1)
 # ---------- развёртка: g вбок от гребня, r вдоль ----------
+def _gladko(st=2.5):
+    """Развёртка f.razv, сглаженная по объёму около верха: без рывков, иначе края рамок рваные."""
+    x, y, z = np.arange(-70, 70.1, st), np.arange(-60, 150.1, st), np.arange(24, 112.1, st); Z, Y, X = np.meshgrid(z, y, x, indexing='ij'); q = [a.ravel() for a in (X, Y, Z)]; D, u = f.SDC(q[0], q[1]); n = f.inner(q[0], q[1], q[2], D); m = (n > -4) & (n < 13); G, R = f.razv(q[0][m], q[1][m], q[2][m], u[m]); w = np.zeros(len(n)); w[m] = 1.; o = []
+    W_ = GF(w.reshape(X.shape), 1.1) + 1e-9
+    for A in (G, R): a = np.zeros(len(n)); a[m] = A; b = GF(a.reshape(X.shape), 1.1) / W_; i = EDT(W_ < 1e-3, return_distances=False, return_indices=True); o.append(RGI((z, y, x), b[tuple(i)], bounds_error=False, fill_value=-99.))
+    return o
+_GL = _gladko()
 def razv(x, y, z, u):
-    """Как f.razv, но без рывков: среднее по 12 ближним узлам, плавный переход у y = 0."""
-    P = np.c_[x, y, np.broadcast_to(z, np.shape(x))]; a, b = f.razv(x, np.minimum(y, 0), P[:, 2], u) if (np.asarray(y) < 6).any() else (np.zeros(len(P)), np.zeros(len(P))); G, R = a.copy(), b.copy(); m = np.asarray(y) > 0
-    if m.any():
-        d, i = f._T.query(P[m], k=12); w = 1 / (d + .4) ** 3; w /= w.sum(1)[:, None]; D = P[m][:, None] - f._PG[i]; g = ((f._A[i, 0] + (D * f._TG[i]).sum(2)) * w).sum(1); r = ((f._A[i, 1] + (D * f._TR[i]).sum(2)) * w).sum(1); t = f.ss(np.asarray(y)[m] / 6.); G[m] = a[m] * (1 - t) + g * t; R[m] = b[m] * (1 - t) + r * t
+    P = np.c_[x, y, np.broadcast_to(z, np.shape(x))]; G, R = f.razv(x, y, P[:, 2], u); t = f.ss((np.asarray(y) + 50) / 12.); m = t > 0
+    if m.any(): q = P[m][:, ::-1]; G[m] = G[m] * (1 - t[m]) + _GL[0](q) * t[m]; R[m] = R[m] * (1 - t[m]) + _GL[1](q) * t[m]
     return G, R
 sm = lambda P, c=0: LineString(P)
 SIN = [LineString([(-47, -9), (-43, 4), (-23, 27), (-13, 50), (13, 50), (23, 27), (43, 4), (47, -9)])] 
@@ -43,6 +48,11 @@ def plan_(a, w, yb, yt):
     return B, Polygon([(a - .70 * w, m), (a + .70 * w, m), (a + .85 * w, m - .50 * (m - yb)), (a + .80 * w, yb + .24 * (m - yb)), (a + .40 * w, yb), (a - .40 * w, yb), (a - .80 * w, yb + .24 * (m - yb)), (a - .85 * w, m - .50 * (m - yb))]).buffer(-3).buffer(3)
 _px, _py = np.arange(-72, 72, .3), np.arange(45, 165, .3); _PX, _PY = np.meshgrid(_px, _py)
 def _sd2(P): m = shapely.contains_xy(P, _PX, _PY); return RGI((_py, _px), ((EDT(m) - EDT(~m)) * .3).astype(np.float32), bounds_error=False, fill_value=-60.)
+def chesh(s_, h, w=8.4, p=4.7, r=1.5):
+    """Чешуя: s_ вбок, h вверх. Кончики смотрят вверх и отходят наружу, каждая нижняя лежит поверх верхней: печатается без опор."""
+    s_, h = np.asarray(s_, float), np.asarray(h, float); o = np.zeros(np.broadcast(s_, h).shape); j0 = np.floor(h / p)
+    for k_ in (0, 1): j = j0 - k_; t = (h - j * p) / (1.85 * p); ds = ((s_ / w + .5 * (j % 2)) % 1 - .5) * 2; m = (ds ** 2 + np.maximum(0, (t - .3) / .7) ** 2 < 1) & (t <= 1); o = np.maximum(o, np.where(m, r * (.15 + .85 * t) * (1 - .35 * ds ** 2), 0))
+    return o
 PLN = [plan_(*p) for p in PAL]; PB, PS = [_sd2(b) for b, _ in PLN], [_sd2(q) for _, q in PLN]; PU = _sd2(unary_union([q for p in PLN for q in p]).buffer(.9).buffer(-.9)); PZ = _sd2(unary_union([q for p in PLN for q in p]).buffer(4).buffer(-2.2))
 def _dyr():
     L = []
@@ -60,7 +70,7 @@ def palec(x, y, z, n):
         X, Y, N, Q = x[near], y[near], n[near], q[near]; L = 1.0 * w; yc = yt - L; z0 = 24.; dz = np.maximum(z - z0 + .22 * (Y - yc), 0) / (top - z0)
         B = (1 - (np.abs((X - a) / w) ** 2.9 + np.abs((Y - yc) / L) ** 2.9 + dz ** 2.9) ** (1 / 2.9)) * w                                   # подушечка: отвесная спереди, круглая сверху
         P_ = s_(Q); S_ = np.minimum(P_, (T + 6. - np.maximum(0, 2.2 - P_) - N) * .85)                                      # щиток: ровный верх, гранёный скос по краю
-        o[near] = np.maximum(o[near], -np.logaddexp(0, 0) * 0 + 1.4 * np.logaddexp(np.clip(B, -40, 40) / 1.4, np.clip(S_, -40, 40) / 1.4))
+        v = 1.4 * np.logaddexp(np.clip(B, -40, 40) / 1.4, np.clip(S_, -40, 40) / 1.4); o[near] = np.maximum(o[near], v + chesh(X - a, z - Y + 300, 2 * w / 3.5, 6.4, 1.35) * f.ss((z - 31) / 4.) - .35)
     a, w, yb, yt = PAL[3]; L = w + 1.; yc = yt + 9 - L; top = 42.; dz = np.maximum(z - 24. + .22 * (y - yc), 0) / (top - 24.); o = np.maximum(o, np.minimum(1.25 - np.abs(x - 31.8 + .02 * (y - 120)), (1 - (np.abs(y - yc) / L) ** 3.4 - dz ** 3.4) * 6))      # красное ребро перед мизинцем
     u = PU(q); ln = 1.3 - np.abs(x - (31.8 - .02 * (y - 120)) ); return o, PD(q), np.maximum(np.where(y < np.where(x > 45, 100, 118), np.minimum(PZ(q), .9 - u), -9.), np.where((y > 100) & (y < 150), ln, -9.))
 HG = .4; gx = np.arange(-100, 100.01, HG); rx = np.arange(-175, 160.01, HG); GG, RR = np.meshgrid(gx, rx)
@@ -76,7 +86,7 @@ def yach(Z, sp, web, seed, big=None, rnd=2.6):
 def karta():
     import srisovka as q                                          # рисунок, снятый с картинки владельца
     cv = np.full(GG.shape, GR, np.uint8); cord = unary_union([p.buffer(2.7) for p in q.VOR + q.RAM + q.NIZ]); kr = unary_union([p.buffer(1.9) for p in q.KRA]); ob = unary_union([cord, kr])
-    H = [p.buffer(-.9).buffer(1.5) for p in q.YAC]; a = yach(Polygon([(50, -12), (66, -8), (74, 6), (84, -3), (95, -8), (90, -170), (30, -170), (30, -34)]), 25., 3.4, 21, rnd=4.); H += [p for p in a + zerk(a) if p.distance(unary_union(H)) > 2.4]
+    H = [p.buffer(-.9).buffer(1.5) for p in q.YAC]; 
     d = sd(unary_union(H)); C = sd(cord); R = sd(kr); d = np.minimum(d, -np.maximum(C, R) - .5); cv[sd(q.BEL) > 0] = WH
     for z in q.ZEL: cv[sd(z) > 0] = GR
     return d, C, R, cv
@@ -95,17 +105,17 @@ def _stel(s):
 NR = 26; PR = f.LC / NR; ZH = 5.                       # дырок по борту; высота зубьев снизу
 def podoshva(g, z):
     """Как на картинке: гладкий борт с овальными дырками, ровная кромка, снизу отдельные зубья, под сводом стопы приподнято."""
-    D, Y = g.D, g.Y; zt = g.zt + .5; t = np.clip(z / zt, 0, 1); zad = f.ss((-Y - 92) / 14.); svod = f.ss((Y + 46) / 12.) * f.ss((4 - Y) / 12.); niz = ZH + 4.5 * svod
-    De = g.DO + 1.6 * np.sin(np.pi * t ** .8) - .055 * np.maximum(0, niz + 9 - z) ** 1.7; q = 3.; tp = zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0)
+    D, Y = g.D, g.Y; zt = g.zt + .5; t = np.clip(z / zt, 0, 1); zad = f.ss((-Y - 92) / 14.); svod = f.ss((Y + 46) / 12.) * f.ss((4 - Y) / 12.); niz = ZH * (1 - svod)
+    De = g.DO + 1.6 * np.sin(np.pi * t ** .8) - .055 * np.maximum(0, ZH + 9 - z) ** 1.7 - svod * .75 * np.maximum(0, 12 - z); q = 3.; tp = zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0)
     fv = -D.copy()
     if z > 12: m = (D > -.5) & (D < 26); fv[m] = f.inner(g.X[m], Y[m], z, D[m])
-    S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - 1.4 * g.st_ - z)); S = np.minimum(S, z - niz); C = np.full(D.shape, GR, np.uint8)
-    ph = ((g.u + PR * .5) % PR) - PR / 2; row = np.floor((g.u + PR * .5) / PR); a, b = niz + 3.6, zt - 3.4; zc = (a + b) / 2 + 1.0 * np.sin(row * 2.4); hh = (b - a) / 2 * (.93 + .07 * np.sin(row * 1.7))
-    h = (1 - ((np.abs(ph) / (PR * .355)) ** 2.3 + (np.abs(z - zc) / hh) ** 2.3) ** (1 / 2.3)) * np.minimum(hh, PR * .37); gl = np.where(Y > 60, g.DO - 8., np.maximum(D + 1.9, g.DO - 9.)); lip = 1.2 - np.hypot(np.maximum(h + 1.2, 0), np.maximum(1.2 - De, 0)); S = np.minimum(S, np.maximum(np.where(h > -1.2, np.minimum(-h, lip), 9.), gl))
+    S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - z)); S = np.minimum(S, z - niz); C = np.full(D.shape, GR, np.uint8)
+    ph = ((g.u + PR * .5) % PR) - PR / 2; row = np.floor((g.u + PR * .5) / PR); a, b = ZH + 3.6 + 3 * svod, zt - 3.4; zc = (a + b) / 2 + 1.0 * np.sin(row * 2.4); hh = (b - a) / 2 * (.93 + .07 * np.sin(row * 1.7))
+    h = (1 - ((np.abs(ph) / (PR * .355)) ** 2.3 + (np.abs(z - zc) / hh) ** 2.3) ** (1 / 2.3)) * np.minimum(hh, PR * .37); gl = np.maximum(D + 2.6, g.DO - 8.5); lip = 1.2 - np.hypot(np.maximum(h + 1.2, 0), np.maximum(1.2 - De, 0)); S = np.minimum(S, np.maximum(np.where(h > -1.2, np.minimum(-h, lip), 9.), gl))
     # зубья: толстые бруски через всю подошву, у края выступают наружу и заходят на борт
     if z < 19:
         P = 15.5; v = (Y + .5 * np.abs(g.X) + 310.) / P; gap = np.abs(((Y + .5 * np.abs(g.X) + 310.) % P) - P / 2); gap = P / 2 - np.abs(gap - P / 2) if 0 else gap; w = P / 2 - 1.55 - gap                                    # + в теле зуба
-        nom = np.floor(v); top = 12.2 + 1.5 * np.sin(nom * 2.1) + 2.5 * zad; bok = np.minimum(np.minimum(g.DO + 2.6 - .5 * np.maximum(0, 2.4 - z), w * 1. - .10 * z), top - z - .45 * np.maximum(0, 2.2 - w)); vyr = np.minimum(1.3 - np.abs(((Y + .5 * np.abs(g.X) + 310.) % P) - P / 2 - 1.), np.minimum(6. - z, 1.4 - g.DO)); bok = np.minimum(bok, -vyr); bok = np.minimum(bok, 7. - g.DO)
+        nom = np.floor(v); top = 12.2 + 1.5 * np.sin(nom * 2.1) + 2.5 * zad; nos = f.ss((Y - 104) / 10.); wb = w + 20 * (nos > 0) * nos; top = top * (1 - nos) + 11. * nos; bok = np.minimum(np.minimum(g.DO + 2.6 - 1.2 * nos - .5 * np.maximum(0, 2.4 - z), wb - .10 * z), top - z - .45 * np.maximum(0, 2.2 - wb) - .5 * np.maximum(0, 2.5 - g.DO) * 0); vyr = np.minimum(1.3 - np.abs(((Y + .5 * np.abs(g.X) + 310.) % P) - P / 2 - 1.), np.minimum(6. - z, 1.4 - g.DO)); bok = np.where(nos > 0, bok, np.minimum(bok, -vyr)); bok = np.minimum(bok, 7. - g.DO)
         dno = np.minimum(np.minimum(g.DO - .5 - .5 * np.maximum(0, 2 - z), w), ZH + .8 - z); lug = np.maximum(bok, dno); lug = np.minimum(lug, np.where(svod > .25, -9., 9.)); m = lug > S; S = np.where(m, lug, S); C[(lug > -.4) & (Y < 104)] = RD
     return S, C
 def layer(g, z):
@@ -118,10 +128,13 @@ def layer(g, z):
             ip, dp, kl = palec(x, y, z, n); toe = (PU(np.c_[y, x]) > -.4) & (y > 52) & (kl < 0); fr = f.ss((q - 2) / 2.)
             hol, co, kr, cv = LD(A), LC(A), LR(A), LV(A).astype(np.uint8)
             hol = np.where(toe | ((y > 96) & (cv == GR)), dp, hol)                                   # у пальцев свои дырки
-            zad = (R_ < -34); e = KR(P, 60.)[1]; Pp = KR.L / round(KR.L / 22.); ov = (1 - (np.abs(((e % Pp) - Pp / 2) / 7.8) ** 2.3 + np.abs((q - 11) / 5.) ** 2.3) ** (1 / 2.3)) * 5.; hol = np.where(zad, np.where(q < 19.5, ov, np.minimum(hol, q - 19.5)), np.minimum(hol, q - 6.5))
+            zad = (R_ < -34); e = KR(P, 60.)[1]; Pp = KR.L / round(KR.L / 16.5); ph = (e % Pp) - Pp / 2; ph2 = ((e + Pp / 2) % Pp) - Pp / 2          # у пятки два ряда капель острым концом вверх: печатаются без опор
+            kap = lambda p, c, hw, hh: np.minimum(hw * (1 - np.abs((q - c) / hh) ** 3) - np.abs(p), .72 * (hw + 1.6 - np.abs(p) - .9 * np.maximum(0, c + .5 - q)))
+            ov = np.maximum(kap(ph, 11.6, 5.6, 5.6), np.where(z > g.zt[m] + 1.5, kap(ph2, 22., 5.2, 5.6), -9.)); ov = np.minimum(ov, q - 5.5)
+            hol = np.where(zad, np.where(cv >= 0, np.where((y < -12), ov, np.maximum(np.minimum(hol, q - 6.5), -9.)), ov), np.minimum(hol, q - 6.5))
             kn = np.where(toe, -99., co); kl = np.where(y > 58, kl, -99.); krr = np.maximum(np.where(toe | (kl > -1.5), -99., kr), kl)
             dl = np.zeros(len(x)); dl = np.maximum(dl, 1.7 * np.clip(kn / .9, 0, 1) ** .5); dl = np.maximum(dl, 1.6 * np.clip(krr / .7, 0, 1) ** .5); dl = np.maximum(dl, 1.5 * (1 - f.ss((q - 4.6) / 1.6)))
-            TT = T + dl; w = np.minimum(np.minimum(n, TT - n), q); rr = 1.6; ed = q < 3; w = np.where(ed & (q > -.5), np.minimum(w, rr + .2 - np.hypot(np.maximum(rr + .2 - q, 0), np.maximum(rr - np.minimum(n, TT - n), 0))), w)
+            dl = np.where((dl < .01) & (y > 8), chesh(G_, 300 - R_, 7.6, 5., 1.2) * f.ss((-hol - 2.2) / 1.5) * f.ss((q - 7) / 2.), dl); TT = T + dl; w = np.minimum(np.minimum(n, TT - n), q); rr = 1.6; ed = q < 3; w = np.where(ed & (q > -.5), np.minimum(w, rr + .2 - np.hypot(np.maximum(rr + .2 - q, 0), np.maximum(rr - np.minimum(n, TT - n), 0))), w)
             s2 = -np.hypot(np.maximum(hol + 1.1, 0), np.maximum(1.1 - np.minimum(n, TT - n), 0)) + 1.1; w = np.where(hol > -1.1, np.minimum(np.minimum(w, -hol), s2), w); w = np.minimum(w, z - g.zt[m] + 5)
             tl = np.minimum(np.minimum(ip, np.where(n > 5, 9., n)), 9.); tl = np.where(dp > -1.5, np.minimum(tl, -dp), tl); tl = np.minimum(tl, z - g.zt[m] + 6); w = np.where(y > 52, np.maximum(w, tl), w)
             c = np.full(len(x), GR, np.uint8); c[(cv == WH) & ~toe & (y > 0)] = WH; c[toe] = GR; c[(kn > 0) & (n > .9)] = BL; c[(krr > 0) & (n > .9)] = RD; c[(ip > -.1) & (y > 52) & (kl <= 0)] = GR; c[(ip > -.1) & (n > T + 2.6) & (y < 118)] = GR; c[(kl > 0) & (n > .9) & ((n < T + 2.6) | ((y > 100) & (np.abs(x - 31.8) < 1.4)))] = RD
