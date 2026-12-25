@@ -30,6 +30,7 @@ public final class Gcode {
         public final java.util.List<Float> z = new java.util.ArrayList<>();
         public double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, zmax;
         public long segments;
+        final boolean[] cells = new boolean[256 * 256];          // клетки стола 1 мм, где есть пластик
 
         public double cx() { return (x0 + x1) / 2; }
         public double cy() { return (y0 + y1) / 2; }
@@ -39,12 +40,37 @@ public final class Gcode {
 
     private static boolean isBodyEnd(String l) { return l.startsWith(";end_gcode") || l.startsWith("; EXECUTABLE_BLOCK_END") || l.startsWith(";TYPE:Custom") && false; }
 
-    /** Разбор файла для просмотра. maxSeg — предел отрезков (большие файлы прореживаются сильнее). */
+    /** Соединённые отрезки короче шага сливаются в один. Возвращает новую длину (на месте). */
+    private static int thin(float[] s, int n, double step) {
+        int k = 0;
+        for (int i = 0; i < n; ) {
+            float ax = s[i], ay = s[i + 1];
+            int j = i;
+            while (j + 4 < n && s[j + 4] == s[j + 2] && s[j + 5] == s[j + 3] && Math.hypot(s[j + 2] - ax, s[j + 3] - ay) < step) j += 4;
+            float bx = s[j + 2], by = s[j + 3];
+            s[k++] = ax; s[k++] = ay; s[k++] = bx; s[k++] = by;
+            i = j + 4;
+        }
+        return k;
+    }
+
+    /** Есть ли нити внутри прямоугольника стола (после переноса, поворота и масштаба). */
+    public static boolean hits(Model m, double dx, double dy, double rotDeg, double scale, double x0, double y0, double x1, double y1) {
+        double a = Math.toRadians(rotDeg), ca = Math.cos(a) * scale, sa = Math.sin(a) * scale, cx = m.cx(), cy = m.cy();
+        for (int c = 0; c < m.cells.length; c++) {
+            if (!m.cells[c]) continue;
+            double ux = c % 256 + 0.5 - cx, uy = c / 256 + 0.5 - cy, qx = cx + dx + ux * ca - uy * sa, qy = cy + dy + ux * sa + uy * ca;
+            if (qx > x0 && qx < x1 && qy > y0 && qy < y1) return true;
+        }
+        return false;
+    }
+
+    /** Разбор файла для просмотра. maxSeg — предел отрезков: стало больше — шаг растёт и уже прочитанные слои прореживаются так же, верх не теряется. */
     public static Model parse(File f, long maxSeg) throws IOException {
         Model m = new Model();
         double x = 0, y = 0, zc = 0, lx = 0, ly = 0;
         boolean body = false;
-        double minStep = Math.max(0.4, Math.sqrt(f.length() / 4e6) * 0.5);   // шаг прореживания
+        double minStep = 0.4;                                    // шаг прореживания
         float[] buf = new float[4096];
         int n = 0;
         double layerZ = 0;
@@ -86,6 +112,11 @@ public final class Gcode {
                     m.x0 = Math.min(m.x0, Math.min(x, nx)); m.x1 = Math.max(m.x1, Math.max(x, nx));
                     m.y0 = Math.min(m.y0, Math.min(y, ny)); m.y1 = Math.max(m.y1, Math.max(y, ny));
                     m.zmax = Math.max(m.zmax, zc);
+                    int q = Math.max(1, (int) Math.ceil(Math.hypot(nx - x, ny - y)));
+                    for (int i = 0; i <= q; i++) {
+                        int gx = (int) (x + (nx - x) * i / q), gy = (int) (y + (ny - y) * i / q);
+                        if (gx >= 0 && gy >= 0 && gx < 256 && gy < 256) m.cells[gy * 256 + gx] = true;
+                    }
                     if (Math.hypot(nx - lx, ny - ly) >= minStep || n == 0) {
                         if (n + 4 > buf.length) buf = java.util.Arrays.copyOf(buf, buf.length * 2);
                         buf[n++] = (float) lx; buf[n++] = (float) ly; buf[n++] = (float) nx; buf[n++] = (float) ny;
@@ -94,7 +125,15 @@ public final class Gcode {
                     }
                 } else if (xy) { lx = nx; ly = ny; }
                 x = nx; y = ny;
-                if (m.segments > maxSeg) minStep *= 1.5;
+                if (m.segments > maxSeg && minStep < 20) {
+                    minStep *= 1.5; m.segments = 0;
+                    for (int i = 0; i < m.layers.size(); i++) {
+                        float[] s = m.layers.get(i); int k = thin(s, s.length, minStep);
+                        if (k < s.length) m.layers.set(i, java.util.Arrays.copyOf(s, k));
+                        m.segments += k / 4;
+                    }
+                    n = thin(buf, n, minStep); m.segments += n / 4;
+                }
             }
         }
         if (n > 0) { m.layers.add(java.util.Arrays.copyOf(buf, n)); m.z.add((float) zc); }

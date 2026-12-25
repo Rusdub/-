@@ -51,6 +51,7 @@ public final class SliceJob {
         public String[] texSlot = new String[4];
         /** Смена головки по высоте: {с высоты z, мм; головка 0…3 или −1 — как было}; до следующей метки. */
         public List<double[]> bands = new ArrayList<>();
+        public boolean lock;            // замок двух пластиков: на стыке балочки одного материала заходят в другой, крест-накрест
         public boolean slowSmall;
         public boolean fast;            // быстро (топперы, тираж): слой по крутизне 0,12–0,28, остывание слоя — за счёт смены сопла, внутри быстрее
         public List<Insert.Pause> pauses = new ArrayList<>();   // остановки для закладных (магниты, грузы)       // супер-медленно для мелких деталей: скорости, ускорения, обдув и температура под пластик
@@ -184,6 +185,7 @@ public final class SliceJob {
     static boolean clearOn(Options o) { return o.clear && !o.spiral; }
     static boolean tpuOn(Options o) { return o.tpuCase > 0 && !o.spiral && !o.clear; }
     static boolean lightOn(Options o) { return o.light > 0 && !o.spiral && !o.clear && o.tpuCase == 0 && !solidOn(o); }
+    static boolean lockOn(Options o, int[] used) { return o.lock && !o.spiral && used.length > 1; }
     static boolean slowOn(Options o) { return o.slowSmall && !clearOn(o); }
     static boolean fastOn(Options o) { return o.fast && !o.slowSmall && !clearOn(o); }
 
@@ -343,6 +345,10 @@ public final class SliceJob {
         if ("lightning".equals(o.pattern) && !solidOn(o) && o.infill > 0) {   // в пакете профилей «молнии» нет — раньше молча печаталась сетка 15 %
             g.put("infill_pattern", "lightning"); g.put("infill_sparse_density", o.infill); g.put("infill_line_distance", 45.0 / o.infill);
         } else if ("lightning".equals(o.pattern) && !"solid".equals(o.shell) && d.has("infill:lines:" + o.infill)) put(g, d.getJSONObject("infill:lines:" + o.infill));
+        if (lockOn(o, used)) {                                 // детали держатся механически: пары вроде PLA и PETG между собой не свариваются
+            g.put("interlocking_enable", true); g.put("interlocking_beam_width", 0.8); g.put("interlocking_beam_layer_count", 2);
+            g.put("interlocking_depth", 2); g.put("interlocking_boundary_avoidance", 2); g.put("interlocking_orientation", 22.5);
+        }
         if (clearOn(o)) clearPetg(g);
         if (tpuOn(o)) tpuCase(g, o, used);
         if (lightOn(o)) light(g, o);

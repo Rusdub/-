@@ -13,7 +13,7 @@ public class SetAudit {
         T.put("topBottom8",o->o.topBottom=8); T.put("walls4",o->o.walls=4); T.put("infill50",o->o.infill=50); T.put("gyroid",o->o.pattern="gyroid"); T.put("infill100",o->o.infill=100); T.put("infill0",o->o.infill=0);
         T.put("supparts",o->o.supportParts=true); T.put("supbridge2",o->{o.supportParts=true;o.supBridge=2;}); T.put("supother",o->{o.supportParts=true;o.supOther=true;o.supExt=1;});
         T.put("slow",o->o.slowSmall=true); T.put("fast",o->o.fast=true); T.put("fast+infill50",o->{o.infill=50;o.fast=true;}); T.put("spiral",o->o.spiral=true);
-        T.put("tex-beads",o->o.tex="beads"); T.put("seam",o->o.seam="random"); T.put("multi",o->{});
+        T.put("tex-beads",o->o.tex="beads"); T.put("seam",o->o.seam="random"); T.put("multi",o->{}); T.put("lock+multi",o->o.lock=true);
         for(String s:new String[]{"normal","tree","buildplate","everywhere"}) T.put("support-"+s,o->o.support=s);
         for(String s:new String[]{"brim","raft","none"}) T.put("adh-"+s,o->o.adhesion=s);
         for(Map.Entry<String,Set_> t:T.entrySet()) {

@@ -33,7 +33,7 @@ import java.util.Locale;
  */
 public class PlateActivity extends Activity {
     static final String EXTRA_FILE = "plateFile", EXTRA_NAME = "plateName";
-    static final double MIN_S = 0.7, MAX_S = 1.3, BED = 256, MAX_H = 250;
+    static final double MIN_S = 0.7, MAX_S = 1.3, BED = 256, MAX_H = 250, KRAI = 0.5;   // стол печатает 0,5–255,5
 
     private Theme T;
     private float dp;
@@ -158,7 +158,7 @@ public class PlateActivity extends Activity {
 
         new Thread(() -> {
             try {
-                Gcode.Model m = Gcode.parse(src, 250000);
+                Gcode.Model m = Gcode.parse(src, Runtime.getRuntime().maxMemory() >= 384L << 20 ? 600_000 : 300_000);
                 ui.post(() -> {
                     model = m;
                     plate.setModel(m);
@@ -191,18 +191,25 @@ public class PlateActivity extends Activity {
 
     boolean fits() {
         if (model == null) return false;
+        return beda() == null;
+    }
+
+    /** Что мешает печатать так; null — всё хорошо. */
+    private String beda() {
         double[] b = Gcode.transformedBox(model, dx, dy, rot, scale);
-        boolean purge = b[2] > 206 && b[1] < 14;                    // линия прочистки сопла в правом переднем углу
-        return b[0] >= 2 && b[1] >= 2 && b[2] <= BED - 2 && b[3] <= BED - 2 && model.zmax * scale <= MAX_H && !purge;
+        if (model.zmax * scale > MAX_H) return "Деталь выше " + (int) MAX_H + " мм";
+        if (b[0] < KRAI || b[1] < KRAI || b[2] > BED - KRAI || b[3] > BED - KRAI) return "Деталь выходит за стол";
+        if (b[2] > 206 && b[1] < 14 && Gcode.hits(model, dx, dy, rot, scale, 206, 0, 256, 14)) return "Деталь задевает линию прочистки (правый передний угол)";
+        return null;
     }
 
     void changed() {
         if (model == null) return;
         double[] b = Gcode.transformedBox(model, dx, dy, rot, scale);
-        String warn = fits() ? "" : "\n⚠️ Деталь выходит за стол или задевает линию прочистки (правый передний угол)";
+        String bd = beda(), warn = bd == null ? "" : "\n⚠️ " + bd;
         info.setText(String.format(Locale.ROOT, "Размер %.0f×%.0f×%.0f мм · %.0f%% · поворот %.0f°\nЦентр X %.0f, Y %.0f мм%s",
                 b[2] - b[0], b[3] - b[1], model.zmax * scale, scale * 100, rot, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, warn));
-        info.setTextColor(fits() ? T.fg : 0xFFE05252);
+        info.setTextColor(bd == null ? T.fg : 0xFFE05252);
         plate.invalidate();
         layerText();
     }
@@ -215,8 +222,11 @@ public class PlateActivity extends Activity {
 
     private void apply() {
         if (model == null) return;
-        if (!fits()) { new AlertDialog.Builder(this).setMessage("Деталь выходит за стол. Подвиньте её или уменьшите.").setPositiveButton("Понятно", null).show(); return; }
-        if (dx == 0 && dy == 0 && rot == 0 && scale == 1) { setResult(RESULT_CANCELED); finish(); return; }
+        String bd = beda();
+        if (bd != null) { new AlertDialog.Builder(this).setMessage(bd + ". Подвиньте её или уменьшите.").setPositiveButton("Понятно", null).show(); return; }
+        if (dx == 0 && dy == 0 && rot == 0 && scale == 1) {        // ничего не меняли — печатать тот же файл
+            setResult(RESULT_OK, new Intent().putExtra(EXTRA_FILE, src.getPath()).putExtra(EXTRA_NAME, name)); finish(); return;
+        }
         final AlertDialog wait = new AlertDialog.Builder(this).setMessage("Пересчитываю нарезку…").setCancelable(false).show();
         new Thread(() -> {
             try {
@@ -356,6 +366,7 @@ public class PlateActivity extends Activity {
 
         LayersView(Context c) {
             super(c);
+            setLayerType(LAYER_TYPE_HARDWARE, null);                  // фон движется — линии заново не рисуются
             top.setColor(T.accent); top.setStrokeWidth(2.2f * dp);
             bed.setColor(T.light ? 0xFFDCDFE4 : 0xFF2B2E33);
         }
@@ -392,7 +403,8 @@ public class PlateActivity extends Activity {
             c.translate(ox, oy);
             c.scale(k, k);
             p.setStrokeWidth(Math.max(0.6f, 0.45f * k) / k * 1.0f);
-            int n = Math.min(layer, proj.length - 1), step = Math.max(1, n / 220);
+            int n = Math.min(layer, proj.length - 1);
+            int step = Math.max(1, (int) Math.ceil(Math.max(n / 220.0, model.segments / 200000.0)));   // на кадр не больше ~200 тыс. линий
             for (int i = 0; i <= n; i += step) {
                 float t = (float) i / Math.max(1, proj.length - 1);
                 p.setColor(blend(T.accent2, T.accent, t));

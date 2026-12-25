@@ -2863,7 +2863,7 @@ public class SliceActivity extends Activity {
         opt.shell = prefs.getString("sl_shell", "std");
         opt.topBottom = prefs.getInt("sl_tb", 0);
         opt.seam = prefs.getString("sl_seam", "back");
-        opt.slowSmall = prefs.getBoolean("sl_slow", false);
+        opt.slowSmall = prefs.getBoolean("sl_slow", false); opt.lock = prefs.getBoolean("sl_lock", false);
         opt.fast = prefs.getBoolean("sl_fast", false);
         opt.tex = prefs.getString("sl_tex", "none");
         opt.texSize = prefs.getInt("sl_texs", 1);
@@ -2882,7 +2882,7 @@ public class SliceActivity extends Activity {
     private void saveOptions() {
         prefs.edit().putString("sl_layer", opt.layer).putInt("sl_infill", opt.infill).putString("sl_pattern", opt.pattern).putInt("sl_walls", opt.walls)
                 .putString("sl_support", opt.support).putFloat("sl_fabric", (float) opt.fabric).putString("sl_adhesion", opt.adhesion).putBoolean("sl_spiral", opt.spiral).putBoolean("sl_fine", opt.fine).putInt("sl_tpucase", opt.tpuCase).putBoolean("sl_clear", opt.clear).putInt("sl_light", opt.light)
-                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_fast", opt.fast)
+                .putString("sl_shell", opt.shell).putInt("sl_tb", opt.topBottom).putString("sl_seam", opt.seam).putBoolean("sl_slow", opt.slowSmall).putBoolean("sl_lock", opt.lock).putBoolean("sl_fast", opt.fast)
                 .putString("sl_tex", opt.tex).putInt("sl_texs", opt.texSize)
                 .putString("sl_texs0", opt.texSlot[0]).putString("sl_texs1", opt.texSlot[1]).putString("sl_texs2", opt.texSlot[2]).putString("sl_texs3", opt.texSlot[3]).apply();
     }
@@ -2896,7 +2896,7 @@ public class SliceActivity extends Activity {
                 + ("none".equals(opt.support) ? " · без поддержек" : " · поддержки " + SUPPORT_NAMES[indexOf(SUPPORTS, opt.support)].toLowerCase(Locale.ROOT))
                 + ("brim".equals(opt.adhesion) ? " · кайма" : "")
                 + (opt.spiral ? " · ваза" : "") + (!"std".equals(opt.shell) ? " · оболочка" : "")
-                + (opt.slowSmall ? " · 🐢 медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
+                + (opt.lock ? " · 🔗 замок" : "") + (opt.slowSmall ? " · 🐢 медленно" : "") + (opt.fast && !opt.slowSmall ? " · ⚡ быстро" : "")
                 + (opt.bands != null && !opt.bands.isEmpty() ? " · 🌈" : "")
                 + (!"none".equals(opt.tex) ? " · текстура" : "")
                 + (opt.texSlot[0] != null || opt.texSlot[1] != null || opt.texSlot[2] != null || opt.texSlot[3] != null ? " · узор по цветам" : "");
@@ -3295,6 +3295,14 @@ public class SliceActivity extends Activity {
         fst.setOnCheckedChangeListener((v, on) -> { opt.fast = on; if (on && opt.slowSmall) { opt.slowSmall = false; slow.setChecked(false); } });
         slow.setOnCheckedChangeListener((v, on) -> { opt.slowSmall = on; if (on) { if (opt.fast) { opt.fast = false; fst.setChecked(false); } if (Double.parseDouble(opt.layer) > 0.16) toast("Для мелких деталей лучше слой 0.12 мм"); } });
         l.addView(fst);
+        Switch lk = new Switch(this);
+        lk.setText("🔗 Замок двух пластиков — на стыке деталей из разных слотов маленькие балки одного материала заходят в другой и через каждые 2 слоя меняют направление. "
+                + "Держится механически, даже если пластики не свариваются (PLA и PETG). Детали должны касаться друг друга; стык лучше от 10 мм, тоньше 5 мм балок почти нет");
+        lk.setTextSize(14);
+        lk.setPadding(0, px(10), 0, 0);
+        lk.setChecked(opt.lock);
+        lk.setOnCheckedChangeListener((v, on) -> opt.lock = on);
+        l.addView(lk);
         l.addView(head("Поддержки под нависаниями"));
         l.addView(chips(SUPPORT_NAMES, indexOf(SUPPORTS, opt.support), i -> opt.support = SUPPORTS[i]));
         l.addView(head("👕 Печать на ткани (толщина ткани)"));
@@ -3844,7 +3852,7 @@ public class SliceActivity extends Activity {
     String sceneKey() {
         StringBuilder b = new StringBuilder();
         b.append(opt.fabric).append(opt.layer).append(opt.infill).append(opt.walls).append(opt.pattern).append(opt.support).append(opt.adhesion).append(opt.spiral).append(opt.fine)
-                .append(opt.tpuCase).append(opt.clear ? 'C' : 'c').append('L').append(opt.light).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
+                .append(opt.tpuCase).append(opt.clear ? 'C' : 'c').append('L').append(opt.light).append(supBridge).append(opt.shell).append(opt.topBottom).append(opt.seam).append(opt.slowSmall).append(opt.lock ? 'Z' : 'z').append(opt.fast).append(String.join(",", opt.mats)).append(locked()).append(resumeZ).append('|');
         for (Item it : items) {
             b.append(System.identityHashCode(it.parts)).append(':').append(it.x).append(',').append(it.y).append(',').append(it.rot).append(',').append(it.scale)
                     .append(Arrays.toString(it.pre)).append(it.cavKeyNow());
