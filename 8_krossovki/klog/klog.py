@@ -8,7 +8,8 @@ from scipy.interpolate import PchipInterpolator as PC, RegularGridInterpolator a
 from scipy.ndimage import distance_transform_edt as EDT, gaussian_filter as GF
 from shapely.geometry import Polygon, LineString, Point, box
 from shapely.ops import unary_union, voronoi_diagram
-K, SH = f.K, f.SH; GR, WH, BL, RD = 1, 2, 3, 4; T = 3.5; WEB = 3.3
+K, SH = f.K, f.SH; GR, WH, BL, RD = 1, 4, 3, 4;     # белое по просьбе владельца 25.12.2026 стало красным
+T = 3.5; WEB = 3.3
 # край входа: ниже и свободнее, чем у слипона
 f.zt = PC([-160, -131, -110, -88, -60, -35, -15, 0, 9, 16, 20], [70, 70, 67.5, 64, 61, 61.5, 66, 73.5, 81, 89.5, 97]); f._ez = f.zt(f._ey); f._et = cKDTree(np.c_[f._ey, f._ez])
 KR = f.Kriv(f.luchi((0., -58.), lambda y: f.zt(np.clip(y, -160, 20)), T * .6))
@@ -21,6 +22,12 @@ def _pov(st=1.5):
 _PV, _PN = _pov(); _PT = cKDTree(_PV)
 def chest(P): d, i = _PT.query(P, k=4, workers=1); q = 1 / np.maximum(d, .1) ** 2; return (((P[:, None] - _PV[i]) * _PN[i]).sum(2) * q).sum(1) / q.sum(1)
 # ---------- развёртка: g вбок от гребня, r вдоль ----------
+def razv(x, y, z, u):
+    """Как f.razv, но без рывков: среднее по 12 ближним узлам, плавный переход у y = 0."""
+    P = np.c_[x, y, np.broadcast_to(z, np.shape(x))]; a, b = f.razv(x, np.minimum(y, 0), P[:, 2], u) if (np.asarray(y) < 6).any() else (np.zeros(len(P)), np.zeros(len(P))); G, R = a.copy(), b.copy(); m = np.asarray(y) > 0
+    if m.any():
+        d, i = f._T.query(P[m], k=12); w = 1 / (d + .4) ** 3; w /= w.sum(1)[:, None]; D = P[m][:, None] - f._PG[i]; g = ((f._A[i, 0] + (D * f._TG[i]).sum(2)) * w).sum(1); r = ((f._A[i, 1] + (D * f._TR[i]).sum(2)) * w).sum(1); t = f.ss(np.asarray(y)[m] / 6.); G[m] = a[m] * (1 - t) + g * t; R[m] = b[m] * (1 - t) + r * t
+    return G, R
 sm = lambda P, c=0: LineString(P)
 SIN = [LineString([(-47, -9), (-43, 4), (-23, 27), (-13, 50), (13, 50), (23, 27), (43, 4), (47, -9)])] 
 RAMA = [Polygon([(50, 18), (63, 17), (69, 40), (69, 62), (58, 64), (49, 40)])]
@@ -29,7 +36,7 @@ KRV = [LineString([(22, 31), (24, 50), (32, 60), (50, 50)]), LineString([(24, 50
 zerk = lambda L: [shapely.transform(q, lambda c: c * (-1, 1)) for q in L]
 RAMA += zerk(RAMA); NIZ += zerk(NIZ); KRV += zerk(KRV)
 # пальцы: середина x, полуширина, где кончается сзади (y); большой — внутри (x < 0)
-PAL = [(-35., 15.4, 80, 142), (-6.5, 14.2, 86, 148), (19.4, 12.3, 82, 145), (46.2, 12.6, 71, 130)]            # x, полуширина, зад, кончик
+PAL = [(-34.5, 15.2, 78, 137), (-6., 14.3, 86, 147), (19., 11.8, 81, 142), (44., 11., 65, 121)]; VERH = [50.5, 51.5, 49.5, 43.]            # x, полуширина, зад, кончик
 def plan_(a, w, yb, yt):
     """след пальца сверху: подушечка и гранёный щиток за ней."""
     t = np.linspace(0, 2 * np.pi, 120); c, q = np.cos(t), np.sin(t); L = 1.0 * w; e = 2 / 3.4; B = Polygon(np.c_[a + w * np.sign(c) * np.abs(c) ** e, yt - L + L * np.sign(q) * np.abs(q) ** e]); m = yt - 1.35 * L
@@ -47,15 +54,15 @@ PD = _sd2(_dyr())
 def palec(x, y, z, n):
     """тело пальца (+ внутри), дырки (+ внутри дырки), поле красной линии вокруг пальцев (+ на линии)."""
     q = np.c_[y, x]; o = np.full(len(x), -99.)
-    for (a, w, yb, yt), b, s_ in zip(PAL, PB, PS):
+    for (a, w, yb, yt), b, s_, top in zip(PAL, PB, PS, VERH):
         near = np.abs(x - a) < w + 6
         if not near.any(): continue
-        X, Y, N, Q = x[near], y[near], n[near], q[near]; L = 1.0 * w; yc = yt - L; top = float(f.zc(yc)) + T + 6.5 + .12 * w; z0 = 24.; dz = np.maximum(z - z0 + .22 * (Y - yc), 0) / (top - z0)
-        B = (1 - (np.abs((X - a) / w) ** 3.4 + np.abs((Y - yc) / L) ** 3.4 + dz ** 3.4) ** (1 / 3.4)) * w                                   # подушечка: отвесная спереди, круглая сверху
+        X, Y, N, Q = x[near], y[near], n[near], q[near]; L = 1.0 * w; yc = yt - L; z0 = 24.; dz = np.maximum(z - z0 + .22 * (Y - yc), 0) / (top - z0)
+        B = (1 - (np.abs((X - a) / w) ** 2.9 + np.abs((Y - yc) / L) ** 2.9 + dz ** 2.9) ** (1 / 2.9)) * w                                   # подушечка: отвесная спереди, круглая сверху
         P_ = s_(Q); S_ = np.minimum(P_, (T + 6. - np.maximum(0, 2.2 - P_) - N) * .85)                                      # щиток: ровный верх, гранёный скос по краю
         o[near] = np.maximum(o[near], -np.logaddexp(0, 0) * 0 + 1.4 * np.logaddexp(np.clip(B, -40, 40) / 1.4, np.clip(S_, -40, 40) / 1.4))
-    a, w, yb, yt = PAL[3]; L = w + 1.; yc = yt + 2 - L; top = float(f.zc(yc)) + T + 7.; dz = np.maximum(z - 24. + .22 * (y - yc), 0) / (top - 24.); o = np.maximum(o, np.minimum(1.7 - np.abs(x - 33.5 + .02 * (y - 120)), (1 - (np.abs(y - yc) / L) ** 3.4 - dz ** 3.4) * 6))      # красное ребро перед мизинцем
-    u = PU(q); ln = 1.8 - np.abs(x - (33.5 - .02 * (y - 120)) ); return o, PD(q), np.maximum(np.where(y < np.where(x > 45, 100, 118), np.minimum(PZ(q), .9 - u), -9.), np.where((y > 100) & (y < 150), ln, -9.))
+    a, w, yb, yt = PAL[3]; L = w + 1.; yc = yt + 9 - L; top = 42.; dz = np.maximum(z - 24. + .22 * (y - yc), 0) / (top - 24.); o = np.maximum(o, np.minimum(1.25 - np.abs(x - 31.8 + .02 * (y - 120)), (1 - (np.abs(y - yc) / L) ** 3.4 - dz ** 3.4) * 6))      # красное ребро перед мизинцем
+    u = PU(q); ln = 1.3 - np.abs(x - (31.8 - .02 * (y - 120)) ); return o, PD(q), np.maximum(np.where(y < np.where(x > 45, 100, 118), np.minimum(PZ(q), .9 - u), -9.), np.where((y > 100) & (y < 150), ln, -9.))
 HG = .4; gx = np.arange(-100, 100.01, HG); rx = np.arange(-175, 160.01, HG); GG, RR = np.meshgrid(gx, rx)
 def sd(P): m = shapely.contains_xy(P, GG, RR); return ((EDT(m) - EDT(~m)) * HG).astype(np.float32) if m.any() else np.full(GG.shape, -99., np.float32)
 def yach(Z, sp, web, seed, big=None, rnd=2.6):
@@ -67,24 +74,17 @@ def yach(Z, sp, web, seed, big=None, rnd=2.6):
     for _ in range(3): C = [c.intersection(Z) for c in voronoi_diagram(shapely.MultiPoint(P), envelope=Z.buffer(20)).geoms]; P = [(.6 * c.centroid.x + .4 * p[0], .6 * c.centroid.y + .4 * p[1]) for c in C if not c.is_empty for p in [min(P, key=lambda q: math.hypot(q[0] - c.centroid.x, q[1] - c.centroid.y))]]
     C = [c.intersection(Z) for c in voronoi_diagram(shapely.MultiPoint(P), envelope=Z.buffer(20)).geoms]; return [q for q in (c.buffer(-web / 2 - rnd).buffer(rnd) for c in C) if q.area > 9]
 def karta():
-    cv = np.full(GG.shape, GR, np.uint8); cord = unary_union([q.buffer(3.) for q in SIN + NIZ] + [r.exterior.buffer(3.) for r in RAMA]); kr = unary_union([q.buffer(1.9) for q in KRV])
-    belo = Polygon([(-27, 23), (-13, 47), (13, 47), (27, 23), (42, 1), (50, 6), (50, 40), (58, 64), (62, 78), (50, 86), (46, 100), (54, 118), (-54, 118), (-46, 100), (-50, 86), (-62, 78), (-58, 64), (-50, 40), (-50, 6), (-42, 1)])
-    H = []; por = unary_union([cord, kr]).buffer(1.2)
-    vor = Polygon([(-44, -4), (-27, 23), (-13, 47), (13, 47), (27, 23), (44, -4), (30, -14), (-30, -14)]); H += yach(vor, 21., WEB, 6)
-    gek = [Polygon([(24, 31), (43, 8), (48, 10), (47, 46), (33, 58), (26, 48)]), Polygon([(33, 62), (47, 54), (56, 66), (58, 77), (47, 84), (41, 99), (30, 97), (21, 84), (20, 70)])]; sr = belo.difference(unary_union([q.buffer(.5) for g in gek for q in (g, shapely.transform(g, lambda c: c * (-1, 1)))]))
-    for i, g in enumerate(gek):
-        a = yach(g.buffer(-.6), 17.5, 2.8, 14 + i, rnd=3.); H += a + zerk(a)
-    H += yach(Polygon([(-24, 48), (24, 48), (18, 66), (21, 100), (-21, 100), (-18, 66)]).buffer(-.3), lambda g, r: 10. if r < 62 else 20., 2.9, 5, rnd=2.)
-    a = [r.buffer(-4.2).buffer(-1.5).buffer(1.5) for r in RAMA]; H += a
-    bok = Polygon([(66, 14), (74, 40), (73, 62), (66, 78), (90, 78), (95, 0), (90, -170), (30, -170), (30, -25), (48, -12), (50, 14)]); a = yach(bok, 21., 3.4, 21, rnd=3.4); H += a + zerk(a)
-    a = [Polygon([(52, 90), (62, 84), (68, 96), (64, 108), (56, 107), (51, 98)]).buffer(-2.5).buffer(1.5)]; H += a + zerk(a)
-    d = sd(unary_union(H)); C = sd(cord); R = sd(kr); d = np.minimum(d, -np.maximum(C, R) - .8); cv[sd(belo) > 0] = WH
+    import srisovka as q                                          # рисунок, снятый с картинки владельца
+    cv = np.full(GG.shape, GR, np.uint8); cord = unary_union([p.buffer(2.7) for p in q.VOR + q.RAM + q.NIZ]); kr = unary_union([p.buffer(1.9) for p in q.KRA]); ob = unary_union([cord, kr])
+    H = [p.buffer(-.9).buffer(1.5) for p in q.YAC]; a = yach(Polygon([(50, -12), (66, -8), (74, 6), (84, -3), (95, -8), (90, -170), (30, -170), (30, -34)]), 25., 3.4, 21, rnd=4.); H += [p for p in a + zerk(a) if p.distance(unary_union(H)) > 2.4]
+    d = sd(unary_union(H)); C = sd(cord); R = sd(kr); d = np.minimum(d, -np.maximum(C, R) - .5); cv[sd(q.BEL) > 0] = WH
+    for z in q.ZEL: cv[sd(z) > 0] = GR
     return d, C, R, cv
 _d, _C, _R, _cv = karta(); LK = lambda A, **k: RGI((rx, gx), A, bounds_error=False, fill_value=-99, **k); LD, LC, LR, LV = LK(_d), LK(_C), LK(_R), RGI((rx, gx), _cv, method='nearest', bounds_error=False, fill_value=GR)
 # ---------- подошва ----------
 def _sled():
-    q = unary_union([f.SDC.P.buffer(5.5)] + [shapely.affinity.scale(Point(a, yt - 18.5).buffer(1, 32), w + 5., 24) for a, w, _, yt in PAL] + [shapely.affinity.scale(Point(a, yb + 14).buffer(1, 32), w + 6., 22) for a, w, yb, _ in PAL]); return q.buffer(14).buffer(-14).simplify(.1)
-SLED = _sled(); _sr = shapely.get_coordinates(SLED.exterior.segmentize(.4))[:-1]; _st = cKDTree(_sr)
+    q = unary_union([f.SDC.P.buffer(5.5)] + [shapely.affinity.scale(Point(a, yt - 18.5).buffer(1, 32), w + 4., 22.5) for a, w, _, yt in PAL] + [shapely.affinity.scale(Point(a, yb + 14).buffer(1, 32), w + 6., 22) for a, w, yb, _ in PAL]); return q.buffer(70, 64).buffer(-70, 64).simplify(.05)
+SLED = Polygon(f.closed([tuple(p) for p in shapely.get_coordinates(_sled().exterior.segmentize(2.))[:-1]], 9.)[0]); _sr = shapely.get_coordinates(SLED.exterior.segmentize(.4))[:-1]; _st = cKDTree(_sr)
 class Grid:
     def __init__(s, st, x0=-78., x1=78., y0=-152., y1=162.):
         s.st = st; s.x = np.arange(x0, x1, st); s.y = np.arange(y0, y1, st); s.X, s.Y = np.meshgrid(s.x, s.y); D, u = f.SDC(s.X, s.Y); s.D, s.u = D.astype(np.float32), u.astype(np.float32); s.zi = f.zin(s.Y).astype(np.float32); s.zt = f.zst(s.X, s.Y).astype(np.float32)
@@ -92,15 +92,21 @@ class Grid:
         yy = s.Y; s.cl = np.full(D.shape, GR, np.uint8); s.cl[((yy > 8) & (yy < 82) & (np.abs(s.X) > 30)) | ((yy > -76) & (yy < -48))] = WH; s.cl[yy < -92] = RD
 def _stel(s):
     P = yach(Polygon(f.C0[::12]).buffer(-3), 9.5, 2.8, 8, rnd=1.6); T_ = shapely.STRtree(P); q = shapely.points(s.X.ravel(), s.Y.ravel()); o = np.zeros(q.shape, bool); a = T_.query(q, predicate='within')[0]; o[a] = True; return GF(o.reshape(s.X.shape).astype(np.float32), .8)
-NR = 27; PR = f.LC / NR
+NR = 26; PR = f.LC / NR; ZH = 5.                       # дырок по борту; высота зубьев снизу
 def podoshva(g, z):
-    D = g.D; vol = np.sin(2 * np.pi * g.u / PR); zt = g.zt + .5 + 0.35 * vol; t = np.clip(z / zt, 0, 1); nos = f.ss((g.Y - 80) / 45.) + f.ss((-g.Y - 95) / 30.); De = g.DO + 2.8 * np.sin(np.pi * t ** .8) + .1 * vol - np.maximum(0, (3 + 4 * nos) - .8 * z); q = 4.; tp = zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0)
-    fv = -D.copy(); 
-    if z > 12: m = (D > -.5) & (D < 26); fv[m] = f.inner(g.X[m], g.Y[m], z, D[m])
-    S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - 1.4 * g.st_ - z)); C = np.full(D.shape, GR, np.uint8)
-    zc = 14 + .5 * (zt - 14) + .5; hh = .28 * (zt - 13); ph = ((g.u + PR * .5) % PR) - PR / 2; row = np.floor((g.u + PR * .5) / PR); dy = 1.2 * np.sin(row * 2.4); h = (1 - ((np.abs(ph) / (PR * .34)) ** 2.4 + (np.abs(z - zc - dy) / hh) ** 2.4) ** (1 / 2.4)) * np.minimum(hh, PR * .37); S = np.where(D < 0, np.minimum(S, np.maximum(-h, D + 1.9)), S); S = np.where((g.DO < 9) & (g.Y > 60), np.minimum(S, np.maximum(-h, 8 - g.DO + 0 * D) if 0 else np.maximum(-h, g.DO - 6.5)), S)
-    lz = 15.5 + 2.4 * np.sin(g.u / 9.); la = np.minimum(np.minimum(g.DO + 2.8 * np.sin(np.pi * t ** .8) + 2.6 - np.maximum(0, 2.5 - .8 * z), lz - z), 9 - D); la = np.minimum(la, (np.abs(((g.u) % 15.) - 7.5) - .8)) if z < 8 else la; la = np.minimum(la, np.where(D > -1, g.zi - 2.5 - z, 9)); ok = g.cl != GR; la = np.where(ok, la, -9.); C[ok & (la > -.4) & (D < 9)] = g.cl[ok & (la > -.4) & (D < 9)]; S = np.maximum(S, la)
-    if z < 4.5: pr = np.abs(((g.Y + .55 * np.abs(g.X) + 300) % 13.) - 6.5) - 1.3; S = np.where(D > 3, np.minimum(S, np.maximum(pr, z - 4.5)), S)
+    """Как на картинке: гладкий борт с овальными дырками, ровная кромка, снизу отдельные зубья, под сводом стопы приподнято."""
+    D, Y = g.D, g.Y; zt = g.zt + .5; t = np.clip(z / zt, 0, 1); zad = f.ss((-Y - 92) / 14.); svod = f.ss((Y + 46) / 12.) * f.ss((4 - Y) / 12.); niz = ZH + 4.5 * svod
+    De = g.DO + 1.6 * np.sin(np.pi * t ** .8) - .055 * np.maximum(0, niz + 9 - z) ** 1.7; q = 3.; tp = zt - np.where(De < q, q - np.sqrt(np.clip(q * q - (q - np.clip(De, 0, q)) ** 2, 0, None)), 0)
+    fv = -D.copy()
+    if z > 12: m = (D > -.5) & (D < 26); fv[m] = f.inner(g.X[m], Y[m], z, D[m])
+    S = np.minimum(np.minimum(De, tp - z), np.maximum(fv, g.zi - 1.4 * g.st_ - z)); S = np.minimum(S, z - niz); C = np.full(D.shape, GR, np.uint8)
+    ph = ((g.u + PR * .5) % PR) - PR / 2; row = np.floor((g.u + PR * .5) / PR); a, b = niz + 3.6, zt - 3.4; zc = (a + b) / 2 + 1.0 * np.sin(row * 2.4); hh = (b - a) / 2 * (.93 + .07 * np.sin(row * 1.7))
+    h = (1 - ((np.abs(ph) / (PR * .355)) ** 2.3 + (np.abs(z - zc) / hh) ** 2.3) ** (1 / 2.3)) * np.minimum(hh, PR * .37); gl = np.where(Y > 60, g.DO - 8., np.maximum(D + 1.9, g.DO - 9.)); lip = 1.2 - np.hypot(np.maximum(h + 1.2, 0), np.maximum(1.2 - De, 0)); S = np.minimum(S, np.maximum(np.where(h > -1.2, np.minimum(-h, lip), 9.), gl))
+    # зубья: толстые бруски через всю подошву, у края выступают наружу и заходят на борт
+    if z < 19:
+        P = 15.5; v = (Y + .5 * np.abs(g.X) + 310.) / P; gap = np.abs(((Y + .5 * np.abs(g.X) + 310.) % P) - P / 2); gap = P / 2 - np.abs(gap - P / 2) if 0 else gap; w = P / 2 - 1.55 - gap                                    # + в теле зуба
+        nom = np.floor(v); top = 12.2 + 1.5 * np.sin(nom * 2.1) + 2.5 * zad; bok = np.minimum(np.minimum(g.DO + 2.6 - .5 * np.maximum(0, 2.4 - z), w * 1. - .10 * z), top - z - .45 * np.maximum(0, 2.2 - w)); vyr = np.minimum(1.3 - np.abs(((Y + .5 * np.abs(g.X) + 310.) % P) - P / 2 - 1.), np.minimum(6. - z, 1.4 - g.DO)); bok = np.minimum(bok, -vyr); bok = np.minimum(bok, 7. - g.DO)
+        dno = np.minimum(np.minimum(g.DO - .5 - .5 * np.maximum(0, 2 - z), w), ZH + .8 - z); lug = np.maximum(bok, dno); lug = np.minimum(lug, np.where(svod > .25, -9., 9.)); m = lug > S; S = np.where(m, lug, S); C[(lug > -.4) & (Y < 104)] = RD
     return S, C
 def layer(g, z):
     F, C = (podoshva(g, z) if z < 46 else (np.full(g.D.shape, -9., np.float32), np.zeros(g.D.shape, np.uint8))); F = F.astype(np.float32).copy()
@@ -108,7 +114,7 @@ def layer(g, z):
         D = g.D; m = ((D > -22) | ((D > -45) & (g.Y > 55))) & (z > g.zt - 4)
         fv = f.inner(g.X[m], g.Y[m], z, D[m]); mm = np.zeros(D.shape, bool); mm[m] = (fv > -3) & ((fv < 34) | (g.Y[m] > 55)); m = mm
         if m.any():
-            x, y, u = g.X[m], g.Y[m], g.u[m]; P = np.c_[x, y, np.full(len(x), z)]; n = chest(P); qe = f.qedge(y, z); dE = KR(P, 60.)[0]; dE = np.where(np.isfinite(dE), dE, 60.); q = np.where(qe > 0, 1, -1) * np.sqrt(np.maximum(dE ** 2 - (n - .6 * T) ** 2, 0)); G_, R_ = f.razv(x, y, z, u); A = np.c_[R_, G_ / SH]
+            x, y, u = g.X[m], g.Y[m], g.u[m]; P = np.c_[x, y, np.full(len(x), z)]; n = chest(P); qe = f.qedge(y, z); dE = KR(P, 60.)[0]; dE = np.where(np.isfinite(dE), dE, 60.); q = np.where(qe > 0, 1, -1) * np.sqrt(np.maximum(dE ** 2 - (n - .6 * T) ** 2, 0)); G_, R_ = razv(x, y, z, u); A = np.c_[R_, G_ / SH]
             ip, dp, kl = palec(x, y, z, n); toe = (PU(np.c_[y, x]) > -.4) & (y > 52) & (kl < 0); fr = f.ss((q - 2) / 2.)
             hol, co, kr, cv = LD(A), LC(A), LR(A), LV(A).astype(np.uint8)
             hol = np.where(toe | ((y > 96) & (cv == GR)), dp, hol)                                   # у пальцев свои дырки
@@ -118,7 +124,7 @@ def layer(g, z):
             TT = T + dl; w = np.minimum(np.minimum(n, TT - n), q); rr = 1.6; ed = q < 3; w = np.where(ed & (q > -.5), np.minimum(w, rr + .2 - np.hypot(np.maximum(rr + .2 - q, 0), np.maximum(rr - np.minimum(n, TT - n), 0))), w)
             s2 = -np.hypot(np.maximum(hol + 1.1, 0), np.maximum(1.1 - np.minimum(n, TT - n), 0)) + 1.1; w = np.where(hol > -1.1, np.minimum(np.minimum(w, -hol), s2), w); w = np.minimum(w, z - g.zt[m] + 5)
             tl = np.minimum(np.minimum(ip, np.where(n > 5, 9., n)), 9.); tl = np.where(dp > -1.5, np.minimum(tl, -dp), tl); tl = np.minimum(tl, z - g.zt[m] + 6); w = np.where(y > 52, np.maximum(w, tl), w)
-            c = np.full(len(x), GR, np.uint8); c[(cv == WH) & ~toe & (y > 0)] = WH; c[toe] = GR; c[(kn > 0) & (n > .9)] = BL; c[(krr > 0) & (n > .9)] = RD; c[(ip > -.1) & (y > 52) & (kl <= 0)] = GR; c[(ip > -.1) & (n > T + 2.6) & (y < 118)] = GR; c[(kl > 0) & (n > .9) & ((n < T + 2.6) | ((y > 100) & (np.abs(x - 33.5) < 2.6)))] = RD
+            c = np.full(len(x), GR, np.uint8); c[(cv == WH) & ~toe & (y > 0)] = WH; c[toe] = GR; c[(kn > 0) & (n > .9)] = BL; c[(krr > 0) & (n > .9)] = RD; c[(ip > -.1) & (y > 52) & (kl <= 0)] = GR; c[(ip > -.1) & (n > T + 2.6) & (y < 118)] = GR; c[(kl > 0) & (n > .9) & ((n < T + 2.6) | ((y > 100) & (np.abs(x - 31.8) < 1.4)))] = RD
             old = F[m]; b = w > old; F[m] = np.where(b, w, old); cc = C[m]; cc[b] = c[b]; C[m] = cc
     return F, C
 # ---------- ремешок (в надетом виде — для картинки; печатается отдельно, плоско) ----------
