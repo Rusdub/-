@@ -10,9 +10,9 @@ Z_ = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [Z_, Z_ + '/../s
 import puti, golova, vremya, forma as f, uzor_zv as u
 from puti import Out, Tower, change, first_lines, finish, roll, length, rings, thin, matched, parts, infill
 CH, SI, KR, ZE = 0, 1, 2, 3; IM = 'slot 1 black TPU 95A, slot 2 blue TPU (stars), slot 3 red TPU 85A, slot 4 green TPU'
-M, HL, NU, ZZ, ZM, H = f.M, f.HL, f.NU, f.ZZ, f.ZM, f.H; BX, BY, BASH = 128., 67., (223.5, 218., 19., 24.)      # сумка вдоль переднего края, башня в заднем углу
-W, WC, KISS, KB = .42, .46, .18, .55; NF = 4                    # ширина цветной и чёрной нити, полразноса чёрных нитей, начало цветной петли, слоёв дна
-SL, ST, SF = 1.1, 1.38, .92                                    # откос низа кармана, толщина его боков и передней стенки
+M, HL, NU, ZZ, ZM, H, HH = f.M, f.HL, f.NU, f.ZZ, f.ZM, f.H, f.HH; BX, BY, BASH = 128., 67., (223.5, 218., 19., 24.)      # сумка вдоль переднего края, башня в заднем углу
+W, WC, KISS, KB = .42, .46, .18, .55; NF = 6                    # ширина цветной и чёрной нити, полразноса чёрных нитей, начало цветной петли, слоёв дна
+SL, ST, SF = 1.05, 1.38, .92                                    # откос низа кармана, толщина его боков и передней стенки
 U = np.arange(M) / M
 def ss(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
 def pr(P, tol=.024): return np.array(LineString(P).simplify(tol).coords)
@@ -22,7 +22,7 @@ def po(x, z):
     return np.minimum(hr(z), (z - f.zo(x)) * SL + hr(z))
 def verevka(d, s, hw, h, shag, tw):
     """Витой шнур: d — поперёк, s — вдоль, hw — полуширина, h — высота, tw — глубина витка."""
-    p = np.sqrt(np.clip(1 - (d / hw) ** 2, 0, 1)); t = ((s / shag + d / (2.4 * hw)) % 1 - .5) * 2; return h * p * (1 - tw + tw * np.sqrt(np.clip(1 - .9 * t * t, 0, 1)))
+    p = np.clip(1 - (d / hw) ** 2, 0, 1) ** .8; t = ((s / shag + d / (2.4 * hw)) % 1 - .5) * 2; return h * p * (1 - tw + tw * np.sqrt(np.clip(1 - .9 * t * t, 0, 1)))
 def vyaz(c, z, p, q):
     """Вязка: столбики «косичкой». -> (выпуклость поперёк столбика, петля по высоте)"""
     v = np.abs((c / p) % 1 - .5) * 2; return np.sin(np.pi * v) ** .6, np.abs(np.sin(np.pi * (z / q - .62 * v))) ** .8
@@ -45,7 +45,7 @@ SHV, SHD, SHR = 4.0, 5.0, .8                                    # дырочки
 def pole(k):
     """Слой k: что где на стенке и на крышке."""
     z = float(ZM[k]); C, n, P = f.krug0(z); per, zad, bok, du = f.storony(z); x, y = C[:, 0], C[:, 1]; ax = np.abs(x); lic = ~bok; Zv = np.full(M, z); r = {}
-    d = du.copy(); sk = np.full(M, float(f.KS(z))); q = f.kant_xy(x[lic], z); d[lic] = q[0]; sk[lic] = np.abs(q[1]); dz = np.where(bok, -d, d); tw = .10 + .66 * float(ss((z - 9) / 14)); D = f.verh(z)
+    d = du.copy(); sk = np.full(M, float(f.KS(z))); q = f.kant_xy(x[lic], z); d[lic] = q[0]; d[bok] += f.ugol(z) if z < 60 else 0.; sk[lic] = np.abs(q[1]); dz = np.where(bok, -d, d); tw = .10 + .66 * float(ss((z - 9) / 14)); D = f.verh(z)
     kr = np.clip((D - 1.5) / 5, 0, 1); ni = np.where(bok, 1., np.clip((sk - 58) / 14, 0, 1)); R = verevka(dz, sk, 4.4, 2.7, 8.6, tw) * kr + verevka(dz - 8.3 * np.where(bok, -1, 1), sk, 1.8, 1.1, 4.6, tw) * kr * ni
     zon = np.zeros(M, bool); zl = np.zeros(M, bool)
     if z < f.OT + 1.2: zon[lic] = po(np.maximum(ax[lic] - 3.4, 0), min(z, f.OT)) > -3.2; zl[lic] = po(np.maximum(ax[lic] - 2.4, 0), min(z + 1.4, f.OT)) > .3
@@ -66,10 +66,10 @@ def pole(k):
     # крышка
     xf = f.xo(z, f.RIM + f.SHCH) if z <= f.OT else -1.; fm = lic & (ax <= xf); Lf = np.zeros(M, int); Rf = np.zeros(M); lf = np.zeros(M); li = np.zeros(M); Tf = np.zeros(M); sf = np.ones(M)
     if fm.sum() > 20:
-        o, s = f.karm_xy(x[fm], z); Rf[fm] = verevka(o - 6.35, np.abs(s), 1.8, 2.0, 5.4, .82); zv, zu, zp = f.zvezda(x[fm], z); q = u.kaima(o, s, z); sf[fm] = u.REL[0]; q = np.where(zv > .02, SI, q); leg, b = vyaz(x[fm], z, 4., 3.3); w = np.clip((o - 17.) / 1.2, 0, 1); lf[fm] = .03 + .60 * w * leg * (.34 + .66 * b); li[fm] = .03 + .22 * w * leg; Lf[fm] = q; Lf = chisto(Lf, P); kr_ = zv * f.ZVC; Tf[fm] = np.where(Lf[fm] == SI, 1.2 * (1 - np.exp(-np.maximum(zv, 0) * f.ZVC / .8)) + (f.ZVH - 1.2) * np.maximum(zv, 0) + .95 * np.exp(-(zp / .75) ** 2) * np.clip(kr_ / 1.5, 0, 1) + .75 * np.exp(-((kr_ - 1.) / .6) ** 2) - .42 * (1 - np.abs(np.sin(np.pi * (zu + .75 * zp) / 1.9)) ** .7) * np.clip((kr_ - 1.7) / .6, 0, 1), 0)      # грани, рёбра и край шнурком, стежки гладью
+        o, s = f.karm_xy(x[fm], z); Rf[fm] = verevka(o - 6.35, np.abs(s), 1.8, 2.0, 5.4, .82); zv, zu, zp = f.zvezda(x[fm], z); q = u.kaima(o, s, z); sf[fm] = u.REL[0]; q = np.where(zv > .02, SI, q); leg, b = vyaz(x[fm], z, 4., 3.3); w = np.clip((o - 17.) / 1.2, 0, 1) * min(1., max(0., (127.5 - z) / 3)); lf[fm] = .03 + .60 * w * leg * (.34 + .66 * b); li[fm] = .03 + .22 * w * leg; Lf[fm] = q; Lf = chisto(Lf, P); kr_ = zv * f.ZVC - .75; zv = np.maximum(kr_, 0) / f.ZVC; Tf[fm] = np.where(Lf[fm] == SI, 1.2 * (1 - np.exp(-np.maximum(zv, 0) * f.ZVC / .8)) + (f.ZVH - 1.2) * np.maximum(zv, 0) + .95 * np.exp(-(zp / .75) ** 2) * np.clip(kr_ / 1.5, 0, 1) + .75 * np.exp(-((kr_ - 1.) / .6) ** 2) - .42 * (1 - np.abs(np.sin(np.pi * (zu + .75 * zp) / 1.9)) ** .7) * np.clip((kr_ - 1.7) / .6, 0, 1), 0)      # грани, рёбра и край шнурком, стежки гладью
     r['Lf'], r['Rf'], r['fo'], r['fi'], r['fm'], r['Tf'], r['sf'] = Lf, Rf, lf, li, fm, Tf, sf
     Q = np.full(M, -9.)                                        # карман снаружи: откос, бока, витой ободок
-    if 29 < z < f.OT + .3: xk = f.xo(z) if z > f.OZ else f.OA; o, so = f.karm_xy(x[lic], z); q = np.where(ax[lic] <= xk, po(ax[lic], z), -9.); Q[lic] = np.where(q > .35, q + np.where((o > -.6) & (o < f.RIM + .6), verevka(o - 2.0, np.abs(so), 2.5, 2.4, 6.4, .82), 0.) * min(1., max(0., (f.OT + .3 - z) / 4)) * np.clip((q - 1.) / 3, 0, 1), q)
+    if 29 < z < f.OT + .3: xk = f.xo(z) if z > f.OZ else f.OA; o, so = f.karm_xy(x[lic], z); pal = np.where(np.abs(so) < 16, np.cos(np.pi / 32 * np.clip(so, -16, 16)) ** 2, 0) if z < 60 else 0.; pal = np.minimum(1., 1.6 * pal); q = np.where(ax[lic] <= xk, po(ax[lic], z), -9.) - .45 * pal; Q[lic] = np.where(q > .35, q + np.where((o > -.6) & (o < f.RIM + .6), verevka(o - 2.0, np.abs(so), 2.5, 2.4, 6.4, .82), 0.) * min(1., max(0., (f.OT + .3 - z) / 4)) * np.clip((q - 1.) / 3, 0, 1) * (1 - pal), q)          # pal — внизу посередине шнур сходит на нет: место, чтобы подцепить крышку пальцем
     r['Q'] = Q
     return {a: (v.astype(np.int8) if v.dtype.kind == 'i' else v if v.dtype.kind == 'b' else v.astype(np.float32)) for a, v in r.items()}
 G = {}
@@ -78,9 +78,10 @@ def cel(k):
     P = f.krug0(float(ZM[k]))[2]; o = []
     for L, st in ((G['L'][k], G['st'][k]), (G['Lf'][k], G['sf'][k])): dk = do_kraya(L, P); o.append(np.where(L > 0, .06 + 1.10 * np.sin(np.pi / 2 * np.clip((dk - .5) / 1.2, 0, 1)) ** .8 * st, 0).astype(np.float32)); o.append(np.where(L > 0, ss((dk + .45) / .9), ss((.45 - dk) / .9) if (L > 0).any() else 0.).astype(np.float32))
     return o
-def rost(T, up=.29, dn=.34):
-    on = T > 0
-    for k in range(1, NU): T[k] = np.minimum(T[k], np.where(T[k - 1] > 0, T[k - 1] + up, .15))
+def rost(T, on, up=.29, t0=.15, dn=.34):
+    """Петля набирает высоту постепенно; up и t0 — сколько можно за слой и с чего начинать (на откосе меньше, чтобы нить не висела)."""
+    up, t0 = np.broadcast_to(up, T.shape), np.broadcast_to(t0, T.shape)
+    for k in range(1, NU): T[k] = np.where(on[k], np.minimum(T[k], np.where(on[k - 1], T[k - 1] + up[k], t0[k])), 0)
     for k in range(NU - 2, -1, -1): T[k] = np.where(on[k] & on[k + 1], np.minimum(T[k], T[k + 1] + dn), T[k])
     return T
 def sgl(R, a=.24, b=.27):
@@ -90,7 +91,7 @@ def sgl(R, a=.24, b=.27):
 def ostrovki(L, S=5.):
     """Цветные крошки меньше S мм² убрать: на печати от них одни волоски."""
     from scipy.ndimage import label
-    pl = np.array([f.krug0(float(z))[2] for z in ZM[::8]]).repeat(8)[:NU] / M * HL; n0 = 0
+    pl = np.array([f.krug0(float(z))[2] for z in ZM[::8]]).repeat(8)[:NU] / M * HH; n0 = 0
     for c in (1, 2, 3):
         q, n = label(L == c)
         for a, b in {(a, b) for a, b in zip(q[:, 0], q[:, -1]) if a and b and a != b}: q[q == b] = a
@@ -110,17 +111,18 @@ def vglub(K):
 def polya(p):
     D = p.map(pole, range(NU), chunksize=6); [G.__setitem__(a, np.array([q[a] for q in D])) for a in D[0]]; del D; print('крошек убрано', ostrovki(G['L']), ostrovki(G['Lf'], 3.), flush=True); vysoko(G['L']); vysoko(G['Lf']); sgl(G['R']); sgl(G['Rf'])
     Q = G['Q']
-    for k in range(1, NU): Q[k] = np.where(Q[k] > .35, np.maximum(np.minimum(Q[k], np.maximum(Q[k - 1], .35) + .42), Q[k - 1] - .5), Q[k])
+    for k in range(1, NU): Q[k] = np.where(Q[k] > .35, np.maximum(np.minimum(Q[k], np.where(Q[k - 1] > .36, Q[k - 1] + .355, .56)), Q[k - 1] - .5), Q[k])
     FO, FI = G['wo'], G['wi']
     for k in range(NU - 2, -1, -1): FO[k] = np.maximum(FO[k], FO[k + 1] - .26); FI[k] = np.minimum(FI[k], FI[k + 1] + .26)
 def polya2(p):
-    q = p.map(cel, range(NU), chunksize=6); G['T'] = rost(np.array([a[0] for a in q])); G['K'] = vglub(np.array([a[1] for a in q])); T = np.array([a[2] for a in q]); G['Tf'] = rost(np.where(G['Lf'] == SI, G['Tf'], T)); G['Kf'] = vglub(np.array([a[3] for a in q])); del G['wo'], G['wi']
+    q = p.map(cel, range(NU), chunksize=6); sa, sb = [np.clip(np.gradient([f.ab(float(z))[i] for z in ZM]) / HL, 0, 1.3)[:, None] for i in (0, 1)]; bk = np.array([f.storony(float(z))[2] for z in ZM[::8]]).repeat(8, 0)[:NU]; sl = np.where(bk, sa, sb); G['T'] = rost(np.array([a[0] for a in q]), G['L'] > 0, np.clip(.40 - .3 * sl, .035, .29), np.where(HH < .25, 0., .08)[:, None] - .23 * np.clip(sl * .3 / HH[:, None] / 1.2, 0, 1)); del bk, sl
+    G['K'] = vglub(np.array([a[1] for a in q])); T = np.array([a[2] for a in q]); G['Tf'] = rost(np.where(G['Lf'] == SI, G['Tf'], T), G['Lf'] > 0); G['Kf'] = vglub(np.array([a[3] for a in q])); del G['wo'], G['wi']
 def na_stol(C, n, ds):
     """(вдоль стенки, от стенки) -> точки"""
     def g(Q):
         Q = np.asarray(Q, float); i = Q[:, 0] / ds; a = np.floor(i).astype(int); t = (i - a)[:, None]; b = (a + 1) % M; a = a % M; return C[a] * (1 - t) + C[b] * t + (n[a] * (1 - t) + n[b] * t) * Q[:, 1:2]
     return g
-def solid(p, w=WC):
+def solid(p, w=WC, sh=1.):
     """Сплошной кусок: кольца, а где уже двух нитей — одна нить подходящей ширины."""
     r = []; q = p
     for _ in range(60):
@@ -128,7 +130,7 @@ def solid(p, w=WC):
         wd = q.buffer(-w / 2 - .16).buffer(w / 2 + .17).intersection(q)
         for t in parts(q.difference(wd.buffer(.02))):
             if t.area > .15: L = thin(t, w); r += [('line', P, matched(t, L, w, .5)) for P in L]
-        r += [('ring', P, w) for t in parts(wd) for P, _ in rings(t, w / 2)]; q = wd.buffer(-w)
+        r += [('ring', P, w) for t in parts(wd) for P, _ in rings(t, w / 2)]; q = wd.buffer(-sh * w)
     return r
 def ploskoe(poly, ang, w=W):
     r = [('ring', P, w) for g in (w / 2, 1.5 * w) for P, _ in rings(poly, g)]
@@ -136,6 +138,9 @@ def ploskoe(poly, ang, w=W):
         if p.area > 1.: L = infill(p, w, ang); r += [('line', P, matched(p, L, w, .85, 1.2)) for P in L]
     return r
 def lenta(a, b, s): return Polygon(np.vstack([np.c_[s, a], np.c_[s, b][::-1]])).buffer(0)
+def kontur(s, a, b):
+    """Нить по обеим сторонам полосы одним замкнутым ходом: не рвётся на крутых местах, где отступ от многоугольника рвал её у шнура (25.12.2026)."""
+    e = WC / 2; m = (s >= s[0] + e) & (s <= s[-1] - e); return np.vstack([np.c_[s[m], (a - e)[m]], np.c_[s[m], (b + e)[m]][::-1]]) if m.sum() > 2 else np.array([[s[0], (a[0] + b[0]) / 2], [s[-1], (a[-1] + b[-1]) / 2]])
 def kuski(m):
     """Куски подряд, индексы могут идти через ноль."""
     if m.all(): return [np.arange(M + 1)]
@@ -154,12 +159,12 @@ def petli(C, n, m, do, ds):
         a = C[i] + n[i] * do[i, None]; q = (C[i] + n[i] * di[i, None])[::-1]; h = len(q) // 2; r.append(('petlya', pr(np.vstack([q[h:], a, q[:h + 1]])), W))
     return r
 def bed(P): return np.asarray(P) + [BX, BY]
-ZREG = int(146 / HL)                                           # отсюда стенка кусками: дуга, дырочки, рога
+ZREG = int((ZM < 145.9).sum())                                           # отсюда стенка кусками: дуга, дырочки, рога
 def karman(z, ii, s, sc, xs, per):
     """Карман без крышки: откос снизу, бока, ободок шнуром, утопленная передняя стенка. Многоугольник в координатах (вдоль, от стенки)."""
-    q = G['Q'][int(round(z / HL - .5))][ii % M].astype(float); on = q > .36
+    q = G['Q'][int(np.abs(ZM - z).argmin())][ii % M].astype(float); on = q > .36
     if on.sum() < 12: return None
-    i = np.nonzero(on)[0]; i = np.arange(i[0], i[-1] + 1); A = lenta(q[i], np.full(len(i), .35), s[i]); s0, s1 = s[i[0]], s[i[-1]]; ug = min(1.2, max(q[i].max() - .4, .1)); A = unary_union([A, Polygon([(s0 - ug, .35), (s0 + .3, .35), (s0 + .3, .44 + ug), (s0, .44 + ug), (s0 - ug, .5)]), Polygon([(s1 + ug, .35), (s1 - .3, .35), (s1 - .3, .44 + ug), (s1, .44 + ug), (s1 + ug, .5)])]).buffer(0)
+    i = np.nonzero(on)[0]; i = np.arange(i[0], i[-1] + 1); A = lenta(q[i], np.full(len(i), .35), s[i]); P_ = s[1] - s[0]; s0, s1 = s[i[0]], s[i[-1]]; ug = min(1.2, max(0., min(q[i][:int(1.3 / P_)].max(), q[i][-int(1.3 / P_):].max()) - .9)); A = A if ug < .5 else unary_union([A, Polygon([(s0 - ug, .35), (s0 + .3, .35), (s0 + .3, .44 + ug), (s0, .44 + ug), (s0 - ug, .5)]), Polygon([(s1 + ug, .35), (s1 - .3, .35), (s1 - .3, .44 + ug), (s1, .44 + ug), (s1 + ug, .5)])]).buffer(0)
     hf = f.hf(z); x1 = lambda v: abs(np.interp(v, *( (xs, s) if per else (xs[::-1], s[::-1]) )) - sc); tol = SF + min(.7, max(0., (z - f.ZOT + 3.) * .6)) if z < f.ZOT else 0.; Ae = unary_union([A, box(s0, -6, s1, .4)]); hv = hf - 1.84
     kav = Ae.buffer(-ST).intersection(box(-1e3, -9, 1e3, hv - (tol or SF))); A = A.difference(kav)
     x2 = f.xo(z + HL, f.RIM + f.SHCH) if z + HL <= f.OT else f.xo(z, f.RIM + f.SHCH)
@@ -177,25 +182,30 @@ def plan(k):
         add(CH, [kol(d2), kol(d1)])
         for h, e in ((3.9, .44), (2.4, .88)):
             if z < h: add(CH, [kol(d2 - e)])                    # угол дна и стенки: лишние нити изнутри
+        kr_ = float(f.naklon(z))                                    # крутой низ боков: на откосе две нити дают всего .5 мм толщины, изнутри добавлены ещё одна-две
+        for h, e, lim in ((3.9, .43, .72), (2.4, .86, 1.2)):
+            if z >= h and kr_ > lim:
+                bk = f.storony(z)[2]; q = int(2.6 / ds)
+                for j in kuski(np.convolve(np.r_[bk[-q:], bk, bk[:q]], np.ones(2 * q + 1), 'valid') > 0): add(CH, [('line', np.array(LineString((C + n * (d2 - e)[:, None])[j % M]).simplify(.024).coords), WC)])
     else:
         FO, FI, cut = G['FO'][k - ZREG].astype(float), G['FI'][k - ZREG].astype(float), G['cut'][k]; a, b = np.maximum(d1 + WC / 2, FO), np.minimum(d2 - WC / 2, FI); tolst = (FO > d1 + WC / 2 + .04) | (FI < d2 - WC / 2 - .04); Q = []
         for ix in kuski(~cut):
             if len(ix) * ds < .6: continue
             i = ix % M; s = ix * ds
             if len(ix) > M: Q += [('ring', p, WC) for p in ()]; add(CH, [kol(b + WC / 2), kol(a - WC / 2)]); T = [lenta((a - WC)[j % M], (b + WC)[j % M], j * ds) for j in kuski(tolst & (a - b > 2 * WC + .16)) if len(j) > 6]; Q += [q for t in T for p in parts(t.buffer(-.02)) if p.area > .3 for q in solid(p)]; continue
-            p = lenta(a[i], b[i], s); Q += [('ring', q, WC) for q, _ in rings(p, WC / 2)]; vn = p.buffer(-WC / 2 - .16).buffer(.16 - WC / 2).buffer(.02)
+            p = lenta(a[i], b[i], s); q = kontur(s, a[i], b[i]); Q.append(('ring' if len(q) > 2 else 'line', q, WC)); vn = p.buffer(-WC / 2 - .16).buffer(.16 - WC / 2).buffer(.02)
             if tolst[i].any(): B = unary_union([box(j[0] * ds - .3, -9, j[-1] * ds + .3, 9) for j in np.split(ix, np.nonzero(np.diff(tolst[i].astype(int)))[0] + 1) if tolst[j[len(j) // 2] % M]]); Q += [q for t in parts(vn.intersection(B)) if t.area > .2 for q in solid(t)]
         add(CH, kr(Q))
     if z < f.OT + .01:
         per, zad, bok, _ = f.storony(z); hf = f.hf(z); Lm = int(77. / ds); fo, fi, Rf, Kf, fm = (G[a][k].astype(float) if a != 'fm' else G[a][k] for a in ('fo', 'fi', 'Rf', 'Kf', 'fm'))
         for storona, ic, pe in (('p', 0, True), ('z', M // 2, False)):
             ii = np.arange(ic - Lm, ic + Lm + 1); s = ii * ds; sc = ic * ds; xs = C[ii % M, 0]
-            if z > 29: A = karman(z, ii, s, sc, xs, pe); add(CH, kr([q for p in parts(A) if p.area > .4 for q in solid(p)]) if A is not None else [])
+            if z > 29: A = karman(z, ii, s, sc, xs, pe); add(CH, kr([q for p in parts(A) if p.area > .4 for q in solid(p, sh=.93)]) if A is not None else [])
             j = ii[fm[ii % M]]
             if len(j) * ds < 2.: continue
             i = j % M; sj = j * ds; e1 = hf + Rf + (1 - Kf) * (KISS + fo) + Kf * (-.21 + .45 * fo); e2 = hf + .5 * Rf - (1 - Kf) * (KISS + fi) - Kf * (.57 + .75 * fi); a, b = e1[i] + WC / 2, e2[i] - WC / 2; svar = (b.min() - .44 < .32) or hf < 1.8      # у самого верха крышка сплошь приварена к стенке
             if svar: b = np.full(len(i), .35)
-            p = lenta(a, b, sj); Q = [('ring', q, WC) for q, _ in rings(p, WC / 2)]
+            p = lenta(a, b, sj); Q = [('ring', kontur(sj, a, b), WC)]
             if svar: Q += [q for t in parts(p.buffer(-WC / 2 - .16).buffer(.16 - WC / 2).buffer(.02)) if t.area > .2 for q in solid(t)]
             add(CH, kr(Q), storona); kp = lambda *q: pr(g(np.array(q, float)))
             if 48 < z < 122:                                    # тонкие перемычки держат крышку, пока печатается; рвутся, когда открываешь первый раз
@@ -244,9 +254,9 @@ def main(fn, tmin=16.):
     print('пути %.0f с' % (time.time() - t0), flush=True)
     golova.HEAD = golova.HEAD.replace('woven yurt bag', 'star crescent bag, two closed pockets'); o = Out(CH); tw = Bash(*BASH); need = [set(q) for q in PL]; last = max(k for k in range(1, len(PL)) if len(need[k]) > 1); o.layer(HL, HL); o.blow(0); first_lines(o, sorted(set().union(*need) - {CH}, reverse=True) + [CH], 20., 200.); tw.shire(0.); tw.pad(o); nv = 0
     for k, L in enumerate(PL):
-        if k: o.layer(ZZ[k], HL)
+        if k: o.layer(ZZ[k], HH[k])
         z = ZZ[k]; C, n_, P = f.krug0(float(ZM[k])); o.blow(0 if k < 3 else 75); od = ([o.T] if o.T in need[k] else []) + sorted((t for t in need[k] if t != o.T), key=lambda t: t != CH if o.T != CH else t); n = sum(a != b for a, b in zip([o.T] + od, od))
-        tl = sum(length(q[1]) * q[2] * HL / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = .72 if k == 0 else 1. if tl > tmin else max(.3, tl / tmin); i = 0; r = [q[1] for q in L.get(CH, []) if q[0] == 'ring' and q[3] == 's']; put = max(r, key=length) if r else bed(C)
+        tl = sum(length(q[1]) * q[2] * HH[k] / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = .72 if k == 0 else 1. if tl > tmin else max(.3, tl / tmin); i = 0; r = [q[1] for q in L.get(CH, []) if q[0] == 'ring' and q[3] == 's']; put = max(r, key=length) if r else bed(C)
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
             pri = t != o.T

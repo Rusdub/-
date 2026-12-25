@@ -40,11 +40,11 @@ def zvet4(X, Z, L, rel=False):
     """Зелёный цветок с картинки: четыре широких зубчатых листа длиной L=(верх, право, низ, лево), между ними короткие; rel — рельеф: жилки, стежки и бороздки между листьями."""
     q = np.mean(L); F = [6.2 - np.hypot(X, Z)]; S = [np.ones_like(X)]
     for i in range(8):
-        l, w = (L[i // 2], .335 * q) if i % 2 == 0 else (.70 * q, .20 * q); g = math.radians(45 * i); a, b = X * math.sin(g) + Z * math.cos(g), X * math.cos(g) - Z * math.sin(g); zu = .8 * np.abs((((a + .35 * np.abs(b)) / 3.4) % 1) - .5) * 2 if i % 2 == 0 else 0.; F.append(list_(a, b, l, w, .45) - zu * (a > .34 * l) * (a < .9 * l)); S.append(stezh(a, b, 2.3, .8, .45, .5))
+        l, w = (L[i // 2], .30 * q) if i % 2 == 0 else (.52 * q, .15 * q); g = math.radians(45 * i); a, b = X * math.sin(g) + Z * math.cos(g), X * math.cos(g) - Z * math.sin(g); zu = .8 * np.abs((((a + .35 * np.abs(b)) / 3.4) % 1) - .5) * 2 if i % 2 == 0 else 0.; F.append(list_(a, b, l, w, .45) - zu * (a > .34 * l) * (a < .9 * l)); S.append(stezh(a, b, 2.3, .8, .45, .5))
     F = np.array(F); r = F.max(0)
     if not rel: return r
     W = F.copy(); W[0] = -99; j = W.argmax(0); W2 = np.sort(W, 0)[-2:]; return np.take_along_axis(np.array(S), j[None], 0)[0] * (1 - .6 * np.exp(-((W2[1] - W2[0]) / .7) ** 2) * (W2[0] > -.6))
-def krest(X, Z, R=6.6): return cvetok(X, Z, R, 4, .25, .16, .55, 0.)
+def krest(X, Z, R=8.6): return cvetok(X, Z, R, 4, .30, .10, .52, 0.)
 def zubcy(x, z, z0, sh, h, t, niz=0.):
     """Ряд треугольников «ΛΛΛ»: z0 — низ, h — высота, t — толщина линии по высоте, niz — толщина нижней линии."""
     f = np.abs((x / sh) % 1 - .5) * 2; q = np.minimum(z - z0 - (1 - f) * (h - t), z0 + (1 - f) * (h - t) + t - z); return np.maximum(q, np.minimum(z - z0, z0 + niz - z)) if niz else q
@@ -72,7 +72,7 @@ def per_uz(L, x, Z, m):
     """Низ переда и зада (владелец 25.12.2026: из двух узоров один, лучший, на обе стороны): цветы, зелёные цветы, завитки."""
     ax = np.abs(x); put = klast(L, m)
     X, Y = ax - 92.4, Z - 101.; put(cvetok(X, Y, 15.), KR, stezh(*lepestok(X, Y))); put(2.5 - np.hypot(X, Y), ZE)
-    for x0, z0, g, Ls in ((89.6, 67.4, -14, (17.2, 15.6, 17.2, 17.)), (37.6, 21.9, 14, (13.8, 19.2, 13.4, 18.6))): X, Y = pov(ax, Z, x0, z0, g); put(zvet4(X, Y, Ls), ZE, zvet4(X, Y, Ls, True)); put(krest(X, Y), KR); put(1.25 - np.hypot(X, Y), ZE)
+    for x0, z0, g, Ls in ((89.6, 67.4, -14, (17.2, 15.6, 17.2, 17.)), (37.6, 21.9, 14, (13.8, 19.2, 13.4, 18.6))): X, Y = pov(ax, Z, x0, z0, g); put(zvet4(X, Y, Ls), ZE, zvet4(X, Y, Ls, True)); put(krest(X, Y), KR)
     X, Y = pov(ax, Z, 70.4, 38., 47); put(zavitok(X, Y), KR, zav_rel(X, Y)); put(zavitok(x, Z - 18.4), KR, zav_rel(x, Z - 18.4))
     for s in (-1, 1): put(serdce(X - s * 11.6, Y + .4, 3.), KR)
     put(serdce(ax - 11.6, Z - 18., 3.), KR); put(korona(x, Z - 27.6), KR); put(korona(*pov(X, Y, 0, 9.6, 0)), KR); put(korona(*pov(X, Y, 0, -10.4, 180)), KR)
@@ -83,7 +83,7 @@ def bok_uz(L, y, Z, m):
     ay = np.abs(y); put = klast(L, m)
     put(feston(y, Z, 156.2, 9.6, 2.3, 4.7), ZE, shnur(y, Z)); put(zubcy(y + 4.8, Z, 142.4, 9.6, 7.3, 2.8, 1.8), KR, shnur(y, Z)); put(zubcy(y + 4.8, 2 * 142.4 - Z, 140.9, 9.6, 7.3, 2.8), KR, shnur(y, Z)); put(rostok(y, Z - 173.), ZE); put(serdce(y, Z - 165.2, 3.), KR)
     put(rostok(ay - 19., Z - 122.), ZE); put(cvetok(y, Z - 124., 7.6, 4, .24, .1, .55, 0.), KR); put(cvetok(y, Z - 101., 14.6), KR, stezh(*lepestok(y, Z - 101.))); put(2.5 - np.hypot(y, Z - 101.), ZE)
-    X, Y = y, Z - 63.; put(zvet4(X, Y, (17., 17.6, 17., 17.6)), ZE, zvet4(X, Y, (17., 17.6, 17., 17.6), True)); put(krest(X, Y), KR); put(1.25 - np.hypot(X, Y), ZE); put(zavitok(y, Z - 25.4), KR, zav_rel(y, Z - 25.4)); put(korona(y, Z - 34.8), KR); put(serdce(ay - 11.6, Z - 25., 3.), KR)
+    X, Y = y, Z - 63.; put(zvet4(X, Y, (17., 17.6, 17., 17.6)), ZE, zvet4(X, Y, (17., 17.6, 17., 17.6), True)); put(krest(X, Y), KR); put(zavitok(y, Z - 25.4), KR, zav_rel(y, Z - 25.4)); put(korona(y, Z - 34.8), KR); put(serdce(ay - 11.6, Z - 25., 3.), KR)
     for y0, z0, g in ((22.4, 83.2, -18), (21.4, 44.4, 24)): put(serdce(*pov(ay, Z, y0, z0, g), 3.), KR)
 def kaima(o, s, z):
     """Кайма крышки: красный зигзаг, по обе стороны от него зелёные треугольники. o — глубина от края кармана, s — место вдоль каймы."""

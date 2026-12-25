@@ -3,9 +3,15 @@ x — вдоль сумки, y — толщина (перёд y < 0), z — вы
 import math, functools, numpy as np
 from scipy.interpolate import PchipInterpolator as PI
 from scipy.spatial import cKDTree
-H, HL = 213.9, .3; NU = int(round(H / HL)); ZZ = HL * np.arange(1, NU + 1); ZM = ZZ - HL / 2; M = 6400
-_a = PI([0, 6, 12.4, 18, 23.5, 29, 34.5, 40, 51, 62, 73, 84, 98, 112, 128, 150, 172, 195, 214], [60.7, 68.2, 76.2, 83.1, 89.6, 95.4, 100.3, 104.3, 110.4, 114.8, 117.8, 119.5, 120., 119.6, 117.9, 114.6, 110.6, 105.6, 102.])
+from scipy.ndimage import gaussian_filter1d
+H, HL = 213.9, .3; M = 6400
+HH = np.r_[.3, np.full(90, .2), np.full(652, .3)]; NU = len(HH); ZZ = np.round(np.cumsum(HH), 3); ZM = ZZ - HH / 2      # до 18,3 мм слои тонкие: там бок круто расходится, на слоях 0,3 нить повисла бы
+_a = PI([0, .3, .8, 1.5, 2.5, 4, 6, 8, 10, 12, 14, 16, 18, 21, 24, 27, 30, 34.5, 40, 51, 62, 73, 84, 98, 112, 128, 150, 172, 195, 214], [57.76, 58., 58.9, 60.3, 62.1, 64.6, 67.7, 70.8, 73.9, 76.9, 79.7, 82.3, 84.7, 88.2, 91.4, 94.3, 97., 100.6, 104.4, 110.5, 114.8, 117.8, 119.5, 120., 119.6, 117.9, 114.6, 110.6, 105.6, 102.])      # низ скруглён от самого стола, как на картинке
 _b = PI([0, 15, 35, 60, 85, 110, 135, 155, 175, 195, 214], [31., 35., 39., 41., 40.5, 37., 30.5, 25., 22., 20.8, 20.])
+def ugol(z):
+    """Сколько от угла сумки до линии канта на лице (внизу кант срезает угол по дуге)."""
+    return float(kant_xy(np.array([ab(z)[0] - 1.5]), z)[0][0])
+naklon = _a.derivative()                                       # насколько бок уходит наружу на 1 мм высоты
 def ab(z): return float(_a(z)), float(_b(z))
 def ru(z): return 5.5 - 1. * min(1., max(0., (z - 150) / 50.))                        # скругление угла между лицом и боком
 PZ, PR = 244.4, 89.                                            # верхняя дуга
@@ -45,8 +51,9 @@ def storony(z):
     C, _, P = krug0(z); a, b = ab(z); r = ru(z); i = [int(np.hypot(C[:, 0] - sx * (a - .29 * r), C[:, 1] - sy * (b - .29 * r)).argmin()) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))]; x = np.arange(M); d = np.min([np.abs((x - j + M // 2) % M - M // 2) for j in i], 0) * P / M
     bok = ((x > i[0]) & (x < i[1])) | ((x > i[2]) & (x < i[3])); per = (x <= i[0]) | (x >= i[3]); return per, ~per & ~bok, bok, d
 def _om():
-    """Линия витого канта на лице: по бокам — угол, снизу — на высоте 3,2 мм; длина вдоль неё от середины низа."""
-    z = np.arange(3.2, H + 8, .25); x = _a(np.minimum(z, H)) - 1.5; x0 = np.arange(0, x[0], .25); X, Z = np.r_[x0, x], np.r_[np.full(len(x0), 3.2), z]; return np.c_[X, Z], np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Z)))]
+    """Линия витого канта на лице: по бокам — угол, снизу — на высоте 3,2 мм, нижний угол обходит по дуге; длина вдоль неё от середины низа."""
+    z = np.arange(3.2, H + 8, .25); x = _a(np.minimum(z, H)) - 1.5; x0 = np.arange(0, x[0], .25); X, Z = np.r_[x0, x], np.r_[np.full(len(x0), 3.2), z]; t = np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Z)))]
+    s = np.arange(0, t[-1], .25); X, Z = np.interp(s, t, X), np.interp(s, t, Z); w = np.clip((58 - np.abs(s - x0[-1])) / 22, 0, 1); X += w * (gaussian_filter1d(X, 36, mode='nearest') - X); Z += w * (gaussian_filter1d(Z, 36, mode='nearest') - Z); return np.c_[X, Z], np.r_[0, np.cumsum(np.hypot(np.diff(X), np.diff(Z)))]
 OM, OMS = _om(); _tom = cKDTree(OM)
 def kant_xy(x, z):
     """Расстояние до линии канта и место вдоль неё (для лица)."""

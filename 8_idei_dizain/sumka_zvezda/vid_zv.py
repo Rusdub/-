@@ -1,6 +1,6 @@
-"""Вид сумки со звездой по нитям из файла: python3 vid_zv.py файл.gcode папка кадры(p,l,o,z,k,b,r) [шаг=.3] [путей=12] [без]
+"""Вид сумки со звездой по нитям из файла: python3 vid_zv.py файл.gcode папка кадры(p,l,o,z,k,b,r) [шаг=.3] [путей=12] [без] [ruchki=файл ручек]
 p — спереди (как правая картинка), l — сзади вполоборота (как левая), o — спереди вполоборота, z — сзади, b — бок, k — карман вблизи, r — край под молнию вблизи.
-Ручки, кисти, ремень, кольца и молния дорисованы: ручки и ремень печатаются отдельным файлом, железо и молнию владелец ставит сам. «без» — только то, что напечатано в этом файле."""
+С ruchki= на сумку надеты настоящие нити ручек и кос с кистями из их файла; кольца, карабины, молния и ремень дорисованы: железо и молнию владелец ставит сам. «без» — только то, что напечатано в этом файле."""
 import sys, os, math, subprocess, numpy as np
 from multiprocessing import Pool
 Z = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [Z, Z + '/../sumka_yurta', Z + '/../sumki']
@@ -47,9 +47,43 @@ def kist(c, L, seed, sy):
     for i in range(64):
         a = g.uniform(0, 2 * math.pi); q = math.sqrt(g.uniform(.05, 1)); e = np.array([math.cos(a) * 18 * q, math.sin(a) * 7.5 * q]); l = L * g.uniform(.93, 1.02); u = np.linspace(0, 1, 9)[:, None]; k = u ** .75; y = c[1] + e[1] * k[:, 0]; z = c[2] - 4 - l * u[:, 0]; x = c[0] + (e[0] * .28 * np.minimum(1, u[:, 0] * 6) + e[0] * .72 * k[:, 0]); st = np.array([f.ab(q_)[1] for q_ in np.clip(z, 1, f.H)]) + 3.4; y = np.where(sy < 0, np.minimum(y, -st), np.maximum(y, st)); o.append(nit(np.c_[x, y, z], 1.05, (2, 5, 2, 5, 1)[i % 5]))
     return np.vstack(o)
-def dobavki(remen=True):
+def nadet(fn, st, n, lo):
+    """Ручки и косы из их файла — в объём сумки: деталь лежала на столе, на сумке стоит, верх печати смотрит наружу."""
+    from ruchki_zv import MR, MT, HL
+    e = v.S + 'niti'; S0 = v.S; d = v.S + 'det/'; os.makedirs(d, exist_ok=True); subprocess.run([e, fn, d + 'r.f32', '0', '0', '260'], check=True, stdout=subprocess.DEVNULL); A = np.fromfile(d + 'r.f32', np.float32).reshape(-1, 8); X, Y = (A[:, 0] + A[:, 2]) / 2, (A[:, 1] + A[:, 3]) / 2; nx, ny, nz = n
+    F = np.memmap(S0 + 'f.bin', np.int8, 'r+', shape=(nz, ny, nx)); C = np.memmap(S0 + 'c.bin', np.uint8, 'r+', shape=(nz, ny, nx)); kos = np.zeros(len(A), bool)
+    for x, y in MT: kos |= (np.abs(X - x - 47) < 50) & (np.abs(Y - y) < 19.5)
+    def obj(B, sx, sy):
+        B = B.copy(); B[:, [0, 2]] -= sx; B[:, [1, 3]] -= sy; v.S = d
+        for q in ('vid_gcode', 'steklo'):
+            if not os.path.exists(d + q): os.symlink(S0 + q, d + q)
+        m, l = v.obem(B, st); f_ = np.fromfile(d + 'f.bin', np.int8).reshape(m[::-1]); c_ = np.fromfile(d + 'c.bin', np.uint8).reshape(m[::-1]); v.S = S0; return f_, c_, l
+    def vstav(f_, c_, x0, y0, z0):
+        """f_ (z, y, x) кладётся так, что её угол в точке x0, y0, z0; y0 — число или по одному на каждый слой z."""
+        ix = int(round((x0 - lo[0]) / st)); iz = int(round(z0 / st)); y0 = np.broadcast_to(y0, f_.shape[0])
+        for k in range(f_.shape[0]):
+            iy = int(round((y0[k] - lo[1]) / st))
+            if not 0 <= iz + k < nz: continue
+            a, b = max(0, -iy), min(f_.shape[1], ny - iy); g = f_[k, a:b]; s_ = np.s_[iz + k, iy + a:iy + b, ix:ix + g.shape[1]]; q = g > F[s_]; F[s_] = np.where(q, g, F[s_]); C[s_] = np.where(q, c_[k, a:b], C[s_])
+    for sy, (sx_, sy_) in zip((-1, 1), MR):
+        B = A[~kos & (X < 200) & ((Y < 125) == (sy_ < 100))]; f_, c_, l = obj(B, sx_, sy_); f_, c_ = f_.transpose(1, 0, 2), c_.transpose(1, 0, 2); t = f_.shape[1] * st
+        if sy < 0: f_, c_ = f_[:, ::-1], c_[:, ::-1]
+        vstav(f_, c_, l[0], YR - 6.6 if sy > 0 else -YR + 6.6 - t, ZR + l[1])
+    for i, (x, y) in enumerate(MT):
+        B = A[kos & (np.abs(X - x - 47) < 50) & (np.abs(Y - y) < 19.5)]; f_, c_, l = obj(B, x, y); f_, c_ = f_.transpose(2, 0, 1)[::-1], c_.transpose(2, 0, 1)[::-1]; h = f_.shape[0] * st; z0 = ZK - l[0] - h; z = z0 + (np.arange(f_.shape[0]) + .5) * st; w = np.array([f.ab(q)[1] for q in np.clip(z, 1, f.H)]) + 2.7; w = np.maximum(w, np.maximum.accumulate(w)[::1] * 0 + w); sy = -1 if i < 2 else 1; sx = -1 if i % 2 else 1; t = f_.shape[1] * st
+        if sy < 0: f_, c_ = f_[:, ::-1], c_[:, ::-1]
+        vstav(f_, c_, sx * 87. + l[1], w if sy > 0 else -w - t, z0)
+    F.flush(); C.flush()
+YR, ZR, ZK = 19., 226., 205.                                    # на сумке: полурасстояние между ручками, высота нуля ручки, верх косы
+def zhelezo():
+    """Кольца в ушках ручек."""
+    b = float(f.ab(203.6)[1]); r = []
+    for sx in (-1, 1):
+        for sy in (-1, 1): p, q = np.array([sx * 83.5, sy * YR, 218.5]), np.array([sx * 91., sy * b, 203.]); r.append(kolco((p + q) / 2, np.linalg.norm(p - q) / 2 + 1.6, 1.35, np.cross(q - p, (0, 1., 0))))
+    return r
+def dobavki(remen=True, svoi=False):
     b = lambda z: float(f.ab(min(z, f.H))[1]); r = []; cv = [5, 5, 1, 1, 2, 2, 1, 5, 5, 5, 1, 2, 2]
-    for sy in (-1, 1):
+    for sy in () if svoi else (-1, 1):
         y0 = sy * 17.; P = [(-83.5, y0, 244), (-82.5, y0, 256), (-72, y0, 283), (-48, y0, 306), (-16, y0, 317), (16, y0, 317), (48, y0, 306), (72, y0, 283), (82.5, y0, 256), (83.5, y0, 244)]; r.append(ruchka(P, cv))
         for sx in (-1, 1):
             c = (sx * 83.5, y0); r.append(obmotka(c, 8.7, 225, 247, (2, 2, 5, 5, 1, 2, 2, 5, 2))); r.append(nit(np.array([[*c, 224.], [*c, 247.]]), 8.4, 1)); T = [(sx * 84, y0, 226), (sx * 84.5, sy * (b(210) + 7.5), 211), (sx * 84, sy * (b(195) + 7.8), 195), (sx * 83.4, sy * (b(178) + 7.8), 178), (sx * 83, sy * (b(163) + 7.8), 163)]; r.append(kosa(T, (2, 5, 2), 2.25, 3.4, 18)); r.append(kist((sx * 83, sy * (b(163) + 7.8), 163), 43, 7 + sx + 2 * sy, sy)); r.append(kosa([(sx * 87, y0, 226), (sx * 90, sy * (b(212) + 1.), 219), (sx * 91.5, sy * (b(212) + 1.4), 213)], (1, 5, 1), 1.9, 2.4, 14)); r.append(kolco((sx * 91.2, sy * b(207), 208.4), 8.2, 1.35, (1, 0, 0)))
@@ -72,6 +106,10 @@ def dobavki(remen=True):
 VS = {'p': (-90, 6, 3000, 10860, 0, 0, 164, 1028, 1280), 'l': (62, 13, 3000, 10680, 0, 0, 158, 1060, 1320), 'o': (-118, 13, 3000, 10680, 0, 0, 158, 1060, 1320), 'z': (90, 6, 3000, 10860, 0, 0, 164, 1028, 1280), 'b': (0, 8, 3000, 10860, 0, 0, 160, 700, 1280), 'k': (-108, 14, 3000, 21000, 0, -45, 88, 1280, 1050), 'r': (-112, 30, 3000, 27000, -52, 0, 178, 1280, 1000)}
 if __name__ == '__main__':
     a = sys.argv; fn, d, kd = a[1:4]; st = float(a[4]) if len(a) > 4 else .3; spp = int(a[5]) if len(a) > 5 else 12; os.makedirs(d, exist_ok=True); v.S = d + '/'; v.bins(); A = niti(fn, d)
-    if 'bez' not in a: A = np.vstack([A, dobavki('bezremnya' not in a)])
-    n, lo = v.obem(A, st); print('нитей', len(A), 'объём', n, flush=True)
+    if 'bez' not in a: A = np.vstack([A, dobavki('bezremnya' not in a, any(q.startswith('ruchki=') for q in a))])
+    rf = next((q[7:] for q in a if q.startswith('ruchki=')), None)
+    if rf: A = np.vstack([A] + zhelezo() + [np.array([[x, y, x + .3, y, 326., .3, .05, 1] for x in (-110., 110.) for y in (-54., 54.)])]).astype(np.float32)
+    n, lo = v.obem(A, st)
+    if rf: nadet(rf, st, n, lo)
+    print('нитей', len(A), 'объём', n, flush=True)
     for q in kd: kadr(VS[q], n, lo, st, spp, '%s/v_%s.png' % (d, q)); print('кадр', q, flush=True)
