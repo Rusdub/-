@@ -31,4 +31,4 @@ def main(fn):
                 elif ((P[-1] - (o.x, o.y)) ** 2).sum() < ((P[0] - (o.x, o.y)) ** 2).sum(): P = P[::-1]
                 o.ext(P, w, 32, wipe=min(3., length(P) / 4))
     o.retract(); IM = 'slot 1 black TPU 95A'; finish(o, fn, IM, int(o.t)); T_, tc = vremya.est(fn); q = sum(T_.values()) + 60; gr = finish(o, fn, IM, int(q)); print('время %d ч %02d мин, г %.1f' % (q // 3600, q % 3600 // 60, sum(gr)))
-main(sys.argv[1])
+if __name__ == '__main__': main(sys.argv[1])

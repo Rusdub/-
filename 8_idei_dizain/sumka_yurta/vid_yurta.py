@@ -18,7 +18,7 @@ def niti(fn):
         if l[0] == 'T' and l[1:2].isdigit(): t = int(l[1]); continue
         if l[:3] not in ('G0 ', 'G1 '): continue
         v = {a: float(b) for a, b in r.findall(l.split(';')[0])}; nx, ny, z = v.get('X', x), v.get('Y', y), v.get('Z', z); d = math.hypot(nx - x, ny - y); e = v.get('E', 0.)
-        if L >= 0 and e > 0 and d > 1e-3 and max(nx, x) < 212 and max(ny, y) > 40: R.append((x - g.BX, y - g.BY, nx - g.BX, ny - g.BY, z, h, min(e * 2.40528 / h / d / 1.02, 1.1), {0: 1, 1: 4, 2: 2, 3: 5}[t]))
+        if L >= 0 and e > 0 and d > 1e-3 and max(nx, x) < 212 and max(ny, y) > 31.5: R.append((x - g.BX, y - g.BY, nx - g.BX, ny - g.BY, z, h, min(e * 2.40528 / h / d / 1.02, 1.1), {0: 1, 1: 4, 2: 2, 3: 5}[t]))
         x, y = nx, ny
     return np.array(R, np.float32)
 CV = {'k': '.965 .50 .36', 's': '.22 .58 .92', 'z': '.66 .85 .46'}         # пропускание на 1 мм: красный, синий, зелёный — подобрано по фото напечатанной пробы 24.12.2026

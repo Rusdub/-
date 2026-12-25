@@ -5,7 +5,7 @@ from shapely.geometry import Point, box
 from shapely import affinity
 from yadro import unary_union, parts, solid, ploskoe, HL, Out, Tower, change, first_lines, finish, length, roll
 def main(fn):
-    puti.TEMP = 235; puti.QT[2] = 2.8; R = 47.; a = unary_union([box(34, -4, R + 1, 4), box(R - 1, -1.9, R + 21, 1.9), box(R + 17, -9, R + 21.2, 9)]).buffer(1., join_style=1).buffer(-2.).buffer(1.); a = unary_union([a, box(R - 1, -1.9, R + 20, 1.9)]); L_ = unary_union([affinity.rotate(a, 60 * i, origin=(0, 0)) for i in range(6)]); D = Point(0, 0).buffer(R, 90)
+    puti.TEMP = 235; puti.QT[2] = 2.8; R = 57.; a = unary_union([box(44, -4, R + 1, 4), box(R - 1, -1.9, R + 21, 1.9), box(R + 17, -9, R + 21.2, 9)]).buffer(1., join_style=1).buffer(-2.).buffer(1.); a = unary_union([a, box(R - 1, -1.9, R + 20, 1.9)]); L_ = unary_union([affinity.rotate(a, 60 * i, origin=(0, 0)) for i in range(6)]); D = Point(0, 0).buffer(R, 90)
     golova.HEAD = golova.HEAD.replace('woven yurt bag', 'lid for barrel bag 8'); o = Out(0); tw = type('B', (Tower,), {'shire': lambda *a: None})(212., 38.); o.layer(HL, HL); o.blow(0); first_lines(o, [2, 0], 190., 15.2); tw.pad(o); c = np.array([100., 130.])
     for k in range(7):
         if k: o.layer(HL * (k + 1), HL)

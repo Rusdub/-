@@ -10,15 +10,16 @@ import gen_yurta as g, uzor as uz, puti, golova, vremya, uzor_k as uk
 from gen_yurta import U, M, HL, KB, KISS, ss, bed, zamk, ploskoe, parts, scepki, vglub, aline, pr
 from puti import Out, Tower, change, first_lines, finish, roll, length, rings, thin, matched
 MD = importlib.import_module(os.environ['SUMKA']); HD = MD.HD                 # HD: головка стенки, потом головки цветов узора 1, 2, 3
-CH, KR = HD[0], 2; COL = (1, 2, 3); IM = MD.IM; NR, RB = 7, 2.5     # за сколько слоёв вырастает выпуклость узора, во сколько раз она больше клетки
+CH, KR = HD[0], 2; COL = (1, 2, 3); IM = MD.IM; NR, RB = 7, getattr(MD, 'RB', 2.5)     # за сколько слоёв вырастает выпуклость узора, во сколько раз она больше клетки
 W, WC = .42, .46                                              # ширина цветной нити и нити стенки
 ZF, RC = .9, 1.6; CC = RC + .2; SH = MD.SH; H = MD.H; Z1 = getattr(MD, 'Z1', 1e3); ZM = getattr(MD, 'ZM', 1e3); ZL = H - RC if SH else 1e3; XL = getattr(MD, 'XL', 0)
 g.ARK = tuple(q[:3] for q in MD.ARK); g.N = N = MD.N; g.BX, g.BY = MD.BX, MD.BY; uz.DW, uz.DH = MD.DW, MD.DH; NZ = MD.NZ; H1, H2 = 2.7, 2.4
+NX, NY, NH, NP = getattr(MD, 'NIZF', (8., 3.5, 22., 2.))          # скругление низа: на сколько уже, глубина, высота, степень
 if SH:
     PW = getattr(MD, 'PW', 2.1); YB = MD.YB; _t = np.linspace(0, math.pi, 1201); DUGA = LineString(np.c_[XL * np.sign(np.cos(_t)) * np.abs(np.cos(_t)) ** (2 / PW), Z1 + (ZL - Z1) * np.sin(_t) ** (2 / PW)])          # щель, вид спереди
-    def xl(z): return XL - 8 * max(0., 1 - z / 22.) ** 2 if z <= Z1 else XL * max(0., 1 - min(1., (z - Z1) / (ZL - Z1)) ** PW) ** (1 / PW)
+    def xl(z): return XL - NX * max(0., 1 - z / NH) ** NP if z <= Z1 else XL * max(0., 1 - min(1., (z - Z1) / (ZL - Z1)) ** PW) ** (1 / PW)
     def dkr(x, z): return shapely.distance(DUGA, shapely.points(np.asarray(x, float), np.full(len(x), float(z))))
-    def forma(z): t = min(1., max(0., (z - Z1) / (ZL - Z1))); return xl(z), YB - 3.5 * max(0., 1 - z / 22.) ** 2 - (YB - CC - .3) * (MD.GLUB(t) if hasattr(MD, 'GLUB') else .7 * t + .3 * t * t), 2.5 - .5 * min(1., 1.5 * t)
+    def forma(z): t = min(1., max(0., (z - Z1) / (ZL - Z1))); return xl(z), YB - NY * max(0., 1 - z / NH) ** NP - (YB - CC - .3) * (MD.GLUB(t) if hasattr(MD, 'GLUB') else .7 * t + .3 * t * t), 2.5 - .5 * min(1., 1.5 * t)
 def osn(z):
     """Точки контура на высоте z, от середины переда против часовой."""
     if not SH: return MD.pts(z)
@@ -55,8 +56,9 @@ def _ryad(z):
     C = krug0(z)[0]; D = otkr(z); return np.minimum(D, dkr(C[:, 0], z)) if SH and z > Z1 - 12 else D
 USH = getattr(MD, 'USH', 0)                                    # высота ушек на торцах, 0 — нет
 NIZ = getattr(MD, 'NIZ', 0.)                                    # до этой высоты стенка как у сумки-юрты: цветная ткань, узор чёрными петлями сверху
-if NIZ:
-    import importlib.util as _iu; _sp = _iu.spec_from_file_location('gy', g.__file__); gy = _iu.module_from_spec(_sp); _sp.loader.exec_module(gy); gy.C4 = True; gy.N = MD.N; gy.NZ = MD.NZ; gy.BX, gy.BY = MD.BX, MD.BY; uz.RAP = MD.RAPN
+VITR = getattr(MD, 'VITR', None)                                # (низ, верх, метка): ткань этого цвета по всему кругу, чёрные петли сверху везде, кроме узора
+if NIZ or VITR:
+    import importlib.util as _iu; _sp = _iu.spec_from_file_location('gy', g.__file__); gy = _iu.module_from_spec(_sp); _sp.loader.exec_module(gy); gy.C4 = True; [setattr(gy, q, w) for q, w in getattr(MD, 'GY', {}).items()]; gy.N = MD.N; gy.NZ = MD.NZ; gy.BX, gy.BY = MD.BX, MD.BY; uz.RAP = getattr(MD, 'RAPN', uz.RAP)
 KA, KN, KZ = getattr(MD, 'KA', 1.05), MD.KN, getattr(MD, 'KZ', 7.)                                       # косое плетение стенки: выпуклость клетки, клеток по кругу, полвысоты
 def korz(z, C, P):
     f = lambda x: np.tanh(1.4 * x) / math.tanh(1.4); w = min(1., max(0., (z - ZF - .3) / 2.5)); y = np.abs(C[:, 1])
@@ -67,7 +69,7 @@ def korz(z, C, P):
     v = 2 * math.pi * KN * U; q = math.pi * z / KZ; r = KA * w * e * f(np.sin(v + q)) * f(np.sin(v - q)); return r if not hasattr(MD, 'relief') else MD.relief(z, C, r)
 def krug(z): C, n, P = krug0(z); return C + n * korz(z, C, P)[:, None], n, P
 g.krug = krug
-if NIZ: gy.krug = krug
+if NIZ or VITR: gy.krug = krug
 def linza(z, q, P, A, vit=True):
     """Насколько нить отходит от середины: 0 в сцепке, A между ними. Сцепка у самой границы узора слабее — граница едет по слоям, а нить не прыгает."""
     x, f = q if isinstance(q, tuple) else (q, np.ones(len(q), bool))
@@ -109,7 +111,10 @@ def metki(k):
         if a <= z <= b: L[:] = c; return L
         elif 0 < a - z < H1: L[zub(a - z, H1)] = c
         elif 0 < z - b < H2: L[zub(z - b, H2)] = c
-    q = MD.uzor(z, C, n, P, U); L = np.where(q > 0, q, L); L[D < RC + 1.9] = 0
+    if hasattr(MD, 'DWz'): uz.DW = MD.DWz(z)
+    q = MD.uzor(z, C, n, P, U); L = np.where(q > 0, q, L);
+    if hasattr(MD, 'KRYLO') and z > MD.KRYLO[0][0][1] - 3: L[(np.abs(C[:, 1]) < 6) & (np.abs(C[:, 0]) > .7 * XL)] = 0
+    L[D < RC + 1.9] = 0
     if uz.DH and z < uz.DH + 3.4: L[so < uz.DW + g.POL + 1.6] = 0
     return chisto(L, P)
 def plavno(k, L, P):
@@ -140,6 +145,7 @@ def petli(B, n, m, do, di, ds, z):
     return r
 UZ = USH or 101.; UX, UR, UH, UT = (xl(UZ) if SH else 0.) + 5.6, 8.5, 3.4, 3.1                  # ушко: середина, радиус, отверстие, полутолщина
 if USH: _UV = unary_union([Point(UX, UZ).buffer(UR, 32), Polygon([(xl(UZ - 14.5), UZ - 14.5), (xl(UZ + 7) - 1, UZ + 7.5), (UX, UZ)])]).convex_hull.difference(unary_union([Point(UX, UZ).buffer(UH, 32), Polygon([(UX - UH * .707, UZ + UH * .707), (UX + UH * .707, UZ + UH * .707), (UX, UZ + UH * 1.414)])]))
+if hasattr(MD, 'KRYLO'): _UV = unary_union([Polygon([(xl(z0) - 1 if x is None else x, z0) for x, z0 in MD.KRYLO[0]])]).difference(Polygon(MD.KRYLO[1]))
 def ushko(z):
     if not USH: return []
     q = _UV.intersection(LineString([(0, z), (150, z)])); return [(s.bounds[0], s.bounds[2]) for s in getattr(q, 'geoms', [q]) if s.length > .6] if not q.is_empty else []
@@ -168,12 +174,20 @@ def gotov():
     G = {}; pr_ = Polygon()
     for k in range(NU - 1, -1, -1):
         z = ZZ[k] - HL / 2
-        if z < ZM: break
+        if z < ZM:                                              # ниже щели утолщение сходит на нет: шнур растёт изнутри стенки, а не висит
+            pr_ = pr_.buffer(-.26)
+            if z < ZM - 16 or pr_.is_empty: break
+            G[k] = unary_union([p for p in parts(pr_) if p.area > .5]); C, n, _ = krug0(z); i = np.nonzero(C[:, 1] > 0)[0]; pr_ = pr_.union(LineString(C[i[np.argsort(-C[i, 0])]]).buffer(.57, cap_style=2)); continue
         G[k] = unary_union(shnur(z, 1) + [pr_.buffer(-.26)]).buffer(0); pr_ = G[k]
         if z < ZL - .02: C, n, _ = krug0(z); i = np.nonzero((C[:, 1] > 0) & (dkr(C[:, 0], z) > .3))[0]; pr_ = pr_.union(LineString(C[i[np.argsort(-C[i, 0])]]).buffer(.57, cap_style=2))
     return G
 SHN = gotov() if SH else {}
 def lip(k, sg): return parts(SHN[k] if sg > 0 else shapely.transform(SHN[k], lambda q: q * [1, -1]))
+def niz_shnura(k, C, Nn, d1, d2, lo):
+    if k not in SHN or G_EMPTY(SHN[k]): return []
+    w = Polygon(C + Nn * (d1 + lo)[:, None]).buffer(0).difference(Polygon(C + Nn * (d2 - lo)[:, None]).buffer(0)); I = Polygon(C + Nn * d1[:, None]).buffer(0)
+    return [t for sg in (1, -1) for p in lip(k, sg) for e in parts(p.difference(w).intersection(I).buffer(-.12).buffer(.12)) if e.area > .8 for t in solid(e, WC)]
+G_EMPTY = lambda g_: g_ is None or g_.is_empty
 def peremychki(k, z):
     """Тонкие ниточки через щель, раз в четыре слоя: пока печатается, держат половинки вместе; первый раз щель открыть руками — порвутся."""
     if k % 4 or z > ZL + .8: return []
@@ -233,6 +247,29 @@ def otrezki(m):
 def lenta(C, n, a, b, ix):
     if ix is None: return Polygon(C + n * a[:, None]).buffer(0).difference(Polygon(C + n * b[:, None]).buffer(0))
     return Polygon(np.vstack([C[ix] + n[ix] * a[ix, None], (C[ix] + n[ix] * b[ix, None])[::-1]])).buffer(0) if len(ix) > 3 else Polygon()
+def steny_v(z):
+    """+1 — видна цветная ткань, −1 — поверх чёрная петля"""
+    if not VITR[0] <= z < VITR[1]: return None
+    k = int(round((z + HL / 2) / HL)) - 1; return gy.ubrat(np.where(metki(k) > 0, 1, -1), krug0(z)[2], 2.4, 1.8)
+if VITR: gy.uzor_steny = steny_v
+def tkan(S, L, z):
+    """Цвет ткани по кругу: под чёрным — цвет соседа, между разными соседями пополам."""
+    if not (S > 0).any(): return np.full(M, MD.fon(z) if hasattr(MD, 'fon') else VITR[2])
+    i = np.nonzero((S > 0) & (L > 0))[0]
+    if not len(i): return np.full(M, VITR[2])
+    j = np.searchsorted(i, np.arange(M)); a, b = i[(j - 1) % len(i)], i[j % len(i)]; x = np.arange(M); return np.where((x - a) % M < (b - x) % M, L[a], L[b])
+def vitrazh(k, C, Nn, P):
+    z = ZZ[k] - HL / 2; o = {}; ds = P / M; C = C - Nn * .34 * max(0., 1 - (z - VITR[0]) / (4 * HL)); S = steny_v(z); L = metki(k); lens = gy.linza(z, gy.scepki(z, S, P, False)[0], P, min(.74, .222 * P / N)); d1, d2 = gy.niti2(gy.plavno(z, S, P), lens)
+    t = TT[k] if TT is not None else np.zeros(M); kr = bool(TT is not None and (CUT[k].any() or t.max() > .62)); m0 = ~CUT[k] & (t < .55) if kr else np.ones(M, bool); G = tkan(S, L, z)
+    for c in np.unique(G[m0]):                                  # ткань: каждый цвет своими кусками, стык спрятан под чёрной петлёй
+        for ix in otrezki((G == c) & m0):
+            if ix is None: o.setdefault(HD[c], []).extend(('ring', zamk(C + Nn * d[:, None]), g.W) for d in (d1, d2)); continue
+            if len(ix) * ds > 1.6: q = ix[1 if m0.all() else 0:]; o.setdefault(HD[c], []).append(('ring', pr(np.vstack([(C + Nn * d1[:, None])[q], (C + Nn * d2[:, None])[q][::-1]])), g.W))
+    if not kr: o.setdefault(CH, []).extend(gy.petli(C, Nn, S, lens, ds, 0., z))
+    else: do = KB + .9 * lens; o.setdefault(CH, []).extend(petli(C, Nn, (S < 0) & m0, do, do - .38, ds, z) + [q for ix in otrezki(t > .3) for p in parts(lenta(C, Nn, t, -t, ix)) if p.area > .3 for q in solid(p, WC)])       # проём: концы заходят в чёрный шнур по краю
+    if SH and z < ZM: o[CH] += torcy(z, C + Nn * (KB + .9 * lens)[:, None], C + Nn * d2[:, None])
+    if uz.DH and z < uz.DH + 3.4: karman(z, C, Nn, P, np.where(S < 0, KB + .9 * lens, d1), 0., lambda t, q: o.setdefault(t, []).extend(q), True)
+    return o
 def polosa(k, C, n, d1, d2):
     """Слой с проёмом: куски стенки и шнуры по краям — одним телом."""
     t = TT[k]; T = [lenta(C, n, d1 + WC / 2, d2 - WC / 2, ix) for ix in otrezki(~CUT[k])] if not CUT[k].all() else []; T += [lenta(C, n, t, -t, ix) for ix in otrezki(t > .3)] if (t > .3).any() else []
@@ -243,6 +280,7 @@ def polosa(k, C, n, d1, d2):
     return r
 def plan(k):
     z = ZZ[k] - HL / 2; UH_ = getattr(MD, 'USHKI_DNA', None)
+    if hasattr(MD, 'DWz'): uz.DW = MD.DWz(z)
     if NIZ and ZF <= z < NIZ:
         o = gy.plan(k)
         if UH_ is not None and z < 2.1: C, Nn, _ = krug(z); o.setdefault(CH, []).extend(q for p in parts(UH_.difference(Polygon(C + Nn * 1.75).buffer(0))) for q in solid(p, WC))
@@ -257,6 +295,7 @@ def plan(k):
     if z < ZF:
         q = scepki(ZF + .15, None, P); V = KISS + linza(ZF + .15, q, P, .222 * P / N); d = g.os_dveri(z, C, Nn, P, V); s = ((U + .5) % 1 - .5) * P; i = np.nonzero(np.abs(s) < uz.DW + g.POL)[0]; i = i[np.argsort(-s[i])]
         add(CH, ploskoe(Polygon(C + Nn * (.85 + .35 * min(1., z / .9))).union(Polygon(np.vstack([d, C[i]])).buffer(.62)).buffer(0), (45, -45)[k % 2])); return o
+    if VITR and VITR[0] <= z < VITR[1]: return vitrazh(k, C, Nn, P)
     if z >= ZL - .02:
         for sg in (-1, 1): add(CH, [t for p in lip(k, sg) for t in solid(p)])
         add(CH, peremychki(k, z)); return o
@@ -266,7 +305,7 @@ def plan(k):
     do = KB + T; di = do - .42 - (.16 * Lr if ar else 0.)
     if TT is not None and z < ZM and (CUT[k].any() or TT[k].max() > .62): add(CH, polosa(k, C, Nn, d1, d2) + (torcy(z, C + Nn * d1[:, None], C + Nn * d2[:, None]) if SH else []))
     elif z < ZM:
-        f, b = C + Nn * d1[:, None], C + Nn * d2[:, None]; add(CH, [('ring', zamk(f), WC), ('ring', zamk(b), WC)]); add(CH, torcy(z, f, b) if SH else [])
+        f, b = C + Nn * d1[:, None], C + Nn * d2[:, None]; add(CH, [('ring', zamk(f), WC), ('ring', zamk(b), WC)]); add(CH, torcy(z, f, b) + niz_shnura(k, C, Nn, d1, d2, WC / 2 - .06) if SH else [])
         for h, e in ((3.3, .42), (1.8, .84)):
             if z < h: add(CH, [('ring', zamk(C + Nn * (d2 - e)[:, None]), WC)])                                             # угол дна и стенки: лишние нити изнутри
     else:
@@ -279,10 +318,21 @@ def plan(k):
     for c in COL:
         if (L == c).any(): add(HD[c], petli(C, Nn, L == c, do, di, ds, z))
     if uz.DH and z < uz.DH + 3.4:
-        _Z[0] = z; D, kr = g.dver(z, C, Nn, P, np.where(L > 0, do, d1), .16 if ar and min(z - g.ARK[0][0], g.ARK[0][1] - z) < .2 else 0.)
-        if kr is not None: add(CH, solid(kr))
-        else: add(CH, D[g.KR]); add(HD[MD.KARM], D[g.CH])
+        karman(z, C, Nn, P, np.where(L > 0, do, d1), .16 if ar and min(z - g.ARK[0][0], g.ARK[0][1] - z) < .2 else 0., add)
     return o
+KARMY = getattr(MD, 'KARMY', None) or [(getattr(MD, 'KARM', 1), uz.dver)]                                # узоры кармана: (метка цвета, рисунок)
+def karman(z, C, Nn, P, V, ex, add, vit=False):
+    if vit and hasattr(MD, 'KARV'):
+        if hasattr(MD, 'DWz'): uz.DW = MD.DWz(z)
+        c, f = MD.KARV; c = c(z) if callable(c) else c; uz.dver = f; D, kr = gy.dver(z, C, Nn, P, V, ex)
+        if kr is not None: add(CH, solid(kr))
+        else: add(HD[c], D[gy.KR]); add(CH, D[gy.CH])
+        return
+    if hasattr(MD, 'DWz'): uz.DW = MD.DWz(z)
+    _Z[0] = z; uz.dver = lambda x, y: np.minimum.reduce([f(x, y) for _, f in KARMY]); D, kr = g.dver(z, C, Nn, P, V, ex)
+    if kr is not None: add(CH, solid(kr)); return
+    add(CH, D[g.KR])
+    for c, f in KARMY: uz.dver = f; q = g.dver(z, C, Nn, P, V, ex)[0][g.CH]; add(HD[c], q) if q else None
 def petli_k(B, n, S, lens, ds, D=0., z0=None):
     """Узор кармана: такой же выпуклый шнур, вырастает за NR слоёв."""
     F0 = uz.DW - g.R2; s = np.linspace(-F0, F0, len(S)); r = sum((uz.dver(s, _Z[0] - d * HL) < 0).astype(float) for d in range(1, NR + 1)) / NR; do = D + KB + (.4 + 3. * r) * lens; m = S < 0; out = []; h_ = int(round(.36 / ds))
