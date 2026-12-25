@@ -256,7 +256,7 @@ def main(fn, tmin=16.):
     for k, L in enumerate(PL):
         if k: o.layer(ZZ[k], HH[k])
         z = ZZ[k]; C, n_, P = f.krug0(float(ZM[k])); o.blow(0 if k < 3 else 75); od = ([o.T] if o.T in need[k] else []) + sorted((t for t in need[k] if t != o.T), key=lambda t: t != CH if o.T != CH else t); n = sum(a != b for a, b in zip([o.T] + od, od))
-        tl = sum(length(q[1]) * q[2] * HH[k] / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = .72 if k == 0 else 1. if tl > tmin else max(.3, tl / tmin); i = 0; r = [q[1] for q in L.get(CH, []) if q[0] == 'ring' and q[3] == 's']; put = max(r, key=length) if r else bed(C)
+        tl = sum(length(q[1]) * q[2] * HH[k] / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = .72 if k == 0 else 1. if tl > tmin else max(.3, tl / tmin); o.slow *= .65 if 0 < k <= 150 else 1.; i = 0; r = [q[1] for q in L.get(CH, []) if q[0] == 'ring' and q[3] == 's']; put = max(r, key=length) if r else bed(C)
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
             pri = t != o.T
