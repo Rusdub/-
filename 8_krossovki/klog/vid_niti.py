@@ -20,8 +20,8 @@ def kadr(P, C, az, el, W=1100, H=850):
         for dy in range(-s, s + 1): x2, y2 = np.clip(X[j] + dx, 0, W - 1), np.clip(Y[j] + dy, 0, H - 1); q = np.full((H, W), -1e9); q[y2, x2] = D[j]; c = np.zeros((H, W), int); c[y2, x2] = C[j]; b = q > Z + 1e-3; Z = np.where(b, q, Z); K = np.where(b, c, K)
     from scipy.ndimage import gaussian_filter as GF
     bg = Z < -1e8; Zs = np.where(bg, Z[~bg].min(), Z); S = GF(Zs, 1.2); gy, gx = np.gradient(S * m); n = np.stack([-gx, gy, np.ones_like(gx) * 1.0], -1); n /= np.linalg.norm(n, axis=2)[..., None]; L = np.array([-.45, .6, .66]); sh = .35 + .75 * np.clip(n @ L, 0, 1); I = PAL[K] * sh[..., None]; I[bg] = 240; return Image.fromarray(I.clip(0, 255).astype(np.uint8))
-A, CA = pts(R[R[:, 5] > 0]); B, CB = pts(R); m = A[:, 0] < 135; A1, C1 = A[m], CA[m]; o = Image.new('RGB', (2220, 1720), 'white')
-if not (len(sys.argv) > 3 and sys.argv[3] == '1'): V = (118, 62, 200)
-else: V = (-118 + 360, -62, 160)
+A, CA = pts(R[R[:, 5] > 0]); B, CB = pts(R); m = A[:, 0] < 160; A1, C1 = A[m], CA[m]; o = Image.new('RGB', (2220, 1720), 'white')
+if not (len(sys.argv) > 3 and sys.argv[3] == '1'): V = (298, 242, 20)
+else: V = (298, 242, 20)
 for k, i in enumerate((kadr(A1, C1, V[0], 32), kadr(A1, C1, V[1], 12), kadr(A1, C1, 0, 89), kadr(B, CB, V[0], 28))): o.paste(i, (k % 2 * 1120, k // 2 * 870))
 o.save(sys.argv[2])
