@@ -38,11 +38,12 @@ def main(fn):
     q = kp(np.c_[np.r_[s, s], np.r_[0 * s + 6.2, 0 * s - 6.2]]); si = np.r_[s, s]; mm = 99
     for b, S0 in ((0, si > 32), (L0, si < L0 - 32)): e = kp(np.array([(abs(b - a), y) for a in (0, BT) for y in np.arange(-16, 16.1, .5)])); mm = min(mm, cKDTree(q[S0]).query(e)[0].min())
     print('чёрных кусков по слоям', [len(w[CH]) for w in W], 'красных', [len(w[KR]) for w in W], 'перекладины до витков %.1f мм' % mm)
+    puti.TEMP = 235
     golova.HEAD = golova.HEAD.replace('woven yurt bag', 'braided strap for yurt bag'); o = Out(CH); tw = type('B', (Tower,), {'shire': lambda *a: None})(212., 38.); o.layer(HL, HL); o.blow(0); first_lines(o, [KR, CH], 190., 15.2); tw.pad(o)
     last = max(k for k in range(NL) if W[k][KR])
     for k in range(NL):
         if k: o.layer(HL * (k + 1), HL)
-        o.blow(0 if k == 0 else 130 if k < 3 else 200); o.slow = .72 if k == 0 else 1.; od = [t for t in ([o.T] + [c for c in (CH, KR) if c != o.T]) if W[k][t]]
+        o.blow(0 if k < 3 else 70); o.slow = .72 if k == 0 else 1.; od = [t for t in ([o.T] + [c for c in (CH, KR) if c != o.T]) if W[k][t]]
         n = sum(a != b for a, b in zip([o.T] + od, od)); i = 0
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
