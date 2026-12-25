@@ -12,7 +12,7 @@ def layers(f):
         x, y = nx, ny
     return {k: np.concatenate(v) for k, v in L.items()}
 A, B = layers(sys.argv[1]), layers(sys.argv[2]); za = sorted(A); rad = lambda p: np.hypot(p[:, 0] - 128, p[:, 1] - 128); W = .42
-top = [z for z in za if rad(A[z]).max() - rad(A[z]).min() < 4 and z > 200]; zs = round(top[0] - .3, 2)
+zs = float(sys.argv[3]) if len(sys.argv) > 3 else 249.; top = [z for z in za if z > zs + .01]
 print('стык на %.1f мм, язычки %d слоёв, высота %.1f мм; весь низ %.1f, верх %.1f, вместе %.1f мм' % (zs, len(top), len(top) * .3, za[-1], max(B), zs + max(B)))
 for z in top[::3] + [top[-1]]:
     b = B[round(z - zs, 2)]; d, i = cKDTree(b).query(A[z]); k = int(d.argmin()); print('  над стыком %.1f мм: зазор язычок — верх %.2f мм (наружный край язычка R %.2f, нити верха изнутри R %.2f)' % (z - zs, d.min() - W, rad(A[z]).max() + W / 2, rad(b).min() - W / 2))

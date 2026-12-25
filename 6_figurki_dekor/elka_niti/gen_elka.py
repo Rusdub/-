@@ -1,4 +1,5 @@
-"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4]
+"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4] [legk]
+legk — облегчённая: только наружный зигзаг звезды (24 коротких нити), без нитей внутри; пластика и времени почти вдвое меньше.
 Каждая ступенька — звезда {12/2}: два шестиугольника из прямых нитей, от луча к лучу по воздуху; NL одинаковых слоёв стопкой,
 потом звезда поворачивается на DEL и уменьшается. Стенок и заливки нет. Стык: у низа сверху 6 язычков за рёбрами, верх на них надевается
 (сплошное кольцо на просвет давало тёмный пояс).
@@ -13,7 +14,9 @@ NV, ZAZ, NK = 15, .5, 24                                            # язычк
 N0 = 2 * NL - 2; AZ = 5. / 60.                                      # корень язычка растёт внутрь на последних N0 слоях решётки; половина ширины язычка, рад
 FIL = 2.40528; T0 = 240; BED = 80
 def Rz(z): return R1 - (R1 - R0) * (1 - z / Z1) ** 2 if z < Z1 else R1 - SL * (z - Z1)
-def step(s): return Rz((s + .5) * NL * H), s * DEL                   # луч, поворот
+LG, ROTM = False, 1e9                                               # облегчённая; предел поворота (для язычков)
+def step(s):                                                        # луч, поворот; у облегчённой s = ступенька + слой / NL: внутри ступеньки звезда плавно сужается, поворот скачком
+    return (Rz((s + .5) * NL * H), s * DEL) if not LG else (Rz((s + .5 / NL) * NL * H), min(math.floor(s + 1e-6), ROTM) * DEL)
 OFF = 0.                                                            # вторая нить вплотную изнутри: первые два слоя низа, чтобы держался за стол
 def rin(s): return step(s)[0] * math.cos(D30 * KL / 2) - OFF              # до середины нити
 TL = math.tan(D30 * KL / 2)                                         # полдлины нити = rin * TL
@@ -108,6 +111,61 @@ def star(o, s, n, gl, tmin=8., blk=None):
         chord(o, s, q, a0, d * E, pr, v, vt, tz, pp, kf, slow, blk, n)
         for j in range(1, NA // KL): chord(o, s, (q + KL * d * j) % NA, -d * E, d * E, pr, v, vt, tz, pp, kf, slow, blk, n)
         chord(o, s, q, -d * E, a1, pr, v, vt, tz, 0, kf, slow, blk, n)
+T15 = math.tan(D30 / 2)
+def rho(s, th):
+    """Радиус зигзага ступеньки s под углом th: впадина r/cos15°, луч r/cos30°."""
+    a = (np.asarray(th) - step(s)[1] - 3 * D30 / 2 + D30 / 2) % D30 - D30 / 2; return rin(s) / np.cos(D30 / 2 + np.abs(a))
+def tochka(s, i, u):
+    """Точка зигзага: i — номер луча, u — путь от впадины: до луча по хорде i, от луча до следующей впадины по хорде i+2."""
+    r = rin(s); E, v0 = r * TL, r * T15; l = E - v0; return P(s, i % NA, v0 + u) if u <= l else P(s, (i + 2) % NA, -E + u - l)
+_oz = {}; _pl = {}
+def opory_z(s):
+    """Где зигзаг ступеньки s лежит на зигзаге прошлой (зоны по u за один луч) и пролёты между ними."""
+    if s in _oz: return _oz[s]
+    r, r1 = rin(s), rin(s - 1 / NL); E, v0, E1, v1 = r * TL, r * T15, r1 * TL, r1 * T15; l = E - v0; z = []; pl = []
+    for m in range(NA):
+        f = m * D30 - DEL; sf, cf = math.sin(f), math.cos(f)
+        if abs(sf) < .01: continue
+        t = (r1 - r * cf) / sf; q = -r * sf + t * cf; g = .3 / abs(sf)
+        if v1 - .4 < abs(q) < E1 + .4:
+            new = (t - v0,) if v0 - .4 < t < E + .4 else (l + t + E,) if -E - .4 < t < -v0 + .4 else ()
+            for c in new: z.append((c, g)); pl.append(q - v1 if q > 0 else E1 - v1 + q + E1)
+    z.sort(); Z = []
+    for c, g in z:
+        if Z and c - Z[-1][0] < 1.2: continue
+        Z.append((c, min(g, .3 * l)))
+    G = []
+    for k in range(len(Z)): a = Z[k]; b = Z[(k + 1) % len(Z)]; e = b[0] - b[1] + (2 * l if k == len(Z) - 1 else 0); G.append((a[0] + a[1], e, e - a[0] - a[1]))
+    _oz[s] = Z, G, l; _pl[s - 1] = pl; return _oz[s]
+def zig(o, s, n, gl, tmin=8., bed=False, w0=.5):
+    """Один слой облегчённой звезды: замкнутый зигзаг без единого переезда; на первом слое ступеньки в местах опоры — капли-точки, как на видео."""
+    v, vt, pause, kf = speeds(n, s if not bed else 0, gl == 0); Z, G, _ = opory_z(s) if n < 3 and s > 0 and not bed else ([], [], 0); s = s + n / NL; r = rin(s); l = r * (TL - T15); tz = min(4., .25 * r); per = 2 * l; L = NA * per; air = bool(Z)
+    T = (L - 24 * tz) / v + 24 * tz / vt; slow = min(1., max(T / tmin, 9. / v)); o.w = w0 if gl < 2 else W; d = 1 if n < 2 or n % 2 == 0 else -1
+    if not hasattr(o, 'i'): o.i, o.u = 0, 0.
+    if air and n == 0: c = min((abs(k * per + z[0] - o.i * per - o.u), k * per + z[0]) for k in range(o.i - 1, o.i + 2) for z in Z)[1]; o.i, o.u = int(c // per), c % per
+    if n >= NL - 2: opory_z(int(s) + 1)
+    pads = _pl[int(s)] if n >= NL - 2 else []                        # два верхних слоя ступеньки: площадки шире там, куда ляжет следующая
+    near = lambda m, c: min(abs(m - c), per - abs(m - c))
+    S0 = o.i * per + o.u; cuts = {0., L}
+    for k in range(-1, NA + 2):
+        b = (o.i + k) * per if d > 0 else (o.i - k) * per; q = [0., l, l - tz, l + tz, tz * .4, per - tz * .4]
+        for c, g in Z: q += [c - g, c + g] + ([c - 1., c, c + 1.] if n < 2 else [])
+        for c in pads: q += [c - 1.1, c + 1.1]
+        for x in q: y = (b + x - S0) * d; cuts |= {y} if 0 < y < L else set()
+    cuts = sorted(cuts); o.go([tochka(s, o.i, o.u)])
+    for a, b in zip(cuts, cuts[1:]):
+        if b - a < 1e-6: continue
+        m = (S0 + d * (a + b) / 2) % per; va, ka = v, 1.
+        for lo, hi, g in G:
+            if (lo <= m <= hi or lo <= m + per <= hi) and g > 3: va, ka = vozd(g, n); break
+        wel = n < 2 and any(near(m, c) < 1. for c, g in Z); pad = l > 3 and any(near(m, c) < 1.1 for c in pads); ka = (2.7 if n == 0 else 1.6) if wel and l > 3 else 1.8 if pad else ka
+        if wel or pad: va = min(va, 10. if n == 0 else 20. if n == 1 else 25.)
+        e = S0 + d * b; i, u = int(e // per), e % per
+        if u < 1e-6 or per - u < 1e-6: i, u = int(round(e / per)), 0.
+        x, y = tochka(s, i, u); o.ext(x, y, ka * kf, (min(vt, va) if abs(m - l) < tz else va) * slow)
+        if wel and n == 0 and any(near(u, c) < 1e-4 for c, g in Z): o.raw('G4 P150', .15)   # постоять на капле: прогреть нить под ней
+        if pause and r > 12 and abs(u - l) < 1e-6: o.raw('G4 P%d' % pause, pause / 1000)
+    x, y = tochka(s, o.i + (1 if o.u + d * .8 >= per else -1 if o.u + d * .8 < 0 else 0), (o.u + d * .8) % per); o.ext(x, y, .6, v * slow)
 def loops(o, ra, rb, v, f0, inward=True, k=1.):
     """Кольца между радиусами ra(угол) и rb(угол): ширина нити подгоняется под место."""
     th = np.linspace(0, 2 * math.pi, 181) + f0; a, b = ra(th), rb(th); n = max(1, int(round(float(np.mean(b - a)) / W))); w = (b - a) / n; idx = range(n)[::-1] if inward else range(n)
@@ -148,7 +206,12 @@ def niz():
     for s in range(SN):
         for n in range(NL):
             o.layer((gl + 1) * H); o.blow(fan(n, gl))
-            if gl < k0:
+            if LG:
+                zig(o, s, n, gl)
+                if gl < 2:
+                    for OFF in (.47, .94): zig(o, s, n, gl)
+                    OFF = 0.
+            elif gl < k0:
                 star(o, s, n, gl)
                 if gl < 2: OFF = .47; star(o, s, n, gl); OFF = 0.
             else:
@@ -158,22 +221,36 @@ def niz():
                     block(o, j, lambda a: (rin(SN - 2) / np.cos(a - step(SN - 2)[1] - D30 * (2 * j + KL / 2)) - W / 2) * (1 - u) + ri * u, lambda a: rin(s) / np.cos(a - step(s)[1] - D30 * (2 * j + KL / 2)) + W / 2, 30., gl % 2 == 0)
                 star(o, s, n, gl, blk=blk)
             gl += 1
+    if LG:                                                           # стык: у каждого луча одна сторона растёт ещё на NL слоёв прямой стенкой, верх надевается снаружи на 12 таких стенок
+        global ROTM
+        ROTM = SN - 1; o.w = .6
+        for k in range(NL):
+            q = SN + k / NL; o.layer(ZS + (k + 1) * H); o.blow(180); r = rin(q) - .09 - .12 * max(0, k - NL + 4); E, v0 = r * TL, r * T15; t0, t1 = -E + 4.5, -v0 - 3.5
+            for j in range(NA):
+                a, b = (t0, t1) if k % 2 == 0 else (t1, t0); jj = j if k % 2 == 0 else NA - 1 - j; f = step(q)[1] + D30 * (jj + 1); p = lambda t: (C0 + r * math.cos(f) - t * math.sin(f), C0 + r * math.sin(f) + t * math.cos(f))
+                o.go([p(a)], back=1.2); o.ext(*p(b), 1., 22.)
+            gl += 1
+        ROTM = 1e9; return o
     for k in range(NV):
         o.layer(ZS + (k + 1) * H); o.blow(180); e = yaz((k + 1) * H) - .12 * max(0, k - NV + 6)
         for j in range(6): block(o, j, lambda a: 0 * a + e - 3 * W, lambda a: 0 * a + e, 22., k % 2 == 0)
         gl += 1
     return o
 def verh():
+    global OFF
     o = Out(); gl = 0
     for j in range(SV):
         s = SN + j
         for n in range(NL):
             o.layer((gl + 1) * H); o.blow(fan(n, gl))
-            if j == 0:
+            if LG:
+                zig(o, s, n, gl, bed=j == 0, w0=.65)
+            elif j == 0:
                 ra = lambda a: poly(s, a) - W / 2; rb = lambda a: poly(s, a) + 1.5 * W; loops(o, ra, rb, 20. if gl == 0 else 45., .7 * gl, k=1.1 if gl == 0 else 1.); rays0(o, s, n, gl, rb)
             else: star(o, s, n, gl) if j > 0 else None
             gl += 1
     ro0 = step(SN + SV - 1)[0] * .86; ri0 = rin(SN + SV - 1) - .3
+    if LG: ro0 = step(SN + SV - 1 / NL)[0]; ri0 = ro0 * math.cos(D30) / math.cos(D30 / 2) - .05   # кольцо макушки лежит на последнем зигзаге
     for k in range(NK):
         o.layer((gl + 1) * H); o.blow(255); u = k / NK; ro = ro0 * math.sqrt(1 - u ** 2.2); ri = max(0., ri0 - .21 * k); n = max(1, int(round((ro - ri) / W))); w = (ro - ri) / n; L = sum(2 * math.pi * (ri + (i + .5) * w) for i in range(n)); v = max(9., min(22., L / 9.))
         for i in range(n)[::-1]:
@@ -192,5 +269,5 @@ def write(o, fn, slot, zmax):
     with open(fn, 'w') as f: f.write(HEAD.format(hms='%dh %dm %ds' % (sec // 3600, sec % 3600 // 60, sec % 60), slot=slot, t=t) + '\n'.join(o.b) + '\n' + TAIL.format(t=t, g=','.join(gs), gt=g))
     return g, sec
 if __name__ == '__main__':
-    part, fn = sys.argv[1:3]; slot = int(sys.argv[3]) if len(sys.argv) > 3 else 4; o = niz() if part == 'niz' else verh(); zm = o.zl; g, sec = write(o, fn, slot, zm)
+    part, fn = sys.argv[1:3]; LG = 'legk' in sys.argv; slot = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3].isdigit() else 4; o = niz() if part == 'niz' else verh(); zm = o.zl; g, sec = write(o, fn, slot, zm)
     print('%s: высота %.1f мм, слоёв %d, %.0f г, %.1f ч (без разгонов); луч внизу %.1f, на стыке %.1f, вся ёлка %.1f мм; поворот %.0f°' % (part, zm, o.nl, g, sec / 3600, R0, Rz(ZS), ZC + NK * H, math.degrees((SN + SV) * DEL)))
