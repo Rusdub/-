@@ -2,7 +2,7 @@
 import sys, re, os, math, subprocess, tempfile, numpy as np
 from gen_elka import ZS as STYK                                     # высота стыка: на столько поднята верхняя часть
 from PIL import Image
-CV = {'красный': (.62, .012, .025), 'зелёный': (.02, .30, .07), 'золотой': (.70, .42, .06)}
+CV = {'зелёный_шёлк': (.03, .34, .09), 'красный': (.62, .012, .025), 'зелёный': (.02, .30, .07), 'золотой': (.70, .42, .06)}
 def niti(fn, dz=0., top=1e9, bot=-1e9):
     r = re.compile(r'([XYZE])(-?\d*\.?\d+)'); x = y = z = 0.; R = []
     for l in open(fn):
@@ -33,4 +33,5 @@ def cam(kind):
 if __name__ == '__main__':
     a, b, out = sys.argv[1:4]; kind = sys.argv[4] if len(sys.argv) > 4 else 'день'; col = CV[sys.argv[5] if len(sys.argv) > 5 else 'красный']; spp = int(sys.argv[6]) if len(sys.argv) > 6 else 32; W = int(sys.argv[7]) if len(sys.argv) > 7 else 760; H = int(sys.argv[8]) if len(sys.argv) > 8 else 1100
     Q = niti(a) if kind == 'низ' else niti(b) if kind == 'верх' else np.concatenate([niti(a), niti(b, STYK)]); ev = kind == 'вечер'; e, l, f = cam(kind); L = ogni() if ev else []
-    im = snimok(Q, L, e, l, f * H, W, H, spp, col, .22, .05 if ev else .95, .35 if ev else 6.5, (.012, .012, .016) if ev else (.62, .50, .36), (.10, .075, .055) if ev else (.045, .038, .034), 620.); im.save(out); print(out, im.size, len(Q))
+    im = snimok(Q, L, e, l, f * H, W, H, spp, col, .06 if 'шёлк' in ' '.join(sys.argv) else .22,   # шёлк PLA почти не просвечивает
+               .05 if ev else .95, .35 if ev else 6.5, (.012, .012, .016) if ev else (.62, .50, .36), (.10, .075, .055) if ev else (.045, .038, .034), 620.); im.save(out); print(out, im.size, len(Q))
