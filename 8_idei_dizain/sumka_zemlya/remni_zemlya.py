@@ -1,6 +1,6 @@
 """Ремешки к сумке «Земля», TPU, стоя на ребре, без опор: ручка сразу дугой и длинный через плечо, 110 см от сгиба до сгиба.
-Толстая зелёная коса ёлочкой, внутри пустая, все нити идут вдоль ремешка. На концах синие карабины одним куском с косой:
-язычок продеть в петлю сумки сверху вниз, обвести снизу и вдвинуть сбоку в паз — держит форма, а не клей.
+Толстая зелёная коса ёлочкой, внутри пустая, все нити идут вдоль ремешка. На концах синие карабины одним куском с косой, силуэт с картинки:
+полукольцо, шейка, колодка и рамка с окошком. Свободный край рамки продеть в кольцо сумки и вдавить головкой в колодку — держит форма, а не клей.
 python3 remni_zemlya.py выход.gcode   Слоты: 2 синий, 4 зелёный; белый не нужен."""
 import sys, os, math, numpy as np
 Z_ = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [Z_, Z_ + '/../sumka_yurta']
@@ -12,20 +12,20 @@ from multiprocessing import get_context
 import puti, golova, vremya
 from puti import Out, Tower, change, first_lines, finish, length, roll, parts
 from gen_zemlya import solid
-SI, ZE = 1, 3; HL, DS = .3, .3
-WZ, NL = 16.5, 55                                             # ширина ремешка (высота печати), слоёв
-RUCHKA = dict(hm=4.1, q0=.40, he=2.7, sh=10.5); PLECHO = dict(hm=3.1, q0=.44, he=2.4, sh=9.5)      # полутолщина по прядям, доля ложбин, полутолщина у карабина, шаг ёлочки
-XC, XH, YV = 127.5, 92.7, 238.                                # середина стола, полурасстояние петель сумки, верх ручки на столе
-# карабин: длина пряжки, просвет кольца в длину, полупросвет, толщина кольца; язычок в пазу начинается на PZ
-UB, LK, RV, TK, PZ = 8.6, 14., 3., 2.8, 3.05; RC = RV + TK / 2; UR = UB + LK - RV
-ZKR, ZTB, ZBU = 15.3, 13.2, 1.2                               # крышка паза, верх язычка, защёлка у входа
+SI, ZE = 1, 3; HL, DS = .3, .3                                # чёрную нить внутрь не класть: зелёный прозрачный, вся коса станет почти чёрной (проверено видом)
+WZ, NL = 18., 60                                              # ширина ремешка (высота печати), слоёв
+RUCHKA = dict(hm=4.7, q0=.38, he=2.7, sh=9.); PLECHO = dict(hm=4., q0=.40, he=2.5, sh=8.5)      # полутолщина по прядям, доля ложбин, полутолщина у карабина, шаг ёлочки
+XC, XH, YV = 127.5, 87., 236.                                # середина стола, полурасстояние петель сумки, верх ручки на столе
+# карабин: полукольцо UK, шейка до UN, колодка до UB; просвет рамки в длину, полупросвет, толщина рамки; головка в пазу кончается на PZ, ось паза VP; рамка вдвое уже ремешка — до ZH
+UK, UN, UB, LK, RV, TK, VP, VB, ZH = 13., 16., 25.4, 17., 4., 3.2, 4.2, 8.6, 9.; RC = RV + TK / 2; UR = UB + LK - RV; UP = UB - 8.6; PZ = UP + 3.05
+ZKR, ZTB, ZBU, ZBL = 9.3, 8.1, 1.2, 10.8                       # крышка паза, верх язычка, защёлка у входа, верх шейки и колодки: выше только полукольцо, сбоку карабин тонкий, как на картинке
 def pryad(s, y, sh, st, zax=1.5):
     """Ёлочка: пряди с двух краёв сходятся к середине и заходят друг за друга; 0 — ложбина, 1 — верх пряди. st=-1 — другая сторона: те же пряди, обогнувшие ребро."""
     H = np.zeros(np.broadcast(s, y).shape)
-    for g, fz in ((1, 0.), (-1, .5)): t = 2 * (((s + st * g * y + (0 if st > 0 else WZ + OB)) / sh + fz) % 1) - 1; H = np.maximum(H, np.sqrt(np.clip(1 - t * t, 0, 1)) * np.clip((g * y + zax) / 1.8, 0, 1) ** .5)
+    for g, fz in ((1, 0.), (-1, .5)): x = ((s + st * g * y + (0 if st > 0 else WZ + OB)) / sh + fz) % 1; t = np.where(x < .78, 1 - x / .78, (x - .78) / .22); c = np.sqrt(np.clip(1 - (2 * ((x * 4) % 1) - 1) ** 2, 0, 1)); H = np.maximum(H, np.sqrt(np.clip(1 - t * t, 0, 1)) * (.84 + .16 * c) * np.clip((g * y + zax) / 1.8, 0, 1) ** .5)      # прядь подныривает под соседнюю: край крутой, по ней четыре жгутика
     return H
 OB = 5.                                                       # на столько прядь сдвигается вдоль, пока огибает ребро
-ENV = (1 - np.clip(np.abs(HL * (np.arange(NL) + .5) - WZ / 2) / 8.75, 0, 1) ** 3) ** (1 / 3)
+ENV = (1 - np.clip(np.abs(HL * (np.arange(NL) + .5) - WZ / 2) / (WZ / 2 + .5), 0, 1) ** 3) ** (1 / 3)
 def tolshina(n, q, st=1):
     """Полутолщина косы с одной стороны [слой, точка]: каждый слой лежит на прошлом."""
     s = np.arange(n) * DS; y = HL * (np.arange(NL) + .5) - WZ / 2; v = q['hm'] * ENV[:, None] * (q['q0'] + (1 - q['q0']) * pryad(s[None], y[:, None], q['sh'], st)); a = np.clip((np.minimum(s, s[-1] - s) - 1.5) / 5., 0, 1); v = v * a + q['he'] * ENV[:, None] * (1 - a)
@@ -62,15 +62,20 @@ def kanavki(k, P, N, sh):
         for d in (-w, w): i = np.clip(np.round((sc + d * 1.3) / DS).astype(int), 0, n - 1); L.append(P[i] + N[i] * (q * 2.6)[:, None])
         r.append(Polygon(np.vstack([L[0], L[1][::-1]])).buffer(0))
     return unary_union(r)
+def pryam(u0, u1, v, r0, r1):
+    """Прямоугольник с разными скруглениями у начала и у конца."""
+    m = (u0 + u1) / 2; f_ = lambda a, b, r: Polygon([(a, -v), (b, -v), (b, v), (a, v)]).buffer(-r).buffer(r); return f_(u0, u1 + 9, r0).intersection(box(u0, -v, m, v)).union(f_(u0 - 9, u1, r1).intersection(box(m, -v, u1, v)))
+KOLC = unary_union([pryam(0, UK, VB, 1.8, 4.2), box(UK - 1, -3.2, UN + 1, 3.2), pryam(UN, UB, VB, 2.2, 1.8)]).buffer(1.4).buffer(-1.4).difference(pryam(4.2, UK - 3.2, 5., 1.1, 2.4))      # полукольцо с просветом, шейка, колодка
 def karabin(k, he, ot):
     """Карабин в своих осях: u — от косы наружу, v — вбок. -> синее, зелёный корень косы (через слой длинный с пяткой и короткий — цвета держат друг друга)"""
-    z = HL * (k + .5); skr = .25 if k in (0, NL - 2) else .5 if k == NL - 1 else 0.; blk = box(0, -RC - TK / 2, UB, 9.7).buffer(-1.6).buffer(1.6).union(box(0, -he, 2, he)); te = math.pi - ot; th = np.linspace(0, te, 40); Ls = UR - PZ + ot * RC
+    z = HL * (k + .5); skr = .25 if k in (0, NL - 2) else .5 if k == NL - 1 else 0.; kb = round(ZBL / HL); blk = KOLC.union(box(0, -he, 2, he)); blk = blk.intersection(box(-1, -20, UK, 20)) if k >= kb else blk.intersection(box(-1, -20, UK - 1, 20).union(blk.buffer(-.25 if k == kb - 2 else -.5))) if k >= kb - 2 else blk; nak = math.asin((RC - VP) / (UR - PZ)) if ot < .01 else 0.; te = math.pi - ot + nak; th = np.linspace(0, te, 40); Ls = UR - PZ + ot * RC
     ar = np.c_[UR + RC * np.sin(th), -RC * np.cos(th)]; d = np.array([math.cos(te), math.sin(te)]); D = lambda q: ar[-1] + d * q; verh = z > ZTB
-    noga = LineString(np.vstack([[(UB - 2, -RC), (UR, -RC)], ar[1:], [D(Ls - 6.3 - (1. if verh else 0.))]])).buffer(TK / 2, cap_style=2, join_style=1); yaz = Polygon() if verh else unary_union([LineString([D(Ls - 6.6), D(Ls - .1)]).buffer(1.05, cap_style=2), strela(D, d, Ls)])
-    paz = Polygon() if z > ZKR else unary_union([box(2.6, 2.1, 5.9, 6.7) if z < ZBU else box(2.6, 1.6, 5.9, 7.2), box(5.8, 3.05, UB + .2, 5.75), Polygon([(UB - 1.1, 3.05), (UB + .1, 2.2), (UB + .1, 6.6), (UB - 1.1, 5.75)])]); hb = he * ENV[k]; ship = Polygon()
-    if 1 < k < NL - 2: ship = box(-.4, -hb, 1.7, hb); ship = ship if k % 2 else ship.union(box(.94, -RC - TK / 2 + .94, UB - .94, .66).buffer(-1.).buffer(1.))
+    noga = LineString(np.vstack([[(UB - 2, -RC), (UR, -RC)], ar[1:], [D(Ls - 6.3 - (1. if verh else 0.))]])).buffer(TK / 2, cap_style=2, join_style=1) if z < ZH else Polygon(); noga = noga.buffer(-.3) if ZH - HL < z < ZH else noga; yaz = Polygon() if verh else unary_union([LineString([D(Ls - 6.6), D(Ls - .1)]).buffer(1.05, cap_style=2), strela(D, d, Ls)])
+    q = lambda a, b, c, e: box(UP + a, VP - 4.4 + b, UP + c, VP - 4.4 + e); y = lambda P: Polygon([(UP + a, VP - 4.4 + b) for a, b in P])
+    paz = Polygon() if z > ZKR else unary_union([q(2.6, 2.1, 5.9, 6.7) if z < ZBU else q(2.6, 1.6, 5.9, 7.2), q(5.8, 3.05, 8.8, 5.75), y([(7.5, 3.05), (8.7, 2.2), (8.7, 6.6), (7.5, 5.75)])]); hb = he * ENV[k]; ship = Polygon()
+    if 1 < k < NL - 2: ship = box(-.4, -hb, 1.7, hb); ship = ship if k % 2 else ship.union(box(.94, -VB + .94, 3.26, VB - .94).buffer(-.8).buffer(.8))
     G = unary_union([blk.difference(paz), noga, yaz]); G = G.buffer(-skr) if skr else G
-    G = G.difference(ship.buffer(.01)).difference(box(-9, -9, 0, 9.8)); K = box(1.8, .9, UB - .46, 9.24) if z > ZKR and k < NL - 2 else Polygon()      # крышка паза: строчки поперёк, пролёт 5,6 мм
+    G = G.difference(ship.buffer(.01)).difference(box(-9, -12, 0, 12)); K = box(UP + 1.8, VP - 3.5, UB - .94, VB - .92) if ZKR < z and k < kb - 2 else Polygon()      # крышка паза: строчки поперёк, пролёт 5,6 мм
     return G.difference(K), ship, K
 def sloy(a):
     """Слой одного ремешка: {головка: [нити]}"""
@@ -95,8 +100,8 @@ def ruchka(L=380.):
     for _ in range(40):
         b = (lo + hi) / 2; q = np.vstack([[(XH, 0.), (XH, 12.)], np.c_[XH * np.cos(t), 12 + b * np.sin(t)]]); lo, hi = (b, hi) if length(q) < H else (lo, b)
     return np.vstack([q, (q * [-1, 1])[::-1][1:]]), 12 + b
-def plecho(L=1100., x0=8., R=67., r=46.):
-    """Длинный ремешок: оба конца внутри, дальше вокруг стола; повороты широкие, чтобы не остался скрученным."""
+def plecho(L=1100., x0=10.8, R=67., r=43.4):
+    """Длинный ремешок: оба конца внутри, дальше вокруг стола; повороты широкие, чтобы не остался скрученным. x0 — от середины до карабина: он шириной 17,2, между двумя должно остаться место."""
     a, b, c, d = 6.2, 248.8, 13.7, 248.8; niz = np.vstack([okr(XC + x0 + r, c + r, r, 180, 270), okr(b - R, c + R, R, 270, 360), okr(b - R, d - R, R, 0, 90)]); pol = length(np.vstack([niz, [(XC, d)]])); pr = L / 2 - UB - LK - pol; q = np.vstack([[(XC + x0, c + r + pr)], niz, [(XC, d)]]); z = q * [-1, 1] + [2 * XC, 0]; return np.vstack([q, z[::-1][1:]])
 def remni():
     """[(точки, нормали, толщина, полутолщина у карабина, куда смотрит паз у начала и конца)]"""

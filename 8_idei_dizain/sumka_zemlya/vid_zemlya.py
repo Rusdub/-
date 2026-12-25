@@ -5,29 +5,31 @@ Z = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [Z, Z + '/../sumk
 import vid_yurta as v
 BX, BY = 103.6, 130.
 def belyi():
-    """Чёрный номер красок рисовать белым TPU."""
+    """Краска 1 — белый TPU, 2 — чёрный."""
     r0 = v.subprocess.run
     def run(q, **k):
         if 'steklo' in q[0]:
             for f in q:
-                if 'mat_' in str(f): t = open(f).read().replace('1 0 .020 .020 .023 .55', '1 0 .66 .655 .63 .5'); open(f, 'w').write(t)
+                if 'mat_' in str(f): t = open(f).read().split('\n'); t[0] = '1 0 .66 .655 .63 .5'; t[1] = '2 0 .020 .020 .023 .55'; open(f, 'w').write('\n'.join(t))
         return r0(q, **k)
     v.subprocess = types.SimpleNamespace(run=run)
+_ch = v.chisto; v.chisto = lambda A, B, r=4, k=.38: _ch(A, B, r, k)      # мягче: жгутики не замыливать
 def niti(fn):
-    A = v.niti(fn); A[:, [0, 2]] += v.g.BX - BX; A[:, [1, 3]] += v.g.BY - BY; return A[(np.maximum(A[:, 0], A[:, 2]) < 106)]
+    A = v.niti(fn); t = A[:, 7].copy(); A[t == 2, 7] = 1; A[t == 1, 7] = 2      # слот 1 чёрный, 3 белый
+    A[:, [0, 2]] += v.g.BX - BX; A[:, [1, 3]] += v.g.BY - BY; return A[(np.maximum(A[:, 0], A[:, 2]) < 106)]
 def otkryt(A, ugol=150.):
     """Крышку откинуть: нити крышки повернуть вокруг ребра."""
     import forma as f, relief as rl
     D = rl.soberi(); C, N, KR = D['C'], D['N'], D['KR']; m = (A[:, :2] + A[:, 2:4]) / 2; zc = A[:, 4] - A[:, 5] / 2; k = np.clip(np.searchsorted(f.ZB, A[:, 4] - 1e-3), 0, f.NL - 1); kr = np.zeros(len(A), bool)
     for q in np.unique(k):
-        i = np.nonzero(k == q)[0]; o = np.nonzero(KR[q])[0]
-        if not len(o): continue
-        P, Nn = C[q, o], N[q, o]; d = ((m[i, None] - P[None]) ** 2).sum(2); j = d.argmin(1); of = ((m[i] - P[j]) * Nn[j]).sum(1); kr[i] = (of > -.72) & (np.sqrt(d.min(1)) < 9.5)
+        i = np.nonzero(k == q)[0]; o = np.arange(0, f.M, 2)
+        if not KR[q].any(): continue
+        P, Nn = C[q, o], N[q, o]; d = ((m[i, None] - P[None]) ** 2).sum(2); j = d.argmin(1); of = ((m[i] - P[j]) * Nn[j]).sum(1); kr[i] = KR[q, o[j]] & (of > -.72)
     kr |= (np.abs(m[:, 0]) < 15) & (m[:, 1] < 0) & (zc > 49.8) & (zc < 64.4) & (np.abs(m[:, 0]) < 10.4) & (np.array([1.0 < -(y - C[q, 1700 % f.M, 1]) or 1 for y, q in zip(m[:, 1], k)], bool)) & tong(m, k, C)
     B, F = A[~kr], A[kr]; r = []
     for a in F:
         L = np.hypot(a[2] - a[0], a[3] - a[1]); n = max(1, int(L / .5)); t = (np.arange(n) + .5) / n; r.append(np.c_[a[0] + (a[2] - a[0]) * t, a[1] + (a[3] - a[1]) * t, np.full(n, a[4] - a[5] / 2), np.full(n, a[6]), np.full(n, a[7]), np.full(n, a[5])])
-    Q = np.vstack(r); zh = 146.2; s = zh - Q[:, 2]; s0 = np.hypot(np.maximum(s, 0), Q[:, 1]); th = np.radians(ugol) * np.clip(s0 / 9, 0, 1); y, z = Q[:, 1], Q[:, 2] - zh
+    Q = np.vstack(r); zh = f.ZV - .8; s = zh - Q[:, 2]; s0 = np.hypot(np.maximum(s, 0), Q[:, 1]); th = np.radians(ugol) * np.clip(s0 / 9, 0, 1); y, z = Q[:, 1], Q[:, 2] - zh
     Q[:, 1], Q[:, 2] = y * np.cos(th) + z * np.sin(th), -y * np.sin(th) + z * np.cos(th) + zh
     G = np.c_[Q[:, 0] - .27, Q[:, 1], Q[:, 0] + .27, Q[:, 1], Q[:, 2] + .24, np.full(len(Q), .48), np.maximum(Q[:, 3], .46), Q[:, 4]].astype(np.float32); return np.vstack([B, G]).astype(np.float32)
 def tong(m, k, C):

@@ -7,8 +7,9 @@ from shapely import affinity
 from scipy.ndimage import distance_transform_edt as edt
 import forma as f
 TUT = os.path.dirname(os.path.abspath(__file__)); HL = f.HL
-NET, GOL, SVE, ZOK, BER, ZEM, BEL, SHN = range(8)              # метки: пусто, синяя клетка, светлая клетка, зелёная клетка, берег/кант, зелёная суша, белая суша, шнур сбоку
-CV = {NET: (40, 40, 45), GOL: (45, 135, 228), SVE: (125, 200, 246), ZOK: (120, 175, 75), BER: (140, 208, 246), ZEM: (136, 192, 82), BEL: (238, 236, 230), SHN: (112, 165, 70)}
+NET, GOL, SVE, ZOK, BER, ZEM, BEL, SHN, ZAM, TEA, SER, SNE, CHE = range(13)      # метки: пусто, синяя клетка, светлая, зелёная, берег/кант, зелёная суша, белая суша, шнур сбоку, замок, бирюзовая (зелёная нить поверх синей), серая, белая клетка, тень под крышкой сбоку
+NM = 13
+CV = {NET: (40, 40, 45), GOL: (45, 135, 228), SVE: (125, 200, 246), ZOK: (120, 175, 75), BER: (140, 208, 246), ZEM: (136, 192, 82), BEL: (238, 236, 230), SHN: (112, 165, 70), ZAM: (40, 80, 190), TEA: (70, 150, 140), SER: (110, 118, 124), SNE: (225, 235, 240), CHE: (22, 22, 26)}
 def sushа_():
     d = json.load(open(TUT + '/karta/land-50m.json')); s, t = d['transform']['scale'], d['transform']['translate']; A = [np.cumsum(np.array(a), 0) * s + t for a in d['arcs']]
     def kol(r):
@@ -40,7 +41,7 @@ def karta(zad):
         r.append(e)
     S = unary_union(r).buffer(.5).buffer(-1.0).buffer(.5); S = unary_union([p for p in list_(S) if p.area > 4.]); S = unary_union([Polygon(p.exterior, [h for h in p.interiors if Polygon(h).buffer(-.9).area > 1.5]) for p in list_(S)])
     B = unary_union([na_pol(Polygon(p).buffer(0), zad) for p in (PUST if zad else GORY)]).buffer(3.).buffer(-6.).buffer(3.); B = shapely.transform(shapely.segmentize(B, .5), lambda q: q + 1.5 * np.c_[_shum(q[:, 0], q[:, 1], 11., 5), _shum(q[:, 0], q[:, 1], 11., 6)]).buffer(0).intersection(S).buffer(-1.).buffer(1.); return S, unary_union([p for p in list_(B) if p.area > 9.])
-DR = .2; RX, RZ = np.arange(-100, 100 + DR / 2, DR), np.arange(0, 152, DR)
+DR = .2; RX, RZ = np.arange(-100, 100 + DR / 2, DR), np.arange(0, 160, DR)
 def rastr(P):
     from PIL import Image, ImageDraw
     k = 4; im = Image.new('L', (len(RX) * k, len(RZ) * k), 0); d = ImageDraw.Draw(im); tp = lambda q: [((x + 100) / DR * k + k / 2, z / DR * k + k / 2) for x, z in q]
@@ -49,15 +50,19 @@ def rastr(P):
         for h in p.interiors: d.polygon(tp(h.coords), fill=0)
     return np.asarray(im.resize((len(RX), len(RZ)), 4)) > 127
 def smotr(A, X, Z): return A[np.clip(np.rint(Z / DR).astype(int), 0, len(RZ) - 1), np.clip(np.rint((X + 100) / DR).astype(int), 0, len(RX) - 1)]
-PL, AL, YA = 13.86, 11.9, 1.6                                   # плетение: шаг, ширина ленты, шаг рёбрышек
-def pletenie(X, Z, x0=5.4, z0=5.3, m=1.):
-    """Косая корзинка: какая лента сверху, где она; -> (номер клетки a, b), вдоль −1…1, поперёк мм, дырка ли"""
-    p, a = PL * m, AL * m; u = (X - x0 + Z - z0) / math.sqrt(2) / p; v = (Z - z0 - X + x0) / math.sqrt(2) / p; i, j = np.rint(u).astype(int), np.rint(v).astype(int); du, dv = (u - i) * p, (v - j) * p; ch = (i + j) % 2 == 0; h = a / 2
-    L, P = np.where(ch, du, dv), np.where(ch, dv, du); vne = np.abs(P) > h; s = np.where(P > 0, 1, -1)              # за краем верхней ленты видна соседняя, уходящая под неё
-    di, dj = np.where(vne & ~ch, s, 0), np.where(vne & ch, s, 0); L2 = np.where(ch, dv - dj * p, du - di * p); P2 = np.where(ch, du, dv); return (i + di, j + dj), np.where(vne, L2, L) / (p - h), np.where(vne, P2, P), vne & (np.abs(P2) > h)
-def vys(t, q, dy, A, a, reb=.32, m=1.):
-    """Выпуклость ленты: горб вдоль, чуть горб поперёк, рёбрышки вдоль."""
-    h = A * np.cos(np.pi / 2 * np.clip(t, -1, 1)) ** .8 * (1 - .14 * (2 * q / a) ** 2); fr = (q / (YA * m)) % 1; return np.where(dy, 0., np.maximum(0, h + (reb * (np.sqrt(np.clip(1 - (2 * fr - 1) ** 2, 0, 1)) - 1) if reb else 0.)))
+PL, AL, YA = 13.86, 10.5, 1.75                                 # плетение: шаг, ширина ленты, шаг жгутиков (6 в ленте)
+def pletenie(X, Z, x0=5.4, z0=5.3, m=1., kr=1.2):
+    """Косая корзинка, ленты выгнуты вверх, как на картинке; -> (номер клетки a, b), вдоль −1…1, поперёк мм, дырка ли"""
+    p, a = PL * m, AL * m; l0 = p - a / 2 + .9 * m; u = (X - x0 + Z - z0) / math.sqrt(2) / p; v = (Z - z0 - X + x0) / math.sqrt(2) / p; i, j = np.rint(u).astype(int), np.rint(v).astype(int)
+    H = np.full(np.shape(u), -1.); I, J, T, Q = i.copy(), j.copy(), np.zeros(np.shape(u)), np.zeros(np.shape(u))
+    for di, dj in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+        ci, cj = i + di, j + dj; ch = (ci + cj) % 2 == 0; du, dv = (u - ci) * p, (v - cj) * p; L, P = np.where(ch, du, dv), np.where(ch, dv, du); t = L / l0; q = P - kr * m * (.5 - t * t); vn = (np.abs(t) < 1) & (np.abs(q) < a / 2)
+        h = np.where(vn, np.cos(np.pi / 2 * np.clip(t, -1, 1)) ** .8 * (1 - .14 * (2 * q / a) ** 2), -1.); w = h > H; H = np.where(w, h, H); I, J, T, Q = np.where(w, ci, I), np.where(w, cj, J), np.where(w, t, T), np.where(w, q, Q)
+    return (I, J), T, Q, H < 0
+def zhgut(d, sh): return np.sqrt(np.clip(1 - (2 * ((d / sh) % 1) - 1) ** 2, 0, 1))      # полукруглые жгутики шагом sh: 0 в бороздке, 1 на гребне
+def vys(t, q, dy, A, a, reb=.6, m=1., ya=None):
+    """Выпуклость ленты: горб вдоль, чуть горб поперёк, жгутики вдоль."""
+    h = A * np.cos(np.pi / 2 * np.clip(t, -1, 1)) ** .8 * (1 - .14 * (2 * q / a) ** 2); return np.where(dy, 0., np.maximum(0, h + (reb * (zhgut(q, ya or YA * m) - 1) if reb else 0.)))
 def _shum(X, Z, s, seed):
     r = np.random.RandomState(seed); q = 0
     for _ in range(9): a = r.uniform(0, 2 * math.pi); l = r.uniform(.6, 1.7) * s; q = q + np.sin((X * math.cos(a) + Z * math.sin(a)) * 2 * math.pi / l + r.uniform(0, 6.3))
@@ -65,12 +70,12 @@ def _shum(X, Z, s, seed):
 # цвета клеток океана взяты с картинки по месту (x, z середины клетки)
 FAZ = {'f': (5.4, 5.3), 'b': (4.2, 1.), 's': (0., 3.)}
 def nomer(x, z, gde): x0, z0 = FAZ[gde]; h = PL / math.sqrt(2); d, s = (x - x0) / h, (z - z0) / h; a, b = round((s + d) / 2), round((s - d) / 2); return a, b
-_K = {'f': {ZOK: [(-63, 54.3), (-73, 44.5), (-53, 44.5), (-83, 34.7), (-44, 34.7), (-83, 15.1), (-44, 15.1), (45, 64.1), (54, 54.3), (25, 24.9), (45, 24.9), (15, 15.1), (-24, 93.5), (-63, 73.9)], SVE: [(-73, 24.9), (54, 34.7), (15, 113.1), (25, 103.3), (25, 83.7), (35, 132.7), (-73, 64.1)]},
-      'b': {ZOK: [(-55, 59.8), (-35, 40.2), (-6, 50), (-55, 20.6), (-25, 30.4), (-6, 30.4), (-45, 10.8), (-35, 20.6), (4, 20.6), (14, 10.8), (34, 10.8), (-25, 10.8)], SVE: [(63, 79.4), (53, 69.6), (-45, 30.4), (63, 40.2), (34, 89.2)]}}
-KLET = {g: {nomer(x, z, g): c for c, q in d.items() for x, z in q} for g, d in _K.items()}
+KLET = {'f': {ZOK: [(3, 6), (0, 8), (0, 7), (-1, 6), (-2, 6), (-1, 5), (-1, 4), (-2, 3), (-3, 6), (5, 1), (5, 0), (4, 0), (3, -1), (2, 0), (1, 0)], SVE: [(6, 5), (5, 5), (8, 4), (8, 5), (5, 3), (-1, 8), (-3, 4), (2, -2)], TEA: [(-3, 5), (4, 2), (5, 2), (0, 9), (3, 4)], SER: [(4, 4), (4, -1)]},
+        'b': {ZOK: [(-1, 3), (0, 3), (0, 4), (1, 0), (1, 1), (1, 2), (1, 4), (2, -1), (2, 0), (2, 3), (-2, 4), (3, 4)], SVE: [(-1, 6), (7, 4), (9, 4), (10, 3), (3, 5), (5, 0), (0, 1), (-3, 5)], TEA: [(-3, 4), (4, -2), (-1, 4), (6, 1)], SER: [(0, 6), (7, 1)]}}
+KLET = {g: {ab: c for c, q in d.items() for ab in q} for g, d in KLET.items()}      # номера клеток и цвета сняты с картинки
 _r = np.random.RandomState(8)
-KLET['s'] = {(a, b): ZOK for a in range(-12, 14) for b in range(-12, 14) if (a * 2 + b * 3 + (a * b) % 3) % 5 < 2}
-KLET['p'] = {(a, b): ZOK for a in range(-14, 18) for b in range(-14, 18) if (a * 3 + b * 5 + (a * a + b) % 4) % 7 < 3}   # стенка под крышкой: просто плетение
+KLET['s'] = {(a, b): c for a in range(-12, 16) for b in range(-12, 16) for c in [{0: ZOK, 1: ZOK, 4: SVE, 6: TEA}.get((a * 2 + b * 3 + (a * b) % 3) % 7)] if c}
+KLET['p'] = {(a, b): c for a in range(-14, 18) for b in range(-14, 18) for c in [{0: ZOK, 1: ZOK, 2: ZOK, 3: SVE, 5: TEA}.get((a * 3 + b * 5 + (a * a + b) % 4) % 9)] if c}   # стенка под крышкой: просто плетение
 def cvet_kletok(ab, X, Z, gde):
     k = (ab[0] + 40) * 100 + ab[1] + 40; q = np.full(np.shape(k), GOL, np.int8)
     for (a, b), c in KLET[gde].items(): q[k == (a + 40) * 100 + b + 40] = c
