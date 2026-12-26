@@ -231,7 +231,7 @@ def cvetnoe(q, k):
         if it or g: res.append((p, it + g))
     return res
 # ---------- опора из PLA в носке ----------
-GAP, SHAG = .35, 4.5; OP = {}
+GAP, SHAG = .35, 4.5; OP, SVOD = {}, {}
 def dyra(k): return unary_union([Polygon(r) for a in parts(L[k]['A']) for r in a.interiors if Polygon(r).area > 200]) if k >= 9 and not L[k]['A'].is_empty else Polygon()
 def oporaPLA():
     """Под сводом, который положе 45°: стенки решёткой, край в GAP от свода. Две половинки — вынуть по одной. OP[слой] = (область, высота слоя PLA)"""
@@ -250,14 +250,15 @@ def oporaPLA():
         if not r.is_empty: R[k] = r
     h = 0.; lo = min(R) if R else 0
     for k in sorted(R):
-        h += H[k]
+        SVOD[k] = P[k].difference(P[k].buffer(-GAP - 1.5)); h += H[k]
         if h + (H[k + 1] if k + 1 in R else 9.) > .32: OP[k] = (R[k] if Z[k] - Z[lo] < 1.2 or len(OP) % 28 == 0 else pol(R[k].difference(box(-.5, -200, .5, 200))), h); h = 0.
 def reshetka(k):
-    """Стенки в одну сторону, каждый шестой слой поперёк — связывает их; в одном слое нити не пересекаются."""
+    """Стенки в одну сторону, каждый шестой слой поперёк — связывает их; в одном слое нити не пересекаются. Под сводом край каждый слой отходит на 0,6–0,7 мм, поэтому там второе кольцо: следующий слой ложится на него."""
     r = []; n = sorted(OP).index(k)
     for p in parts(OP[k][0]):
         if p.area < 3: continue
-        i = p.buffer(-.42); g = [('ring', P, .45, 40., np.ones(len(P), bool)) for P, _ in rings(p, .23)]
+        g = [('ring', P, .45, 40., np.ones(len(P), bool)) for P, _ in rings(p, .23)]; kv = SVOD[k]; r2 = [a for P, _ in rings(p, .68) for a in linii(LineString(np.vstack([P, P[:1]])).intersection(kv), 1.5)]; g += [('line', a, .45, 40.) for a in r2]
+        i = pol(p.buffer(-.42).difference(unary_union([LineString(a).buffer(.2) for a in r2]))) if r2 else p.buffer(-.42)
         g += [('line', P, .45, 50.) for q in parts(i) for P in infill(q, SHAG, 45 if n % 6 or n == 0 else -45, 1., .5) if length(P) > 1.5]; r.append((p, g))
     return r
 def plan(k):
