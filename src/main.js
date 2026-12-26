@@ -350,6 +350,7 @@ function studio(el, opts = {}) {
         ${expSplit ? slotsHtml(true) : ''}
         <p class="hint c">${sizeStr(si)}${si.k < 0.995 ? ` (${Math.round(si.k * 100)} %)` : ''} · <span id="wt">считаю вес…</span>${multi ? ` + башня · смен сопла ≈ ${Math.round(nozzleChanges(look.parts, si.k) / 10) * 10}` : ''}</p>
         ${multi && expFmt === 'stl' && look.parts.some(p => p.tri) ? `<p class="hint c">В STL у тела один цвет: ${last.d.bird ? 'птица' : 'отделка'} останется цвета основы. Для двух цветов — 3MF.</p>` : ''}
+        ${multi && expFmt === 'obj' ? '<p class="hint c">Для печати лучше 3MF: у OBJ окрашена только поверхность, и печать идёт примерно вдвое дольше.</p>' : ''}
         <p class="prt ${last.d.metrics.air || last.d.metrics.over > 2 ? 'wn' : 'ok'}">${printNote(last.d.metrics)}</p>
         <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
         ${chk('split', expSplit, 'Разделить по цветам')}
