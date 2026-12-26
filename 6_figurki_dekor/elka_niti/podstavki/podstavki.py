@@ -115,10 +115,10 @@ def elka(dz):
     if not os.path.exists(f):
         import vid; np.save(f, vid.niti(HERE + '/../Elka_kak_na_video_2_NIZ_slot1_PLA_shelk.gcode'))
     q = np.load(f); q = np.c_[q, np.full(len(q), IDX['elka'])].astype(np.float32); q[:, 2] += dz; return q
-def snimok(Q, eye, look, foc, W, H, spp, L=(), sky=.80, key=5.2, bg=(.60, .57, .53), tab=(.40, .37, .34)):
+def snimok(Q, eye, look, foc, W, H, spp, L=(), sky=.80, key=5.2, bg=(.60, .57, .53), tab=(.40, .37, .34), gl=130):
     with tempfile.TemporaryDirectory(dir=D) as t:
         Q.tofile(t + '/q'); np.array(L if len(L) else [0.] * 4, np.float32).tofile(t + '/l'); np.array(list(MAT.values()), np.float32).tofile(t + '/m')
-        subprocess.run([D + '/niti2', t + '/q', str(len(Q)), t + '/l', str(len(L))] + [str(q) for q in (*eye, *look, foc, W, H, spp, t + '/o', 0, 0, 0, 0, sky, key, *bg, *tab, 130)] + [t + '/m', str(len(MAT))], check=True); im = np.fromfile(t + '/o', np.float32).reshape(H, W, 3)
+        subprocess.run([D + '/niti2', t + '/q', str(len(Q)), t + '/l', str(len(L))] + [str(q) for q in (*eye, *look, foc, W, H, spp, t + '/o', 0, 0, 0, 0, sky, key, *bg, *tab, gl)] + [t + '/m', str(len(MAT))], check=True); im = np.fromfile(t + '/o', np.float32).reshape(H, W, 3)
     im = im / (1 + im * .28); return Image.fromarray((np.clip(im, 0, 1) ** (1 / 2.2) * 255).astype(np.uint8))
 if __name__ == '__main__':
     out = sys.argv[1]; NUM = [int(q) for q in sys.argv[2].split(',')] if len(sys.argv) > 2 and sys.argv[2] else range(1, 11); ms = float(sys.argv[3]) if len(sys.argv) > 3 else .35; spp = int(sys.argv[4]) if len(sys.argv) > 4 else 10
