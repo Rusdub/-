@@ -1,4 +1,5 @@
-"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4] [legk] [pla]
+"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4] [legk] [pla] [zvezda]
+zvezda — верх под отдельную звезду (zvezda/gen_zvezda.py): на 7 ступенек короче, в макушке гнездо под штырь, внизу карманы под язычки нижней части.
 pla — под PLA шёлк (сопло 230, стол 60, как на видео), без него PETG (240/80). Нити те же, меняются только нагрев и подписи.
 legk — облегчённая: только наружный зигзаг звезды (24 коротких нити), без нитей внутри; пластика и времени почти вдвое меньше.
 Каждая ступенька — звезда {12/2}: два шестиугольника из прямых нитей, от луча к лучу по воздуху; NL одинаковых слоёв стопкой,
@@ -238,19 +239,73 @@ def niz():
         for j in range(6): block(o, j, lambda a: 0 * a + e - 3 * W, lambda a: 0 * a + e, 22., k % 2 == 0)
         gl += 1
     return o
+ZVF = 'zvezda' in sys.argv; SVZ, NKZ = 74, 3                          # верх под звезду: ступенек и слоёв площадки
+HX, HY, TST, GLU = 4.5, 2.95, 4 * W, 21.                            # гнездо: полуширины отверстия, стенка, глубина
+RK, BZ = 57.9, 1.15                                                 # дуги между язычками: внутренний радиус; зазор кармана по бокам, мм
+def pryam(o, d, v, k0=0):
+    p = [(HX + d, HY + d), (-HX - d, HY + d), (-HX - d, -HY - d), (HX + d, -HY - d)]; p = p[k0:] + p[:k0]; o.go([(C0 + p[0][0], C0 + p[0][1])])
+    for x, y in p[1:] + p[:1]: o.ext(C0 + x, C0 + y, 1., v, W)
+RB = {}
+def gnezdo(o, s, gl, z, zt):
+    """Гнездо под штырь звезды: 4 ребра растут от нитей ёлки внутрь под 40° от вертикали, на них стоит трубка."""
+    ux, uy = HX + TST, HY + TST; rc, fc = math.hypot(ux, uy), math.atan2(uy, ux); zb = zt - GLU; rk = rc - .5 if z > zb else math.hypot(HX, HY) + .35 + .85 * (zb - z); q = [fc, math.pi - fc, math.pi + fc, 2 * math.pi - fc]
+    for f in q[::1 if gl % 2 == 0 else -1]:
+        ro = float(poly(s, f)) - .3; ri = max(rk, RB.get(f, ro) - .32); RB[f] = ri      # ребро растёт внутрь не больше 0,32 мм за слой
+        if ro - ri < .3: continue
+        u, n = (math.cos(f), math.sin(f)), (-math.sin(f), math.cos(f)); L = [(ro, -W), (ri, -W), (ri, 0), (ro, 0), (ro, W), (ri, W)]; p = [(C0 + a * u[0] + b * n[0], C0 + a * u[1] + b * n[1]) for a, b in L]; o.go([p[0]])
+        for x, y in p[1:]: o.ext(x, y, 1., 20., W)
+    if z > zb:
+        for k in range(4)[::-1]: pryam(o, (k + .5) * W, 14. if z < zb + .7 else 26., gl % 4)
+def klyuch(o, s, v, flip, gl):
+    """Изнутри первого пояса верха: дуги между язычками низа и карманы под сами язычки (зазор 0,6 мм). Верх не болтается и не проворачивается."""
+    e = .15 if gl == 0 else 0.; d = AZ + (BZ + e) / yaz(0); D = []
+    for j in range(6): D += [(np.linspace(az(j) - d + .0072, az(j) + d - .0072, 13), yaz(0) + .6 + e), (np.linspace(az(j) + d, az(j + 1) - d, 31), RK + e)]
+    for a, ra in D[::-1 if flip else 1]:
+        A, B = np.full(len(a), ra), np.maximum(poly(s, a) - W / 2 + .05, ra + .3); n = max(1, int(round(float(np.mean(B - A)) / W))); w = (B - A) / n
+        for i in range(n)[::-1]:
+            r = A + (i + .5) * w; ix = list(range(len(a))); ix = ix[::-1] if (i % 2 == 0) != flip else ix; p = [(C0 + r[q] * math.cos(a[q]), C0 + r[q] * math.sin(a[q]), w[q]) for q in ix]
+            if i == n - 1:
+                g0 = math.atan2(o.y - C0, o.x - C0); dg = (a[ix[0]] - g0 + math.pi) % (2 * math.pi) - math.pi; m = max(1, int(abs(dg) / .15)); o.go([(C0 + 59.9 * math.cos(g0 + dg * q / m), C0 + 59.9 * math.sin(g0 + dg * q / m)) for q in range(1, m)] + [p[0][:2]])
+            else: o.ext(p[0][0], p[0][1], .8, v, W)
+            for x, y, u in p[1:]: o.ext(x, y, 1., v, u)
+def ploshchadka(o, k, gl, r):
+    """Площадка макушки: два слоя прямыми нитями от стенки до гнезда (оба конца на опоре), сверху кольцами."""
+    from shapely.geometry import Point, box, LineString
+    o.w = W; v = 14. if k == 0 else 22.; bx, by = HX + TST, HY + TST
+    for q in range(4)[::-1]: pryam(o, (q + .5) * W, 16. if k == 0 else 24., gl % 4)
+    def krugom(P, m):
+        d = W / 2
+        for _ in range(m):
+            g = P.buffer(-d, join_style=2); d += W
+            if g.is_empty: break
+            for h in getattr(g, 'geoms', [g]):
+                for c in [h.exterior, *h.interiors]:
+                    if c.length > 2:
+                        c = np.array(c.coords); o.go([(C0 + c[0][0], C0 + c[0][1])])
+                        for x, y in c[1:]: o.ext(C0 + x, C0 + y, 1., v, W)
+    if k == NKZ - 1: krugom(Point(0, 0).buffer(r, 64).difference(box(-bx, -by, bx, by)), 99); return
+    krugom(Point(0, 0).buffer(r, 64), 1); P = Point(0, 0).buffer(r - W + .06, 64).difference(box(-bx + .03, -by + .03, bx - .03, by - .03)); E = by if k == 0 else bx; n = round(2 * E / W)
+    t = [-E + (i + .5) * 2 * E / n for i in range(n)]; q = [E + (i + .5) * W for i in range(int((r - W - .1 - E) / W + .5))]; t = sorted([-a for a in q] + t + q)
+    for i, c in enumerate(t):
+        g = LineString([(-r, c), (r, c)] if k == 0 else [(c, -r), (c, r)]).intersection(P); g = [np.array(h.coords) for h in getattr(g, 'geoms', [g]) if h.length > .7]; g = [h[::-1] for h in g[::-1]] if i % 2 else g
+        for h in g: o.go([(C0 + h[0][0], C0 + h[0][1])]); o.ext(C0 + h[-1][0], C0 + h[-1][1], 1., v, W)
 def verh():
     global OFF
-    o = Out(); gl = 0
-    for j in range(SV):
+    o = Out(); gl = 0; nv = SVZ if ZVF else SV; zt = (nv * NL + NKZ) * H
+    for j in range(nv):
         s = SN + j
         for n in range(NL):
             o.layer((gl + 1) * H); o.blow(fan(n, gl))
             if LG:
                 zig(o, s, n, gl, bed=j == 0, w0=.65)
             elif j == 0:
-                ra = lambda a: poly(s, a) - W / 2; rb = lambda a: poly(s, a) + 1.5 * W; loops(o, ra, rb, 20. if gl == 0 else 45., .7 * gl, k=1.1 if gl == 0 else 1.); rays0(o, s, n, gl, rb)
+                ra = lambda a: poly(s, a) - W / 2; rb = lambda a: poly(s, a) + 1.5 * W; loops(o, ra, rb, 20. if gl == 0 else 45., .7 * gl, k=1.1 if gl == 0 else 1.); (klyuch(o, s, 20. if gl == 0 else 40., gl % 2 == 1, gl) if ZVF else None); rays0(o, s, n, gl, rb)
             else: star(o, s, n, gl) if j > 0 else None
+            if ZVF: gnezdo(o, s, gl, (gl + .5) * H, zt)
             gl += 1
+    if ZVF:
+        for k in range(NKZ): o.layer((gl + 1) * H); o.blow(255); ploshchadka(o, k, gl, step(SN + nv - 1)[0] * .93); gl += 1
+        return o
     ro0 = step(SN + SV - 1)[0] * .86; ri0 = rin(SN + SV - 1) - .3
     if LG: ro0 = step(SN + SV - 1 / NL)[0]; ri0 = ro0 * math.cos(D30) / math.cos(D30 / 2) - .05   # кольцо макушки лежит на последнем зигзаге
     for k in range(NK):

@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
-typedef struct { float A[3], u[2], L, a, b; int m; } Seg;                 /* начало, направление, длина, полуширина, полувысота */
+typedef struct { float A[3], u[2], L, a, b; int m, f; } Seg;                 /* начало, направление, длина, полуширина, полувысота */
 typedef struct { float lo[3], hi[3]; int l, n; } Node;
 static Seg *S; static Node *N; static int *I, nn = 1; static float (*Cn)[3], (*Lo)[3], (*Hi)[3]; static float *Li; static int nl;
 static float *Mt; static float pt[3], kt, sky, key, bg[3], tb[3], gl, K[3];
@@ -19,11 +19,14 @@ static void build(int k, int s, int n) {
     float l1[3] = {1e9, 1e9, 1e9}, h1[3] = {-1e9, -1e9, -1e9}; m = 0; for (int i = 0; i < B - 1; i++) { m += c[i]; for (int j = 0; j < 3; j++) { l1[j] = fminf(l1[j], l[i][j]); h1[j] = fmaxf(h1[j], h[i][j]); } if (!m || !rc[i + 1]) continue; float a = h1[0] - l1[0], b = h1[1] - l1[1], d = h1[2] - l1[2], e = (a * b + b * d + d * a) * m + ra[i + 1] * rc[i + 1]; if (e < best) { best = e; bx = x; bb = i; } } }
   if (bx < 0) return; float w = ch[bx] - cl[bx]; int i = s, j = s + n - 1; while (i <= j) { int p = I[i], b = (Cn[p][bx] - cl[bx]) / w * B; if (b > B - 1) b = B - 1; if (b <= bb) i++; else { int t = I[i]; I[i] = I[j]; I[j--] = t; } }
   int m = i - s; if (!m || m == n) return; int c = nn; nn += 2; q->l = c; q->n = 0; build(c, s, m); build(c + 1, s + m, n - m); }
-static int hits(const Seg *s, const float *o, const float *d, float *t, float *nr) {
+static int hits0(const Seg *s, const float *o, const float *d, float *t, float *nr) {
   float x = o[0] - s->A[0], y = o[1] - s->A[1], z = (o[2] - s->A[2]) / s->b, ou = x * s->u[0] + y * s->u[1], on = (-x * s->u[1] + y * s->u[0]) / s->a, du = d[0] * s->u[0] + d[1] * s->u[1], dn = (-d[0] * s->u[1] + d[1] * s->u[0]) / s->a, dz = d[2] / s->b; int r = 0;
   float A = dn * dn + dz * dz, B = on * dn + z * dz, C = on * on + z * z - 1; if (A > 1e-12f) { float D = B * B - A * C; if (D > 0) { float q = (-B - sqrtf(D)) / A; if (q > 1e-3f && q < *t) { float p = ou + q * du; if (p >= 0 && p <= s->L) { float a = (on + q * dn) / s->a, b = (z + q * dz) / s->b; nr[0] = -a * s->u[1]; nr[1] = a * s->u[0]; nr[2] = b; *t = q; return 1; } } } else return 0; }
   for (int e = 0; e < 2; e++) { float oe = (ou - (e ? s->L : 0)) / s->a, de = du / s->a, a = A + de * de, b = B + oe * de, c = C + oe * oe, D = b * b - a * c; if (D <= 0) continue; float q = (-b - sqrtf(D)) / a; if (q > 1e-3f && q < *t) { float p = ou + q * du; if (e ? p > s->L : p < 0) { float nu = (oe + q * de) / s->a, m = (on + q * dn) / s->a, w = (z + q * dz) / s->b; nr[0] = nu * s->u[0] - m * s->u[1]; nr[1] = nu * s->u[1] + m * s->u[0]; nr[2] = w; *t = q; r = 1; } } }
   return r; }
+/* f = 1 (номер материала + 100): деталь напечатана лёжа, а стоит лицом к зрителю: её x, y, z — это x, высота, минус глубина */
+static int hits(const Seg *s, const float *o, const float *d, float *t, float *nr) {
+  if (!s->f) return hits0(s, o, d, t, nr); float p[3] = {o[0], o[2], -o[1]}, q[3] = {d[0], d[2], -d[1]}, m[3]; if (!hits0(s, p, q, t, m)) return 0; nr[0] = m[0]; nr[1] = -m[2]; nr[2] = m[1]; return 1; }
 static int cast_(const float *o, const float *d, float *t, float *nr, int any, int *id) {
   float iv[3] = {1 / (fabsf(d[0]) < 1e-9f ? 1e-9f : d[0]), 1 / (fabsf(d[1]) < 1e-9f ? 1e-9f : d[1]), 1 / (fabsf(d[2]) < 1e-9f ? 1e-9f : d[2])}; int st[96], sp = 0, k = 0, r = 0; 
   #define BOX(m, tt) ({ Node *q_ = N + (m); float a_ = 0, b_ = *t; for (int j_ = 0; j_ < 3; j_++) { float p_ = (q_->lo[j_] - o[j_]) * iv[j_], w_ = (q_->hi[j_] - o[j_]) * iv[j_]; a_ = fmaxf(a_, fminf(p_, w_)); b_ = fminf(b_, fmaxf(p_, w_)); } tt = a_; a_ <= b_; })
@@ -40,7 +43,7 @@ int main(int c, char **v) {
   int n = atoi(v[2]); nl = atoi(v[4]); float *q = malloc((size_t)n * 8 * 4 + 4); FILE *f = fopen(v[1], "rb"); if (fread(q, 32, n, f) != n) return 1; fclose(f); Li = malloc(nl * 16 + 16); if (nl) { f = fopen(v[3], "rb"); if (fread(Li, 16, nl, f) != nl) return 1; fclose(f); }
   float e[3] = {atof(v[5]), atof(v[6]), atof(v[7])}, g[3] = {atof(v[8]), atof(v[9]), atof(v[10])}, F = atof(v[11]); int W = atoi(v[12]), H = atoi(v[13]), spp = atoi(v[14]); for (int k = 0; k < 3; k++) { pt[k] = atof(v[16 + k]); bg[k] = atof(v[22 + k]); tb[k] = atof(v[25 + k]); } kt = atof(v[19]); sky = atof(v[20]); key = atof(v[21]); gl = atof(v[28]);
   Seg *S0 = malloc(n * sizeof(Seg)); S = malloc(n * sizeof(Seg)); N = malloc(2 * n * sizeof(Node) + 64); I = malloc(n * 4); Cn = malloc(n * 12); Lo = malloc(n * 12); Hi = malloc(n * 12);
-  for (int i = 0; i < n; i++) { float *p = q + 8 * i, dx = p[3] - p[0], dy = p[4] - p[1], L = sqrtf(dx * dx + dy * dy); Seg *s = S0 + i; s->A[0] = p[0]; s->A[1] = p[1]; s->A[2] = p[2]; s->u[0] = dx / L; s->u[1] = dy / L; s->L = L; s->a = p[5]; s->b = p[6]; s->m = p[7]; I[i] = i; for (int j = 0; j < 2; j++) { Lo[i][j] = fminf(p[j], p[3 + j]) - s->a; Hi[i][j] = fmaxf(p[j], p[3 + j]) + s->a; } Lo[i][2] = p[2] - s->b; Hi[i][2] = p[2] + s->b; for (int j = 0; j < 3; j++) Cn[i][j] = (Lo[i][j] + Hi[i][j]) / 2; }
+  for (int i = 0; i < n; i++) { float *p = q + 8 * i, dx = p[3] - p[0], dy = p[4] - p[1], L = sqrtf(dx * dx + dy * dy); Seg *s = S0 + i; s->A[0] = p[0]; s->A[1] = p[1]; s->A[2] = p[2]; s->u[0] = dx / L; s->u[1] = dy / L; s->L = L; s->a = p[5]; s->b = p[6]; s->f = p[7] > 99; s->m = s->f ? p[7] - 100 : p[7]; I[i] = i; for (int j = 0; j < 2; j++) { Lo[i][j] = fminf(p[j], p[3 + j]) - s->a; Hi[i][j] = fmaxf(p[j], p[3 + j]) + s->a; } Lo[i][2] = p[2] - s->b; Hi[i][2] = p[2] + s->b; for (int j = 0; j < 3; j++) Cn[i][j] = (Lo[i][j] + Hi[i][j]) / 2;  if (s->f) { float y0 = Lo[i][1], y1 = Hi[i][1]; Lo[i][1] = -p[2] - s->b; Hi[i][1] = -p[2] + s->b; Lo[i][2] = y0; Hi[i][2] = y1; for (int j = 0; j < 3; j++) Cn[i][j] = (Lo[i][j] + Hi[i][j]) / 2; }}
   int nm = atoi(v[30]); Mt = malloc(nm * 24); f = fopen(v[29], "rb"); if (fread(Mt, 24, nm, f) != nm) return 1; fclose(f); build(0, 0, n); for (int i = 0; i < n; i++) S[i] = S0[I[i]];
   float z[3] = {g[0] - e[0], g[1] - e[1], g[2] - e[2]}; nrm(z); float x[3] = {z[1], -z[0], 0}; nrm(x); float y[3] = {x[1] * z[2] - x[2] * z[1], x[2] * z[0] - x[0] * z[2], x[0] * z[1] - x[1] * z[0]}; if (y[2] < 0) for (int k = 0; k < 3; k++) y[k] = -y[k];
   for (int k = 0; k < 3; k++) K[k] = -.45f * z[k] - .75f * x[k]; K[2] += .75f; nrm(K); float *im = calloc(W * H * 3, 4);
