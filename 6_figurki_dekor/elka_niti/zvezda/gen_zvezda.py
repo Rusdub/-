@@ -1,4 +1,4 @@
-"""Звезда на макушку ёлки, та же техника: натянутые нити ступеньками. python3 gen_zvezda.py выход.gcode [слот=1] pla
+"""Звезда на макушку ёлки, та же техника: натянутые нити ступеньками. python3 gen_zvezda.py выход.gcode [слот=1] [pla], без pla — PETG 240/80
 Печатается лёжа, лицом вверх. Каждая ступенька — контур звезды из двух нитей, натянутых от ребра к ребру по воздуху, следующая меньше.
 Снизу штырь из двух пружинящих лапок: входит в гнездо в макушке ёлки. Одна лапка продолжается крючком под гирлянду: он проходит сквозь гнездо и висит внутри."""
 import sys, os, math, numpy as np
@@ -61,7 +61,9 @@ def rebra(o, P, f, v):
 def main(fn, slot):
     o = G.Out(); o.w = W; NZ = NB + SK * NS
     for i in range(NZ):
-        z = (i + 1) * LH; o.layer(z); o.blow(0 if i == 0 else 120 if i < 3 else 255)
+        z = (i + 1) * LH; o.layer(z); m = (i - NB) % NS
+        if G.MAT == 'PLA': o.blow(0 if i == 0 else 120 if i < 3 else 255)
+        else: o.blow(0 if i == 0 else 60 if i < 3 else 255 if i in (NP, KN[0], KN[0] + 1) or (i >= NB and m < 2) else 160 if i >= NB else 100)      # PETG: сильный обдув только там, где нить идёт по воздуху, иначе слои слабо сварятся
         if i < NB:
             F = noga(i); P = zv(1.); P = P.buffer(-.15 * (2 - i), join_style=2, mitre_limit=20) if i < 2 else P; Q = F.buffer(-.15 * max(0, 2 - i, i - NB + 3)); v = 18. if i == 0 else 40.
             if i % 2:                                               # через слой край звезды и нога — одна нить: нога не оторвётся
