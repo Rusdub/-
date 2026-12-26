@@ -3,7 +3,7 @@
 import sys, os, math, subprocess, tempfile, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE + '/..', HERE + '/../../../8_idei_dizain/klatch']; D = '/tmp/claude-0/s/129253375569/scratchpad/podst'
-MAT = dict(elka=(.03, .34, .09, .05, .30, .40), med=(.80, .34, .15, .03, .55, .32), serebro=(.62, .63, .66, .03, .55, .32), korich=(.31, .14, .06, .08, 0, 0), krasn=(.66, .012, .025, .14, 0, 0), zoloto=(.86, .56, .13, .06, .50, .40), chern=(.014, .014, .016, 0, 0, 0), led=(.975, .992, .996, .55, .10, .12), zelen=(.02, .30, .07, .1, 0, 0))   # цвет, просвет, металл, шероховатость
+MAT = dict(elka=(.03, .34, .09, .05, .30, .40), med=(.80, .34, .15, .03, .55, .32), serebro=(.62, .63, .66, .03, .55, .32), korich=(.31, .14, .06, .08, 0, 0), krasn=(.66, .012, .025, .14, 0, 0), zoloto=(.86, .56, .13, .06, .50, .40), chern=(.014, .014, .016, 0, 0, 0), led=(.975, .992, .996, .55, .10, .12), zelen=(.02, .30, .07, .1, 0, 0), provod=(.03, .12, .05, 0, 0, 0), lampa=(1., .80, .42, .3, 0, 0), nitka=(.93, .90, .84, .1, 0, 0))   # цвет, просвет, металл, шероховатость
 IDX = {k: i for i, k in enumerate(MAT)}; PI2 = 2 * math.pi; DEL = math.radians(3.3)
 def m_(m, n): return np.full(n, IDX[m]) if isinstance(m, str) else np.broadcast_to(m, (n,))
 def nit(A, B, z, m, a=.24, b=.18): n = len(A); return np.c_[A, np.broadcast_to(z, (n,)), B, np.broadcast_to(a, (n,)), np.broadcast_to(b, (n,)), m_(m, n)].astype(np.float32)
