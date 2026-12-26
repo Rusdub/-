@@ -1,4 +1,5 @@
-"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4] [legk]
+"""Ёлка из натянутых нитей, как на видео владельца 25.12.2026: python3 gen_elka.py niz|verh выход.gcode [слот=4] [legk] [pla]
+pla — под PLA шёлк (сопло 230, стол 60, как на видео), без него PETG (240/80). Нити те же, меняются только нагрев и подписи.
 legk — облегчённая: только наружный зигзаг звезды (24 коротких нити), без нитей внутри; пластика и времени почти вдвое меньше.
 Каждая ступенька — звезда {12/2}: два шестиугольника из прямых нитей, от луча к лучу по воздуху; NL одинаковых слоёв стопкой,
 потом звезда поворачивается на DEL и уменьшается. Стенок и заливки нет. Стык: у низа сверху 6 язычков за рёбрами, верх на них надевается
@@ -12,7 +13,8 @@ ZS = SN * NL * H; ZC = ZS + SV * NL * H; RC = 5.5                    # стык;
 SL = (R1 - RC) / (ZC - Z1)
 NV, ZAZ, NK = 15, .5, 24                                            # язычки над стыком, слоёв; зазор до верхней части, мм; макушка, слоёв
 N0 = 2 * NL - 2; AZ = 5. / 60.                                      # корень язычка растёт внутрь на последних N0 слоях решётки; половина ширины язычка, рад
-FIL = 2.40528; T0 = 240; BED = 80
+FIL = 2.40528; T0 = 240; BED = 80; RO = 1.27; PA = '0.0325'; MAT = 'PETG'; QM = 99.   # QM — подача не больше, мм³/с
+if 'pla' in sys.argv: T0, BED, RO, PA, MAT, QM = 230, 60, 1.24, '0.025', 'PLA', 8.   # шёлк на большой подаче хуже склеивается и теряет блеск
 def Rz(z): return R1 - (R1 - R0) * (1 - z / Z1) ** 2 if z < Z1 else R1 - SL * (z - Z1)
 LG, ROTM = False, 1e9                                               # облегчённая; предел поворота (для язычков)
 def step(s):                                                        # луч, поворот; у облегчённой s = ступенька + слой / NL: внутри ступеньки звезда плавно сужается, поворот скачком
@@ -35,7 +37,7 @@ class Out:
     def ext(s, x, y, k, v, w=None):
         d = math.hypot(x - s.x, y - s.y)
         if d < .004: return
-        a = (w or s.w) * H * k; s.raw('G1 X%.3f Y%.3f E%.5f%s' % (x, y, d * a / FIL, s._f(v)), d / v); s.vol += d * a; s.x, s.y = x, y
+        a = (w or s.w) * H * k; v = min(v, QM / a); s.raw('G1 X%.3f Y%.3f E%.5f%s' % (x, y, d * a / FIL, s._f(v)), d / v); s.vol += d * a; s.x, s.y = x, y
     def go(s, pts, hop=.4, back=1.0):
         """Переезд по точкам pts над готовыми нитями: отвод, подъём, путь, спуск, возврат нити."""
         L = 0.; a = (s.x, s.y)
@@ -263,8 +265,8 @@ def verh():
     return o
 def rays0(o, s, n, gl, rb): rays(o, s, 3 if gl else 0, gl, rb)      # низ верхней части лежит на столе: пауз и медленных кусков нет
 def write(o, fn, slot, zmax):
-    G = open('/home/user/-/3_vazy/vaza_kally/gen.py').read(); HEAD = G.split('HEAD = """')[1].split('"""')[0]; TAIL = G.split('TAIL = """')[1].split('"""')[0]; t = slot - 1; sec = int(o.t + 200); g = o.vol / 1000 * 1.27; gs = ['0.00'] * 4; gs[t] = '%.2f' % g
-    HEAD = HEAD.replace('star weave (vaza kally)', 'string star tree (elka)').replace('C5MODE:slow', 'C5MODE:normal').replace('S236', 'S%d' % T0).replace('S85', 'S%d' % BED); assert 'S%d T{t}' % T0 in HEAD and 'M190 S%d' % BED in HEAD
+    G = open('/home/user/-/3_vazy/vaza_kally/gen.py').read(); HEAD = G.split('HEAD = """')[1].split('"""')[0]; TAIL = G.split('TAIL = """')[1].split('"""')[0]; t = slot - 1; sec = int(o.t + 200); g = o.vol / 1000 * RO; gs = ['0.00'] * 4; gs[t] = '%.2f' % g
+    HEAD = HEAD.replace('star weave (vaza kally)', 'string star tree (elka)').replace('C5MODE:slow', 'C5MODE:normal').replace('S236', 'S%d' % T0).replace('S85', 'S%d' % BED); assert 'S%d T{t}' % T0 in HEAD and 'M190 S%d' % BED in HEAD and 'ADVANCE=0.0325' in HEAD and 'PETG' in HEAD + TAIL; HEAD, TAIL = (q.replace('ADVANCE=0.0325', 'ADVANCE=' + PA).replace('PETG', MAT) for q in (HEAD, TAIL))
     TAIL = TAIL.replace('G91\nG1 Z10 F600\nG90\n', 'G0 Z%.2f F600\nG0 X128 Y250 F9000\n' % min(zmax + 3, 254.5)); assert 'G91' not in TAIL
     with open(fn, 'w') as f: f.write(HEAD.format(hms='%dh %dm %ds' % (sec // 3600, sec % 3600 // 60, sec % 60), slot=slot, t=t) + '\n'.join(o.b) + '\n' + TAIL.format(t=t, g=','.join(gs), gt=g))
     return g, sec
