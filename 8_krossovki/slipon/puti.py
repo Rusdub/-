@@ -5,6 +5,9 @@ from shapely.ops import unary_union
 from sloi import parts
 W = .5
 FLOW, TEMP, IDLE, BED, PA = 1.02, 230, 195, 55, .0225        # заводские для TPU 95A на Creator 5 Pro: 230°, поток 1,02, PA 0,0225
+TMP = {1: (220, 165)}                                        # PLA-опора: рабочая и дежурная
+def temp(t): return TMP.get(t, (TEMP, IDLE))[0]
+def idle(t): return TMP.get(t, (TEMP, IDLE))[1]
 QMAX = 3.5                                                   # мм³/с: завод 3,2–3,6; рамки чехла, которые вышли, шли на 3,0–3,5
 def ring_pts(ring, tol=.02):
     P = np.array(ring.simplify(tol).coords); return P[:-1] if np.allclose(P[0], P[-1]) else P
@@ -106,7 +109,7 @@ class Out:
         """Нить по точкам P шириной wd; скорость не выше предела подачи TPU; wipe — протереть по следу без нити."""
         P = np.asarray(P, float); n = len(P) - 1
         if n < 1: return
-        s.go(P[0][0], P[0][1], hop); s.prime(); a = wd * s.h; v = max(6., min(v, QMAX / a / FLOW) * s.slow); D = np.hypot(*np.diff(P, axis=0).T); e = D * a * FLOW / 2.40528; ev = s.ev
+        s.go(P[0][0], P[0][1], hop); s.prime(); a = wd * s.h; v = max(6., min(v, (8. if s.T == 1 else QMAX) / a / FLOW) * s.slow); D = np.hypot(*np.diff(P, axis=0).T); e = D * a * FLOW / 2.40528; ev = s.ev
         for i in range(n):
             if D[i] < 5e-3: continue
             ev.append(('G1 X%.2f Y%.2f E%.4f%s' % (P[i + 1][0], P[i + 1][1], e[i], s._f(v)), D[i] / v)); s.t += D[i] / v
@@ -142,13 +145,13 @@ class Tower:
 def change(o, tw, t, i, n, extra=0.):
     if t == o.T: return
     o.retract(1.8); o.kept[o.T] = o.ret; o.off[o.T] = o.t; extra += 2.2 if o.t - o.off.get(t, 0.) > 900 else 0.; o.zto(max(o.top, o.z) + 2.)          # головка долго стояла холодной — выдавить больше
-    o.w('M104 S%d T%d' % (IDLE, o.T)); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (TEMP, t), 1.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0; o.ret = o.kept.get(t, 0.); o.blow(o.fan, True)
+    o.w('M104 S%d T%d' % (idle(o.T), o.T)); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (temp(t), t), 1.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0; o.ret = o.kept.get(t, 0.); o.blow(o.fan, True)
     if extra: o.ret += extra
-    tw.part(o, i, n)
+    if n: tw.part(o, i, n)
 def first_lines(o, tools, x, y):
     """Все остальные головки один раз прочищаются линией на столе в самом начале и остывают до своей очереди."""
     for j, t in enumerate(tools):
-        o.retract(1.2); o.kept[o.T] = o.ret; o.zto(3.); o.w('M104 S0 T%d' % o.T); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (TEMP, t), 4.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0; o.ret = 0.; o.used.add(t)
+        o.retract(1.2); o.kept[o.T] = o.ret; o.zto(3.); o.w('M104 S0 T%d' % o.T); i0 = len(o.ev) - 1; o.w('T%d' % t, 6.); o.w('M109 S%d T%d' % (temp(t), t), 4.); o.chg.append((i0, len(o.ev) - 2, o.T, t)); o.T = t; o.f = 0; o.ret = 0.; o.used.add(t)
         o.w('SET_PRESSURE_ADVANCE ADVANCE=%.4f' % PA); yy = y + 4.4 * j; o.go(x + 44, yy, True); o.w('G1 E7 F200', 2.1); o.vol[t] += 17; o.f = 0; o.ext([(x + 44, yy), (x, yy), (x, yy + .55), (x + 40, yy + .55)], .6, 14, wipe=8)
 def finish(o, fn, slot, sec, lead=25., cold=900.):
     """Прогрев головок заранее; если до следующей работы больше cold секунд — головка гаснет, TPU в ней не портится."""
@@ -159,13 +162,13 @@ def finish(o, fn, slot, sec, lead=25., cold=900.):
         nxt = next((c for c in o.chg[q + 1:] if c[3] == a), None)
         if nxt is None: rep[off] = 'M104 S0 T%d' % a; continue
         gap = cum[nxt[1]] - cum[off]
-        if gap < lead + 14: rep[off] = 'M104 S%d T%d' % (TEMP - 12, a); ti = cum[nxt[1]] - 6
+        if gap < lead + 14: rep[off] = 'M104 S%d T%d' % (temp(a) - 12, a); ti = cum[nxt[1]] - 6
         elif gap > cold: rep[off] = 'M104 S0 T%d' % a; ti = cum[nxt[1]] - 110
-        else: rep[off] = 'M104 S%d T%d' % (IDLE, a); ti = cum[nxt[1]] - lead
-        ins.setdefault(at(ti, off + 1, nxt[1]), []).append('M104 S%d T%d' % (TEMP, a))
+        else: rep[off] = 'M104 S%d T%d' % (idle(a), a); ti = cum[nxt[1]] - lead
+        ins.setdefault(at(ti, off + 1, nxt[1]), []).append('M104 S%d T%d' % (temp(a), a))
     seen = {o.chg[0][2]} if o.chg else {o.T}; pre = []
     for off, on, a, b in o.chg:
-        if b not in seen: seen.add(b); (pre.append('M104 S%d T%d' % (TEMP, b)) if cum[on] < 90 else ins.setdefault(at(cum[on] - 110, 0, on), []).append('M104 S%d T%d' % (TEMP, b)))
+        if b not in seen: seen.add(b); (pre.append('M104 S%d T%d' % (temp(b), b)) if cum[on] < 90 else ins.setdefault(at(cum[on] - 110, 0, on), []).append('M104 S%d T%d' % (temp(b), b)))
     hms = '%dh %dm %ds' % (sec // 3600, sec % 3600 // 60, sec % 60); g = [v / 1000 * 1.22 for v in o.vol]
     with open(fn, 'w') as f:
         f.write(HEAD.format(hms=hms, slot=slot, t=o.chg[0][2] if o.chg else o.T, temp=TEMP, bed=BED, pa=PA)); f.write(''.join(q + '\n' for q in pre))

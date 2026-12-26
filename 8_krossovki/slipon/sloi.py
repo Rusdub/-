@@ -10,7 +10,7 @@ K = f.K; ST = .3 / K; LIM = .43                             # шаг сетки;
 def heights():
     """Слой по уклону свода: сдвиг нити не больше ~0,38 мм."""
     z = [.3]
-    while z[-1] < (101 - f.DZ) * K: a = z[-1] / K + f.DZ; z.append(z[-1] + (.28 if a < 35.5 else .2 if a < 40 else .15 if a < 76 else .17 if a < 84 else .18))
+    while z[-1] < (101 - f.DZ) * K: a = z[-1] / K + f.DZ; z.append(z[-1] + (.28 if z[-1] < 1.1 or 13.4 * K / .843 < z[-1] and a < 35.5 else .2 if a < 35.5 else .2 if a < 40 else .15 if a < 76 else .17 if a < 84 else .18))
     return np.array(z), np.r_[z[0], np.diff(z)]
 Z, H = heights(); g = f.Grid(ST)
 def parts(q): return [] if q is None or q.is_empty else [p for p in getattr(q, 'geoms', [q]) if p.geom_type == 'Polygon' and p.area > 1e-3]

@@ -1,5 +1,6 @@
-"""Слипон из TPU одной деталью, без опор: python3 gen_slipon.py [выход.gcode]; LEV=1 — левый, STOPA=215 NOSOK=100 — другая стопа (длина и ширина в пальцах, мм), VES=32 — вес хозяина, кг.
-Слоты: 1 чёрный (подошва), 3 красный (верх, уходит внутрь борта до высоты 20 мм), 4 синий (косы, шнур, молнии, петля). Слот 2 свободен.
+"""Слипон из TPU одной деталью, под сводом носка вынимаемая опора из PLA: python3 gen_slipon.py [выход.gcode]; LEV=1 — левый, STOPA=215 NOSOK=100 — другая стопа (длина и ширина в пальцах, мм), VES=32 — вес хозяина, кг.
+Слоты: 1 чёрный (подошва), 3 красный (верх, уходит внутрь борта до высоты 20 мм), 4 синий (косы, шнур, молнии, петля); 2 PLA — только опора в носке, вынимается через вход для ноги.
+Под стелькой стенки ячеек расширяются (navershie), крыша борта ложится на полки: закрытые места держит сам TPU.
 Подошва мягкая: под стопой ячейки-пружинки (гироид; под пяткой и пальцами нить толще, в своде тоньше), борт внутри пустой, с рёбрышками, у стопы стенка в одну нить."""
 import sys, math, os, numpy as np, shapely
 from multiprocessing import get_context
@@ -11,10 +12,10 @@ import shapely.ops, uzor as f, sloi, puti
 from sloi import parts, pol, opn, Z, H, K
 from puti import W, ring_pts, roll, rings, infill, core, thin, matched, length, Out, Tower, change, first_lines, finish
 LEV = os.environ.get('LEV') == '1'; TOOL = {'S': 0, 'R': 2, 'C': 3}
-SLOT = 'slot1 black TPU, slot3 red TPU, slot4 blue TPU (slot2 not used)'
+SLOT = 'slot1 black TPU, slot2 PLA (support only), slot3 red TPU, slot4 blue TPU'
 UG = math.radians(-45); CA, SA = math.cos(UG), math.sin(UG); CX = CY = 0.
 VES = float(os.environ.get('VES', 80 if f.STOPA > 235 else 32)); MY = (.55, .45) if VES > 55 else (.5, .4)          # нить ячеек под пяткой и подушечками; под пальцами
-GP, KZ, ZR = 8.4, 1.2, (20. - f.DZ) * K                               # ячейки: период, вытянутость вверх; с высоты ZR нить у стопы красная
+GP, KZ, ZR = 8.4, 1.6, (20. - f.DZ) * K                               # ячейки: период, вытянутость вверх; с высоты ZR нить у стопы красная
 W2 = .42                                                    # вторая нить борта тоньше: легче
 PIT = 1.25                                                  # змейка в толще
 L = []
@@ -87,10 +88,36 @@ def zona(k):
     y = np.arange(-160., 160.1, .5); m = f.zin(y) + 2.5 > Z[k] / K + f.DZ; e = np.flatnonzero(np.diff(np.r_[0, m, 0])); return unary_union([box(-90 * K, (y[a] - .25) * K, 90 * K, (y[b - 1] + .25) * K) for a, b in zip(e[::2], e[1::2])]) if m.any() else Polygon()
 def polost(k): return unary_union([Polygon(r) for a in parts(L[k]['A']) for r in a.interiors if Polygon(r).area > 1500]) if k >= 9 else Polygon()
 _g = {}
+def kr(k): return 3 if H[k] > .25 else 4
+KR = 4                                                      # слоёв в стельке и крыше борта (0,8 мм)
+NJ, NS = 9, .24                                             # навершия ячеек: слоёв под стелькой и прирост стенки за слой
+NAV = {}
+def _nit(k): S = L[k]['S'].buffer(-W); g = giroid(k, pol(S.intersection(zona(k)))); return unary_union([LineString(P).buffer(w / 2) for P, w in g]) if g else Polygon()
+def _pod(k):
+    if k < 9 or k + KR + NJ >= len(L) or L[k]['S'].is_empty: return Polygon()
+    r = L[k + 1]['G']
+    for j in range(2, KR + NJ + 1): r = pol(r.intersection(L[k + j]['G']))
+    return pol(L[k]['S'].intersection(zona(k)).intersection(SLED.buffer(3)).difference(r.buffer(-.5)))
+def navershiya(p):
+    """Стенки ячеек к стельке расходятся, как капители: каждый слой на NS шире — стелька ложится на опору, а не на мостики."""
+    n = next(k for k in range(9, len(L)) if zona(k).is_empty or L[k]['S'].is_empty); Q = p.map(_pod, range(n)); G = p.map(_nit, range(n)); F = Polygon()
+    for k in range(9, n):
+        F = pol(G[k].union(F.buffer(NS).intersection(Q[k]))) if not F.is_empty else G[k]; F = F.simplify(.02)
+        if Q[k].area > 1: NAV[k] = (Q[k], F)
+def yach(k, reg):
+    """Ячейки слоя: внизу одной нитью, под стелькой — расширенные."""
+    if k not in NAV: return giroid(k, reg)
+    Q, F = NAV[k]; out = giroid(k, pol(reg.difference(Q)))
+    for p in parts(pol(F.intersection(reg).intersection(Q))):
+        if p.area < .25: continue
+        R = [np.vstack([P, P[:1]]) for P, _ in rings(p, W / 2)]; out += [(P, W) for P in R]; z = unary_union([LineString(P).buffer(W / 2 + .01) for P in R]) if R else Polygon()
+        for q in parts(p.difference(z)):
+            if q.area > .3 and not q.buffer(-.1).is_empty: out += [(P, w) for P, w in core(q, 45 if k % 2 else -45) if length(P) > .7]
+    return out
 def geo(k):
     """Подошва в слое k по кускам: контур, вторая нить, что внутри сплошное, где стелька начинается редкой, ячейки, пустой борт."""
     if k in _g: return _g[k]
-    S = L[k]['S']; res = []; n3, n2 = cover(k, 3)[0], cover(k, 2)[0]; px = S; zn, hv = zona(k), polost(k)
+    S = L[k]['S']; res = []; n3 = cover(k, kr(k))[0]; px = S; zn, hv = zona(k), polost(k)
     if 3 <= k < 9:
         for j in (1, 2): px = pol(px.intersection(L[k - j]['A']))             # над канавками протектора — сплошь, два слоя
     for p in parts(S):
@@ -104,7 +131,7 @@ def geo(k):
                 if ok.covers(q.exterior): r2.append(ring_pts(q.exterior))
                 else: r2o += linii(LineString(q.exterior.coords).intersection(ok))
             b2 = unary_union([LineString(np.vstack([P, P[:1]])).buffer(W2 / 2 + .01) for P in r2] + [LineString(P).buffer(W2 / 2 + .01, cap_style=2) for P in r2o]); inn = pol(i1.difference(b2))
-            sol = opn(inn.difference(n3.buffer(-.7)).union(inn.difference(px.buffer(-.7))), .25).buffer(.45).intersection(inn); sol = pol(sol.union(polki(k, inn))) if k >= 9 else sol; sol = unary_union([a for a in parts(sol) if a.distance(inn.boundary) < .06 or a.intersects(SLED.buffer(-1.))]) if k >= 9 else sol; sp = opn(inn.difference(pol(sol)), .4); sp = unary_union([a for a in parts(sp) if a.area > 3]); sol = pol(inn.difference(sp)); fs = pol(opn(pol(pol(sol.intersection(n2.buffer(-.7))).intersection(SLED.buffer(-.3))), .6)) if k >= 9 else Polygon()
+            sol = opn(inn.difference(n3.buffer(-.7)).union(inn.difference(px.buffer(-.7))), .25).buffer(.45).intersection(inn); sol = pol(sol.union(polki(k, inn))) if k >= 9 else sol; sol = unary_union([a for a in parts(sol) if a.distance(inn.boundary) < .06 or a.intersects(SLED.buffer(-1.))]) if k >= 9 else sol; sp = opn(inn.difference(pol(sol)), .4); sp = unary_union([a for a in parts(sp) if a.area > 3]); sol = pol(inn.difference(sp)); fs = Polygon()
         wd = pol(sp.intersection(zn)) if not sp.is_empty else sp; res.append(dict(p=p, i1=i1, r2=r2, r2o=r2o, inn=inn, sol=sol, fs=fs, wd=wd, bort=sp.difference(wd.buffer(.02)) if not wd.is_empty else sp, tonk=tonk))
     _g[k] = res; return res
 @lru_cache(None)
@@ -112,14 +139,14 @@ def krysha(k):
     """Слой k между стенками: что сплошное под верхом, что пустое (без полок)."""
     S = L[k]['S'] if k < len(L) else Polygon()
     if S.is_empty: return S, S
-    i = pol(S.buffer(-W - .2)); s = pol(opn(i.difference(cover(k, 3)[0].buffer(-.7)), .25)); return s, pol(i.difference(s.buffer(.02)))
+    i = pol(S.buffer(-W - .2)); s = pol(opn(i.difference(cover(k, kr(k))[0].buffer(-.7)), .25)); return s, pol(i.difference(s.buffer(.02)))
 @lru_cache(None)
 def visit(k):
     """Где сплошное слоя k в борту легло бы в пустоту."""
     s, h = krysha(k)[0], krysha(k - 1)[1]
     if s.is_empty or h.is_empty: return Polygon()
     r = opn(pol(s.intersection(h.buffer(-.5)).difference(SLED.buffer(.2))), .25); return unary_union([a for a in parts(r) if a.area > .5])
-def polki(k, inn, J=6, s=.34):
+def polki(k, inn, J=10, s=.25):
     """Полки в борту под плоской крышей: от стенок внутрь, в каждом слое на s дальше, — крыше остаётся короткий мостик (TPU длинный не держит)."""
     p = pol(inn.difference(krysha(k)[0])); r = []
     if p.is_empty: return p
@@ -135,7 +162,7 @@ def rebra(q): g = REBRA.intersection(q.buffer(.15)); return [np.array(l.coords) 
 def opora(k):
     """Что напечатано в слое k подошвы — на это ложится следующий."""
     r = []
-    for q in geo(k): r += [q['p'].difference(q['i1']), q['sol']] + [LineString(np.vstack([P, P[:1]])).buffer(W / 2) for P in q['r2']] + [LineString(P).buffer(W / 2) for P in q['r2o'] + rebra(q['bort'])] + [LineString(P).buffer(w / 2) for P, w in giroid(k, q['wd'])]
+    for q in geo(k): r += [q['p'].difference(q['i1']), q['sol']] + [LineString(np.vstack([P, P[:1]])).buffer(W / 2) for P in q['r2']] + [LineString(P).buffer(W / 2) for P in q['r2o'] + rebra(q['bort'])] + [LineString(P).buffer(w / 2) for P, w in yach(k, q['wd'])]
     return unary_union(r)
 def zalit(q, ang, pit=W, fn=None):
     """Строчки под углом ang; узкое место — одной нитью."""
@@ -170,7 +197,7 @@ def podoshva(k):
         it += [('line', P, w, v2) for P, w in st]
         for r in parts(q['tonk']):
             if r.area > .25: it += [('line', P, w, v1) for P, w in core(r, ang) if length(P) > .7]
-        za = unary_union([LineString(P).buffer(W / 2 + .12) for P, _ in st if len(P) > 1]) if st else Polygon(); wl = [('wave', P, w, v2) for P, w in giroid(k, q['wd'].difference(za))] + [('wave', P, .45, v2) for P in rebra(q['bort'].difference(za))]; ch.append((p, g + it + wl))
+        za = unary_union([LineString(P).buffer(W / 2 + .12) for P, _ in st if len(P) > 1]) if st else Polygon(); wl = [('wave', P, w, v2) for P, w in yach(k, pol(q['wd'].difference(za)))] + [('wave', P, .45, v2) for P in rebra(q['bort'].difference(za))]; ch.append((p, g + it + wl))
     return ch, kr
 # ---------- верх ----------
 def zony(k):
@@ -203,22 +230,53 @@ def cvetnoe(q, k):
             if r.area > .7 and not r.buffer(-.09).is_empty: M = thin(r, W); w = matched(r, M, W, .5); it += [('line', P, w, v1) for P in M]
         if it or g: res.append((p, it + g))
     return res
+# ---------- опора из PLA в носке ----------
+GAP, SHAG = .35, 4.5; OP = {}
+def dyra(k): return unary_union([Polygon(r) for a in parts(L[k]['A']) for r in a.interiors if Polygon(r).area > 200]) if k >= 9 and not L[k]['A'].is_empty else Polygon()
+def oporaPLA():
+    """Под сводом, который положе 45°: стенки решёткой, край в GAP от свода. Две половинки — вынуть по одной. OP[слой] = (область, высота слоя PLA)"""
+    P = [dyra(k) for k in range(len(L))]; top = max(k for k in range(len(L)) if not P[k].is_empty) + 1
+    while top < len(L) - 1:                                 # выше выреза свод — открытая подкова: место под ним внутри её выпуклой оболочки
+        a = pol(L[top]['A'].intersection(box(-90, -25, 90, 200))); q = pol(a.convex_hull.difference(a)) if not a.is_empty else a; q = unary_union([r for r in parts(q) if r.area > 60 and r.centroid.y < a.centroid.y + 6]) if not q.is_empty else q
+        if q.is_empty: break
+        P[top] = q; top += 1
+    U = Polygon(); R = {}
+    for k in range(top - 2, 8, -1):
+        n = P[k].difference(P[k + 1]); w = H[k + 1] * .5; n = pol(n.buffer(-w).buffer(w + .02)) if not n.is_empty else n
+        n = unary_union([q for q in parts(n) if q.area > 1.5 and q.centroid.y > 0]) if not n.is_empty else n
+        if not U.is_empty: U = pol(U.buffer(-.62 * H[k]))          # вниз опора сужается под 32°: легче, а PLA такой наклон держит
+        if not n.is_empty: U = pol(U.union(n.buffer(.6)).buffer(1.5).buffer(-1.5)).simplify(.02)
+        r = pol(opn(pol(U.intersection(P[k].buffer(-GAP))), .8)) if not U.is_empty else U
+        if not r.is_empty: R[k] = r
+    h = 0.; lo = min(R) if R else 0
+    for k in sorted(R):
+        h += H[k]
+        if h + (H[k + 1] if k + 1 in R else 9.) > .32: OP[k] = (R[k] if Z[k] - Z[lo] < 1.2 or len(OP) % 28 == 0 else pol(R[k].difference(box(-.5, -200, .5, 200))), h); h = 0.
+def reshetka(k):
+    """Стенки в одну сторону, каждый шестой слой поперёк — связывает их; в одном слое нити не пересекаются."""
+    r = []; n = sorted(OP).index(k)
+    for p in parts(OP[k][0]):
+        if p.area < 3: continue
+        i = p.buffer(-.42); g = [('ring', P, .45, 40., np.ones(len(P), bool)) for P, _ in rings(p, .23)]
+        g += [('line', P, .45, 50.) for q in parts(i) for P in infill(q, SHAG, 45 if n % 6 or n == 0 else -45, 1., .5) if length(P) > 1.5]; r.append((p, g))
+    return r
 def plan(k):
-    ch, kr = podoshva(k); o = {TOOL['S']: ch, TOOL['R']: kr + verh(k), TOOL['C']: cvetnoe(L[k]['C'], k) if not L[k]['C'].is_empty else []}; _g.pop(k - 2, None)
+    ch, kr = podoshva(k); o = {TOOL['S']: ch, TOOL['R']: kr + verh(k), TOOL['C']: cvetnoe(L[k]['C'], k) if not L[k]['C'].is_empty else [], 1: reshetka(k) if k in OP else []}; _g.pop(k - 2, None)
     return {t: [(shapely.transform(p, bed).buffer(.05), [(a[0], bed(a[1])) + tuple(a[2:]) for a in g]) for p, g in v if g] for t, v in o.items() if any(g for _, g in v)}
-def emit(o, G):
+PRI = ((90., 46.), (206., 128.))                             # ближний к башне бок: сюда по очереди прилетает сопло с башни
+def emit(o, G, cel=None):
     """Участки одного цвета: ближайший следующий; внутри участка порядок сохранён, незамкнутые — с любого конца."""
     G = list(G)
     while G:
-        i = min(range(len(G)), key=lambda j: min(((q[1] - (o.x, o.y)) ** 2).sum(1).min() for q in G[j][1][:1])); o.ins, g = G.pop(i); shapely.prepare(o.ins); A = [q for q in g if q[0] != 'ring']; first_rings = g[0][0] == 'ring'
+        T_ = cel if cel is not None else (o.x, o.y); cel = None; i = min(range(len(G)), key=lambda j: min(((q[1] - T_) ** 2).sum(1).min() for q in G[j][1][:1])); o.ins, g = G.pop(i); shapely.prepare(o.ins); ref = [T_]; A = [q for q in g if q[0] != 'ring']; first_rings = g[0][0] == 'ring'
         def lines(Q):
             Q = list(Q)
             while Q:
-                e = np.array([[q[1][0], q[1][-1]] for q in Q]); d = np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).min(1); q = Q.pop(int(d.argmin())); P = q[1]
+                e = np.array([[q[1][0], q[1][-1]] for q in Q]); tx, ty = ref.pop() if ref else (o.x, o.y); d = np.hypot(e[..., 0] - tx, e[..., 1] - ty).min(1); q = Q.pop(int(d.argmin())); P = q[1]
                 if math.hypot(P[-1][0] - o.x, P[-1][1] - o.y) < math.hypot(P[0][0] - o.x, P[0][1] - o.y): P = P[::-1]
                 o.ext(P, q[2], q[3], wipe=3. if length(P) > 4 else 0)
         def ring(q):
-            P, ok = q[1], q[4]; d = (P[:, 0] - o.x) ** 2 + (P[:, 1] - o.y) ** 2; d = np.where(ok, d, d + 1e6); i = int(d.argmin()); Q = np.vstack([roll(P, i), P[i:i + 1]]); e = np.hypot(*(Q[-1] - Q[-2]))
+            P, ok = q[1], q[4]; tx, ty = ref.pop() if ref else (o.x, o.y); d = (P[:, 0] - tx) ** 2 + (P[:, 1] - ty) ** 2; d = np.where(ok, d, d + 1e6); i = int(d.argmin()); Q = np.vstack([roll(P, i), P[i:i + 1]]); e = np.hypot(*(Q[-1] - Q[-2]))
             if e > .3: Q[-1] += (Q[-2] - Q[-1]) * .22 / e
             o.ext(Q, q[2], q[3], wipe=5.)
         R = [q for q in g if q[0] == 'ring']
@@ -227,7 +285,7 @@ def emit(o, G):
     o.ins = None
 def seq(cur, need, nxt):
     r = [cur] if cur in need else []; rest = [t for t in (0, 2, 3) if t in need and t not in r]; last = [t for t in rest if t in nxt][-1:]; return r + [t for t in rest if t not in last] + last
-TWR = (212., 34.); LIN = (190., 15.2)                        # башня и линии прочистки — в свободном углу
+TWR = (212., 34.); LIN = (190., 10.8)                        # башня и линии прочистки — в свободном углу
 def obduv(k, z):
     """Обдув TPU: сильный только там, где нити идут по воздуху (ячейки подошвы), стенки верха — около 30 %.
     Было 180 и 230 из 255: с таким обдувом сумочка порвалась в руках по слоям (24.12.2026)."""
@@ -239,23 +297,27 @@ def main(fn):
     else: L, cut = sloi.gotovo()
     lo, hi = center()
     if os.environ.get('SLOI'): pickle.dump((Z[:len(L)], H[:len(L)], L), open(os.environ['SLOI'], 'wb')); print('на столе X %.1f…%.1f Y %.1f…%.1f, слоёв %d, верх %.2f' % (lo[0], hi[0], lo[1], hi[1], len(L), Z[len(L) - 1]))
-    tb = box(TWR[0] - 9.5, TWR[1] - 9.5, TWR[0] + 25.5, TWR[1] + 26.5); lb = box(LIN[0] - 1, LIN[1] - 1, LIN[0] + 46, LIN[1] + 11); fp = unary_union([shapely.transform(p, bed) for l in L[::5] for p in parts(l['A'])]); print('до башни %.1f мм, до линий прочистки %.1f мм' % (fp.distance(tb), fp.distance(lb)))
+    tb = box(TWR[0] - 9.5, TWR[1] - 9.5, TWR[0] + 25.5, TWR[1] + 26.5); lb = box(LIN[0] - 1, LIN[1] - 1, LIN[0] + 46, LIN[1] + 14.4); fp = unary_union([shapely.transform(p, bed) for l in L[::5] for p in parts(l['A'])]); print('до башни %.1f мм, до линий прочистки %.1f мм' % (fp.distance(tb), fp.distance(lb)))
+    with get_context('fork').Pool(4) as p: navershiya(p)
+    oporaPLA(); print('опора PLA: слоёв %d, z %.1f…%.1f' % (len(OP), Z[min(OP)], Z[max(OP)]))
     with get_context('fork').Pool(4) as p: PL = p.map(plan, range(len(L)), chunksize=3)
-    PLAN = PL; o = Out(0); tw = Tower(*TWR); need = [set(q) for q in PL]; lastch = max(k for k in range(1, len(PL)) if len(need[k]) > 1 or need[k] != need[k - 1])
-    o.layer(.3, .3); o.blow(0); first_lines(o, [3, 2, 0], *LIN); tw.shire(0.); tw.pad(o)
+    PLAN = PL; o = Out(0); tw = Tower(*TWR); need = [set(q) - {1} for q in PL]; lastch = max(k for k in range(1, len(PL)) if len(need[k]) > 1 or need[k] != need[k - 1])
+    o.layer(.3, .3); o.blow(0); first_lines(o, [1, 3, 2, 0], *LIN); tw.shire(0.); tw.pad(o)
     for k in range(len(PL)):
         if k: o.layer(Z[k], H[k])
-        z = Z[k] / K; o.blow(obduv(k, z)); order = seq(o.T, need[k], need[k + 1] if k + 1 < len(PL) else set()); n = sum(1 for a, b in zip([o.T] + order, order) if a != b)
+        z = Z[k] / K; o.blow(obduv(k, z)); order = seq(o.T, need[k], need[k + 1] if k + 1 < len(PL) else set()); n = sum(1 for a, b in zip([o.T] + order, order) if a != b); hp = OP[k][1] if 1 in PL[k] else 0
         T = sum(length(q[1]) / min(q[3], puti.QMAX / q[2] / H[k]) for t in order for _, g in PL[k][t] for q in g) + n * 10; o.slow = 1. if T > 16 else max(.3, T / 16); i = 0
         if k == 0: o.slow = .72
         if n == 0 and 0 < k <= lastch: tw.part(o, 0, 1)
         for t in order:
-            if t != o.T: change(o, tw, t, i, n); i += 1
-            emit(o, PL[k][t])
+            cel = None
+            if t != o.T: change(o, tw, t, i, n); i += 1; u = (len(o.chg) * .618034) % 1; cel = tuple(PRI[0][q] + (PRI[1][q] - PRI[0][q]) * u for q in (0, 1))
+            emit(o, PL[k][t], cel)
+        if hp: change(o, tw, 1, 0, 0); o.h = hp; o.w(';H%.3f' % hp); emit(o, PL[k][1]); o.h = H[k]
     o.retract(); return o, finish(o, fn, SLOT, int(o.t))
 if __name__ == '__main__':
-    fn = sys.argv[1] if len(sys.argv) > 1 else 'Slipon2_%s_%s_1ch_3kr_4sin_TPU.gcode' % ('levyi' if LEV else 'pravyi', ('%g' % (f.STOPA / 10)).replace('.', '_'))
+    fn = sys.argv[1] if len(sys.argv) > 1 else 'Slipon3_%s_%s_1ch_2PLA_3kr_4sin.gcode' % ('levyi' if LEV else 'pravyi', ('%g' % (f.STOPA / 10)).replace('.', '_'))
     o, g = main(fn); import vremya; T, tc = vremya.est(fn); s = sum(T.values()) + 9. * tc + 60; o.t = s; finish(o, fn, SLOT, int(s))         # в шапке — честное время с разгонами
     v = lambda n, t: sum(length(q[1]) * q[2] * H[k] for k, q in t if q[0] == n) / 1000
-    for t, nm in ((0, 'чёрный'), (2, 'красный'), (3, 'синий')): q = [(k, a) for k, l in enumerate(PLAN) for _, g_ in l.get(t, ()) for a in g_]; print(nm, 'см³: кольца %.1f, строчки %.1f, ячейки %.1f' % (v('ring', q), v('line', q), v('wave', q)))
-    print('смен', len(o.chg), 'время %.1f ч' % (s / 3600), {a: round(b / 60) for a, b in T.items()}, 'граммы ч/к/с', [round(g[i], 1) for i in (0, 2, 3)], 'всего %.0f' % sum(g), 'МБ %.1f' % (os.path.getsize(fn) / 1e6))
+    for t, nm in ((0, 'чёрный'), (2, 'красный'), (3, 'синий'), (1, 'опора PLA')): q = [(k, a) for k, l in enumerate(PLAN) for _, g_ in l.get(t, ()) for a in g_]; print(nm, 'см³: кольца %.1f, строчки %.1f, ячейки %.1f' % (v('ring', q), v('line', q), v('wave', q)))
+    print('смен', len(o.chg), 'время %.1f ч' % (s / 3600), {a: round(b / 60) for a, b in T.items()}, 'граммы ч/к/с/PLA', [round(g[i], 1) for i in (0, 2, 3, 1)], 'всего %.0f' % sum(g), 'МБ %.1f' % (os.path.getsize(fn) / 1e6))
