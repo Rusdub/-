@@ -4,7 +4,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE + '/../p
 import podstavki as p, vid, gen_zvezda as g, svet
 from vid_zv import stoya
 from PIL import Image, ImageDraw, ImageFont
-out = sys.argv[1]; spp = int(sys.argv[2]) if len(sys.argv) > 2 else 20; E = HERE + '/../'; FZ = E + 'Zvezda_s_kryuchkom_slot3_PETG.gcode'; R = np.random.default_rng(5)
+out = sys.argv[1]; spp = int(sys.argv[2]) if len(sys.argv) > 2 else 20; E = HERE + '/../'; FZ = E + 'Zvezda_s_kryuchkom_2_slot3_PETG.gcode'; R = np.random.default_rng(5)
 V = svet.dob(vid.niti(E + 'Elka_VERH_pod_zvezdu_slot1_PLA_shelk.gcode', vid.STYK + svet.HF), 'elka'); zt = float(V[:, 2].max()) + .15; S = stoya(FZ, g.CX, g.CY, zt - g.YF, 'med'); ZK = zt - g.KD - g.KX + g.KS      # ZK — где лежит петля
 def srez(Q, c):
     Q = Q[(Q[:, 1] > c) | (Q[:, 4] > c)].copy(); a = Q[:, 1] < c; b = Q[:, 4] < c; t = (c - Q[:, 1]) / np.where(a | b, Q[:, 4] - Q[:, 1], 1.); x, y = Q[:, 0] + t * (Q[:, 3] - Q[:, 0]), np.full(len(Q), c, np.float32); Q[a, 0], Q[a, 1] = x[a], y[a]; Q[b, 3], Q[b, 4] = x[b], y[b]; return Q

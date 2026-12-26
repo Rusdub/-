@@ -24,11 +24,15 @@ def kryuk(i):
     """Крючок буквой J под гнездом. Дуга тоньше боков: петля ложится на неё и вместе с крючком проходит сквозь гнездо."""
     a = np.linspace(math.pi, 2 * math.pi, 25); g = LineString([(-2.5, YF - 18.), (-KX, YF - 21.5)] + [(KX * math.cos(t), YF - KD + KX * math.sin(t)) for t in a] + [(KX, YF - 26.5)]).buffer(KS)
     return g if KN[0] <= i <= KN[1] else g.difference(box(-1.9, YF - KD - 9, 1.9, YF - KD))
+PV, PL0, PL1, PB = (13, 14, 15), 3., 16.5, {18: 5.4, 19: 3.6, 20: 1.8}      # плоская пружинка на каждой лапке: слои пустоты под ней, от и до (мм в глубину), бугорок: слой — длина
+def pruzh(i):
+    """Бугорок посередине пружинки: прижимает штырь к задней стенке гнезда, звезда не качается."""
+    m = YF - (PL0 + PL1) / 2; return [box(min(sg * 2.05, sg * 3.95), m - PB[i] / 2, max(sg * 2.05, sg * 3.95), m + PB[i] / 2) for sg in (1, -1)]
 def noga(i):
     """Нога: треугольник между нижними лучами до плеча, штырь из двух лапок и корень внутри звезды."""
     e = LineString([(0, -RV), (RZ * math.cos(math.radians(-54)), RZ * math.sin(math.radians(-54)))]); x = e.intersection(LineString([(0, YF), (60, YF)])).x
     y = np.linspace(0, SHT, 41); b = SHX + (NAT + .2) * np.sin(np.pi / 2 * np.clip(y / 13., 0, 1)) - .9 * np.clip((y - 15.) / 5., 0, 1) ** 1.5; L = [Polygon(np.r_[np.c_[sg * b, YF - y], np.c_[sg * (b - LAP), YF - y][::-1]]) for sg in (1, -1)]
-    return unary_union([Polygon([(0, -RV + 1.), (x + .6, YF), (-x - .6, YF)])] + [q.buffer(.01) for q in L] + [kryuk(i), box(-SHX, YF - 1.2, SHX, YF + .5)])
+    F = unary_union([Polygon([(0, -RV + 1.), (x + .6, YF), (-x - .6, YF)])] + [q.buffer(.01) for q in L] + [kryuk(i), box(-SHX, YF - 1.2, SHX, YF + .5)]); return F.difference(box(-6, YF - PL1, 6, YF - PL0)) if i in PV else F      # под пружинкой пусто на три слоя
 def liniya(o, P, v, ug=0):
     """Нить по точкам; ug — постоять на каждом углу, мс."""
     P = np.asarray(P) + [CX, CY]; o.go([tuple(P[0])])
@@ -63,7 +67,7 @@ def main(fn, slot):
     for i in range(NZ):
         z = (i + 1) * LH; o.layer(z); m = (i - NB) % NS
         if G.MAT == 'PLA': o.blow(0 if i == 0 else 120 if i < 3 else 255)
-        else: o.blow(0 if i == 0 else 60 if i < 3 else 255 if i in (NP, KN[0], KN[0] + 1) or (i >= NB and m < 2) else 160 if i >= NB else 100)      # PETG: сильный обдув только там, где нить идёт по воздуху, иначе слои слабо сварятся
+        else: o.blow(0 if i == 0 else 60 if i < 3 else 255 if i in (NP, KN[0], KN[0] + 1, PV[-1] + 1, *PB) or (i >= NB and m < 2) else 160 if i >= NB else 100)      # PETG: сильный обдув только там, где нить идёт по воздуху, иначе слои слабо сварятся
         if i < NB:
             F = noga(i); P = zv(1.); P = P.buffer(-.15 * (2 - i), join_style=2, mitre_limit=20) if i < 2 else P; Q = F.buffer(-.15 * max(0, 2 - i, i - NB + 3)); v = 18. if i == 0 else 40.
             if i % 2:                                               # через слой край звезды и нога — одна нить: нога не оторвётся
@@ -73,12 +77,14 @@ def main(fn, slot):
                     if g.area > .4: zalivka(o, g.buffer(.02), v if i < NP else 30.)
             else:
                 for g in getattr(Q.difference(P), 'geoms', [Q.difference(P)]):
-                    if g.area > .5: zalivka(o, g.buffer(.06), min(v, 30.))
+                    if g.area > .5: zalivka(o, g.buffer(.06), 16. if i == PV[-1] + 1 else min(v, 30.))
                 zalivka(o, P, v, 99 if i < NP else 3)
             if i >= NP:
                 rebra(o, P, 0., 30.); X = Point(0, -RV).buffer(5.5).intersection(P.buffer(-3 * W, join_style=2)).difference(box(-W, -RV, W, 0))      # у ноги внутри звезды сплошной узел: край, ребро и нога связаны
                 for g in getattr(X, 'geoms', [X]): zalivka(o, g.buffer(.03), 26.)
         else:
+            if i in PB:
+                for g in pruzh(i): zalivka(o, g, 16.)
             k, n = divmod(i - NB, NS); s = 1. - (k + 1.) / (SK + .55); f = KRUT * (k + 1 + (n + 1) / NS - 1); P = zv(s, f)
             C = krug(P, W / 2) + krug(P, 1.5 * W)
             for c in C: liniya(o, c, (11., 18., 34., 34.)[n], (150, 60, 0, 0)[n])

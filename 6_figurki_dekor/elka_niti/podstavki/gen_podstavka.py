@@ -1,17 +1,18 @@
-"""Подставка №1 под ёлку, звёздное плетение, одна деталь без опор: python3 gen_podstavka.py выход.gcode [слот=1] pla
-Низ ёлки входит в паз сверху, прямо: снаружи борт 6 мм по её звезде, изнутри 6 язычков, стоит на 6 полочках у впадин.
+"""Подставка под ёлку с поворотным замком, звёздное плетение, одна деталь без опор: python3 gen_podstavka.py выход.gcode [слот=1] pla
+Ёлку опускают в паз и поворачивают по часовой стрелке (сверху) на 6-7 мм: 6 крюков изнутри заходят над её нижней ступенькой (высота 3 мм) и клином прижимают к полочкам.
 Стенка — одна нить зубцами внутрь, каждые 3 мм зубцы сдвигаются на полшага, ряды связаны кольцом изнутри; сзади внизу вырез под провод."""
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE + '/..')
 import gen_elka as G
 from shapely.geometry import Polygon, LineString, box
 from shapely import affinity
-HF, HB, HY, LH, C0 = 54., 6., 8.1, .3, 128.                         # пол паза, борт и язычки над ним, слой, середина стола
+HF, HB, HY, LH, C0 = 54., 1.8, 5.7, .3, 128.                        # пол паза, борт и крюки над ним, слой, середина стола
 H = HF + HB; NL = int(round(H / LH)); NF = int(round(HF / LH)); NT, DEPTH, BAND, W, WK = 180, 2.2, 10, .55, .45; T = DEPTH + W + WK - .1; NKR = 4
 D15, D30 = math.radians(15), math.radians(30); PL = G.DEL if G.DEL < 1 else math.radians(G.DEL)      # луч шириной в поворот одной ступеньки ёлки: борт обходит две её нижние ступеньки
-ZAZ = .9; R0, R1 = G.rin(0) + .25, G.rin(1) + .21                   # зазор борта; край нитей двух нижних ступенек ёлки
+ZAZ = .7; R0, R1 = G.rin(0) + .25, G.rin(1) + .21                   # зазор борта; край нитей двух нижних ступенек ёлки
 RB, TAL, NAK = 106.5, 9., .93                                       # низ, талия, самый большой наклон стенки (1 = 45°)
-AP, TOL, BW, KR, ZK = 102.7 - 1.55, 4 * WK, 5., .85, 10.2            # язычок: край на 1,55 мм от нитей ёлки, толщина, полширины, наклон корня, на сколько ниже пола он начинается
+WK_ = .45; A0, NB_, TH, GS, GB, KR, ZK = 102.7, 10, 2.25, .2, .35, .85, 11.7      # внутренний край нитей нижней ступеньки ёлки (от середины до нити) и её слоёв; ножка крюка: толщина и зазор; зазор носика при опускании; наклон корня; на сколько ниже пола он начинается
+NOS = {-3: .3, -2: .55, -1: .6, 0: .9, 1: 1.2}                     # вылет носика по слоям от верха ступеньки: сам верх накрыт на 0,1-0,2 мм, выше — на всю нить
 def ss(t): t = min(1., max(0., t)); return t * t * (3 - 2 * t)
 def r_(z):
     if z >= HF: return R0 + ZAZ + T + (R1 - R0) * ss((z - HF) / 3.)
@@ -43,34 +44,45 @@ def liniya(o, P, v, w, k=1., cut=None):
     for q in g:
         o.go([tuple(q[0])])
         for x, y in q[1:]: o.ext(x, y, k, v, w)
-OS = [D15 + PL / 2 + j * 2 * D30 for j in range(6)]; _k = {}          # язычки посередине между впадинами двух нижних ступенек ёлки
-def lom(j, a):
-    """Ломаная вдоль нитей ёлки на расстоянии a от середины, шириной ±BW у язычка j."""
-    f = OS[j]; u, v = np.array([math.cos(f), math.sin(f)]), np.array([-math.sin(f), math.cos(f)]); R = a / math.cos(D15); s = BW * math.tan(D15); return C0 + np.array([u * (R - s) - v * BW, u * R, u * (R - s) + v * BW])
+OS = [D15 + PL + j * 2 * D30 for j in range(6)]; _k = {}              # куда смотрит крюк: угол внутреннего 12-угольника ёлки в тот миг, когда её опускают; потом она поворачивается на PL назад
+VL, VR = -4., 9.                                                    # крюк вбок от своей оси, мм
+def polu(f, a, d=1):
+    """Полуплоскость: точки, у которых расстояние вдоль направления f не больше a (d = -1: не меньше)."""
+    n, t = np.array([math.cos(f), math.sin(f)]), np.array([-math.sin(f), math.cos(f)]); return Polygon(C0 + np.array([n * a + t * 300, n * a - t * 300, n * (a - 300 * d) - t * 300, n * (a - 300 * d) + t * 300]))
+def vbok(j, a, b): return polu(OS[j] + math.pi / 2, b).intersection(polu(OS[j] + math.pi / 2, a, -1))
+def kr(j): return OS[j] + D15 - PL                                  # нормаль к нити ёлки, которая после поворота встаёт перед крюком
+def kryuk(j, h):
+    """Крюк j на высоте h над полом: внутренняя и наружная граница вдоль kr(j) и область, где можно класть нить."""
+    k = int(h / LH) - NB_; e = A0 - GS + (NOS[k] if k in NOS else 0. if k < 0 else 1.5); v = A0 - GB - max(0., h - HY + .9) * 1.3      # ножка, носик растёт наружу под 45° и ложится на верх ступеньки (3 мм), сверху скос
+    return A0 - GS - TH, e, polu(OS[j] + D15, v).intersection(polu(OS[j] - D15, v)).intersection(vbok(j, VL, VR))
 def konchiki(z): return Polygon(xy(kont(KA, z) - T + WK - .1, KA))  # линия кончиков зубцов
 def koren(j, i):
-    """Корень язычка j в слое i: растёт от точки на стенке во все стороны не больше чем на KR*LH за слой и к полу занимает всю полочку."""
+    """Корень крюка j в слое i: растёт от точки на стенке во все стороны не больше чем на KR*LH за слой и к полу занимает всю полочку."""
     if (j, i) in _k: return _k[j, i]
     if (i + 1) * LH <= HF - ZK + 1e-6: return None
-    z = (i + .5) * LH; P = konchiki(z); A = lom(j, AP - TOL); cel = Polygon(np.vstack([A, lom(j, 125.)[::-1]])).intersection(P); os_ = LineString([(C0 + 90 * math.cos(OS[j]), C0 + 90 * math.sin(OS[j])), (C0 + 126 * math.cos(OS[j]), C0 + 126 * math.sin(OS[j]))])
+    z = (i + .5) * LH; P = konchiki(z); cel = P.intersection(polu(kr(j), A0 - GS - TH, -1)).intersection(vbok(j, VL - 1.5, VR + 1.5)).intersection(polu(OS[j], 60., -1)); f = OS[j] + .022; os_ = LineString([(C0 + q * math.cos(f), C0 + q * math.sin(f)) for q in (90, 126)])
     zat = os_.buffer(1.6).intersection(P.exterior.buffer(.3)); pr = koren(j, i - 1); g = zat if pr is None else pr.union(zat)
     _k[j, i] = g.buffer(KR * LH).intersection(cel).buffer(-.02).buffer(.02); return _k[j, i]
 def yaz(j, i, z):
-    """Нити язычка j: выше пола — вдоль нитей ёлки, ниже — корень, нити вдоль стенки, от неё к середине."""
-    t = HF - z
-    if t < 0: e = AP - max(0., -t - HY + .9); return [lom(j, e - (k + .5) * WK) for k in range(int((e - AP + TOL) / WK + .3))]
+    """Нити крюка j в слое i: [(точки, ширина)]. Выше пола — вдоль нити ёлки, ниже — корень, нити вдоль стенки, от неё к середине."""
+    if z > HF:
+        a, b, D = kryuk(j, z - HF); n = max(1, int(round((b - a) / WK))); w = (b - a) / n; f = kr(j); nv, tv = np.array([math.cos(f), math.sin(f)]), np.array([-math.sin(f), math.cos(f)]); o = []; D = D.difference(polu(f, A0 - GS).difference(koren(j, NF - 1).buffer(.12))).buffer(-w / 2 + .02)      # ножка стоит только там, где под ней полочка
+        for k in range(n):
+            q = a + (k + .5) * w; c = LineString(C0 + np.array([nv * q - tv * 60, nv * q + tv * 60])).intersection(D)
+            if not c.is_empty and c.length > 1.2: o.append((np.array(c.coords), w))
+        return o
     g = koren(j, i)
     if g is None or g.is_empty: return []
-    q = g.union(konchiki(z).exterior.buffer(.3)).buffer(-WK / 2 + .06); P = konchiki(z).buffer(.1); o = []; f = OS[j]; okno = Polygon(np.vstack([lom(j, 90.), lom(j, 126.)[::-1]])).buffer(-WK / 2)
-    for k in range(26):
+    q = g.union(konchiki(z).exterior.buffer(.3)).buffer(-WK / 2 + .06); P = konchiki(z).buffer(.1); o = []; okno = vbok(j, VL - 1.5, VR + 1.5).intersection(polu(OS[j], 60., -1)).buffer(-WK / 2)
+    for k in range(30):
         c = P.buffer(-(k + .5) * WK, join_style=2).exterior.intersection(q).intersection(okno)
         if c.is_empty: break
         from shapely.ops import linemerge
-        c = linemerge(c) if c.geom_type == 'MultiLineString' else c; o += [np.array(h.coords) for h in getattr(c, 'geoms', [c]) if h.geom_type == 'LineString' and h.length > .8]
+        c = linemerge(c) if c.geom_type == 'MultiLineString' else c; o += [(np.array(h.coords), WK) for h in getattr(c, 'geoms', [c]) if h.geom_type == 'LineString' and h.length > .8]
     return o
 def yazychki(o, i, z, v):
     for j in (range(6) if i % 2 else range(6)[::-1]):
-        for k, P in enumerate(yaz(j, i, z)): liniya(o, P[::1 if (k + i) % 2 else -1], v, WK)
+        for k, (P, w) in enumerate(yaz(j, i, z)): liniya(o, P[::1 if (k + i) % 2 else -1], v, w)
 def main(fn, slot):
     o = G.Out(); o.w = W
     for i in range(NL):

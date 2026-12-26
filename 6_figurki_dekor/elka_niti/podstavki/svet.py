@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 HF = 54.; E = HERE + '/../'; D = p.D
 def dob(q, m): return np.c_[q, np.full(len(q), p.IDX[m])].astype(np.float32)
 def scena():
-    f = D + '/scena.npy'; src = [E + 'Elka_VERH_pod_zvezdu_slot1_PLA_shelk.gcode', E + 'Zvezda_s_kryuchkom_slot3_PETG.gcode', HERE + '/Podstavka_elki_paz_slot1_PLA_shelk.gcode']
+    f = D + '/scena.npy'; src = [E + 'Elka_VERH_pod_zvezdu_slot1_PLA_shelk.gcode', E + 'Zvezda_s_kryuchkom_2_slot3_PETG.gcode', HERE + '/Podstavka_elki_s_zamkom_slot1_PLA_shelk.gcode']
     if os.path.exists(f) and os.path.getmtime(f) > max(map(os.path.getmtime, src)): return np.load(f)
     V = dob(vid.niti(src[0], vid.STYK + HF), 'elka'); zt = float(V[:, 2].max()) + .15; Q = np.vstack([p.elka(HF), V, dob(vid.niti(src[2]), 'med'), stoya(src[1], g.CX, g.CY, zt - g.YF, 'med')]); np.save(f, Q); return Q
 def girlyanda(n=70): return [(x, y, z + HF, r) for x, y, z, r in vid.ogni(n, 425.)]
