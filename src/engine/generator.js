@@ -249,6 +249,7 @@ export function generate(job, progress = () => {}) {
     if (ebest < 0) for (let i = 0; i < R * C; i++) if (mask[i] && e[i] >= emax) ebest = i;
   }
   const birdR = ebest >= 0 ? Math.max(3, e[ebest] * 1.6) : 0, birdR0 = ebest >= 0 ? (ebest / C) | 0 : 0, birdC0 = ebest >= 0 ? ebest % C : 0;
+  let birdAt = null;
   const birdA = 0.035 + 0.03 * lush;
   for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
     const i = r * C + c; if (!mask[i]) continue;
@@ -312,6 +313,7 @@ export function generate(job, progress = () => {}) {
     if (S.bird && ebest >= 0) {                     // птица: овальное тело вдоль луча
       const r0 = birdR0, c0 = birdC0, eb = e[ebest], sb = sC[near[ebest]] + (rnd() < 0.5 ? -1 : 1) * spread * 0.25;
       const step = eb * cell * sb / rayLen(U(c0), Vv(r0)) * 0.85;
+      { const wu = [Lx - U(c0), Ly - Wb - Vv(r0), D], wl = Math.hypot(...wu); birdAt = { c: [Lx - sb * wu[0], Ly - sb * wu[1], D - sb * wu[2]], dir: wu.map(z => z / wl), R: eb * cell * sb * 1.25, L: 7 * step * (0.9 + 0.3 * lush) * wl }; }   // где птица — для раскраски
       [0.5, 0.78, 0.95, 1, 0.97, 0.88, 0.72, 0.55].forEach((f, j) => pts.push([r0, c0, sb + (j - 3.5) * step * (0.9 + 0.3 * lush), eb * f]));
     }
     for (const [r, c, sq, ee] of pts) { const hs = (ee + 2) * cell * sq / rayLen(U(c), Vv(r)); smin = Math.min(smin, sq - hs); smax = Math.max(smax, sq + hs); }
@@ -517,7 +519,7 @@ export function generate(job, progress = () => {}) {
   const pedVol = soupVolume(posPed), leafVol = soupVolume(posLeaves), twigVol = soupVolume(posTwigs);
   const maskOut = new Uint8Array(mask);
   const msg = {
-    pos: P, idx: T, leaves: posLeaves, twigs: posTwigs, ped: posPed, pedInfo: ped,
+    styleId: p.style, bird: birdAt, pos: P, idx: T, leaves: posLeaves, twigs: posTwigs, ped: posPed, pedInfo: ped,
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss,
@@ -720,7 +722,7 @@ function generateCarve(job, word, S, progress, t0) {
   const cmp = compareCarve(shadow, view, ideal, sil, R, C, mC, mR, sub, rowLimit, blurPx);
   const empty = new Float32Array(0);
   const msg = {
-    pos: P, idx: Tr, leaves: empty, twigs: new Float32Array(0), ped: new Float32Array(0),
+    styleId: p.style, pos: P, idx: Tr, leaves: empty, twigs: new Float32Array(0), ped: new Float32Array(0),
     pedInfo: { cx: xc, cz: zc, rx: Rb, rz: Rb, hMin: 0, hMax: 0 }, carve: true, shape,
     mask: ideal, region: sil, rowLimit, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
@@ -765,7 +767,7 @@ function buildSC(ctx, progress, t0) {
   const maskOut = new Uint8Array(mask);
   const st = tr.stats;
   const msg = {
-    pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, sup: tr.sup, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris,
+    styleId: p.style, pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, sup: tr.sup, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris, leafLens: tr.leafLens,
     birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {

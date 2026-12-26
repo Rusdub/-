@@ -1,7 +1,7 @@
 {
   "name": "ten-imeni",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "type": "module",
   "description": "Тень Имени — 3D-объект, который отбрасывает тень в виде слова",
   "scripts": {
@@ -23,6 +23,7 @@
     "@fontsource/montserrat": "^5.3.0",
     "@fontsource/noto-naskh-arabic": "^5.3.0",
     "@fontsource/reem-kufi": "^5.3.0",
+    "manifold-3d": "4.0.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

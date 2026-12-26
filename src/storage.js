@@ -18,4 +18,4 @@ export function deleteProject(id) {
 }
 export function loadCurrent() { try { return JSON.parse(localStorage.getItem(CUR) || 'null'); } catch (e) { return null; } }
 export function saveCurrent(P) { try { localStorage.setItem(CUR, JSON.stringify(P)); } catch (e) { /* */ } }
-const keyOf = (P) => JSON.stringify({ ...P, pinned: undefined, image: P.image ? P.image.length + ':' + P.image.slice(-64) : null });
+const keyOf = (P) => JSON.stringify({ ...P, pinned: undefined, pal: undefined, tone: undefined, image: P.image ? P.image.length + ':' + P.image.slice(-64) : null });

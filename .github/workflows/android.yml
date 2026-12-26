@@ -35,6 +35,7 @@ jobs:
           node scripts/bench-generator.mjs
           node scripts/check-carve.mjs
           node scripts/check-tree.mjs
+          node scripts/check-colors.mjs
 
       - name: Сборка веб-части и синхронизация с Android
         run: |

@@ -8,7 +8,8 @@ import { evolve } from './engine/evolve.js';
 import { FAMILY } from './engine/family.js';
 import { Stage3D } from './stage3d.js';
 import { soupArea } from './stl.js';
-import { buildExport, colorParts } from './export3d.js';
+import { buildExport, soupOf, nozzleChanges } from './export3d.js';
+import { SPOOLS, cleanSlots, spoolName, spoolHex, choose, paintParts } from './colors.js';
 import { soupVolume } from './engine/parts.js';
 import { schemeSvg } from './scheme.js';
 import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.js';
@@ -16,7 +17,7 @@ import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } fr
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
@@ -27,11 +28,12 @@ const PRESETS = [
   { label: 'Мухаммад', text: 'محمد' }, { label: 'Марьям', text: 'مريم' },
 ];
 const BEDS = [180, 220, 256, 300];
-const LS = { onb: 'tenimeni.onboarded', theme: 'tenimeni.theme', bed: 'tenimeni.bed' };
+const LS = { onb: 'tenimeni.onboarded', theme: 'tenimeni.theme', bed: 'tenimeni.bed', spools: 'tenimeni.spools' };
 const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* */ } } };
 
 let P = { ...DEFAULTS, ...(loadCurrent() || {}) };
 let bed = +ls.get(LS.bed, 256) || 256;
+let spools = cleanSlots((() => { try { return JSON.parse(ls.get(LS.spools, 'null')); } catch (e) { return null; } })());   // катушки в четырёх соплах принтера
 const app = document.getElementById('app');
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -138,7 +140,7 @@ function home(el) {
    Пока палец ведёт — тень и луч меняются «по физике» от той же геометрии; отпустили — модель пересчитывается. */
 const FONT_SHORT = { 'Amiri': 'Amiri', 'Reem Kufi': 'Reem Kufi', 'Noto Naskh Arabic': 'Noto Naskh', 'Montserrat': 'Montserrat' };
 const RING = 2 * Math.PI * 27;
-let expFmt = 'stl', expSplit = true;
+let expFmt = '3mf', expSplit = true;
 function studio(el, opts = {}) {
   el.classList.add('studio');
   el.innerHTML = `
@@ -150,7 +152,7 @@ function studio(el, opts = {}) {
   <div class="gauge" id="pc"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27"/><circle class="v" cx="32" cy="32" r="27" stroke-dasharray="0 ${RING}"/></svg><b>—</b><span>тень</span></div>
   <div class="busy" id="busy"><i></i><span id="busyL">растёт…</span></div>
   <div class="rail" id="rail">
-    ${[['word', 'pen', 'Слово'], ['shape', 'treeL', 'Форма'], ['light', 'sun', 'Свет'], ['model', 'cube', 'Модель']].map(([t, i, n]) => `<button data-t="${t}">${I(i)}<span>${n}</span></button>`).join('')}
+    ${[['word', 'pen', 'Слово'], ['shape', 'treeL', 'Форма'], ['color', 'palette', 'Цвет'], ['light', 'sun', 'Свет'], ['model', 'cube', 'Модель']].map(([t, i, n]) => `<button data-t="${t}">${I(i)}<span>${n}</span></button>`).join('')}
   </div>
   <div class="views" id="views">
     <div class="vcube" aria-label="Куб видов"><div class="vc" id="vc">${[['front', 'Тень'], ['back', 'Сзади'], ['right', 'Справа'], ['left', 'Слева'], ['top', 'Сверху']].map(([v, n]) => `<button class="f-${v}" data-v="${v}">${n}</button>`).join('')}</div></div>
@@ -219,6 +221,7 @@ function studio(el, opts = {}) {
     const say = (l) => { if (alive) $('#busyL', el).textContent = l; };
     if (bred !== bornKey()) {                    // новое слово, форма или запуск — рождается новое поколение
       const bk = breeding = bornKey(), my = ++evoRun; if (P.pinned) { set({ pinned: false }); pinUi(); }
+      set({ tone: Math.floor(Math.random() * 1e6) });      // среди одинаково подходящих раскрасок выбирает случай
       if (!evolves(P.style)) { set({ seed: 1 + Math.floor(Math.random() * 99990), genes: null }); bred = bk; }
       else try {
         let first = true;
@@ -242,7 +245,7 @@ function studio(el, opts = {}) {
     if (queued && alive) { queued = false; run(); }
   };
   // ── закрепить / ещё одну / вернуть прошлую
-  const another = () => { gone = last ? { genes: P.genes, seed: P.seed, pinned: P.pinned } : null; set({ pinned: false }); pinUi(); bred = null; schedule(0); };
+  const another = () => { gone = last ? { genes: P.genes, seed: P.seed, tone: P.tone, pinned: P.pinned } : null; set({ pinned: false }); pinUi(); bred = null; schedule(0); };
   $('#pin', el).onclick = () => { if (!last) return; set({ pinned: !P.pinned }); if (P.pinned) { evoRun++; saveShot(last); } pinUi(); toast(P.pinned ? 'Модель закреплена — она не изменится при перезапуске' : 'Откреплено: при следующем запуске вырастет новая', 2600); if (tool === 'shape') drawPanel(); };
   $('#dice', el).onclick = () => { if (P.pinned && !confirm('Модель закреплена. Вырастить новую? Закреплённая останется в проектах.')) return; another(); };
   pinUi();
@@ -275,7 +278,7 @@ function studio(el, opts = {}) {
     pose.dx = 0; pose.dz = 0; pose.scale = 1; lampOverride = null;
     if (animate) pose.ang = 0;
     si = sizeInfo(d);
-    stage.setModel(d); stage.setPose(pose.ang, 0, 0, 1);
+    stage.setSpools(spools); stage.setModel(d, lookOf(res).parts); stage.setPose(pose.ang, 0, 0, 1);
     if (first || (animate && stage.view3)) { if (!tool || tool === 'word' || tool === 'shape') stage.setView(first ? 'scene' : stage.view3, first ? 0 : 700); }
     if (tool === 'print') { stage.setPlate(bed / si.k); stage.setView('model', 500); } else if (tool === 'scheme' && stage.view3) stage.setView('top', 500);
     shWorker.postMessage({ type: 'model', parts: [{ pos: d.pos.slice(), idx: d.idx ? d.idx.slice() : null }, { pos: d.twigs.slice(), idx: null }, { pos: d.leaves.slice(), idx: null }, { pos: d.ped.slice(), idx: null }], lamp: d.lamp, view: d.view, center: { cx: d.pedInfo.cx, cz: d.pedInfo.cz }, cmp: { mode: d.carve ? 'carve' : 'mask', mask: d.mask.slice(), region: d.region ? d.region.slice() : null, rowLimit: d.rowLimit, R: d.R, C: d.C, mC: d.mC, mR: d.mR, sub: d.sub, baseRow: d.baseRow, blurPx: d.blurPx } });
@@ -289,7 +292,7 @@ function studio(el, opts = {}) {
       };
       growRaf = requestAnimationFrame(step);
     } else { stage.setGrow(1.01); reqShadow(); if (animate) stage.reveal(); }
-    if (['scheme', 'print', 'model', 'light'].includes(tool)) drawPanel();
+    if (['scheme', 'print', 'model', 'light', 'color'].includes(tool)) drawPanel();
     setTimeout(() => {
       if (!alive) return;
       try {
@@ -322,6 +325,8 @@ function studio(el, opts = {}) {
       ${sld('lu', isCarve(P.style) ? 'Узор' : 'Пышность', 0, 1, 0.05, P.lush, Math.round(P.lush * 100) + ' %')}
       ${last && last.d.metrics.holdN !== undefined ? `<p class="hint c">Выбрано отбором · держит наклон ${last.d.metrics.tip}° · ${last.d.metrics.trunks > 1 ? 'стволов ' + last.d.metrics.trunks : 'один ствол'} · листьев ${last.d.metrics.nLeaves}</p>` : ''}
       <div class="pr"><button class="btn ghost sm" id="seed">${I('rotate')} Вырастить новую</button>${gone ? `<button class="btn ghost sm" id="undo">${I('back')} Вернуть прошлую</button>` : ''}</div>`,
+    color: () => slotPick !== null ? pickerHtml() : `<p class="hint c">Какие катушки стоят в принтере? Модель раскрасится сама.</p>
+      ${slotsHtml()}${last && lookOf(last).list.length > 1 ? `<div class="hscroll" id="pals">${palsHtml()}</div>` : ''}`,
     light: () => `<div class="seg3" id="lampTypes">${[['point', 'pos', 'Точечный'], ['soft', 'sun', 'Мягкий'], ['spot', 'lamp', 'Направленный']].map(([v, i, n]) => `<button data-l="${v}" class="${P.lamp === v ? 'on' : ''}">${I(i)}${n}</button>`).join('')}</div>
       ${sld('br', 'Яркость', 0.3, 1.8, 0.05, P.bright || 1, Math.round((P.bright || 1) * 100) + ' %')}
       ${sld('lh', 'Высота', 4, 30, 1, P.lampH ?? 8, (P.lampH ?? 8) + ' см')}
@@ -339,18 +344,45 @@ function studio(el, opts = {}) {
       <div class="pr"><button class="btn ghost sm ${showErr ? 'on' : ''}" id="svErr">${showErr ? 'Скрыть ошибки' : 'Показать ошибки'}</button><button class="btn sm" id="svShare">${I('share')} Поделиться</button></div>`,
     print: () => {
       if (!last || !si) return '<p class="hint c">Модель ещё считается…</p>';
-      const parts = colorParts(last.d), gr = grams(last.d, si.k);
-      return `<div class="seg3 fmt">${['stl', 'obj', '3mf'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
-        <div class="swatches">${parts.map(p => `<span><i style="background:rgb(${p.color.join(',')})"></i>${p.name} ≈ ${partGrams(p.soup, si.k)} г</span>`).join('')}</div>
-        <div class="facts3"><div><small>Размер, см</small><b>${sizeStr(si).replace(' см', '')}</b></div><div><small>Вес PETG</small><b>≈ ${gr.all} г</b></div><div><small>Масштаб</small><b>${Math.round(si.k * 100)} %</b></div></div>
+      if (slotPick !== null) return pickerHtml();
+      const look = lookOf(last), multi = expSplit && new Set(look.parts.flatMap(p => p.tri ? [p.slot, p.trim] : [p.slot])).size > 1;
+      return `<div class="seg3 fmt">${['3mf', 'obj', 'stl'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
+        ${expSplit ? slotsHtml(true) : ''}
+        <p class="hint c">${sizeStr(si)}${si.k < 0.995 ? ` (${Math.round(si.k * 100)} %)` : ''} · <span id="wt">считаю вес…</span>${multi ? ` + башня · смен сопла ≈ ${Math.round(nozzleChanges(look.parts, si.k) / 10) * 10}` : ''}</p>
+        ${multi && expFmt === 'stl' && look.parts.some(p => p.tri) ? `<p class="hint c">В STL у тела один цвет: ${last.d.bird ? 'птица' : 'отделка'} останется цвета основы. Для двух цветов — 3MF.</p>` : ''}
         <p class="prt ${last.d.metrics.air || last.d.metrics.over > 2 ? 'wn' : 'ok'}">${printNote(last.d.metrics)}</p>
         <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
         ${chk('split', expSplit, 'Разделить по цветам')}
-        <div class="pr"><button class="btn moss sm" id="save">${I('download')} Сохранить ${expFmt.toUpperCase()}</button><button class="btn ghost sm" id="share">${I('share')} Поделиться</button></div>
+        <div class="pr save"><button class="btn moss sm" id="save">${I('download')} Сохранить ${expFmt.toUpperCase()}</button><button class="btn ghost sm" id="share">${I('share')} Поделиться</button></div>
         ${orderEnabled() ? '<button class="btn ghost sm" id="order">Заказать готовую скульптуру</button>' : ''}`;
     },
   };
+  // ── катушки в соплах: раскраска подбирается сама, форма и тень от неё не меняются
+  let slotPick = null;
+  const roleOf = (p, i) => p.tri && p.trim === i ? (last.d.bird ? 'птица' : 'отделка') : p.role === 'sup' ? 'опоры' : p.name.toLowerCase();
+  const whoOn = (i) => last ? [...new Set(lookOf(last).parts.filter(p => p.slot === i || p.tri && p.trim === i).map(p => roleOf(p, i)))].join(', ') || 'не нужна' : '';
+  const slotsHtml = (g) => `<div class="slots">${spools.map((id, i) => `<button data-s="${i}"><i ${id ? `style="background:${spoolHex(id)}"` : 'class="no"'}>${i + 1}</i><span><b><span>${id ? spoolName(id) : 'пусто'}</span>${g ? `<em data-g="${i}"></em>` : ''}</b><small>${id ? whoOn(i) : 'выбрать катушку'}</small></span></button>`).join('')}</div>`;
+  const pickerHtml = () => `<p class="hint c">Сопло ${slotPick + 1}: какая катушка стоит?</p>
+    <div class="spools">${Object.keys(SPOOLS).map(id => `<button data-c="${id}" class="${spools[slotPick] === id ? 'on' : ''}"><i style="background:${spoolHex(id)}"></i>${spoolName(id)}</button>`).join('')}<button data-c="" class="${spools[slotPick] ? '' : 'on'}"><i class="no"></i>пусто</button></div>`;
+  const palsHtml = () => {
+    const { list, auto, pal } = lookOf(last), dots = (p) => [...new Set([p.slot.wood, p.slot.leaf, p.slot.tip])].map(k => `<i style="background:${spoolHex(spools[k])}"></i>`).join('');
+    return `<button class="chip ${P.pal === pal.id ? '' : 'on'}" data-p="">Авто · ${auto.name}</button>${list.map(p => `<button class="chip ${P.pal === p.id ? 'on' : ''}" data-p="${p.id}">${dots(p)}${p.name}</button>`).join('')}`;
+  };
+  const recolor = () => { if (!last) return; stage.setSpools(spools); stage.setParts(lookOf(last).parts); };
+  const wireSlots = () => {
+    $$('.slots [data-s]', panel).forEach(b => b.onclick = () => { slotPick = +b.dataset.s; drawPanel(); panel.scrollTop = 0; });
+    $$('.spools [data-c]', panel).forEach(b => b.onclick = () => {
+      const v = spools.map((id, i) => i === slotPick ? b.dataset.c || null : id); if (!v.some(Boolean)) { toast('Нужна хотя бы одна катушка'); return; }
+      spools = v; ls.set(LS.spools, JSON.stringify(v)); slotPick = null; recolor(); drawPanel();
+    });
+    $$('#pals [data-p]', panel).forEach(b => b.onclick = () => {
+      const same = lastKey === keyOf(), x = $('#pals', panel).scrollLeft; set({ pal: b.dataset.p || null });
+      if (last) { last.P = { ...last.P, pal: P.pal }; recolor(); saveShot(last); } if (same) lastKey = keyOf();
+      drawPanel(); $('#pals', panel).scrollLeft = x;
+    });
+  };
   const WIRE = {
+    color: () => wireSlots(),
     word: () => {
       $('#text', panel).oninput = (e) => { set({ text: e.target.value, mode: 'text' }); sync(); schedule(450); };
       $$('[data-i]', panel).forEach(c => c.onclick = () => { set({ text: PRESETS[c.dataset.i].text, mode: 'text', font: P.font === 'Montserrat' ? 'Amiri' : P.font }); sync(); drawPanel(); schedule(0); });
@@ -394,13 +426,21 @@ function studio(el, opts = {}) {
     },
     print: () => {
       if (!last || !si) return;
+      wireSlots(); if (slotPick !== null) return;
+      const look = lookOf(last), k = si.k;      // сращиваем заранее: к нажатию «Сохранить» обычно готово, и вес считается уже без двойных стыков
+      const fill = (parts) => {
+        if (tool !== 'print' || !$('#wt', panel) || !last || lookOf(last) !== look) return;
+        const g = slotGrams(parts, k); $('#wt', panel).textContent = `≈ ${Math.round(g.reduce((a, b) => a + b, 0))} г`;
+        $$('[data-g]', panel).forEach(e => { const v = g[+e.dataset.g]; e.textContent = v > 0 ? `${Math.max(1, Math.round(v))} г` : ''; });
+      };
+      solidOf(look, '3mf').then(fill, () => fill(look.parts)); if (expSplit && expFmt !== '3mf') solidOf(look, expFmt).catch(() => {});
       $$('[data-f]', panel).forEach(b => b.onclick = () => { expFmt = b.dataset.f; drawPanel(); });
       $$('[data-b]', panel).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); si = sizeInfo(last.d); stage.setPlate(bed / si.k); drawPanel(); lastKey = null; schedule(0); });   // толщина ветвей считается под этот стол
-      $('#split', panel).onchange = (e) => { expSplit = e.target.checked; };
+      $('#split', panel).onchange = (e) => { expSplit = e.target.checked; drawPanel(); };
       $('#save', panel).onclick = () => doSave(); $('#share', panel).onclick = () => doShare();
       $('#order', panel)?.addEventListener('click', () => openOrder({
         word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
-        match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, sizeInfo(last.d).k, baseName(), 'stl', false)[0].data,
+        match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, lookOf(last).parts, spools, sizeInfo(last.d).k, baseName(), 'stl', { split: false })[0].data,
       }, { modal, closeModal, toast }));
       layers();
     },
@@ -414,7 +454,7 @@ function studio(el, opts = {}) {
   const drawPanel = () => { panel.innerHTML = tool ? `<button class="grab" aria-label="Свернуть"></button>${PANELS[tool]()}` : ''; if (tool) { $('.grab', panel).onclick = () => open(null); WIRE[tool]?.(); } };
   const VIEW = { scheme: 'top', shadow: 'front', print: 'model' };
   const open = (t) => {
-    const was = tool; tool = t === tool ? null : t; cine++; el.classList.remove('cine');
+    const was = tool; slotPick = null; tool = t === tool ? null : t; cine++; el.classList.remove('cine');
     el.dataset.tool = tool || ''; $$('[data-t]', el).forEach(b => b.classList.toggle('on', b.dataset.t === tool));
     panel.classList.toggle('on', !!tool); drawPanel(); pads();
     stage.setDims(tool === 'scheme');
@@ -668,15 +708,8 @@ function sizeInfo(d, bedMM = bed) {
   const k = Math.min(1, (bedMM - 8) / Math.max(x, z), (bedMM - 8) / y);
   return { x, y, z, k };
 }
-function grams(d, k) {   // 3 стенки 1,2 мм + 15 % заполнения, PETG 1,27 г/см³
-  const m = d.metrics, k2 = k * k, k3 = k2 * k;
-  const shellOf = (V, A) => { const sh = Math.min(V, A * 0.12); return sh + 0.15 * (V - sh); };
-  const trunk = shellOf(m.vol * k3, m.area * k2) + shellOf(m.pedVol * k3, soupArea(d.ped) / 100 * k2) + m.twigVol * k3;
-  const leaves = m.leafVol * k3;
-  return { trunk: Math.round(trunk * 1.27), leaves: Math.round(leaves * 1.27), all: Math.round((trunk + leaves) * 1.27) };
-}
 function printNote(m) {   // честная сводка самопроверки: есть ли места, которым не на что лечь
-  if (!m.air && !(m.over > 2)) return (m.snaps ? '✓ Поддержки слайсера не нужны · голубые опоры снять после печати' : '✓ Печатается без поддержек') + (m.over ? ` · мелких нависаний ${m.over}` : '') + (m.braces ? ` · распорок ${m.braces}` : '') + (m.nMarks ? ` · стеблей-опор ${m.nMarks}` : '');
+  if (!m.air && !(m.over > 2)) return (m.snaps ? '✓ Поддержки слайсера не нужны · голубые опоры снять после печати' : '✓ Печатается без поддержек') + (m.over ? ` · мелких нависаний ${m.over}` : '');
   return `Нужны поддержки: ${m.air ? `в воздухе ${m.air}` : ''}${m.air && m.over ? ', ' : ''}${m.over ? `крутых нависаний ${m.over}` : ''}`;
 }
 const cm = (mm) => Math.round(mm / 10);
@@ -687,25 +720,57 @@ function baseName() {
 }
 
 /* ───────── экспорт ───────── */
-function partGrams(soup, k) {   // 3 стенки 1,2 мм + 15 % заполнения, PETG 1,27 г/см³
-  const V = Math.abs(soupVolume(soup)) / 1000 * k ** 3, A = soupArea(soup) / 100 * k * k, sh = Math.min(V, A * 0.12);
-  return Math.max(1, Math.round((sh + 0.15 * (V - sh)) * 1.27));
+/** раскраска модели: катушки в соплах + выбранная тема → части по соплам */
+function lookOf(res) {      // настройки берём у самой модели: пока растёт новая, на экране и в файле остаётся прежняя раскраска
+  const Q = res.P, key = JSON.stringify([spools, Q.pal, Q.tone, Q.seed]); if (res.look && res.look.key === key) return res.look;
+  const c = choose(res.d.styleId, spools, Q.pal, Q.tone || 0);
+  res.look = { key, ...c, parts: paintParts(res.d, c.pal, Q.seed || 1) }; return res.look;
 }
-function filesFor() { return buildExport(last.d, sizeInfo(last.d).k, baseName(), expFmt, expSplit); }
+/** граммы по соплам: 2 стенки 0,8 мм + 15 % заполнения, PETG 1,27 г/см³, без башни прочистки. Считать по сращённым частям, иначе стыки
+    посчитаются дважды. Сверено с настоящей нарезкой «Печати C5»: каждый цвет сходится до 8 % */
+function slotGrams(parts, k) {
+  const g = [0, 0, 0, 0];
+  for (const p of parts) {
+    const S = soupOf(p), V = Math.abs(soupVolume(S)) / 1000 * k ** 3, A = soupArea(S) / 100 * k * k, sh = Math.min(V, A * 0.08); let w = (sh + 0.15 * (V - sh)) * 1.27;
+    if (p.tri) { let a = 0, t = 0; for (let i = 0; i < p.tri.length; i++) { const q = soupArea(S.subarray(9 * i, 9 * i + 9)); a += q; if (p.tri[i] !== p.slot) t += q; } g[p.trim] += w * t / a; w *= 1 - t / a; }
+    g[p.slot] += w;
+  }
+  return g;
+}
+/** каждый цвет — одно цельное тело (engine/solid.js): без этого при двух и больше цветах слайсер рвёт стыки веток.
+    Считается отдельным потоком, готовое хранится вместе с раскраской */
+function solidOf(look, fmt) {
+  const key = 'solid_' + fmt;
+  if (!look[key]) (look[key] = new Promise((ok, no) => {
+    const w = new Worker(new URL('./engine/solid.worker.js', import.meta.url), { type: 'module' }), end = (f, v) => { w.terminate(); f(v); };
+    w.onmessage = (e) => e.data.ok ? end(ok, e.data.parts) : end(no, new Error(e.data.error));
+    w.onerror = (e) => end(no, new Error(e.message || 'поток не запустился'));
+    w.postMessage({ fmt, parts: look.parts.map(({ role, name, slot, trim, tri, soup, idx }) => ({ role, name, slot, trim, tri, soup, idx })) });
+  })).catch(() => { look[key] = null; });                            // не вышло — в следующий раз попробуем снова
+  return look[key];
+}
+async function filesFor() {
+  const { d, P: p0 } = last, look = lookOf(last), name = baseName(), k = sizeInfo(d).k, fmt = expFmt, slots = [...spools], opt = { split: expSplit, title: `Тень Имени: ${projTitle(p0)}`, bed }; let parts = look.parts, raw = false;
+  if (opt.split) {
+    const slow = setTimeout(() => toast('Сращиваю ветки каждого цвета…', 20000), 350);
+    try { parts = await solidOf(look, fmt); } catch (e) { raw = true; } finally { clearTimeout(slow); }
+  }
+  return { raw, files: buildExport(d, parts, slots, k, name, fmt, opt) };
+}
 async function doSave() {
   if (!last) return;
   try {
-    const files = filesFor();
+    const { files, raw } = await filesFor();
     toast('Сохраняю…');
     const r = await saveToDownloads(files);
-    toast(`Сохранено в ${r.where}: ${files.map(f => f.name).join(', ')}`, 4500);
+    toast(raw ? `Сохранено в ${r.where}, но срастить ветки не вышло: печатайте одним цветом, без «Разделить по цветам»` : `Сохранено в ${r.where}: ${files.length > 2 ? `файлов ${files.length}, по одному на цвет` : files[0].name}`, raw ? 9000 : 3600);
   } catch (e) { toast('Не удалось сохранить: ' + (e.message || e), 5000); }
 }
 async function doShare() {
   if (!last) return;
   try {
     const png = last.shadowPng ? dataUrlToBytes(last.shadowPng) : null;
-    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...filesFor()];
+    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...(await filesFor()).files];
     await shareFiles(files, `Тень Имени: «${projTitle(last.P)}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%`);
   } catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось поделиться: ' + (e.message || e), 4000); }
 }
@@ -743,8 +808,8 @@ function openMenu() {
     <li>Поставьте лампу и объект по «Схеме установки» (экран результата) — там все расстояния в сантиметрах и угол в градусах.</li>
     <li>Выключите верхний свет. Поворачивайте объект, пока тень не соберётся в слово.</li>
     <li>Лампа: для чёткой тени — маленький светодиод без рассеивателя; «обычная» лампа даёт мягкий край, в котором тонкие листья почти не видны.</li>
-    <li>Печать: PETG, слой 0,16–0,2 мм, 3 стенки, поддержки «дерево». Листья 1,2 мм — печатать медленнее.</li>
-    <li>Два цвета: загрузите «ствол» и «листья» вместе как одну деталь и назначьте разные филаменты.</li></ol>
+    <li>Цвета: в панели «Цвет» укажите, какие катушки стоят в соплах 1–4, — модель раскрасится сама. Все катушки одного вида: PETG с PLA не сцепляется.</li>
+    <li>Печать: 3MF — одна модель, у каждой части свой цвет; «Печать C5» сама разложит цвета по соплам. Слой 0,2 мм. Дереву, кусту, бонсаю и ветке поддержки не нужны, голубые на экране опоры снимите после печати.</li></ol>
     <button class="btn" id="mc" style="width:100%">Понятно</button>`).querySelector('#mc').onclick = () => closeModal();
   $('#mAbout', m).onclick = () => modal(`<h2>О приложении</h2>${divider()}<p class="hint" style="text-align:center">Версия ${VERSION}. Работает без интернета.<br>Шрифты: Amiri, Reem Kufi, Noto Naskh Arabic, Montserrat, Cormorant Garamond (SIL OFL).<br>3D: three.js. Расчёт тени — луч за лучом, на телефоне.</p>
     <button class="btn" id="mc" style="width:100%;margin-top:14px">Закрыть</button>`).querySelector('#mc').onclick = () => closeModal();

@@ -317,11 +317,20 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 .shp { flex: none; width: 78px; padding: 0 0 6px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line2); background: #0006; font-size: 11px; line-height: 1.15; display: flex; flex-direction: column; gap: 5px; }
 .shp img { width: 100%; height: 64px; object-fit: cover; }
 .shp.on { border-color: var(--copper); color: var(--copper2); box-shadow: 0 0 16px #ffb25a44; }
-.swatches { display: flex; flex-wrap: wrap; gap: 5px 14px; font-size: 12.5px; color: var(--ink); }
-.swatches span { display: inline-flex; align-items: center; gap: 6px; }
-.swatches i { width: 13px; height: 13px; border-radius: 4px; border: 1px solid #ffffff55; }
-.facts3 { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; }
-.facts3 small { display: block; font-size: 11px; color: var(--quiet); } .facts3 b { font-weight: 600; font-size: 14.5px; }
+/* катушки в соплах */
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.slots button { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 7px 9px; border-radius: 14px; border: 1px solid var(--line2); background: #0004; text-align: left; }
+.slots i { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 650 13px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000; box-shadow: inset 0 0 0 1.5px #ffffff59, inset 0 -5px 9px #0005; }
+.slots span { min-width: 0; flex: 1; } .slots b { display: flex; justify-content: space-between; gap: 6px; font-size: 13.5px; font-weight: 600; } .slots b span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .slots em { flex: none; font-style: normal; font-weight: 500; color: var(--copper2); white-space: nowrap; }
+.slots small { display: block; font-size: 11px; color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px 4px; }
+.spools button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 0; border: 1px solid transparent; border-radius: 12px; background: none; font-size: 10.5px; color: var(--ink); }
+.spools button.on { border-color: var(--copper); background: #e9b26a22; }
+.spools i { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #ffffff59, inset 0 -5px 9px #0005; }
+.slots i.no, .spools i.no { background: repeating-linear-gradient(45deg, #ffffff1c 0 4px, transparent 4px 8px); }
+#pals .chip { font-family: inherit; font-size: 13px; } #pals .chip i { width: 12px; height: 12px; margin-right: -9px; border-radius: 50%; box-shadow: 0 0 0 1.5px #1a1d16, inset 0 0 0 1px #ffffff55; } #pals .chip i:last-of-type { margin-right: 0; }
+.panel .save { position: sticky; bottom: -12px; margin: 0 -14px -12px; padding: 14px 14px 12px; background: linear-gradient(#12150f00, #12150f 13px); } .panel .save .btn { padding: 10px 8px; white-space: nowrap; }
+@media (max-width: 385px) { .slots button { gap: 7px; padding: 7px 8px; } .slots i { width: 26px; height: 26px; } .slots b { font-size: 12.5px; gap: 5px; } .panel .save .btn { font-size: 13px; gap: 7px; } }
 .panel .beds { margin: 0; }
 .prt { margin: 0; font-size: 13.5px; font-weight: 600; } .prt.ok { color: #8fe3a8; } .prt.wn { color: #ffb487; }
 .sw { display: flex; align-items: center; gap: 14px; } .sw > b { font-size: 38px; line-height: 1; font-weight: 650; color: var(--copper2); } .sw > div > span { font-size: 13px; color: var(--quiet); }

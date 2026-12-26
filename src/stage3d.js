@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { LightFx } from './fx.js';
 import { blurBox } from './engine/raster.js';
+import { spoolHex, spoolKind } from './colors.js';
 
 export class Stage3D {
   constructor(canvas) {
@@ -67,13 +68,8 @@ export class Stage3D {
     this.grow = { value: 1 };
     const patch = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.uGrow = this.grow; sh.vertexShader = 'attribute float birth;\nvarying float vBirth;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBirth = birth;'); sh.fragmentShader = 'uniform float uGrow;\nvarying float vBirth;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vBirth > uGrow) discard;'); }; return m; };
     this.distMat = patch(new THREE.MeshDistanceMaterial());
-    this.mats = {
-      body: patch(new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.45, metalness: 0.25 })),
-      trunk: patch(new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.7, metalness: 0.1 })),   // ствол и главные ветви (свободная зона)
-      leaf: patch(new THREE.MeshStandardMaterial({ color: 0xc9925a, roughness: 0.35, metalness: 0.55, side: THREE.DoubleSide })),
-      ped: patch(new THREE.MeshStandardMaterial({ color: 0x2b211a, roughness: 0.6 })),
-      clay: patch(new THREE.MeshStandardMaterial({ color: 0xd9c7a8, roughness: 0.6, side: THREE.DoubleSide })),
-    };
+    this.mats = {}; for (const i of [0, 1, 2, 3]) for (const k of ['b', 'l']) this.mats[k + i] = patch(new THREE.MeshStandardMaterial({ color: 0x8a5a33, side: k === 'l' ? THREE.DoubleSide : THREE.FrontSide }));   // по катушке в каждом сопле
+    this.mats.b9 = patch(new THREE.MeshStandardMaterial({ color: 0x78aabe, roughness: 0.7 }));   // съёмные опоры
     this.makeGizmo();
     this.bright = 1;
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
@@ -160,21 +156,31 @@ export class Stage3D {
   }
   resize() { const w = this.canvas.clientWidth, h = this.canvas.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   setGrow(t) { this.grow.value = t; if (t >= 1 || (this.gn = (this.gn || 0) + 1) % 4 === 0) this.shadows(); else this.wake(); }
-  setModel(d) {
+  /** пластик в соплах: сцена показывает настоящие цвета катушек */
+  setSpools(slots) {
+    slots.forEach((id, i) => { for (const k of ['b', 'l']) { const m = this.mats[k + i], kind = spoolKind(id); m.color.set(spoolHex(id)); m.metalness = kind === 'metal' ? 0.55 : 0.05; m.roughness = kind === 'metal' ? 0.34 : 0.46; const clear = kind === 'clear'; if (m.transparent !== clear) { m.transparent = clear; m.needsUpdate = true; } m.opacity = clear ? 0.45 : 1; } });
+    this.wake();
+  }
+  /** части модели и их сопла; форма и тень от перекраски не меняются */
+  setParts(parts) {
     for (const m of [...this.inner.children]) { this.inner.remove(m); m.geometry.dispose(); }
-    const bt = d.birth || {};
-    const add = (pos, idx, mat, birth) => {
-      if (!pos.length) return;
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1));
-      g.setAttribute('birth', new THREE.BufferAttribute(birth && birth.length === pos.length / 3 ? birth : new Float32Array(pos.length / 3), 1));
+    this.supMesh = null;
+    for (const p of parts) {
+      const g = new THREE.BufferGeometry(), nV = p.soup.length / 3, kind = p.thin ? 'l' : 'b'; let mat = this.mats[kind + p.slot];
+      g.setAttribute('position', new THREE.BufferAttribute(p.soup, 3));
+      g.setAttribute('birth', new THREE.BufferAttribute(p.birth && p.birth.length === nV ? p.birth : new Float32Array(nV), 1));
+      if (p.tri) {                        // цельная вещь в два цвета: треугольники собраны в две группы
+        const I = new Uint32Array(p.idx.length); let k = 0; mat = [p.slot, p.trim].map(s => this.mats[kind + s]);
+        [p.slot, p.trim].forEach((s, q) => { const from = k; for (let i = 0; i < p.tri.length; i++) if (p.tri[i] === s) { I[k++] = p.idx[3 * i]; I[k++] = p.idx[3 * i + 1]; I[k++] = p.idx[3 * i + 2]; } g.addGroup(from, k - from, q); });
+        g.setIndex(new THREE.BufferAttribute(I, 1));
+      } else if (p.idx) g.setIndex(new THREE.BufferAttribute(p.idx, 1));
       g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.model = true; m.castShadow = m.receiveShadow = true; m.customDistanceMaterial = this.distMat; this.inner.add(m);
-    };
-    const nT = !d.idx && d.trunkTris ? d.trunkTris * 9 : 0;   // первые trunkTris треугольников — ствол
-    if (nT) { add(d.pos.subarray(0, nT), null, this.mats.trunk, bt.body && bt.body.subarray(0, nT / 3)); add(d.pos.subarray(nT), null, this.mats.body, bt.body && bt.body.subarray(nT / 3)); }
-    else add(d.pos, d.idx, d.carve ? this.mats.clay : this.mats.body, bt.body);
-    add(d.twigs, null, this.mats.body, bt.twigs); add(d.leaves, null, this.mats.leaf, bt.leaves); add(d.ped, null, this.mats.ped, null);
-    this.supMesh = null; if (d.sup && d.sup.length) { this.mats.sup ||= new THREE.MeshStandardMaterial({ color: 0x78aabe, roughness: 0.7 }); add(d.sup, null, this.mats.sup, null); this.supMesh = this.inner.children[this.inner.children.length - 1]; this.supMesh.visible = !!this.showSup; }
+      if (p.role === 'sup') { m.material = this.mats.b9; this.supMesh = m; m.visible = !!this.showSup; }   // на экране голубые — видно, что снимать
+    }
+    this.shadows(); this.wake();
+  }
+  setModel(d, parts) {
+    this.setParts(parts);
     const pi = d.pedInfo; this.rPed = Math.max(pi.rx || 40, pi.rz || 40);
     this.center = { x: pi.cx, z: pi.cz };
     this.pivot.position.set(pi.cx, 0, pi.cz); this.inner.position.set(-pi.cx, 0, -pi.cz); this.inner.scale.setScalar(1);
@@ -399,7 +405,7 @@ export class Stage3D {
   /** срез: видно только ниже высоты h (null — вся модель) */
   setSlice(h) {
     const pl = h === null ? null : [this.slicePl ||= new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)]; if (pl) pl[0].constant = h;
-    for (const [k, m] of Object.entries(this.mats)) { const side = pl || k === 'leaf' || k === 'clay' ? THREE.DoubleSide : THREE.FrontSide; if (!!m.clippingPlanes !== !!pl || m.side !== side) { m.clippingPlanes = pl; m.side = side; m.needsUpdate = true; } }
+    for (const [k, m] of Object.entries(this.mats)) { const side = pl || k[0] === 'l' ? THREE.DoubleSide : THREE.FrontSide; if (!!m.clippingPlanes !== !!pl || m.side !== side) { m.clippingPlanes = pl; m.side = side; m.needsUpdate = true; } }
     if (!this.sliceRing) { this.sliceRing = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 96), new THREE.MeshBasicMaterial({ color: 0x7fe3ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.sliceRing.rotation.x = -Math.PI / 2; this.sliceRing.raycast = () => {}; this.scene.add(this.sliceRing); }
     this.sliceRing.visible = h !== null; if (h !== null) { const R = (this.rPed || 60) * 1.45; this.sliceRing.scale.set(R, R, 1); this.sliceRing.position.set(this.pivot.position.x, h, this.pivot.position.z); }
     this.wake();

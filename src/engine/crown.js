@@ -555,10 +555,11 @@ export function growCrown(ctx, progress = () => {}) {
   const petals = F(...keep.map(l => l.m.petals)), petB = F(...keep.map(l => l.m.petB)), ribs = F(...keep.map(l => l.m.ribs)), ribB = F(...keep.map(l => l.m.ribB));
 
   const whole = pieces([woodF, petals, ribs, pedF]);   // без съёмных опор
+  const leafLens = new Uint32Array(keep.length * 2); keep.forEach((l, i) => { leafLens[2 * i] = l.m.petals.length / 9; leafLens[2 * i + 1] = l.m.ribs.length / 9; });   // границы листьев в супе — для раскраски
   return {
     woodMain: F(trunk, wood), wood: woodF, woodBirth: F(trunkB, woodB, gapB), trunkTris: trunk.length / 9,
     sup: supF, gap: F(gapW), sGap: nG ? sGap / nG : s0,
-    petals, petBirth: petB, stalks: ribs, stalkBirth: ribB, ped: pedF, pedInfo: ped,
+    petals, petBirth: petB, stalks: ribs, stalkBirth: ribB, leafLens, ped: pedF, pedInfo: ped,
     stats: { form: st.form, leaves: keep.length, lost: 0, air: bad.islands, over: bad.over, minT: 1.2, parts: whole, holdN: Math.round(holdN * 100) / 100, tip: Math.round(tip), branches: nBranches, nodes: order.length, stems: gaps.filter(g => g.ok && !g.snap).length, snaps: gaps.filter(g => g.snap).length, ties: ties.length, braces: nBraces, trunks: 1 + feet.filter(f => inT[f] && kids[f].length).length, limbs: bush ? kids[root].length : Math.max(1, ...order.filter(i => rad[i] > 2.4).map(i => kids[i].filter(k => rad[k] > 1.8).length)), rTrunk, cover: 1 - left / nInk },
   };
 }
