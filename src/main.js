@@ -16,12 +16,16 @@ import { saveToDownloads, shareFiles, dataUrlToBytes, isNative } from './native.
 import { listProjects, saveProject, deleteProject, loadCurrent, saveCurrent } from './storage.js';
 import { App } from '@capacitor/app';
 import { orderEnabled, openOrder } from './order.js';
+import { meaning, COMMON } from './meaning.js';
+import { PLOTS, NAMES } from './engine/plots.js';
+import { lowGrid, shadeOf } from './engine/around.js';
+import { dress, wish, boxOf } from './dio.js';
 
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 const DEFAULTS = {
   mode: 'text', text: 'الله', font: 'Amiri', image: null, imgThreshold: 128, imgInvert: false,
   style: 'tree', lush: 0.65, sizeCm: 18, seed: 7,
-  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6, lampH: 8,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
+  alpha: 50, beta: 0, Dcm: 70, pos: 0.4, lamp: 'soft', marks: 'rods', wordX: 0, bright: 1, trunkCm: 6, lampH: 8, dio: null, lseed: 1,   // 50°: свет далеко от взгляда зрителя — буквы спереди не читаются
 };
 const PRESETS = [
   { label: 'Аллах', text: 'الله' }, { label: 'Бисмиллях', text: 'بسم الله' },
@@ -152,7 +156,7 @@ function studio(el, opts = {}) {
   <div class="gauge" id="pc"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27"/><circle class="v" cx="32" cy="32" r="27" stroke-dasharray="0 ${RING}"/></svg><b>—</b><span>тень</span></div>
   <div class="busy" id="busy"><i></i><span id="busyL">растёт…</span></div>
   <div class="rail" id="rail">
-    ${[['word', 'pen', 'Слово'], ['shape', 'treeL', 'Форма'], ['color', 'palette', 'Цвет'], ['light', 'sun', 'Свет'], ['model', 'cube', 'Модель']].map(([t, i, n]) => `<button data-t="${t}">${I(i)}<span>${n}</span></button>`).join('')}
+    ${[['word', 'pen', 'Слово'], ['dio', 'mini', 'Макет'], ['shape', 'treeL', 'Форма'], ['color', 'palette', 'Цвет'], ['light', 'sun', 'Свет'], ['model', 'cube', 'Модель']].map(([t, i, n]) => `<button data-t="${t}">${I(i)}<span>${n}</span></button>`).join('')}
   </div>
   <div class="views" id="views">
     <div class="vcube" aria-label="Куб видов"><div class="vc" id="vc">${[['front', 'Тень'], ['back', 'Сзади'], ['right', 'Справа'], ['left', 'Слева'], ['top', 'Сверху']].map(([v, n]) => `<button class="f-${v}" data-v="${v}">${n}</button>`).join('')}</div></div>
@@ -187,7 +191,7 @@ function studio(el, opts = {}) {
   let alive = true, running = false, queued = false, tmr = null, growRaf = 0, shownKey = null, hudT = null, tool = null, showErr = false, cine = 0, si = null;
   const pose = { ang: 0, dx: 0, dz: 0, scale: 1 };
   let lampOverride = null, curImg = null, curDark = null;
-  leaveHook = () => { alive = false; cine++; clearTimeout(tmr); cancelAnimationFrame(growRaf); stage.dispose(); };
+  leaveHook = () => { alive = false; dioW?.terminate(); cine++; clearTimeout(tmr); cancelAnimationFrame(growRaf); stage.dispose(); };
   const shapeKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.seed, P.genes, P.marks]);
   const bornKey = () => JSON.stringify([P.mode, P.text, P.font, P.image && P.image.length, P.style, P.marks]);
   let bred = P.pinned || opts.keep && (P.genes || !evolves(P.style)) ? bornKey() : null, gone = null;    // каждый запуск — новая модель; закреплённая и открытая из проектов остаются
@@ -221,7 +225,7 @@ function studio(el, opts = {}) {
     const say = (l) => { if (alive) $('#busyL', el).textContent = l; };
     if (bred !== bornKey()) {                    // новое слово, форма или запуск — рождается новое поколение
       const bk = breeding = bornKey(), my = ++evoRun; if (P.pinned) { set({ pinned: false }); pinUi(); }
-      set({ tone: Math.floor(Math.random() * 1e6) });      // среди одинаково подходящих раскрасок выбирает случай
+      freshDio(); set({ tone: Math.floor(Math.random() * 1e6) });      // среди одинаково подходящих раскрасок выбирает случай
       if (!evolves(P.style)) { set({ seed: 1 + Math.floor(Math.random() * 99990), genes: null }); bred = bk; }
       else try {
         let first = true;
@@ -231,7 +235,7 @@ function studio(el, opts = {}) {
           set({ genes: best.genes, seed: best.seed }); res.P = { ...P }; last = res; lastKey = keyOf(); bred = bk; show(res, first); shownKey = shapeKey(); first = false; if (tool === 'shape') drawPanel();
         });
       } catch (err) { if (alive) toast('Не получилось: ' + (err.message || err), 3500); }
-      breeding = null; if (alive && my === evoRun) saveShot(last);
+      breeding = null; if (alive && my === evoRun) { saveShot(last); if (evolves(P.style) && last) growAround(); }
       if (evolves(P.style) || my !== evoRun) { running = false; if (!alive) return; $('#busy', el).classList.remove('on'); if (queued) { queued = false; run(); } return; }
     }
     const key = shapeKey(), animate = key !== shownKey;
@@ -239,7 +243,7 @@ function studio(el, opts = {}) {
       const res = await compute(say);
       if (!alive) return;
       while (dragging()) { await new Promise(r => setTimeout(r, 80)); if (!alive) return; }
-      show(res, animate); shownKey = key;
+      show(res, animate); shownKey = key; growAround();
     } catch (err) { if (alive) toast('Не получилось: ' + (err.message || err), 3500); }
     running = false; if (alive) $('#busy', el).classList.remove('on');
     if (queued && alive) { queued = false; run(); }
@@ -266,18 +270,56 @@ function studio(el, opts = {}) {
   if (!shWorker) shWorker = new Worker(new URL('./engine/shadow.worker.js', import.meta.url), { type: 'module' });
   const reqShadow = () => {
     if (!last) return;
-    if (home()) { shPending = false; paint(last.d.shadow, last.d.dark || null, last.d.metrics.iou); return; }
+    reqShade(); if (home()) { shPending = false; paint(last.d.shadow, last.d.dark || null, last.d.metrics.iou); return; }
     if (shBusy) { shPending = true; return; }
     shBusy = true;
     shWorker.postMessage({ type: 'pose', ang: pose.ang, dx: pose.dx, dz: pose.dz, lamp: lampOverride });
   };
   shWorker.onmessage = (e) => { shBusy = false; if (alive && !home()) { lastIou = e.data.iou; paint(e.data.img, null, e.data.iou); } if (shPending) { shPending = false; reqShadow(); } };
+  // ── мини-макет по смыслу слова и фонарь под светодиод: растут своим потоком, когда дерево готово. Дерево, макет и фонарь обновляются каждый своей кнопкой
+  let dioW = null, dio = null, lan = null, item = 'tree', cards = [], treeNo = 0, said = null, shT = 0; const grown = new Map(), rnd = (n = 99990) => 1 + Math.floor(Math.random() * n);
+  const D = () => ({ on: true, seed: 1, turn: 0, topic: null, ...(P.dio || {}) }), sense = () => P.mode === 'text' ? meaning(P.text) : { text: 'У картинки сюжет выберите сами', topics: [], known: false };
+  const topicsOf = () => { const q = D(), t = q.topic ? [q.topic] : sense().topics; return t.length ? t : COMMON; };
+  const wordId = () => JSON.stringify([P.mode, P.text, P.image && P.image.length]); let dioWord = (P.pinned || opts.keep) && P.dio?.seed ? wordId() : null;
+  const freshDio = () => { if (dioWord === wordId()) return; dioWord = wordId(); set({ dio: { ...D(), seed: rnd(), turn: rnd(12), topic: null } }); cards = []; };
+  const keyDio = (q) => JSON.stringify([treeNo, topicsOf(), q.seed, q.turn]), three = (q) => [0, 1, 2].map(i => ({ seed: q.seed + i, turn: q.turn + i })), isOn = (c) => { const q = D(); return q.on && c.seed === q.seed && c.turn === q.turn; };
+  const dressDio = () => { if (!dio) return; dio.look = { parts: dress(dio.parts, spools, PLOTS[dio.info.topic][3]) }; dio.box ||= boxOf(dio.parts.map(p => p.soup)); stage.setDio(dio.look.parts); };
+  const dressLamp = () => { if (!lan || !si) return; lan.look = { parts: dress(lan.print, spools) }; lan.box ||= boxOf(lan.print.map(p => p.soup)); const h = (c) => spoolHex(spools[lan.look.parts[lan.print.findIndex(p => p.c === c)].slot]); stage.setLantern(lan, 1 / si.k, { case: h('case'), trim: h('trim') }); };
+  const place = () => {
+    const q = D(), g = q.on ? grown.get(keyDio(q)) : null; if (g === dio && g) return;
+    if (!g || g.fail) { if (dio) { dio = null; stage.setDio(null); } return; }
+    dio = g; dressDio(); stage.growDio(); reqShade();
+    if (said !== dioWord && sense().known) { said = dioWord; if (tool !== 'dio') toast(`${sense().text}: макет «${PLOTS[g.info.topic][0]}». Другие — кнопка «Макет»`, 4200); }
+  };
+  const reqShade = () => { if (!dio) return; clearTimeout(shT); const L = stage.lampPos; if (!pose.dx && !pose.dz && !lampOverride) { if (stage.shade !== dio.shade) stage.setDioShade(dio.shade); return; } shT = setTimeout(() => { if (alive && dio) stage.setDioShade(shadeOf(dio.parts.map(p => p.soup), { x: L.x, y: L.y, z: L.z }, pose.dx, pose.dz, 4)); }, 120); };
+  const growAround = (all = tool === 'dio') => {
+    if (!alive || !last || breeding) return; const q = D(), d = last.d, pi = d.pedInfo, L = d.lamp, t = stage.spot.target.position, jobs = [], top = topicsOf(), pure = !q.topic && !!sense().pure;
+    if (!cards.length) cards = three(q);
+    const add = (c) => { const key = keyDio(c); if (!grown.has(key) && !jobs.some(j => j.key === key)) jobs.push({ type: 'dio', key, topics: top, seed: c.seed, turn: c.turn, pure }); }; if (q.on) add(q);
+    const ls = { h: L.Ly * si.k, tilt: Math.atan2(t.y - L.Ly, Math.hypot(L.Lx - t.x, L.D)) * 180 / Math.PI, seed: P.lseed || 1, moonTop: ['faith', 'kaaba', 'quran'].includes(sense().topics[0]) }, lk = JSON.stringify(ls); if (!lan || lan.key !== lk) jobs.push({ type: 'lamp', key: lk, ...ls });
+    if (all) cards.forEach(add); place(); if (!jobs.length) return;
+    last.low ||= lowGrid(lookOf(last).parts.filter(p => p.role !== 'sup').map(soupOf), pi.cx, pi.cz);
+    dioW?.terminate(); const w = dioW = new Worker(new URL('./engine/diorama.worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = ({ data: m }) => {
+      if (!alive || w !== dioW) return;
+      if (m.type === 'end' || m.type === 'error') { w.terminate(); dioW = null; if (m.error) toast('Макет не вырос: ' + m.error, 4000); return; }
+      if (m.type === 'lamp') { lan = m; dressLamp(); } else { grown.set(m.key, m.type === 'fail' ? { fail: true } : m); place(); }
+      if (tool === 'dio' || tool === 'print' && item === 'tree') drawPanel();
+    };
+    w.postMessage({ c: { cx: pi.cx, cz: pi.cz, rH: Math.max(8, last.low.foot), hP: pi.hMax, L: { x: L.Lx, y: L.Ly, z: L.D }, Wb: L.Wb, k: si.k, bed, low: last.low }, jobs });
+  };
+  /** что сейчас печатаем: дерево, макет или фонарь */
+  const cur = () => item === 'dio' && dio ? { kind: 'dio', look: dio.look, k: si.k, si: { ...dio.box, k: si.k }, box: dio.box, d: { pedInfo: dio.box }, m: dio.info, name: baseName('maket'), title: `Макет: ${PLOTS[dio.info.topic][0]}` }
+    : item === 'lamp' && lan ? { kind: 'lamp', look: lan.look, k: 1, si: { ...lan.box, k: 1 }, box: { ...lan.box, s: 1 / si.k }, d: { pedInfo: lan.box }, m: { air: 0, over: 0 }, name: baseName('fonar'), title: 'Фонарь' }
+      : { kind: 'tree', look: lookOf(last), k: si.k, si, d: last.d, m: last.d.metrics, name: baseName(), title: `Тень Имени: ${projTitle(last.P)}` };
+  const pickItem = (k) => { item = k; const c = cur(); item = c.kind; stage.setSlice(null); stage.setItem(c.kind, c.look.parts, c.box || null); stage.setPlate(bed / si.k); layers.on = false; stage.setView('model', 500); };
   const show = (res, animate) => {
     const d = res.d, first = !shownKey;
     cancelAnimationFrame(growRaf);
     pose.dx = 0; pose.dz = 0; pose.scale = 1; lampOverride = null;
     if (animate) pose.ang = 0;
     si = sizeInfo(d);
+    treeNo++; grown.clear(); dio = null; stage.setDio(null); if (tool === 'print') { item = 'tree'; stage.setItem('tree'); }
     stage.setSpools(spools); stage.setModel(d, lookOf(res).parts); stage.setPose(pose.ang, 0, 0, 1);
     if (first || (animate && stage.view3)) { if (!tool || tool === 'word' || tool === 'shape') stage.setView(first ? 'scene' : stage.view3, first ? 0 : 700); }
     if (tool === 'print') { stage.setPlate(bed / si.k); stage.setView('model', 500); } else if (tool === 'scheme' && stage.view3) stage.setView('top', 500);
@@ -321,6 +363,14 @@ function studio(el, opts = {}) {
       <div class="hscroll" id="fonts">${FONTS.map(f => `<button class="chip ${f.id === P.font ? 'on' : ''}" data-f="${f.id}" style="font-family:'${f.id}'">${FONT_SHORT[f.id] || f.id}</button>`).join('')}</div>
       ${chk('mk', P.marks !== 'remove', 'Точки и огласовки — на тонких ножках')}
       ${P.mode === 'image' ? sld('thr', 'Порог', 20, 235, 1, P.imgThreshold, P.imgThreshold) + chk('inv', P.imgInvert, 'Тень — светлые места картинки') : ''}`,
+    dio: () => {
+      const q = D(), m = sense(), miss = dio ? wish(dio.parts, spools) : [];
+      return `<p class="hint c mean">${esc(q.topic ? `${m.word ? m.word + ' · с' : 'С'}южет «${PLOTS[q.topic][0]}»` : m.text)}</p>
+      <div class="minis">${cards.map((c, i) => { const g = grown.get(keyDio(c)); if (g && !g.fail && g.pal !== spools.join()) { g.pic = stage.thumb(dress(g.parts, spools, PLOTS[g.info.topic][3]), spools); g.pal = spools.join(); } return `<button data-m="${i}" class="${isOn(c) ? 'on' : ''}">${g ? g.fail ? '<i>не вышел</i>' : `<img src="${g.pic}" alt="">` : '<i class="wait"></i>'}<span>${g && !g.fail ? [...new Set([g.info.main, ...g.info.mates.slice(0, 1)].map(f => NAMES[f]))].join(' · ') : '…'}</span></button>`; }).join('')}</div>
+      <div class="pr d3"><button class="btn moss sm" id="dNew">${I('rotate')} Другие</button><button class="btn ghost sm" id="dOff">${q.on ? 'Без макета' : 'С макетом'}</button><button class="btn ghost sm" id="lNew">${I('lantern')} Фонарь</button></div>
+      <div class="hscroll" id="topics"><button class="chip ${q.topic ? '' : 'on'}" data-p="">По смыслу</button>${Object.entries(PLOTS).map(([k, v]) => `<button class="chip ${q.topic === k ? 'on' : ''}" data-p="${k}">${v[0]}</button>`).join('')}</div>
+      ${miss.length && q.on ? `<p class="hint c">Ещё красивее с катушками: ${miss.join(', ')}</p>` : ''}`;
+    },
     shape: () => `<div class="hscroll shapes" id="styles">${STYLES.map(s => `<button class="shp ${s.id === P.style ? 'on' : ''}" data-s="${s.id}"><img src="${s.img}" alt=""><span>${s.name}</span></button>`).join('')}</div>
       ${sld('lu', isCarve(P.style) ? 'Узор' : 'Пышность', 0, 1, 0.05, P.lush, Math.round(P.lush * 100) + ' %')}
       ${last && last.d.metrics.holdN !== undefined ? `<p class="hint c">Выбрано отбором · держит наклон ${last.d.metrics.tip}° · ${last.d.metrics.trunks > 1 ? 'стволов ' + last.d.metrics.trunks : 'один ствол'} · листьев ${last.d.metrics.nLeaves}</p>` : ''}
@@ -345,13 +395,14 @@ function studio(el, opts = {}) {
     print: () => {
       if (!last || !si) return '<p class="hint c">Модель ещё считается…</p>';
       if (slotPick !== null) return pickerHtml();
-      const look = lookOf(last), multi = expSplit && new Set(look.parts.flatMap(p => p.tri ? [p.slot, p.trim] : [p.slot])).size > 1;
-      return `<div class="seg3 fmt">${['3mf', 'obj', 'stl'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
+      const it = cur(), look = it.look, multi = expSplit && new Set(look.parts.flatMap(p => p.tri ? [p.slot, p.trim] : [p.slot])).size > 1;
+      return `<div class="seg3 itm">${[['tree', styleName(last.P.style), true], ['dio', 'Макет', !!dio], ['lamp', 'Фонарь', !!lan]].map(([k, n, ok]) => `<button data-it="${k}" class="${it.kind === k ? 'on' : ''}" ${ok ? '' : 'disabled'}>${n}</button>`).join('')}</div><div class="seg3 fmt">${['3mf', 'obj', 'stl'].map(f => `<button data-f="${f}" class="${f === expFmt ? 'on' : ''}">${f.toUpperCase()}</button>`).join('')}</div>
         ${expSplit ? slotsHtml(true) : ''}
-        <p class="hint c">${sizeStr(si)}${si.k < 0.995 ? ` (${Math.round(si.k * 100)} %)` : ''} · <span id="wt">считаю вес…</span>${multi ? ` + башня · смен сопла ≈ ${Math.round(nozzleChanges(look.parts, si.k) / 10) * 10}` : ''}</p>
+        <p class="hint c">${sizeStr(it.si)}${it.k < 0.995 ? ` (${Math.round(it.k * 100)} %)` : ''} · <span id="wt">считаю вес…</span>${multi ? ` + башня · смен сопла ≈ ${Math.round(nozzleChanges(look.parts, it.k) / 10) * 10}` : ''}</p>
         ${multi && expFmt === 'stl' && look.parts.some(p => p.tri) ? `<p class="hint c">В STL у тела один цвет: ${last.d.bird ? 'птица' : 'отделка'} останется цвета основы. Для двух цветов — 3MF.</p>` : ''}
         ${multi && expFmt === 'obj' ? '<p class="hint c">Для печати лучше 3MF: у OBJ окрашена только поверхность, и печать идёт примерно вдвое дольше.</p>' : ''}
-        <p class="prt ${last.d.metrics.air || last.d.metrics.over > 2 ? 'wn' : 'ok'}">${printNote(last.d.metrics)}</p>
+        <p class="prt ${it.m.air || it.m.over > 2 ? 'wn' : 'ok'}">${printNote(it.m)}</p>
+        ${it.kind === 'dio' ? '<p class="hint c">Печатать вместе с этим же деревом: гнездо сделано по его подставке.</p>' : it.kind === 'lamp' ? `${last.d.lamp.Ly * si.k < 31 ? '<p class="prt wn">Фонарь не бывает ниже 3,1 см — поднимите лампу</p>' : ''}<p class="hint c">Светодиод 5 мм, белый, 3 В, широкий угол (120°). В коробочку входит держатель CR2032 или 2×AAA (до 52×25×14 мм), провод идёт внутри стойки. К 2×AAA добавьте резистор 10–22 Ом.</p>` : ''}
         <div class="beds">${BEDS.map(b => `<button data-b="${b}" class="${b === bed ? 'on' : ''}">${b} мм</button>`).join('')}</div>
         ${chk('split', expSplit, 'Разделить по цветам')}
         <div class="pr save"><button class="btn moss sm" id="save">${I('download')} Сохранить ${expFmt.toUpperCase()}</button><button class="btn ghost sm" id="share">${I('share')} Поделиться</button></div>
@@ -361,7 +412,7 @@ function studio(el, opts = {}) {
   // ── катушки в соплах: раскраска подбирается сама, форма и тень от неё не меняются
   let slotPick = null;
   const roleOf = (p, i) => p.tri && p.trim === i ? (last.d.bird ? 'птица' : 'отделка') : p.role === 'sup' ? 'опоры' : p.name.toLowerCase();
-  const whoOn = (i) => last ? [...new Set(lookOf(last).parts.filter(p => p.slot === i || p.tri && p.trim === i).map(p => roleOf(p, i)))].join(', ') || 'не нужна' : '';
+  const whoOn = (i) => last ? [...new Set(cur().look.parts.filter(p => p.slot === i || p.tri && p.trim === i).map(p => roleOf(p, i)))].join(', ') || 'не нужна' : '';
   const slotsHtml = (g) => `<div class="slots">${spools.map((id, i) => `<button data-s="${i}"><i ${id ? `style="background:${spoolHex(id)}"` : 'class="no"'}>${i + 1}</i><span><b><span>${id ? spoolName(id) : 'пусто'}</span>${g ? `<em data-g="${i}"></em>` : ''}</b><small>${id ? whoOn(i) : 'выбрать катушку'}</small></span></button>`).join('')}</div>`;
   const pickerHtml = () => `<p class="hint c">Сопло ${slotPick + 1}: какая катушка стоит?</p>
     <div class="spools">${Object.keys(SPOOLS).map(id => `<button data-c="${id}" class="${spools[slotPick] === id ? 'on' : ''}"><i style="background:${spoolHex(id)}"></i>${spoolName(id)}</button>`).join('')}<button data-c="" class="${spools[slotPick] ? '' : 'on'}"><i class="no"></i>пусто</button></div>`;
@@ -369,7 +420,7 @@ function studio(el, opts = {}) {
     const { list, auto, pal } = lookOf(last), dots = (p) => [...new Set([p.slot.wood, p.slot.leaf, p.slot.tip])].map(k => `<i style="background:${spoolHex(spools[k])}"></i>`).join('');
     return `<button class="chip ${P.pal === pal.id ? '' : 'on'}" data-p="">Авто · ${auto.name}</button>${list.map(p => `<button class="chip ${P.pal === p.id ? 'on' : ''}" data-p="${p.id}">${dots(p)}${p.name}</button>`).join('')}`;
   };
-  const recolor = () => { if (!last) return; stage.setSpools(spools); stage.setParts(lookOf(last).parts); };
+  const recolor = () => { if (!last) return; stage.setSpools(spools); stage.setParts(lookOf(last).parts); dressDio(); dressLamp(); if (item !== 'tree') pickItem(item); };
   const wireSlots = () => {
     $$('.slots [data-s]', panel).forEach(b => b.onclick = () => { slotPick = +b.dataset.s; drawPanel(); panel.scrollTop = 0; });
     $$('.spools [data-c]', panel).forEach(b => b.onclick = () => {
@@ -416,7 +467,15 @@ function studio(el, opts = {}) {
       $('#mNear', panel).onclick = () => stage.setView('model');
       $('#mReset', panel).onclick = () => { pose.ang = 0; stage.setPose(0, pose.dx, pose.dz, 1); set({ wordX: 0 }); reqShadow(); drawPanel(); schedule(0); hud('На месте'); };
     },
-    scheme: () => { $('#sFull', panel).onclick = () => openScheme(); },
+    scheme: () => { $('#sFull', panel).onclick = () => openScheme(!!dio); },
+    dio: () => {
+      const go2 = (v, fresh) => { set({ dio: { ...D(), ...v } }); if (fresh) cards = three(D()); growAround(true); drawPanel(); };
+      $$('[data-m]', panel).forEach(b => b.onclick = () => go2({ ...cards[+b.dataset.m], on: true }));
+      $('#dNew', panel).onclick = () => go2({ seed: rnd(), turn: D().turn + 3, on: true }, true);
+      $('#dOff', panel).onclick = () => go2({ on: !D().on });
+      $('#lNew', panel).onclick = () => { set({ lseed: rnd() }); growAround(true); hud('Растёт другой фонарь'); };
+      $$('[data-p]', panel).forEach(b => b.onclick = () => { const x = $('#topics', panel).scrollLeft; go2({ topic: b.dataset.p || null, seed: rnd(), on: true }, true); $('#topics', panel).scrollLeft = x; });
+    },
     shadow: () => {
       $('#svErr', panel).onclick = () => { showErr = !showErr; repaint(); drawPanel(); if (showErr && !home()) hud('Ошибки видны, когда модель и лампа на своих местах', 2200); };
       $('#svShare', panel).onclick = async () => {
@@ -427,10 +486,10 @@ function studio(el, opts = {}) {
     },
     print: () => {
       if (!last || !si) return;
-      wireSlots(); if (slotPick !== null) return;
-      const look = lookOf(last), k = si.k;      // сращиваем заранее: к нажатию «Сохранить» обычно готово, и вес считается уже без двойных стыков
+      wireSlots(); if (slotPick !== null) return; $$('[data-it]', panel).forEach(b => b.onclick = () => { pickItem(b.dataset.it); drawPanel(); });
+      const it = cur(), look = it.look, k = it.k;      // сращиваем заранее: к нажатию «Сохранить» обычно готово, и вес считается уже без двойных стыков
       const fill = (parts) => {
-        if (tool !== 'print' || !$('#wt', panel) || !last || lookOf(last) !== look) return;
+        if (tool !== 'print' || !$('#wt', panel) || !last || cur().look !== look) return;
         const g = slotGrams(parts, k); $('#wt', panel).textContent = `≈ ${Math.round(g.reduce((a, b) => a + b, 0))} г`;
         $$('[data-g]', panel).forEach(e => { const v = g[+e.dataset.g]; e.textContent = v > 0 ? `${Math.max(1, Math.round(v))} г` : ''; });
       };
@@ -438,7 +497,7 @@ function studio(el, opts = {}) {
       $$('[data-f]', panel).forEach(b => b.onclick = () => { expFmt = b.dataset.f; drawPanel(); });
       $$('[data-b]', panel).forEach(b => b.onclick = () => { bed = +b.dataset.b; ls.set(LS.bed, bed); si = sizeInfo(last.d); stage.setPlate(bed / si.k); drawPanel(); lastKey = null; schedule(0); });   // толщина ветвей считается под этот стол
       $('#split', panel).onchange = (e) => { expSplit = e.target.checked; drawPanel(); };
-      $('#save', panel).onclick = () => doSave(); $('#share', panel).onclick = () => doShare();
+      $('#save', panel).onclick = () => doSave(cur()); $('#share', panel).onclick = () => doShare(cur());
       $('#order', panel)?.addEventListener('click', () => openOrder({
         word: projTitle(last.P), shapeName: styleName(last.P.style), angle: last.P.alpha, elevation: last.P.beta,
         match: Math.round(last.d.metrics.iou * 100) + '%', getStl: () => buildExport(last.d, lookOf(last).parts, spools, sizeInfo(last.d).k, baseName(), 'stl', { split: false })[0].data,
@@ -447,7 +506,7 @@ function studio(el, opts = {}) {
     },
   };
   // послойный просмотр, как в нарезке принтера: слой 0,2 мм, срез виден прямо на модели
-  const ly = $('#ly', el), nLay = () => Math.max(1, Math.round(si.y * si.k / 0.2));
+  const ly = $('#ly', el), nLay = () => { const c = cur(); return Math.max(1, Math.round(c.si.y * c.k / 0.2)); };
   const layers = () => { ly.max = nLay(); if (!layers.on || +ly.value > nLay()) { ly.value = nLay(); layers.on = true; } drawLayer(); };
   const drawLayer = () => { const n = nLay(), v = +ly.value; $('#lyT', el).textContent = v; $('#lyS', el).textContent = `из ${n}\n${(v * 0.2).toFixed(1).replace('.', ',')} мм`; ly.style.setProperty('--p', v / n * 100 + '%'); stage.setSlice(v >= n ? null : v * 0.2 / si.k); };
   ly.addEventListener('input', () => { if (si) drawLayer(); });
@@ -457,11 +516,12 @@ function studio(el, opts = {}) {
   const open = (t) => {
     const was = tool; slotPick = null; tool = t === tool ? null : t; cine++; el.classList.remove('cine');
     el.dataset.tool = tool || ''; $$('[data-t]', el).forEach(b => b.classList.toggle('on', b.dataset.t === tool));
-    panel.classList.toggle('on', !!tool); drawPanel(); pads();
+    if (tool === 'print') item = was === 'dio' && dio ? 'dio' : 'tree'; panel.classList.toggle('on', !!tool); drawPanel(); pads();
     stage.setDims(tool === 'scheme');
-    if (was === 'print') { stage.setPlate(null); stage.setSlice(null); stage.setSup(false); layers.on = false; }
+    if (was === 'print') { item = 'tree'; stage.setItem(null); stage.setPlate(null); stage.setSlice(null); stage.setSup(false); layers.on = false; }
+    if (tool === 'dio') growAround(true);
     if (was === 'shadow' && showErr) { showErr = false; repaint(); }
-    if (tool === 'print' && si) { stage.setPlate(bed / si.k); stage.setSup(true); }
+    if (tool === 'print' && si) { stage.setSup(true); pickItem(item); layers(); }
     stage.select(tool === 'model' ? 'model' : tool === 'light' ? 'lamp' : tool === 'scheme' ? stage.sel : null);
     fpOff(); if (VIEW[tool]) stage.setView(VIEW[tool]); else if (VIEW[was]) stage.setView('scene'); else if (stage.view3) stage.setView(stage.view3, 500);
   };
@@ -641,7 +701,7 @@ function studio(el, opts = {}) {
   $('#file', el).onchange = async (e) => { const f = e.target.files[0]; if (!f) return; set({ image: await shrinkImage(f), mode: 'image' }); sync(); if (tool === 'word') drawPanel(); schedule(0); };
   $('#gear', el).onclick = () => openMenu();
   sync(); pads();
-  if (last && lastKey === keyOf()) { show(last, false); shownKey = shapeKey(); } else schedule(0);
+  if (last && lastKey === keyOf()) { show(last, false); shownKey = shapeKey(); growAround(); } else schedule(0);
   document.fonts.ready.then(() => { if (alive && !last) schedule(0); });
   if (opts.tool) open(opts.tool);
 }
@@ -659,7 +719,7 @@ async function shrinkImage(file) {
 
 /* ───────── расчёт ───────── */
 let genWorker = null, evoRun = 0, breeding = null, shWorker = null, jobId = 0, last = null, lastKey = null;
-const keyOf = () => JSON.stringify(P);
+const keyOf = () => JSON.stringify({ ...P, dio: 0, lseed: 0 });      // макет и фонарь на дерево не влияют
 const evolves = (style) => FAMILY[style] === 'sc';
 const paramsOf = (m) => { const g = m.geom; return { style: P.style, marks: P.marks || 'rods', lush: P.lush, seed: P.seed, s0: g.s0, D: g.D, lampX: g.lampX, lampY: g.lampY, Wb: g.Wb, lampDiam: g.lampDiam, wordX: g.wordX, dilMM: m.dilMM, bed }; };
 /* Отбор идёт сразу в нескольких потоках; первая удачная особь появляется в сцене, следующие её сменяют, если лучше. */
@@ -715,9 +775,9 @@ function printNote(m) {   // честная сводка самопроверк�
 }
 const cm = (mm) => Math.round(mm / 10);
 const sizeStr = (si) => `${cm(si.x * si.k)}×${cm(si.z * si.k)}×${cm(si.y * si.k)} см`;
-function baseName() {
+function baseName(what = P.style) {
   const t = new Date(), p = (n) => String(n).padStart(2, '0');
-  return `TenImeni_${P.style}_${p(t.getDate())}${p(t.getMonth() + 1)}_${p(t.getHours())}${p(t.getMinutes())}`;
+  return `TenImeni_${what}_${p(t.getDate())}${p(t.getMonth() + 1)}_${p(t.getHours())}${p(t.getMinutes())}`;
 }
 
 /* ───────── экспорт ───────── */
@@ -746,33 +806,33 @@ function solidOf(look, fmt) {
     const w = new Worker(new URL('./engine/solid.worker.js', import.meta.url), { type: 'module' }), end = (f, v) => { w.terminate(); f(v); };
     w.onmessage = (e) => e.data.ok ? end(ok, e.data.parts) : end(no, new Error(e.data.error));
     w.onerror = (e) => end(no, new Error(e.message || 'поток не запустился'));
-    w.postMessage({ fmt, parts: look.parts.map(({ role, name, slot, trim, tri, soup, idx }) => ({ role, name, slot, trim, tri, soup, idx })) });
+    w.postMessage({ fmt, parts: look.parts.map(({ role, name, slot, trim, tri, soup, idx, mesh }) => ({ role, name, slot, trim, tri, soup, idx, mesh })) });
   })).catch(() => { look[key] = null; });                            // не вышло — в следующий раз попробуем снова
   return look[key];
 }
-async function filesFor() {
-  const { d, P: p0 } = last, look = lookOf(last), name = baseName(), k = sizeInfo(d).k, fmt = expFmt, slots = [...spools], opt = { split: expSplit, title: `Тень Имени: ${projTitle(p0)}`, bed }; let parts = look.parts, raw = false;
+async function filesFor({ d, look, k, name, title }) {
+  const fmt = expFmt, slots = [...spools], opt = { split: expSplit, title, bed }; let parts = look.parts, raw = false;
   if (opt.split) {
     const slow = setTimeout(() => toast('Сращиваю ветки каждого цвета…', 20000), 350);
     try { parts = await solidOf(look, fmt); } catch (e) { raw = true; } finally { clearTimeout(slow); }
   }
   return { raw, files: buildExport(d, parts, slots, k, name, fmt, opt) };
 }
-async function doSave() {
+async function doSave(it) {
   if (!last) return;
   try {
-    const { files, raw } = await filesFor();
+    const { files, raw } = await filesFor(it);
     toast('Сохраняю…');
     const r = await saveToDownloads(files);
     toast(raw ? `Сохранено в ${r.where}, но срастить ветки не вышло: печатайте одним цветом, без «Разделить по цветам»` : `Сохранено в ${r.where}: ${files.length > 2 ? `файлов ${files.length}, по одному на цвет` : files[0].name}`, raw ? 9000 : 3600);
   } catch (e) { toast('Не удалось сохранить: ' + (e.message || e), 5000); }
 }
-async function doShare() {
+async function doShare(it) {
   if (!last) return;
   try {
-    const png = last.shadowPng ? dataUrlToBytes(last.shadowPng) : null;
-    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...(await filesFor()).files];
-    await shareFiles(files, `Тень Имени: «${projTitle(last.P)}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%`);
+    const png = it.kind === 'tree' && last.shadowPng ? dataUrlToBytes(last.shadowPng) : null;
+    const files = [...(png ? [{ name: baseName() + '_ten.png', data: png, mime: 'image/png' }] : []), ...(await filesFor(it)).files];
+    await shareFiles(files, it.kind === 'tree' ? `Тень Имени: «${projTitle(last.P)}» — тень совпадает на ${Math.round(last.d.metrics.iou * 100)}%` : it.title);
   } catch (e) { if (!/cancel/i.test(String(e.message || e))) toast('Не удалось поделиться: ' + (e.message || e), 4000); }
 }
 
@@ -787,10 +847,11 @@ function modal(html) {
   return m;
 }
 function closeModal() { if (modalClose) { modalClose(); modalClose = null; return true; } return false; }
-function openScheme() {
+function openScheme(mini) {
   if (!last) return;
   const k = sizeInfo(last.d).k;
   const { svg, notes } = schemeSvg(last.g, last.d.pedInfo, last.P, k);
+  if (mini) notes.push('Макет поставьте ровным краем вдоль стены: треугольный вырез на краю смотрит на фонарь. Дерево вставьте в круглое гнездо сверху.');
   const m = modal(`<h2>Схема установки</h2>${divider()}${svg}<ol>${notes.map(n => `<li>${n}</li>`).join('')}</ol><button class="btn" id="mc" style="width:100%">Понятно</button>`);
   $('#mc', m).onclick = () => closeModal();
 }

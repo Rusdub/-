@@ -1,0 +1,24 @@
+/* Сюжеты мини-макетов: ключ → [название, главное, спутники, земля]. Фигуры — в figures.js, смысл слова → сюжет — в ../meaning.js. */
+/** сюжеты: главное, спутники, мелочи, земля. По одному слову бывает несколько сюжетов */
+export const PLOTS = {
+  lion: ['Лев', ['lion'], ['cub', 'lioness', 'sunrise', 'palm', 'cub'], 'sand'], rose: ['Роза', ['roseBig', 'rose'], ['rose', 'bird', 'heart', 'bush'], 'grass'],
+  flower: ['Цветы', ['poppy', 'daisy', 'lily', 'tulip', 'jasmine', 'lotus'], ['bird', 'daisy', 'tulip', 'bush'], 'grass'], tulip: ['Тюльпаны', ['tulip'], ['tulip', 'bird', 'sunrise'], 'grass'],
+  lily: ['Лилия', ['lily', 'lotus'], ['swan', 'lily', 'bird'], 'grass'], jasmine: ['Жасмин', ['jasmine'], ['bird', 'jasmine', 'moon'], 'grass'], sunflower: ['Подсолнух', ['sunflower'], ['sunrise', 'house', 'bird'], 'grass'],
+  moon: ['Луна', ['moon'], ['cypress', 'mount', 'owl', 'cat', 'gazelle'], 'grass'], star: ['Звезда', ['star', 'moon'], ['cypress', 'mount', 'star', 'house'], 'grass'], sun: ['Солнце', ['sunrise'], ['sunflower', 'bird', 'tree', 'daisy'], 'grass'],
+  light: ['Свет', ['candle', 'sunrise', 'lighthouse'], ['books', 'star', 'lily', 'bird'], 'grass'], eagle: ['Орёл', ['eagle', 'falcon'], ['mount', 'cypress', 'falcon'], 'stone'], dove: ['Голубь мира', ['dove'], ['heart', 'tree', 'lily', 'dove'], 'grass'],
+  bird: ['Птица', ['bird', 'swallow'], ['rose', 'tree', 'jasmine', 'house'], 'grass'], swan: ['Лебедь', ['swan'], ['lotus', 'swan', 'lily'], 'grass'], gull: ['Чайка', ['gull'], ['lighthouse', 'ship', 'shell'], 'sand'],
+  wolf: ['Волк', ['wolf'], ['moon', 'cypress', 'mount', 'wolf'], 'stone'], horse: ['Конь', ['horse'], ['yurt', 'mount', 'horse', 'tree'], 'grass'], deer: ['Олень', ['deer', 'gazelle'], ['cypress', 'tree', 'mount'], 'grass'],
+  lamb: ['Барашек', ['lamb'], ['yurt', 'lamb', 'tree', 'house'], 'grass'], bear: ['Медведь', ['bear'], ['cypress', 'tree', 'mount'], 'grass'], camel: ['Верблюд', ['camel'], ['palm', 'yurt', 'sunrise'], 'sand'],
+  cat: ['Кошка', ['cat'], ['house', 'books', 'tulip', 'moon'], 'grass'], dog: ['Собака', ['dog'], ['house', 'tree', 'bush'], 'grass'],
+  sea: ['Море', ['ship', 'lighthouse'], ['gull', 'shell', 'lighthouse', 'palm'], 'sand'], pearl: ['Жемчужина', ['shell'], ['gull', 'palm', 'ship'], 'sand'], gem: ['Самоцвет', ['gem'], ['crown', 'rose', 'mount'], 'stone'],
+  mount: ['Горы', ['mount'], ['eagle', 'cypress', 'yurt', 'deer'], 'grass'], hero: ['Герой', ['sword'], ['horse', 'castle', 'eagle', 'lion'], 'grass'], crown: ['Корона', ['crown'], ['castle', 'lion', 'eagle', 'rose'], 'stone'],
+  win: ['Победа', ['cup'], ['eagle', 'star', 'sword'], 'stone'], book: ['Мудрость', ['owl', 'books'], ['candle', 'tree', 'star'], 'grass'], life: ['Жизнь', ['apple', 'tree'], ['bird', 'lamb', 'daisy', 'family'], 'grass'],
+  heart: ['Любовь', ['heart', 'couple'], ['rose', 'dove', 'swan', 'roseBig'], 'grass'], mother: ['Мама', ['mother'], ['rose', 'heart', 'tulip', 'house', 'roseBig'], 'grass'], father: ['Папа', ['father'], ['tree', 'horse', 'house', 'mount'], 'grass'],
+  family: ['Семья', ['family'], ['house', 'apple', 'dog', 'yurt'], 'grass'], home: ['Дом', ['house', 'yurt'], ['apple', 'cypress', 'dog', 'cat'], 'grass'], yurt: ['Юрта', ['yurt'], ['horse', 'mount', 'lamb', 'camel'], 'grass'],
+  faith: ['Мечеть', ['mosque'], ['moon', 'palm', 'cypress', 'rehal'], 'stone'], kaaba: ['Кааба', ['kaaba'], ['moon', 'palm', 'rehal'], 'sand'], quran: ['Коран', ['rehal'], ['candle', 'moon', 'mosque', 'cypress'], 'grass'], palm: ['Пальма', ['palm'], ['moon', 'mosque', 'lily'], 'sand'],
+  church: ['Храм', ['church'], ['candle', 'cypress', 'lily', 'dove'], 'grass'], garden: ['Сад', ['apple', 'tree'], ['tulip', 'rose', 'sunflower', 'bird'], 'grass'], castle: ['Крепость', ['castle'], ['horse', 'sword', 'eagle'], 'grass'],
+};
+/** как фигуры называются на карточках */
+export const NAMES = { lion: 'лев', lioness: 'львица', cub: 'львёнок', horse: 'конь', wolf: 'волк', dog: 'собака', cat: 'кошка', deer: 'олень', gazelle: 'газель', lamb: 'барашек', bear: 'медведь', camel: 'верблюд', dove: 'голубь', eagle: 'орёл', falcon: 'сокол', bird: 'птица', swallow: 'ласточка', gull: 'чайка', swan: 'лебедь', owl: 'сова',
+  rose: 'розы', roseBig: 'роза', tulip: 'тюльпаны', lily: 'лилия', jasmine: 'жасмин', poppy: 'маки', sunflower: 'подсолнух', daisy: 'ромашки', lotus: 'лотос', mother: 'мама с ребёнком', father: 'папа с ребёнком', couple: 'двое', family: 'семья', mosque: 'мечеть', kaaba: 'Кааба', rehal: 'Коран', moon: 'полумесяц', star: 'звезда', sunrise: 'восход', mount: 'горы',
+  yurt: 'юрта', house: 'дом', church: 'храм', castle: 'крепость', lighthouse: 'маяк', crown: 'корона', sword: 'меч и щит', heart: 'сердце', candle: 'свечи', gem: 'самоцвет', cup: 'кубок', ship: 'корабль', shell: 'жемчужина', palm: 'пальма', tree: 'дерево', apple: 'яблоня', books: 'книги', cypress: 'кипарис', bush: 'куст', stone: 'камень', grass: 'трава', bloomlet: 'цветок' };

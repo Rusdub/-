@@ -357,3 +357,16 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
   .views { gap: 5px; } .views .gb { width: 36px; height: 36px; border-radius: 12px; } .vcube { height: 70px; } }
 
 .proj .meta svg { width: 13px; height: 13px; color: var(--copper); margin-right: 3px; }
+
+/* мини-макеты */
+.minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.minis button { min-width: 0; padding: 0 0 6px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line2); background: #0006; font-size: 11.5px; line-height: 1.2; display: flex; flex-direction: column; gap: 5px; }
+.minis img, .minis i { width: 100%; aspect-ratio: 264 / 208; object-fit: cover; display: grid; place-items: center; font-style: normal; color: var(--quiet); }
+.minis i.wait { background: linear-gradient(100deg, #ffffff08 30%, #ffffff1c 50%, #ffffff08 70%) 0 0 / 300% 100%; animation: mw 1.4s linear infinite; }
+@keyframes mw { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.minis span { padding: 0 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.minis button.on { border-color: var(--copper); color: var(--copper2); box-shadow: 0 0 16px #ffb25a44; }
+.mean { color: var(--ink); font-size: 14.5px; }
+.panel .pr .btn { white-space: nowrap; }
+.seg3.itm button { padding: 8px; font-size: 14px; } .seg3 button:disabled { opacity: .4; }
+.panel .pr.d3 .btn { flex: 1 1 0; min-width: 0; padding: 11px 6px; font-size: 13.5px; gap: 6px; } .pr.d3 .btn svg { width: 17px; height: 17px; flex: none; }

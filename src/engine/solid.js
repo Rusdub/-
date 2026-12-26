@@ -27,6 +27,8 @@ export function shells(S) {
   });
 }
 
+/** у макета и фонаря связи вершин известны точно (mesh) — разбирать суп на оболочки не нужно */
+const bodies = (p) => p.mesh ? [p.mesh] : shells(soupOf(p));
 /** оболочки → одно тело; tri — номер сопла у каждого треугольника результата */
 function unite(M, list) {
   const { Manifold, Mesh } = M, id0 = Manifold.reserveIDs(4), good = [], raw = [];
@@ -47,7 +49,7 @@ function unite(M, list) {
     со стволом: файл на сопло один, отдельным телом они легли бы в нём внахлёст */
 export function fuse(M, parts, fmt = '3mf') {
   if (fmt === 'obj') {
-    const list = []; for (const p of parts) for (const s of shells(soupOf(p))) list.push({ s, slot: p.slot });
+    const list = []; for (const p of parts) for (const s of bodies(p)) list.push({ s, slot: p.slot });
     const u = unite(M, list), two = parts.filter(p => p.tri);
     if (two.length) {      // у цельной сетки в два цвета цвет берём у ближайшего исходного треугольника
       const cell = 2, H = new Map(), key = (x, y, z) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`, mid = (S, i) => [0, 1, 2].map(q => (S[i + q] + S[i + 3 + q] + S[i + 6 + q]) / 3);
@@ -62,11 +64,11 @@ export function fuse(M, parts, fmt = '3mf') {
     if (p.tri) { out.push({ role: p.role, name: p.name, slot: p.slot, trim: p.trim, tri: p.tri, soup: soupOf(p) }); continue; }   // цельная сетка в два цвета — и так одна поверхность
     const key = p.role === 'sup' && fmt !== 'stl' ? 'sup' : p.slot; let g = groups.get(key);
     if (!g) { g = { role: p.role, names: [], slot: p.slot, soups: [] }; groups.set(key, g); out.push(g); }
-    g.names.push(p.name); g.soups.push(soupOf(p));
+    g.names.push(p.name); g.soups.push(p);
   }
   return out.map(g => {
     if (!g.soups) return g;
-    const u = unite(M, g.soups.flatMap(S => shells(S)).map(s => ({ s, slot: g.slot })));
+    const u = unite(M, g.soups.flatMap(bodies).map(s => ({ s, slot: g.slot })));
     return { role: g.role, name: [...new Set(g.names)].join(', '), slot: g.slot, soup: u.soup, shells: u.shells, raw: u.raw };
   });
 }

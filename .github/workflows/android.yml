@@ -37,6 +37,7 @@ jobs:
           node scripts/check-carve.mjs
           node scripts/check-tree.mjs
           node scripts/check-colors.mjs
+          node scripts/check-diorama.mjs
 
       - name: Сборка веб-части и синхронизация с Android
         run: |

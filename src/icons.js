@@ -29,6 +29,7 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/>',
+  mini: '<path d="M2.5 19.5h19M4.5 19.5v-6l4.2-3.4 4.2 3.4v6M17.2 19.5v-4.2"/><circle cx="17.2" cy="11.6" r="3.4"/><path d="M7.6 19.5v-3h2.2v3"/>',
   cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
   leaf: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19l8-8"/>',
   angle: '<path d="M5 4v15h15"/><path d="M5 12a7 7 0 0 1 7 7"/>',
