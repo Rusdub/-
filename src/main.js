@@ -726,13 +726,13 @@ function lookOf(res) {      // настройки берём у самой мо�
   const c = choose(res.d.styleId, spools, Q.pal, Q.tone || 0);
   res.look = { key, ...c, parts: paintParts(res.d, c.pal, Q.seed || 1) }; return res.look;
 }
-/** граммы по соплам: 2 стенки 0,8 мм + 15 % заполнения, PETG 1,27 г/см³, без башни прочистки. Считать по сращённым частям, иначе стыки
+/** граммы по соплам: 2 стенки 0,8 мм + 15 % заполнения, PETG 1,27 г/см³, без башни прочистки; второй цвет цельной вещи — слой 1,2 мм по поверхности. Считать по сращённым частям, иначе стыки
     посчитаются дважды. Сверено с настоящей нарезкой «Печати C5»: каждый цвет сходится до 8 % */
 function slotGrams(parts, k) {
   const g = [0, 0, 0, 0];
   for (const p of parts) {
     const S = soupOf(p), V = Math.abs(soupVolume(S)) / 1000 * k ** 3, A = soupArea(S) / 100 * k * k, sh = Math.min(V, A * 0.08); let w = (sh + 0.15 * (V - sh)) * 1.27;
-    if (p.tri) { let a = 0, t = 0; for (let i = 0; i < p.tri.length; i++) { const q = soupArea(S.subarray(9 * i, 9 * i + 9)); a += q; if (p.tri[i] !== p.slot) t += q; } g[p.trim] += w * t / a; w *= 1 - t / a; }
+    if (p.tri) { let a = 0, t = 0; for (let i = 0; i < p.tri.length; i++) { const q = soupArea(S.subarray(9 * i, 9 * i + 9)); a += q; if (p.tri[i] !== p.slot) t += q; } const c = Math.min(w * t / a, t / 100 * k * k * 0.12 * 1.27); g[p.trim] += c; w -= c; }
     g[p.slot] += w;
   }
   return g;

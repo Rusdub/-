@@ -154,7 +154,7 @@ export function paintParts(d, pal, seed = 1) {
     let y0 = 1e9, y1 = -1e9; for (let i = 1; i < d.pos.length; i += 3) { y0 = Math.min(y0, d.pos[i]); y1 = Math.max(y1, d.pos[i]); }
     const mid = (a, b, c, P) => ((P[a + 1] + P[b + 1] + P[c + 1]) / 3 - y0) / (y1 - y0);
     const up = (a, b, c, P) => { const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2], ny = uz * vx - ux * vz; return ny / (Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx) || 1); };
-    solid(TEXT[d.styleId] || 'Тело', s.body, s.trim, d.carve ? (a, b, c, P) => { const y = mid(a, b, c, P); return y < 0.05 || y > 0.95; }      // ободок сверху и снизу
+    solid(TEXT[d.styleId] || 'Тело', s.body, s.trim, d.carve ? (a, b, c, P) => { const y = mid(a, b, c, P); return y > 0.95 || y < 0.05 && Math.abs(up(a, b, c, P)) < 0.7; }      // ободок сверху и снизу; дно не красим — его не видно
       : d.styleId === 'stone' || d.styleId === 'roots' ? (a, b, c, P) => up(a, b, c, P) > 0.72 && mid(a, b, c, P) < 0.75                      // мох лежит сверху
         : (a, b, c, P) => mid(a, b, c, P) > 0.8);                                                                                              // пена на гребне, светлые кончики
     add('twigs', 'Стебли', s.body, d.twigs, bt.twigs); add('leaf', 'Листья', s.trim, d.leaves, bt.leaves, { thin: true });
