@@ -69,7 +69,7 @@ export class Stage3D {
     const patch = (m) => { m.onBeforeCompile = (sh) => { sh.uniforms.uGrow = this.grow; sh.vertexShader = 'attribute float birth;\nvarying float vBirth;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvBirth = birth;'); sh.fragmentShader = 'uniform float uGrow;\nvarying float vBirth;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (vBirth > uGrow) discard;'); }; return m; };
     this.distMat = patch(new THREE.MeshDistanceMaterial());
     this.mats = {}; for (const i of [0, 1, 2, 3]) for (const k of ['b', 'l']) this.mats[k + i] = patch(new THREE.MeshStandardMaterial({ color: 0x8a5a33, side: k === 'l' ? THREE.DoubleSide : THREE.FrontSide }));   // по катушке в каждом сопле
-    this.mats.b9 = patch(new THREE.MeshStandardMaterial({ color: 0x78aabe, roughness: 0.7 }));   // съёмные опоры
+    this.mats.b9 = patch(new THREE.MeshStandardMaterial({ color: 0x35c4ff, emissive: 0x0b6f9c, roughness: 0.6, transparent: true, opacity: 0.92, depthTest: false }));   // съёмные опоры: видны сквозь листья, чтобы не искать
     this.makeGizmo();
     this.bright = 1;
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
@@ -175,7 +175,7 @@ export class Stage3D {
         g.setIndex(new THREE.BufferAttribute(I, 1));
       } else if (p.idx) g.setIndex(new THREE.BufferAttribute(p.idx, 1));
       g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.userData.model = true; m.castShadow = m.receiveShadow = true; m.customDistanceMaterial = this.distMat; this.inner.add(m);
-      if (p.role === 'sup') { m.material = this.mats.b9; this.supMesh = m; m.visible = !!this.showSup; }   // на экране голубые — видно, что снимать
+      if (p.role === 'sup') { m.material = this.mats.b9; this.supMesh = m; m.renderOrder = 50; m.visible = !!this.showSup; }   // на экране голубые — видно, что снимать
     }
     this.shadows(); this.wake();
   }
