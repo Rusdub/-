@@ -10,7 +10,7 @@ palm|Оазис|sand|man elder|camel lamb kid|share water:camel|palm|star|palm
 moon|Луна|grass|man woman kid|cat owl girl|rest read|moon|moon|moon
 star|Звезда|grass|elder man kid|kid girl|rest read|star|star|star
 light|Свет|grass|elder woman man|kid girl|light read||star|candle
-lion|Лев|sand|lion|cub cub lioness kid|pride||paw|
+lion|Лев|sand|lion|cub cub lioness kid|pride tend:lion||paw|
 rose|Роза|grass|girl woman man|rose|garden give||rose|
 flower|Цветы|grass|girl woman kid|daisy|garden give||rose|
 tulip|Тюльпаны|grass|girl woman|tulip|garden give||rose|
@@ -57,9 +57,10 @@ kid|Детство|grass|kid girl|kid girl dog|play||heart|`.split('\n').map(l =
 export const topicAt = (topics, turn) => { const l = topics.filter(t => FRAMES[t]); return l.length ? l[((turn % l.length) + l.length) % l.length] : 'garden'; };
 /** сюжет словами: что делают и кто */
 const ACC = { dog: 'собаку', cat: 'кошку', lamb: 'барашка', horse: 'коня', deer: 'оленя', camel: 'верблюда', cub: 'львёнка', lion: 'льва', lioness: 'львицу', eagle: 'орла', baby: 'малыша' }, TALE = {
-  share: (a, b) => `${a} и ${b} делят хлеб`, water: (a, b, B) => `${a} поит ${ACC[B] || b}`, tend: (a, b, B) => `${a} гладит ${ACC[B] || b}`, read: (a, b) => b ? `${a} и ${b} читают` : `${a} читает`, pray: () => 'молитва', garden: (a) => `${a} ухаживает за цветами`, plant: (a, b) => b ? `${a} и ${b} сажают дерево` : `${a} сажает дерево`,
+  share: (a, b) => `${a} и ${b} делят хлеб`, water: (a, b, B) => `${a} поит ${ACC[B] || b}`, tend: (a, b, B) => `${a} гладит ${ACC[B] || b}`, read: (a, b) => b ? `${a} и ${b} читают` : `${a} читает`, pray: () => 'молитва', garden: (a) => `${a} растит цветы`, plant: (a, b) => b ? `${a} и ${b} сажают дерево` : `${a} сажает дерево`,
   tea: () => 'чаепитие', fire: () => 'у костра', play: (a, b) => `${a} и ${b} играют`, give: (a, b) => `${a} и ${b}: подарок`, hold: (a, b, B) => B === 'baby' ? 'мама с малышом' : `${a} бережёт ${ACC[B] || b}`, rest: (a, b) => `${a} и ${b} отдыхают`, guard: () => 'страж с мечом', ride: (a, b, B) => `${a} и ${b} в пути`, craft: () => 'мастер за работой', music: () => 'музыка', birds: (a) => `${a} кормит птиц`, falcon: () => 'охотник с орлом', light: (a) => `${a} зажигает свет`, pride: (a, b, B, A) => A === B || !b ? `${a}` : `${a} и ${b}` };
-export const tale = (info) => { const t = (info.acts || []).map((act, i) => { const [A, B] = (info.say[i] || []).slice(1); return TALE[act] ? TALE[act](NAMES[A] || A, NAMES[B] || B, B, A) : ''; }).filter(Boolean); return t.length ? t : (info.say || []).flat().map(n => NAMES[n] || n); };
+const PAIR = { 'девочка и девочка': 'две девочки', 'мальчик и мальчик': 'два мальчика', 'мужчина и мужчина': 'двое мужчин', 'женщина и женщина': 'две женщины', 'дедушка и дедушка': 'два дедушки' };
+export const tale = (info) => { const t = (info.acts || []).map((act, i) => { const [A, B] = (info.say[i] || []).slice(1); return TALE[act] ? TALE[act](NAMES[A] || A, NAMES[B] || B, B, A).replace(/^\S+ и [^\s:]+/, (m) => PAIR[m] || m) : ''; }).filter(Boolean); return t.length ? t : (info.say || []).flat().map(n => NAMES[n] || n); };
 /** как фигуры называются на карточках */
 export const NAMES = { lion: 'лев', lioness: 'львица', cub: 'львёнок', horse: 'конь', wolf: 'волк', dog: 'собака', cat: 'кошка', deer: 'олень', gazelle: 'газель', lamb: 'барашек', bear: 'медведь', camel: 'верблюд', dove: 'голубь', eagle: 'орёл', falcon: 'сокол', bird: 'птица', swallow: 'ласточка', gull: 'чайка', swan: 'лебедь', owl: 'сова',
   rose: 'розы', roseBig: 'роза', tulip: 'тюльпаны', lily: 'лилия', jasmine: 'жасмин', poppy: 'маки', sunflower: 'подсолнух', daisy: 'ромашки', lotus: 'лотос', mother: 'мама с ребёнком', father: 'папа с ребёнком', couple: 'двое', family: 'семья', mosque: 'мечеть', kaaba: 'Кааба', rehal: 'Коран', moon: 'полумесяц', star: 'звезда', sunrise: 'восход', mount: 'горы',

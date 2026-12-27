@@ -16,7 +16,7 @@ import { PLATE, outlineOf, inset, depth, edge, hull, LAYERS } from './plate.js';
 import { BATTERY } from './battery.js';
 export { feetOf } from './feet.js';
 export { BATTERY };
-const { min, max, hypot, sin, cos, atan2, PI, floor, sqrt, abs } = Math, TAU = 2 * PI, DEG = PI / 180;
+const { min, max, hypot, sin, cos, atan2, PI, floor, ceil, sqrt, abs } = Math, TAU = 2 * PI, DEG = PI / 180;
 
 export const soup = (m) => { const g = m.getMesh(), n = g.numProp, T = g.triVerts, V = g.vertProperties, o = new Float32Array(T.length * 3); for (let i = 0, k = 0; i < T.length; i++) { const v = T[i] * n; o[k++] = V[v]; o[k++] = V[v + 1]; o[k++] = V[v + 2]; } return o; };
 /** та же сетка с номерами вершин — для точного сращивания (solid.js) */
@@ -55,7 +55,13 @@ export function compose(M, c, topics, seed, turn = 0, pure = false) {
   const roof = (z) => min(L.y - 1.5, L.y + (c.Wb - 5 - L.y) * (D - z) / D) - top, rx = c.low, low = (x, z) => { if (!rx) return 1e9; const i = floor((x - rx.x0) / rx.h), j = floor((z - rx.z0) / rx.h); return i < 0 || j < 0 || i >= rx.nx || j >= rx.nz ? 1e9 : rx.y[j * rx.nx + i] - top; };
   const free = min(roof(D * 0.3), roof(D * 0.8)), soil = c.soil.length ? c.soil : [[wx, D * 0.3]], placed = [], figs = [];
   /** группа тел стоит на платформе: контур следа внутри, не задевает стволы, фонарь, ветви и соседей */
-  const foot = (parts) => { const pts = [], V = []; for (const p of parts) { const g = p.m.getMesh(), v = g.vertProperties, n = g.numProp; for (let i = 0; i < v.length; i += n * 3) { pts.push([v[i], v[i + 2]]); V.push([v[i], v[i + 1], v[i + 2]]); } } const H = hull(pts); return { H, V: V.filter((_, i) => i % 5 === 0), r: max(...H.map(q => hypot(...q))), top: max(...V.map(q => q[1])) }; };
+  const foot = (parts) => {
+    const pts = [], V = []; for (const p of parts) {
+      const g = p.m.getMesh(), v = g.vertProperties, n = g.numProp, t = g.triVerts, N = v.length / n, s1 = max(1, floor(N / 2000)), s2 = max(1, floor(N / 700)), at = (i) => [v[i * n], v[i * n + 1], v[i * n + 2]];
+      for (let i = 0; i < N; i++) { if (i % s1 === 0) pts.push([v[i * n], v[i * n + 2]]); if (i % s2 === 0) V.push(at(i)); }
+      if (N < 6000) for (let j = 0; j < t.length; j += 3) { const a = at(t[j]), b = at(t[j + 1]), d = at(t[j + 2]), l = max(hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), hypot(b[0] - d[0], b[1] - d[1], b[2] - d[2]), hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2])); if (l < 5) continue; const k = min(14, ceil(l / 4)); for (let q = 0; q <= k; q++) for (let w = 0; w <= k - q; w++) { const e = k - q - w; V.push([0, 1, 2].map(i => (a[i] * q + b[i] * w + d[i] * e) / k)); } }      // крупные грани — с точками внутри
+    }
+    const H = hull(pts); return { H, V, r: max(...H.map(q => hypot(...q))), top: V.reduce((m, q) => max(m, q[1]), 0) }; };
   const turnBy = (H, a, x, z) => { const ca = cos(a), sa = sin(a); return H.map(([u, v]) => [x + u * ca + v * sa, z - u * sa + v * ca]); };
   const gapTo = (A, B) => { let g = -1e9; for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0, n = P.length; i < n; i++) { const a = P[i], b = P[(i + 1) % n], ux = b[0] - a[0], uz = b[1] - a[1], l = hypot(ux, uz) || 1; let m = 1e9; for (const q of Q) m = min(m, -(ux * (q[1] - a[1]) - uz * (q[0] - a[0])) / l); g = max(g, m); } return g; };
   const post = Array.from({ length: 8 }, (_, i) => [L.x + (lamp.r + 1.5) * cos(-i * PI / 4), D + (lamp.r + 1.5) * sin(-i * PI / 4)]), ring = hull(post);
@@ -77,9 +83,14 @@ export function compose(M, c, topics, seed, turn = 0, pure = false) {
   if (bare) say.push([]);
   else if (!pure) {
     const dry = toolkit(M, 6), cube = Manifold.cube(1); dry.mesh = () => cube; const room = { w: 124, top: 92 }; let b = null;
-    for (let i = 0; i < 9; i++) { const s = seed * 131 + turn * 17 + i * 7919, t = tell(dry, rngOf(s), topic, room), v = t.cost + rngOf(s + 1)() * 3.5; if (!b || v < b.v) b = { v, s }; }
-    const s = tell(K, rngOf(b.s), topic, room), full = centred(solidOf(s.parts)), f1 = foot(full), most = min(0.98, (free - 0.5) / s.top, 60 / f1.r);
-    for (const q of [1, 0.93, 0.86, 0.78, 0.7, 0.62, 0.54]) { const parts = scaled(full, most * q), f = foot(parts), at = seatOf(f, () => look(s.act, 0.6), centre(f), 2.2, 160, R) || seatOf(f, () => look(s.act, 1.35), centre(f), 2.2, 160, R); if (!at) continue; U = most * q; stand(mark(parts), f, at, s.act); acts.push(s.act); say.push(s.say); break; }
+    // дела одного смысла идут по очереди: «Другие» всегда показывает другое; не поместилось — берётся любое
+    const deeds = [...new Set(F.acts)], now = deeds[floor(turn / list.length) % deeds.length];
+    for (const deed of [now, '']) {
+      b = null; for (let i = 0; i < 9; i++) { const s = seed * 131 + turn * 17 + i * 7919 + (deed ? 0 : 53), t = tell(dry, rngOf(s), topic, room, deed), v = t.cost + rngOf(s + 1)() * 3.5; if (!b || v < b.v) b = { v, s }; }
+      const s = tell(K, rngOf(b.s), topic, room, deed), full = centred(solidOf(s.parts)), f1 = foot(full), most = min(0.98, (free - 0.5) / s.top, 60 / f1.r);
+      for (const q of [1, 0.93, 0.86, 0.78, 0.7, 0.62, 0.54]) { const parts = scaled(full, most * q), f = foot(parts), at = seatOf(f, () => look(s.act, 0.6), centre(f), 2.2, 160, R) || seatOf(f, () => look(s.act, 1.35), centre(f), 2.2, 160, R); if (!at) continue; U = most * q; stand(mark(parts), f, at, s.act); acts.push(s.act); say.push(s.say); break; }
+      if (placed.length) break;
+    }
   } else {
     const list = F.relic.length ? F.relic : ['moon'], main = list[floor(R() * list.length)], ps = solidOf(FIGURES[main](K, rngOf(seed * 977 + 7))), f1 = foot(ps);
     for (const q of [1, 0.9, 0.8, 0.68, 0.55]) { const parts = scaled(ps, min(free * 0.99 / f1.top, 62 / f1.r) * q), f = foot(parts), at = seatOf(f, () => eye + PI / 2 * (R() < 0.5 ? 1 : -1) + R3(-0.3, 0.3), centre(f), 2, 220, R); if (at) { stand(mark(parts.map(p => ({ ...p, who: 0 }))), f, at, main); break; } }

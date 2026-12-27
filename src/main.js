@@ -496,7 +496,7 @@ function studio(el, opts = {}) {
     dio: () => {
       const go2 = (v, fresh) => { set({ dio: { ...D(), ...v } }); if (fresh) cards = three(D()); growAround(true); drawPanel(); };
       $$('[data-m]', panel).forEach(b => b.onclick = () => go2({ ...cards[+b.dataset.m], on: true }));
-      $('#dNew', panel).onclick = () => go2({ seed: rnd(), turn: D().turn + 3, on: true }, true);
+      $('#dNew', panel).onclick = () => go2({ seed: rnd(), turn: D().turn + 5, on: true }, true);
       $('#dOff', panel).onclick = () => go2({ on: !D().on });
       let at = 0; const mean = () => { const v = $('#about', panel)?.value.trim() ?? ''; if (v === aboutNow()) return; set({ about: v, aboutFor: wordId() }); go2({ topic: null, seed: rnd(), turn: 0, on: true }, true); hud(v && !about(v).length ? 'Не понял смысл — попробуйте другими словами' : 'Складываю сюжет', 1800); };
       $('#about', panel).onchange = () => { clearTimeout(at); mean(); }; $('#about', panel).oninput = () => { clearTimeout(at); at = setTimeout(mean, 1100); };

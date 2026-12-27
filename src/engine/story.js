@@ -51,10 +51,10 @@ const BEASTS = new Set(['lion', 'lioness', 'cub', 'horse', 'wolf', 'dog', 'cat',
 const SIZE = { lion: 1.22, lioness: 1.12, cub: 0.86, horse: 1.12, wolf: 1, dog: 0.95, cat: 0.72, deer: 1.05, gazelle: 0.95, lamb: 0.84, bear: 1.2, camel: 1.16 };
 
 /** ОДНА ПРОБА СЮЖЕТА: тела в единицах, центр дела — в нуле. quiet — без живых */
-export function tell(K, R, key, room = {}) {
+export function tell(K, R, key, room = {}, deed = '') {
   const soft = K.coarse || K;      // цветы в горшке мелкие — им хватает крупного шага сетки
   const F = FRAMES[key], pick = (a) => a[floor(R() * a.length)], r = (a, b) => a + R() * (b - a), out = [], say = [], put = (parts, x = 0, z = 0, ry = 0, y = 0, tag) => { const who = out.length ? out[out.length - 1].who + 1 : 0; for (const p of parts) out.push({ c: p.c, m: p.m.rotate([0, ry / D, 0]).translate([x, y, z]), tag, who }); };
-  let top = 0, cost = 0; const [act, want] = pick(F.acts).split(':'), someone = F.pals.filter(p => KID.has(p) || ['man', 'woman', 'elder'].includes(p)), animals = F.pals.filter(p => BEASTS.has(p)), lead = F.who.filter(p => !BEASTS.has(p) && !BIRDS.has(p)), hero = pick(lead.length ? lead : ['kid', 'man']);
+  let top = 0, cost = 0; const any = pick(F.acts), [act, want] = (deed || any).split(':'), someone = F.pals.filter(p => KID.has(p) || ['man', 'woman', 'elder'].includes(p)), animals = F.pals.filter(p => BEASTS.has(p)), lead = F.who.filter(p => !BEASTS.has(p) && !BIRDS.has(p)), hero = pick(lead.length ? lead : ['kid', 'man']);
   const size = (w) => KID.has(w) ? r(0.7, 0.8) : w === 'woman' ? r(0.92, 0.97) : r(0.96, 1.02), roofK = room.top || 92, col = { man: 'man', elder: 'man', woman: 'woman', kid: 'kid', girl: 'kid', pilgrim: 'white' };
   /** человек у центра под углом a (0 — слева от центра, лицом к нему) */
   const guest = (who, a, goal, o = {}) => {
