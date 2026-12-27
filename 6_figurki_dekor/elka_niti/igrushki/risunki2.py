@@ -49,7 +49,8 @@ def zvezda():
         for sg, q in ((1, l), (-1, r)): o.append((K if sg > 0 else Z, 0, NB, glad(Polygon([(0, 0), tip, q]), a + sg * 38)))
         T += [tip * .97, l]
         o += shnur([np.array([u(a, 4.), tip * .9])], .5, h=2)
-    P = np.array(T + [T[0]]); o += shnur([P], .75, h=3); o += [(Z, NB, NB + 3, [krug(q) for q in (3.9, 3.45)]), ('kap', K, 0, 0, 3.1, NB)]; return o + ushko(27.6)
+    o.append((Z, 0, NB, [krug(q) for q in (.3, .75, 1.2, 1.65, 2.1, 2.55)]))
+    P = np.array(T + [T[0]]); o += shnur([P], .75, h=3); o += [(Z, NB, NB + 3, [krug(q) for q in (3.4, 2.95)]), ('kap', K, 0, 0, 2.5, NB)]; return o + ushko(27.6)
 def snezhinka():
     o = []; H = []
     for i in range(6):
@@ -60,7 +61,7 @@ def snezhinka():
             o.append((K, 0, NB, glad(Polygon([u(a + sg * 30, 5.), u(a + sg * 30, 19.), u(a + sg * 17., 12.4)]), a + sg * 72)))
             H.append(np.array([u(a, 27.4), u(a + sg * 9.3, 22.6), u(a, 18.8), u(a + sg * 21, 11.8), u(a, 3.4)]))
         H.append(np.array([u(a, 4.), u(a, 27.)])); H.append(np.array([u(a + 22, 12.), u(a + 30, 18.6), u(a + 38, 12.)]))
-    o += shnur(H, .6, h=3); o += [(K, 0, NB, [krug(r) for r in (.3, .8, 1.3, 1.8, 2.3, 2.8, 3.3)]), (Z, NB, NB + 3, [krug(q) for q in (3.6, 3.15)]), ('kap', K, 0, 0, 2.8, NB)]; return o + ushko(27.6)
+    o += shnur(H, .6, h=3); o += [(K, 0, NB, [krug(r) for r in (.3, .8, 1.3, 1.8, 2.3, 2.8, 3.3)]), (Z, NB, NB + 3, [krug(q) for q in (3.4, 2.95)]), ('kap', K, 0, 0, 2.5, NB)]; return o + ushko(27.6)
 def kolokol():
     y = np.linspace(-15, 25, 60); t = (25 - y) / 40; w = 3. + 11. * np.minimum(1, t / .32) ** .55 * 1. + 9.5 * np.maximum(0, t - .45) ** 1.7 / .55 ** 1.7; w[0] = w[1]; P = [(a, b) for a, b in zip(w, y)] + [(-a, b) for a, b in zip(w[::-1], y[::-1])]; g = Polygon(P).buffer(0); o = []; X = float(w.max())
     for sg in (1, -1): o.append((K, 0, NB, glad(pol(g.intersection(box(-99, -7.6, 99, 99)), sg), 90 - sg * 30)))
@@ -68,7 +69,7 @@ def kolokol():
     for i in range(n): m = (ed[i] + ed[i + 1]) / 2; q = Polygon([(ed[i], -15.2), (ed[i + 1], -15.2), (m, -7.4)]); o.append((Z, 0, NB, [l for p in chasti(q.intersection(bt)) for l in glad(p, 60)])); o.append((K, 0, NB, [l for p in chasti(Polygon([(m, -7.4), (ed[i + 1], -15.2), (m + ed[1] - ed[0], -7.4)]).intersection(bt)) for l in glad(p, 120)]))
     ex = lambda q: float(np.interp(q, y, w)) - .8
     o.append((K, 0, NB, [l for p in chasti(bt.difference(box(ed[0] + (ed[1] - ed[0]) / 2, -99, ed[-1] - (ed[1] - ed[0]) / 2, 99))) for l in []]))
-    o += [(Z, 0, NB, [krug(r, (0, -17.6)) for r in (.3, .75, 1.2, 1.65, 2.1, 2.55, 3., 3.4)]), ('kap', Z, 0, -17.6, 3., NB)]
+    o += [(Z, 0, NB, [krug(r, (0, -17.6)) for r in (.3, .75, 1.2, 1.65, 2.1, 2.55, 3., 3.4)]), (Z, NB, NB + 3, [krug(q, (0, -17.6)) for q in (3.4, 2.95)]), ('kap', K, 0, -17.6, 2.5, NB)]
     o += shnur(kraj(g, .9) + [np.array([(-ex(-7.6), -7.6), (ex(-7.6), -7.6)]), np.array([(-ex(17.5), 17.5), (ex(17.5), 17.5)])], .95); o += shnur(rog(0, 7.6, 1.02, 1, 13.), .85, h=3); o += shnur([krug(1.5, (sx * 9.4, -2.7)) for sx in (1, -1)], .6, h=3); return o + ushko(25.)
 def shanyrak():
     o = []; R = 25.; r = 15.; n = 16
