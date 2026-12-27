@@ -11,8 +11,9 @@ W, LH, C0 = .45, .3, 128.; HD, HU = -5.7, 6.0; NL = int(round((HU - HD) / LH))  
 c0 = G.step(81)[1] + math.radians(30); grad = math.radians
 AT, AU, AD = math.degrees(G.az(0) - c0), 25., 42.5                  # середины: язычок, верхний зуб, нижний зуб
 RA = 57.9                                                           # внутренний край дуг в первом поясе верха
+NV, NN = .55, .47                                                    # натяг верхних и нижних зубов: кольцо распирает ёлку, иначе болтается (владелец, 27.12.2026)
 OU = {0: -.75, 1: -.45, 2: -.15, 3: .16, 4: .45, 5: .7, 6: .8, 7: .62, 8: .42, 9: .22, 10: .02, 11: -.18, 12: -.38}      # верхний зуб: выступ за край дуг; ключ — слой от h = 2,1, пояс верха кончается на h = 3
-OD = {0: -.5, 1: -.25, 2: .05, 3: .35, 4: .65, 5: .95, 6: .8, 7: .5, 8: .2}      # нижний зуб: выступ под последнюю ступеньку (она кончается на h = -3); ключ — слой от низа
+OD = {0: -.5, 1: -.25, 2: .05, 3: .35, 4: .65, 5: .95, 6: .95, 7: .8, 8: .2 + NN}      # нижний зуб: выступ под последнюю ступеньку (она кончается на h = -3); ключ — слой от низа
 def rk(a): return 55.45 + .95 * np.cos(6 * (a - grad(24.35)))       # наружный край стенки: у язычков утоплен, чтобы было куда пружинить
 def sektor(a0, a1, r0, r1, n=33, skos=0.):
     """Кусок кольца от угла a0 до a1 (градусы от c0); r1 — число или функция угла; skos — на сколько срезать наружные углы."""
@@ -21,10 +22,10 @@ def sektor(a0, a1, r0, r1, n=33, skos=0.):
 def figura(h):
     """Сечение на высоте h от стыка (середина слоя): стенка и зубы."""
     A = np.linspace(0, 2 * math.pi, 721)[:-1]; R = rk(A - c0); L = []; i = int(round((h - .15 - HD) / LH)); k = int(round((h - .15 - 2.1) / LH))
-    niz = lambda a: float(G.poly(82, a)) - .21 + (OD[i] if i in OD else -.12 - .33 * (i - 9)) if i in OD else min(57.5 + .32 * max(0, 19 - i), float(G.poly(82, a)) - .21 - .12 - .33 * (i - 9))
+    niz = lambda a: float(G.poly(82, a)) - .21 + (OD[i] if i in OD else -.12 + NN - .33 * (i - 9)) if i in OD else min(57.5 + .32 * max(0, 19 - i), float(G.poly(82, a)) - .21 - .12 + NN - .33 * (i - 9))
     lim = lambda a: min(niz(a), float(G.poly(81, a)) - .21 - .3, 57.5 + .32 * (19 - i)) if i in OD else min(niz(a), rk(a - c0) + .32 * (30.3 - i))      # зуб растёт из стенки под 45°, по всей ширине сразу
     if i < 30: L.append(sektor(AD - 4.2, AD + 3.9, None, lim, skos=1.))
-    ou = OU.get(k) if k >= 0 else -.75 + .33 * k
+    ou = OU.get(k) if k >= 0 else -.75 + .33 * k; ou = None if ou is None else ou + NV
     if ou is not None and RA + ou > rk(0.) + .3 and RA + ou > 56.55: L.append(sektor(AU - 4.6, AU + 4.6, None, RA + ou, skos=1.2))
     if h > 4.5: L.append(sektor(AT - 3.6, AT + 3.6, None, 57.4, skos=.8))
     q = [Polygon(np.c_[R * np.cos(A), R * np.sin(A)], [np.c_[(R - W - .02) * np.cos(A), (R - W - .02) * np.sin(A)]])]

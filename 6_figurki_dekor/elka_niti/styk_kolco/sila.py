@@ -22,5 +22,5 @@ def nazhat(g0, nuzhno, imya, ugol):
     for j in J: f[3 * j:3 * j + 2] = -np.array([math.cos(th[j]), math.sin(th[j])])
     u = np.linalg.solve(M, f).reshape(-1, 3); r = u[:, 0] * np.cos(th) + u[:, 1] * np.sin(th); y = -r[J].mean(); F1 = nuzhno / y; k = np.diff(np.r_[u[:, 2], u[:1, 2]]) / np.hypot(*(np.roll(P, -1, 0) - P).T); sg = (abs(k) * E * tm).max() * F1; mu = .3; t = math.radians(ugol); w = math.tan(t + math.atan(mu)); jz = [int(round((K.AT + 60 * j) % 360 / 360 * N)) % N for j in range(6)]
     print('%s: отжать на %.2f мм — %.1f Н на зуб, нажать всего %.0f Н (%.1f кг), у язычков кольцо выходит наружу на %.2f мм, напряжение %.0f МПа' % (imya, nuzhno, F1, 6 * F1 * w, .6 * F1 * w, r[jz].mean() * F1, sg)); return F1
-print('стенка: момент инерции %.2f…%.1f мм⁴' % (I.min(), I.max())); a = nazhat(K.AU, .8, 'верх на кольцо', math.degrees(math.atan(.2 / .3))); nazhat(K.AD, .95, 'кольцо в низ', 45.)
+print('стенка: момент инерции %.2f…%.1f мм⁴' % (I.min(), I.max())); a = nazhat(K.AU, .8 + K.NV, 'верх на кольцо', math.degrees(math.atan(.2 / .3))); nazhat(K.AD, .95 + .05, 'кольцо в низ', 45.)
 print('сорвать верх с кольца: %.0f Н (%.1f кг)' % (6 * a * math.tan(math.radians(45) + math.atan(.3)), .6 * a * math.tan(math.radians(45) + math.atan(.3))))
