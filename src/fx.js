@@ -33,7 +33,7 @@ void main() {
   for (int i = 0; i < STEPS; i++) {
     vec3 P = ro + rd * (t0 + dt * (float(i) + j)); float f = (uL.z - P.z) / uL.z; if (f < .015) continue;
     vec2 w = uL.xy + (P.xy - uL.xy) / f;
-    float smoke = .8 + .2 * sin(P.x * .013 + uT * .22 + sin(P.y * .017 - uT * .16) * 1.7) * sin(P.y * .011 + P.z * .009 + uT * .13);
+    float smoke = .8 + .2 * sin(P.x * .034 + uT * .22 + sin(P.y * .044 - uT * .16) * 1.7) * sin(P.y * .029 + P.z * .024 + uT * .13);
     sum += cone(w) * (1. - block(w, f)) * smoke / (.12 + f * f * 1.6);
   }
   float g = 1. - exp(-sum * dt / uL.z * uI);
@@ -77,13 +77,13 @@ export class LightFx {
   /** rect — прямоугольник света на стене; sc — доля пути луча, где стоит модель; sr — её полутолщина */
   set(L, rect, mapR, sc, sr) {
     const u = this.u; u.uL.value.set(L.x, L.y, L.z); u.uRect.value.set(...rect); if (mapR) u.uMapR.value.set(...mapR); u.uSc.value = sc; u.uSr.value = Math.max(0.01, sr);
-    const [a, b, c, d] = rect, p = this.geo.attributes.position; p.array.set([a, b, 1, c, b, 1, c, d, 1, a, d, 1, L.x, L.y, L.z - 6]); p.needsUpdate = true;
+    const [a, b, c, d] = rect, p = this.geo.attributes.position; p.array.set([a, b, 1, c, b, 1, c, d, 1, a, d, 1, L.x, L.y, L.z - 3]); p.needsUpdate = true;
     this.glow.position.set(L.x, L.y, L.z);
   }
   setMap(t) { this.u.uMap.value = t; }
   steps(n) { for (const b of this.beams) { b.material.defines.STEPS = n; b.material.needsUpdate = true; } }
   tick(t, h) {
     this.pulse *= 0.96; const u = this.u, k = this.power * (1 + this.pulse), type = { point: 0.55, soft: 0.7, spot: 1.3 }[this.type] || 0.7;
-    u.uT.value = t; u.uI.value = type * k * (this.dim ?? 1); u.uPx.value = h * 1.5; const s = 150 * (0.55 + 0.45 * k); this.glow.scale.set(s, s, 1); this.glow.material.opacity = Math.min(1, k);
+    u.uT.value = t; u.uI.value = type * k * (this.dim ?? 1); u.uPx.value = h * 1.5 * (this.sc || 1) * 1.6; const s = 150 * (this.sc || 1) * 1.5 * (0.55 + 0.45 * k); this.glow.scale.set(s, s, 1); this.glow.material.opacity = Math.min(1, k);
   }
 }

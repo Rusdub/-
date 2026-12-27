@@ -17,6 +17,12 @@ const STYLE = {
   bonsai:  { fam: 'sc', form: 'tree', leafLen: [8, 13], aspect: 1.35, shape: 0.9, tilt: 0.7, depth: 0.75, crotch: 0.5, sway: 2.6, merge: 0.18, maxLeaves: 300 },
   branch:  { fam: 'sc', form: 'tree', leafLen: [17, 30], aspect: 0.62, shape: 0.75, tilt: 1.15, depth: 0.7, crotch: 0.3, sway: 1.6, merge: 0.4 },
   bush:    { fam: 'sc', form: 'bush', leafLen: [9, 16], aspect: 1.1, shape: 0.85, tilt: 1, depth: 0.95, crotch: 0.06, sway: 0, merge: 0.75, maxLeaves: 280 },
+  // цветущие: внутри букв сперва распускаются цветы (flora.js), остаток закрывают листья
+  sakura:   { fam: 'sc', form: 'tree', leafLen: [8, 14], aspect: 0.9, shape: 0.8, tilt: 1, depth: 0.85, crotch: 0.45, sway: 1.2, merge: 0.35, maxLeaves: 200, bloom: { kinds: ['blossom', 'blossom', 'blossom', 'blossom', 'bud'], r: [3.4, 8.4], share: 0.8, max: 190, low: [26, 7] } },
+  magnolia: { fam: 'sc', form: 'tree', leafLen: [10, 17], aspect: 0.75, shape: 0.85, tilt: 1, depth: 0.85, crotch: 0.4, sway: 1, merge: 0.4, maxLeaves: 200, bloom: { kinds: ['cup', 'cup', 'cup', 'bud'], r: [4.2, 12], share: 0.72, max: 95, low: [28, 6] } },
+  rose:     { fam: 'sc', form: 'bush', leafLen: [9, 16], aspect: 0.95, shape: 0.85, tilt: 1, depth: 0.95, crotch: 0.06, sway: 0, merge: 0.75, maxLeaves: 220, bloom: { kinds: ['rose', 'rose', 'rose', 'rose', 'bud'], r: [4.4, 12.5], share: 0.8, max: 105, low: [40, 7] } },
+  tulip:    { fam: 'sc', form: 'bush', leafLen: [13, 24], aspect: 0.5, shape: 0.8, tilt: 1.1, depth: 0.95, crotch: 0.06, sway: 0, merge: 0.6, maxLeaves: 220, bloom: { kinds: ['cup', 'cup', 'cup', 'cup', 'bud'], r: [4.2, 11.5], share: 0.72, max: 95, low: [44, 6] } },
+  jasmine:  { fam: 'sc', form: 'bush', leafLen: [8, 14], aspect: 0.8, shape: 0.85, tilt: 1, depth: 0.95, crotch: 0.06, sway: 0.2, merge: 0.75, maxLeaves: 220, bloom: { kinds: ['blossom', 'blossom', 'blossom', 'bud'], r: [3.2, 7], share: 0.75, max: 170, low: [40, 6] } },
   coral:   { fam: 'tubes', lean: 'fan', trunk: 0.1, fanK: 1.5, leaves: 0, knobs: true },
   roots:   { fam: 'tubes', lean: 'wave', trunk: 0, fanK: 1.2, leaves: 0 },
   bird:    { fam: 'tubes', lean: 'fan', trunk: 0.2, fanK: 0.8, crownFrom: 0.45, leaves: 160, leafLen: 11, leafUp: 0.3, crownDepth: 0.6, bird: true },
@@ -132,7 +138,13 @@ function taubin(P, T, iters) {
  * job = { params, R, C, cell, ink }
  * params: style, lush, seed, s0, D, lampX, lampY, Wb, lampDiam, wordX, dilMM
  */
+/** lift — на сколько мм растение поднято над столом (стоит на платформе): растим от нуля, потом поднимаем вместе со светом и словом */
 export function generate(job, progress = () => {}) {
+  const lift = job.params.lift || 0; if (!lift) return growOne(job, progress);
+  const out = growOne({ ...job, params: { ...job.params, lift: 0, lampY: job.params.lampY - lift, Wb: job.params.Wb - lift } }, progress), m = out.msg, up = (a) => { if (a) for (let i = 1; i < a.length; i += 3) a[i] += lift; };
+  for (const a of new Set([m.pos, m.leaves, m.twigs, m.ped, m.sup])) up(a); m.lamp = { ...m.lamp, Ly: m.lamp.Ly + lift, Wb: m.lamp.Wb + lift }; m.pedInfo = { ...m.pedInfo, y: lift }; m.lift = lift; return out;
+}
+function growOne(job, progress) {
   const t0 = performance.now();
   const p = job.params, R = job.R, C = job.C, cell = job.cell, ink = job.ink;
   const S = STYLE[p.style] || STYLE.tree, style = p.style;
@@ -767,13 +779,13 @@ function buildSC(ctx, progress, t0) {
   const maskOut = new Uint8Array(mask);
   const st = tr.stats;
   const msg = {
-    styleId: p.style, pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, sup: tr.sup, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris, leafLens: tr.leafLens,
+    styleId: p.style, pos: tr.wood, idx: null, leaves: tr.petals, twigs: tr.stalks, ped: tr.ped, sup: tr.sup, pedInfo: tr.pedInfo, sc: true, dark, trunkTris: tr.trunkTris, leafLens: tr.leafLens, leafKind: tr.leafKind,
     birth: { body: tr.woodBirth, leaves: tr.petBirth, twigs: tr.stalkBirth },
     mask: maskOut, R, C, cell, baseRow, mC, mR, sub, view, blurPx, lamp: lampG, shadow, err: cmp.err, errVC: cmp.VC, errVR: cmp.VR,
     metrics: {
       iou: cmp.iou, extra: cmp.extra, miss: cmp.miss, vol: soupVolume(tr.wood) / 1000, area: soupArea(tr.wood) / 100,
       pedVol: soupVolume(tr.ped) / 1000, leafVol: Math.abs(soupVolume(tr.petals)) / 1000, twigVol: Math.abs(soupVolume(tr.stalks)) / 1000,
-      nLeaves: st.leaves, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, braces: st.braces, snaps: st.snaps, ties: st.ties, holdN: st.holdN, tip: st.tip, trunks: st.trunks, cover: st.cover, parts: st.parts, removed: 0, stray: 0,
+      nLeaves: st.leaves, nBlooms: st.blooms, nMarks: st.stems, form: st.form, limbs: st.limbs, branches: st.branches, nodes: st.nodes, lost: st.lost, rTrunk: st.rTrunk, air: st.air, over: st.over, steep: st.steep ?? st.over, braces: st.braces, snaps: st.snaps, ties: st.ties, holdN: st.holdN, tip: st.tip, trunks: st.trunks, cover: st.cover, parts: st.parts, removed: 0, stray: 0,
       blur: p.lampDiam * (1 - p.s0) / p.s0, ms: Math.round(performance.now() - t0), msField: 0, grid: `${C}×${R}`, tris: (tr.wood.length + tr.petals.length + tr.stalks.length + tr.ped.length) / 9,
     },
   };

@@ -20,11 +20,20 @@ export const GENES = {
   aspect: [0.42, 1.5],     // узкий или круглый лист
   shape: [0.62, 1.15],     // где лист шире
   tilt: [0.45, 1.35],      // разворот листьев
+  bloom: [0.35, 0.85],     // какую долю слова рисуют цветы
+  size: [0.7, 1.15],       // размер цветов
+  open: [0.35, 1],         // бутоны или распустились
+  full: [0.2, 1],          // сколько лепестков у розы
 };
 const NARROW = {
   tree: { stand: [60, 170], crotch: [0.2, 0.62] },
   bonsai: { stand: [80, 170], sway: [1.4, 3], twist: [0.4, 1.8], leaf: [0.55, 0.9], aspect: [1, 1.6] },
   branch: { stand: [90, 170], leaf: [1.2, 1.8], aspect: [0.4, 0.8], limbs: [2, 5] },
+  sakura: { stand: [60, 170], crotch: [0.2, 0.6], sway: [0.4, 2.6], leaf: [0.6, 1], bloom: [0.5, 0.88] },
+  magnolia: { stand: [60, 170], crotch: [0.2, 0.55], sway: [0.2, 2], leaf: [0.7, 1.1], bloom: [0.45, 0.8] },
+  rose: { stand: [8, 45], crotch: [0.05, 0.12], sway: [0, 0.6], merge: [0.5, 1], leaf: [0.7, 1.2], bloom: [0.45, 0.85] },
+  tulip: { stand: [8, 45], crotch: [0.05, 0.12], sway: [0, 0.3], merge: [0.5, 1], leaf: [0.9, 1.4], aspect: [0.4, 0.7], bloom: [0.45, 0.8] },
+  jasmine: { stand: [8, 45], crotch: [0.05, 0.12], sway: [0, 0.9], merge: [0.5, 1], leaf: [0.7, 1.1], bloom: [0.45, 0.85] },
   bush: { stand: [8, 45], crotch: [0.05, 0.12], sway: [0, 0.6], merge: [0.5, 1] },
 };
 export const rngOf = (seed) => { let a = (seed * 2654435761) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -41,21 +50,21 @@ export function fitness(m) {
   const grip = Math.min(1, (m.holdN || 0) / 1), stable = Math.min(1, (m.tip || 0) / 15);
   return m.iou - 0.5 * Math.min(2, (m.parts || 1) - 1) - 0.12 * (m.air || 0) - 0.025 * (m.over || 0) + 0.05 * grip + 0.05 * stable - 0.002 * (m.snaps || 0);
 }
-/** evaluate({genes, seed}) → Promise<результат с .metrics>. onBest вызывается на каждом новом лучшем. */
-export async function evolve({ style, seed, evaluate, lanes = 1, founders = 6, gens = 2, kids = 4, onBest = () => {}, onStep = () => {}, alive = () => true }) {
-  const rnd = rngOf(seed), pool = [], total = founders + gens * kids; let done = 0;
+/** evaluate({genes, seed}) → Promise<результат с .metrics>. onBest: первая годная особь — сразу, чтобы рост начался без ожидания;
+    потом победитель, если он заметно лучше показанной. */
+export async function evolve({ style, seed, evaluate, lanes = 1, founders = 5, gens = 1, kids = 4, onBest = () => {}, onStep = () => {}, alive = () => true }) {
+  const rnd = rngOf(seed), pool = [], total = founders + gens * kids; let done = 0, shown = null;
   const batch = async (list, gen) => {
     const q = [...list];
     await Promise.all(Array.from({ length: Math.min(lanes, q.length) }, async () => {
       while (q.length && alive()) {
         const one = q.shift(), out = await evaluate(one); if (!alive() || !out) return;
-        done++; pool.push({ ...one, out, gen, fit: fitness(out.metrics) }); onStep(done, total, gen);
+        done++; const it = { ...one, out, gen, fit: fitness(out.metrics) }; pool.push(it); onStep(done, total, gen); if (!shown && !out.metrics.air && out.metrics.iou > 0.74) { shown = it; onBest(it, gen); }
       }
     }));
     if (!alive()) return;
     // сортировка с опорой на номер особи: итог не зависит от того, какой поток успел раньше
     pool.sort((a, b) => b.fit - a.fit || a.seed - b.seed); for (const x of pool.slice(4)) x.out = x.out && { metrics: x.out.metrics };
-    onBest(pool[0], gen);
   };
   const born = (genes) => ({ genes, seed: 1 + Math.floor(rnd() * 99990) });
   await batch(Array.from({ length: founders }, () => born(randomGenes(style, rnd))), 0);
@@ -64,5 +73,6 @@ export async function evolve({ style, seed, evaluate, lanes = 1, founders = 6, g
     for (let k = 0; k < kids; k++) { const a = par[k % par.length], b = par[(k + 1 + Math.floor(rnd() * 2)) % par.length]; next.push(born(breed(style, a.genes, b.genes, rnd))); }
     await batch(next, g);
   }
+  if (alive() && pool.length && pool[0] !== shown && (!shown || pool[0].fit > shown.fit + 0.006)) onBest(pool[0], gens);
   return pool;
 }

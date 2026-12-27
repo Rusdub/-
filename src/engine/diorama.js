@@ -1,120 +1,125 @@
-/* Мини-макет вокруг дерева. Сюжет приходит из смысла слова (meaning.js), остальное решают случай и физика:
-   – фигуры (figures.js) вырастают из зерна: новое зерно — новый макет с тем же смыслом;
-   – свет: луч лампы под словом свободен, поэтому рост каждой фигуры ограничен так, чтобы её тень осталась НИЖЕ слова;
-   – место: фигуры не задевают ветви (дерево опускается в гнездо сверху), их тени по возможности не сливаются с тенью ствола;
-   – печать: места без опоры находит printCheck, под них вырастают камни и стебли — они остаются частью макета.
-   Дерево и фонарь от макета не зависят: дерево вставляется в круглое гнездо, фонарь стоит отдельно.
-   Координаты и миллиметры — как в сцене; k — во сколько раз модель уменьшат при печати. */
-import { FIGURES, toolkit, cone, egg, mix, up } from './figures.js';
+/* КОМПОЗИЦИЯ. Одна платформа понятной формы — овал, квадрат или треугольник. У стены растение, чья тень — слово; у другого края
+   уличный фонарь; между ними ОДНА сцена со смыслом слова, каждый раз новая (story.js), и не больше одной вещи-символа.
+   Ничего лишнего: пустое место вокруг сцены нужно, чтобы её было видно.
+   – отбор: сначала считаются девять скелетов сцены (без сеток, миллисекунды), в дело идёт лучший;
+   – свет: луч к слову свободен — всё, что стоит на платформе, ниже его, поэтому тени фигур не заходят на буквы;
+   – место: сцена крупная, но не задевает стволы, ветви и фонарь;
+   – печать: один кусок без поддержек. Внутри платформы — гнездо батарейки и канал для провода.
+   Координаты и миллиметры — как в сцене. */
+import { FIGURES, toolkit, cone, mix, up } from './figures.js';
 import { printCheck, pieces } from './printcheck.js';
 import { rngOf } from './evolve.js';
-import { PLOTS } from './plots.js';
+import { tell, thing, isThing } from './story.js';
+import { FRAMES } from './plots.js';
+import { lantern } from './lantern.js';
+import { PLATE, outlineOf, inset, depth, edge, hull, LAYERS } from './plate.js';
+import { BATTERY } from './battery.js';
+export { feetOf } from './feet.js';
+export { BATTERY };
 const { min, max, hypot, sin, cos, atan2, PI, floor, sqrt, abs } = Math, TAU = 2 * PI, DEG = PI / 180;
-
-const SMALL = { grass: ['grass', 'bloomlet', 'bush', 'stone', 'bloomlet'], sand: ['stone', 'grass', 'stone', 'bush'], stone: ['stone', 'grass', 'stone', 'cypress'] };
-const LIVING = new Set(['mother', 'father', 'couple', 'family', 'swan', 'owl', 'lion', 'lioness', 'cub', 'horse', 'wolf', 'dog', 'cat', 'deer', 'gazelle', 'lamb', 'bear', 'camel', 'dove', 'eagle', 'falcon', 'bird', 'swallow', 'gull', 'church']);      // этого нет в макетах святых слов
-const FACE = { side: ['mother', 'ship', 'swan', 'owl', 'shell'], pair: ['father', 'couple', 'family'] };       // side — боком к лампе (тень-профиль), pair — лицом к зрителю, остальные — фасадом
-const SIDE = new Set([...FACE.side, 'lion', 'lioness', 'cub', 'horse', 'wolf', 'dog', 'cat', 'deer', 'gazelle', 'lamb', 'bear', 'camel', 'dove', 'eagle', 'falcon', 'bird', 'swallow', 'gull']);
-/** желаемый радиус главной фигуры, мм в сцене; рост ограничит свет */
-const BIG = { mosque: 52, church: 34, castle: 44, mount: 54, sunrise: 46, yurt: 40, house: 36, kaaba: 46, mother: 24, father: 28, couple: 28, family: 30, lighthouse: 17, sword: 38, cup: 30, candle: 28, gem: 28, crown: 34, heart: 34, palm: 34, tree: 30, apple: 30, cypress: 13, books: 28, owl: 26 };
 
 export const soup = (m) => { const g = m.getMesh(), n = g.numProp, T = g.triVerts, V = g.vertProperties, o = new Float32Array(T.length * 3); for (let i = 0, k = 0; i < T.length; i++) { const v = T[i] * n; o[k++] = V[v]; o[k++] = V[v + 1]; o[k++] = V[v + 2]; } return o; };
 /** та же сетка с номерами вершин — для точного сращивания (solid.js) */
 export const mesh = (m) => { const g = m.getMesh(), n = g.numProp, V = g.vertProperties; let P = V; if (n > 3) { P = new Float32Array(V.length / n * 3); for (let i = 0, k = 0; i < V.length; i += n) { P[k++] = V[i]; P[k++] = V[i + 1]; P[k++] = V[i + 2]; } } return { P, tri: g.triVerts }; };
 /** чем фигура опирается вниз под точкой (x, z): верх ближайшего тела ниже y */
-function floorAt(soups, x, z, y) {
-  let b = 0; for (const S of soups) for (let j = 0; j < S.length; j += 9) {
+function floorAt(soups, x, z, y, b) {
+  for (const S of soups) for (let j = 0; j < S.length; j += 9) {
     const ax = S[j] - x, az = S[j + 2] - z, bx = S[j + 3] - x, bz = S[j + 5] - z, cx = S[j + 6] - x, cz = S[j + 8] - z; if (min(ax, bx, cx) > 0 || max(ax, bx, cx) < 0 || min(az, bz, cz) > 0 || max(az, bz, cz) < 0) continue;
     const d = (bx - ax) * (cz - az) - (bz - az) * (cx - ax); if (abs(d) < 1e-9) continue; const u = (bx * cz - bz * cx) / d, v = (cx * az - cz * ax) / d, w = 1 - u - v; if (u < 0 || v < 0 || w < 0) continue; const h = u * S[j + 1] + v * S[j + 4] + w * S[j + 7]; if (h < y && h > b) b = h;
   } return b;
 }
-
-/** c: { cx, cz, rH — радиус подставки дерева, hP — её высота, L: {x, y, z}, Wb — низ слова на стене, k, bed, low: { x0, z0, h, nx, nz, y } — нижняя огибающая дерева }
-    topics — сюжеты слова, seed — зерно, turn — номер предложения (чтобы предложения не повторяли друг друга) */
-export function diorama(M, c, topics, seed, turn = 0, pure = false) {
-  const { Manifold, CrossSection } = M, R = rngOf(seed * 13 + 5), pick = (a, n = floor(R() * a.length)) => a[((n % a.length) + a.length) % a.length], k = c.k, T = 3.4 / k, tmin = 1.5 / k;
-  const topic = topics[turn % topics.length], other = topics[(turn + 1) % topics.length], ok = (a) => { const q = pure ? a.filter(f => !LIVING.has(f)) : a; return q.length ? q : ['moon', 'palm', 'cypress']; }, [title, ms0, mt0, land] = PLOTS[topic], mains = ok(ms0), mates = ok(mt0), step = floor(turn / topics.length), main = pick(mains, step);
-  // спутники: у составного имени («Айгуль» — луна и цветок) второй смысл встаёт рядом с первым
-  const mate = other !== topic && step % 2 === 0 ? pick(ok(PLOTS[other][1]), step) : pick(mates, step + floor(step / mates.length)), two = R() < 0.4, plan = [[main, 1], [mate, 0.62], ...(two ? [[pick(mates.filter(m => m !== mate).concat(mate)), 0.5]] : []), ...Array.from({ length: 3 + floor(R() * 4) }, () => [pick(SMALL[land]), 0.27])];
-  const D = c.L.z, roof = (z) => c.L.y + (c.Wb - 7 - c.L.y) * (D - z) / D, dl = [c.L.x - c.cx, D - c.cz], ll = hypot(...dl), Ld = [dl[0] / ll, dl[1] / ll], fit = (c.bed - 8) / k, inner = c.rH + 0.35 / k, placed = [], figs = [], rx = c.low, back = c.cz - c.rH - 9;
-  const low = (x, z) => { if (!rx) return 1e9; const i = floor((x - rx.x0) / rx.h), j = floor((z - rx.z0) / rx.h); return i < 0 || j < 0 || i >= rx.nx || j >= rx.nz ? 1e9 : rx.y[j * rx.nx + i]; };
-  const ground = [], gh = (x, z) => { let y = T; for (const g of ground) { const q = 1 - ((x - g.x) / g.r) ** 2 - ((z - g.z) / g.r) ** 2; if (q > 0) y = max(y, T * 0.5 + g.h * sqrt(q)); } return y; };
-  plan.forEach(([name, size], n) => {
-    const Rf = rngOf(seed * 977 + n * 131 + 7), want = (BIG[name] || 38) * (n ? 1.12 : 1.3) * size * (0.92 + Rf() * 0.16) * min(1, 0.8 / k * 1.02), est = want / 40, K = toolkit(M, min(6.5, tmin / est), 1 + max(0, 0.75 - est) * 0.8);
-    let parts; try { parts = FIGURES[name](K, Rf).filter(p => !p.m.isEmpty()); } catch (e) { return; } if (!parts.length) return;
-    const b = parts.reduce((a, p) => { const q = p.m.boundingBox(); return { y: max(a.y, q.max[1]), r: max(a.r, hypot(max(q.max[0], -q.min[0]), max(q.max[2], -q.min[2])) * 0.86) }; }, { y: 0, r: 0 });
-    let best = null; const Rp = rngOf(seed * 389 + n * 17 + 3);
-    for (let i = 0; i < 90; i++) {
-      const s0 = want / max(b.r, b.y * 0.42) * (i > 60 ? 0.8 : 1), r0 = b.r * s0, a = Rp() * TAU, d = inner + 6 + r0 * 0.92 + Rp() * (n > 2 || size < 0.4 ? 62 : 16), x = c.cx + cos(a) * d, z = c.cz + sin(a) * d; if (z - r0 * 0.7 < back || z > D - 60) continue;
-      const s = min(s0, (roof(z + (c.L.y > c.Wb ? r0 : -r0) * 0.6) * 0.97 - T) / b.y), r = b.r * s; if (s < s0 * 0.45) continue;
-      if (placed.some(p => hypot(p.x - x, p.z - z) < (p.r + r) * (size < 0.4 ? 0.86 : 0.93))) continue;
-      const px = abs(cos(a) * -Ld[1] + sin(a) * Ld[0]) * d, behind = cos(a) * Ld[0] + sin(a) * Ld[1] < -0.55 && px < r + c.rH * 0.4;      // px — насколько тень фигуры отойдёт от тени ствола
-      const x0 = min(c.cx - inner - 9, x - r, ...placed.map(p => p.x - p.r)), x1 = max(c.cx + inner + 9, x + r, ...placed.map(p => p.x + p.r)), z1 = max(c.cz + inner + 9, z + r, ...placed.map(p => p.z + p.r)); if (x1 - x0 > fit - 14 || z1 - back > fit - 14) continue;
-      const v = (n === 0 ? 1.5 : 0.7) * sin(a) + (n < 3 ? 1.1 * min(1, px / (r + 14)) : 0) - (behind ? 1.6 : 0) - ((x1 - x0) + (z1 - back)) / 420 + s / s0 * 0.8 + Rp() * 0.5; if (!best || v > best.v) best = { v, x, z, s, r, a };
-    }
-    if (!best) return;
-    // холмик под фигурой, поворот к свету и зрителю
-    const { x, z, s, r } = best; if (size > 0.4 && Rp() < 0.75) ground.push({ x, z, r: r * 1.22 + 5, h: min(T * 0.5 + 2 + Rp() * 5, low(x, z) - T - 4) });
-    const to = [c.L.x - x, D - z], tl = hypot(...to), ld = [to[0] / tl, to[1] / tl], jit = (Rp() - 0.5) * 26 * DEG; let ry;
-    if (SIDE.has(name)) { let q = [-ld[1], ld[0]]; if (q[1] < -0.05 || (abs(q[1]) < 0.3 && (c.cx - x) * q[0] < 0)) q = [-q[0], -q[1]]; ry = atan2(-q[1], q[0]) + jit; } else { let q = [ld[0] * 0.55, ld[1] * 0.55 + 0.6]; ry = FACE.pair.includes(name) ? atan2(-q[0], -q[1]) + jit * 0.6 : atan2(-q[1], q[0]) + jit * 0.6; }
-    const y0 = min(...[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => gh(x + (i ? cos(i * PI / 4) * r * 0.5 : 0), z + (i ? sin(i * PI / 4) * r * 0.5 : 0)))) - 0.5; let sc = s, ms;
-    for (let i = 0; i < 6; i++) {              // дерево вставляют сверху: над фигурой не должно быть веток ниже её верха, тень — ниже слова
-      ms = parts.map(p => ({ c: p.c, m: p.m.scale(sc).rotate([0, ry / DEG, 0]).translate([x, y0, z]) })); let bad = false;
-      for (const p of ms) { const g = p.m.getMesh(), V = g.vertProperties; for (let j = 0; j < V.length && !bad; j += g.numProp) if (V[j + 1] + 2 > low(V[j], V[j + 2]) || V[j + 1] > roof(V[j + 2]) || hypot(V[j] - c.cx, V[j + 2] - c.cz) < inner + 1.5 && V[j + 1] < c.hP + 3) bad = true; if (bad) break; }
-      if (!bad) break; ms = null; sc *= 0.86;
-    }
-    if (!ms) return; placed.push({ x, z, r: r * sc / s, name }); figs.push({ name, parts: ms });
-  });
-  // земля: остров вокруг гнезда и фигур; задний край ровный — ставится вдоль стены
-  const disc = (x, z, r) => CrossSection.circle(r, 40).translate([x, -z]), shape = pick(['smooth', 'wavy', 'facet', 'round', 'petal']), pts = [disc(c.cx, c.cz, inner + 9), ...placed.map(p => disc(p.x, p.z, p.r + 4))]; let out = CrossSection.hull(pts);
-  const poly = out.toPolygons()[0], box = poly.reduce((a, [x, y]) => [min(a[0], x), min(a[1], y), max(a[2], x), max(a[3], y)], [1e9, 1e9, -1e9, -1e9]), mx = (box[0] + box[2]) / 2, my = (box[1] + box[3]) / 2;
-  if (shape === 'wavy' || shape === 'petal') { const n = shape === 'petal' ? 8 + 2 * floor(R() * 4) : 5 + floor(R() * 4), p = R() * TAU, q = shape === 'petal' ? 4 : 5; out = new CrossSection([out.simplify(0.01).offset(2, 'Round', 2, 64).toPolygons()[0]]).warp((v) => { const a = atan2(v[1] - my, v[0] - mx), w = shape === 'petal' ? abs(cos(a * n / 2 + p)) * q : (sin(a * n + p) + 0.6 * sin(a * (n * 2 - 1) + p * 2)) * q * 0.5 + q * 0.6; v[0] += cos(a) * w; v[1] += sin(a) * w; }); }
-  if (shape === 'round') { const r = max(...poly.map(([x, y]) => hypot(x - mx, y - my))); if (r * 2 < fit - 4) out = CrossSection.circle(r + 2, 72).translate([mx, my]); }
-  if (shape === 'facet') { const n = 9 + floor(R() * 4), P = Array.from({ length: n }, (_, i) => { const a = i / n * TAU + (R() - 0.5) * 0.25, u = [cos(a), sin(a)]; return [u, max(...poly.map(([x, y]) => x * u[0] + y * u[1]))]; }); const pg = P.map(([u, d], i) => { const [v, e] = P[(i + 1) % n], t = u[0] * v[1] - u[1] * v[0]; return [(d * v[1] - e * u[1]) / t, (u[0] * e - v[0] * d) / t]; }); out = new CrossSection([pg]); }
-  out = out.intersect(CrossSection.square([4000, 4000]).translate([-2000, -back - 4000]));
-  const Yup = (m) => m.rotate([-90, 0, 0]), hole = (r, h) => Yup(Manifold.cylinder(h, r, r, 72)).translate([c.cx, -1, c.cz]), bev = min(1.2 / k, T * 0.4), base = Yup(Manifold.union(Manifold.extrude(out.toPolygons(), T - bev), Manifold.extrude(out.offset(-bev, 'Round').toPolygons(), T)));
-  const ob = out.bounds(), KT = toolkit(M, tmin); let land3 = base; if (ground.length) { const f = mix(7, ...ground.map(g => egg([g.x, T * 0.5, g.z], [g.r, g.h, g.r]))), top = max(...ground.map(g => g.h)) + T; land3 = base.add(KT.mesh(up(f, 0.2), [ob.min[0], 0, -ob.max[1], ob.max[0], top + 2, -ob.min[1]], 3).intersect(Yup(Manifold.extrude(out.offset(-bev, 'Round').toPolygons(), top + 4)))); }
-  land3 = land3.subtract(hole(inner, 200));
-  // метка на краю: смотрит на фонарь
-  let mark = null; { let e = inner + 6; for (; e < 400; e += 1) { const x = c.cx + Ld[0] * e, z = c.cz + Ld[1] * e; if (!inPoly(out.toPolygons(), x, -z)) break; } const x = c.cx + Ld[0] * (e - 1), z = c.cz + Ld[1] * (e - 1); mark = [x, z]; land3 = land3.subtract(Yup(Manifold.cylinder(60, 2.6 / k, 2.6 / k, 3)).rotate([0, -atan2(Ld[1], Ld[0]) / DEG + 180, 0]).translate([x, -1, z])); }
-  // опоры-камни: что начинается в воздухе или нависает круче предела, получает столбик снизу
-  const all = [{ c: 'ground', name: 'Земля', m: land3 }, ...figs.flatMap((f, i) => f.parts.map(p => ({ c: p.c === 'ground' ? 'ground' : p.c, fig: i, name: f.name, m: p.m })))], S = all.map(p => soup(p.m)), props = []; let pc = null;
-  for (let i = 0; i < 4; i++) {
-    pc = printCheck([...S, ...props.map(p => p.s)], { h: 0.9 }); const spots = pc.spots.filter(s => !s.held || s.area > 4).slice(0, 48); if (!spots.length || i === 3) break;
-    const post = (big) => (s) => { const y0 = floorAt(S, s.x, s.z, s.y - 0.8), r = max(tmin * 0.62, min(big ? 7 : 3.4, sqrt(s.area / PI) * (big ? 0.95 : 0.8))); return cone([s.x, y0 - 0.4, s.z], [s.x, s.y + r * 0.2, s.z], r * 1.35 + 0.6, r); };
-    // широкое место — под ним вырастает камень, узкое — травинка
-    const wide = spots.filter(s => s.area > 14), thin = spots.filter(s => s.area <= 14), pw = R() * 9, fs = [...(wide.length ? [((g) => (x, y, z) => g(x, y, z) + 0.7 * sin(x * 0.55 + pw) * sin(z * 0.5 + y * 0.3))(mix(7, ...wide.map(post(true))))] : []), ...thin.map(post(false))];
-    const b = spots.reduce((a, s) => [min(a[0], s.x), min(a[1], s.z), max(a[2], s.x), max(a[3], s.z)], [1e9, 1e9, -1e9, -1e9]), m = KT.mesh(up(mix(1.2, ...fs), 0.3), [b[0] - 14, 0, b[1] - 14, b[2] + 14, max(...spots.map(s => s.y)) + 9, b[3] + 14], 1.6).subtract(hole(inner, 200)); props.push({ s: soup(m), mesh: mesh(m), n: spots.length });
+/** ближайшая точка тела, из которой наклонная опора дойдёт до (x, y, z) не положе 45°; y0 — что стоит прямо под ней */
+function nearBelow(soups, x, y, z, y0) {
+  let b = [x, y0, z], L = (y - y0) * 0.86;
+  for (const S of soups) for (let j = 0; j < S.length; j += 3) { const dv = y - S[j + 1]; if (dv < 1.2 || dv > L) continue; const dh = hypot(S[j] - x, S[j + 2] - z); if (dh > dv * 0.95) continue; const l = hypot(dv, dh); if (l < L) { L = l; b = [S[j], S[j + 1], S[j + 2]]; } }
+  return b;
+}
+/** рост вещей рядом с человеком (взрослый — 92) */
+const TALL = { palm: 98, cypress: 92, mosque: 98, kaaba: 62, church: 98, castle: 92, lighthouse: 98, house: 66, yurt: 56, mount: 78, tree: 84, apple: 84, bush: 26, grass: 15, stone: 17, bloomlet: 16, rose: 44, roseBig: 50, tulip: 36, lily: 36, jasmine: 44, sunflower: 76, daisy: 28, poppy: 32, lotus: 18, moon: 60, star: 56, sunrise: 54, ship: 62, gull: 24, shell: 24, books: 20, rehal: 34, crown: 28, sword: 74, heart: 42, candle: 34, gem: 30, cup: 44, dove: 22, bird: 18, swallow: 24, swan: 34, owl: 32, eagle: 42, falcon: 36 };
+/** c: { g — расстановка (geometry), shape, L: {x, y, z} — светодиод, Wb, Hw — низ и высота слова на стене, soil — где стоят стволы, bed, low — нижняя огибающая растения,
+    lamp: {seed, finial}, side — с какой стороны смотрит зритель: 1 или -1 }; topics — смыслы слова, seed — зерно, turn — номер предложения, pure — без людей и животных */
+export function compose(M, c, topics, seed, turn = 0, pure = false) {
+  const { Manifold } = M, R = rngOf(seed * 13 + 5), L = c.L, D = L.z, top = PLATE.h, K = toolkit(M, 1.7), { add, box } = K, Y = (m) => m.rotate([-90, 0, 0]);
+  K.coarse = toolkit(M, 1.7, 1.35); const bare = !topics.length, known = topics.filter(t => FRAMES[t]), list = known.length ? known : ['garden'], topic = list[turn % list.length], next = list[(turn + 1) % list.length], F = FRAMES[topic], P0 = outlineOf(c.shape, c.g), P1 = inset(P0, PLATE.inset + 2.4);
+  // ── платформа: основание, верх, знак по бокам, гнездо батарейки
+  const lay = (Q) => add(...Q.slice(1).map(([y, d], i) => Manifold.hull([...inset(P0, Q[i][1]).map(([x, z]) => [x, Q[i][0], z]), ...inset(P0, d).map(([x, z]) => [x, y, z])])));
+  const { w: bw, d: bd, h: bh } = BATTERY, fits = (a, b, z) => [[a, b], [-a, b], [a, -b], [-a, -b]].every(([x, q]) => depth(P0, L.x + x / 2, z + q / 2) > 3.2), seat = (a, b) => { let z = D + PLATE.end - 3.2 - b / 2; while (z > D - 80 && !fits(a, b, z)) z -= 0.5; return z; };
+  let Bw = bw, Bd = bd, Bz = seat(bw, bd); if (Bz + Bd / 2 < D + 3) { Bw = bd; Bd = bw; Bz = seat(bd, bw); }      // у острого угла батарейка лежит вдоль
+  const front = edge(P0, L.x, D, 0, 1).p[1], roofY = min(bh + (min(Bw, Bd) - 14) / 2, 19), cut = roofY - bh, win = front - (Bz + Bd / 2) + 3;
+  const cav = add(box(Bw, bh + 3, Bd).translate([L.x, -3, Bz]), Manifold.hull([box(Bw, 0.02, Bd).translate([L.x, bh - 0.02, Bz]), box(Bw - 2 * cut, 0.02, Bd - 2 * cut).translate([L.x, roofY, Bz])]), Manifold.hull([box(14, 5.4, win).translate([L.x, 2.6, front + 1.5 - win / 2]), box(2.4, 0.1, win).translate([L.x, 14, front + 1.5 - win / 2])]), Y(Manifold.cylinder(60, 2.4, 2.4, 20)).translate([L.x, 5, D]));
+  const base = lay(LAYERS.base), slab = lay(LAYERS.top), zc = P0.reduce((a, q) => [min(a[0], q[1]), max(a[1], q[1])], [1e9, -1e9]).reduce((a, b) => a + b) / 2, sign = [];
+  for (const s of [1, -1]) { const e = edge(P0, L.x, zc, s, 0); if (e) sign.push(emblem(K, F.sign).rotate([0, atan2(-e.n[1], e.n[0]) / DEG, 0]).translate([e.p[0], 8.9, e.p[1]])); }
+  // ── фонарь смотрит на середину слова
+  const wx = c.g.wordX || 0, far = hypot(L.x - wx, D), yaw = atan2(D, wx - L.x) / DEG, tilt = atan2(c.Wb + c.Hw * 0.5 - L.y, far) / DEG, lamp = lantern(M, { h: L.y, from: top - 0.4, tilt, seed: c.lamp?.seed || 1, finial: c.lamp?.finial });
+  // ── свет: над платформой столько места, чтобы тень фигур осталась ниже слова
+  const roof = (z) => min(L.y - 1.5, L.y + (c.Wb - 5 - L.y) * (D - z) / D) - top, rx = c.low, low = (x, z) => { if (!rx) return 1e9; const i = floor((x - rx.x0) / rx.h), j = floor((z - rx.z0) / rx.h); return i < 0 || j < 0 || i >= rx.nx || j >= rx.nz ? 1e9 : rx.y[j * rx.nx + i] - top; };
+  const free = min(roof(D * 0.3), roof(D * 0.8)), soil = c.soil.length ? c.soil : [[wx, D * 0.3]], placed = [], figs = [];
+  /** группа тел стоит на платформе: контур следа внутри, не задевает стволы, фонарь, ветви и соседей */
+  const foot = (parts) => { const pts = [], V = []; for (const p of parts) { const g = p.m.getMesh(), v = g.vertProperties, n = g.numProp; for (let i = 0; i < v.length; i += n * 3) { pts.push([v[i], v[i + 2]]); V.push([v[i], v[i + 1], v[i + 2]]); } } const H = hull(pts); return { H, V: V.filter((_, i) => i % 5 === 0), r: max(...H.map(q => hypot(...q))), top: max(...V.map(q => q[1])) }; };
+  const turnBy = (H, a, x, z) => { const ca = cos(a), sa = sin(a); return H.map(([u, v]) => [x + u * ca + v * sa, z - u * sa + v * ca]); };
+  const gapTo = (A, B) => { let g = -1e9; for (const [P, Q] of [[A, B], [B, A]]) for (let i = 0, n = P.length; i < n; i++) { const a = P[i], b = P[(i + 1) % n], ux = b[0] - a[0], uz = b[1] - a[1], l = hypot(ux, uz) || 1; let m = 1e9; for (const q of Q) m = min(m, -(ux * (q[1] - a[1]) - uz * (q[0] - a[0])) / l); g = max(g, m); } return g; };
+  const post = Array.from({ length: 8 }, (_, i) => [L.x + (lamp.r + 1.5) * cos(-i * PI / 4), D + (lamp.r + 1.5) * sin(-i * PI / 4)]), ring = hull(post);
+  const good = (f, a, x, z, gap) => {
+    const H = turnBy(f.H, a, x, z); let d = 1e9; for (const [u, v] of H) d = min(d, depth(P1, u, v)); if (d < 0.4) return -1; for (const s of soil) if (depth(H, s[0], s[1]) > -3.4) return -1; if (gapTo(H, ring) < 1) return -1;
+    let g = 30; for (const p of placed) { g = min(g, gapTo(H, p.H)); if (g < gap) return -1; }
+    const ca = cos(a), sa = sin(a); for (const [u, y, v] of f.V) { const X = x + u * ca + v * sa, Z = z - u * sa + v * ca; if (y > roof(Z) || y + 1.2 > low(X, Z)) return -1; } return min(g, d * 1.6);
+  };
+  const seatOf = (f, turns, want, gap, tries, rnd) => { let best = null; for (let i = 0; i < tries; i++) { const a = turns(), z = 8 + rnd() * (D - 6), w = 100, x = L.x + (rnd() * 2 - 1) * w, g = good(f, a, x, z, gap); if (g < 0) continue; const v = want(x, z, g) + rnd() * 0.15; if (!best || v > best.v) best = { v, a, x, z }; } return best; };
+  const stand = (parts, f, b, name, thingy) => { const n0 = figs.length; figs.push(...parts.map(p => ({ c: p.c, name: p.tag || name, fig: p.id === undefined ? n0 : p.id, thing: thingy, m: p.m.rotate([0, b.a / DEG, 0]).translate([b.x, top - 0.3, b.z]) }))); placed.push({ H: turnBy(f.H, b.a, b.x, b.z), at: [b.x, b.z, f.r], name }); };
+  const scaled = (parts, s) => parts.map(p => ({ ...p, m: p.m.scale(s) })), solidOf = (parts) => parts.filter(p => !p.m.isEmpty()), acts = [], say = [], R3 = (a, b) => a + R() * (b - a);
+  /** середина следа — в нуле: сцена встаёт крупнее */
+  const centred = (parts) => { const b = parts.map(p => p.m.boundingBox()), x = (min(...b.map(q => q.min[0])) + max(...b.map(q => q.max[0]))) / 2, z = (min(...b.map(q => q.min[2])) + max(...b.map(q => q.max[2]))) / 2; return parts.map(p => ({ ...p, m: p.m.translate([-x, 0, -z]) })); };
+  let U = 0.7, id = 0, symbol = ''; const mark = (parts) => { const m = new Map(); return parts.map(p => { if (!m.has(p.who)) m.set(p.who, id++); return { ...p, id: m.get(p.who) }; }); }, zs0 = max(...soil.map(q => q[1])) + 8, need = pure || bare || !F.set.length ? null : F.set[floor(R() * F.set.length)], mid = [(L.x + wx) / 2 + (c.side || 1) * 15, zs0 + (D - lamp.r - zs0) * (need ? 0.6 : 0.52)];
+  // откуда смотрят: сцена развёрнута к зрителю и сдвинута из-за фонаря, а символ стоит за ней, у растения, и никого не загораживает
+  const eye = (c.side || 1) * 0.55, cx = sin(eye), cz = cos(eye), look = (act, w) => { const q = R3(-0.1, w); return ['rest', 'pray'].includes(act) ? R3(-w, w) * 0.4 : R() < 0.5 ? eye - q : eye + PI + q; };      // герой повёрнут к зрителю в три четверти
+  // ── ОДНА СЦЕНА: девять скелетов сюжета, лучший вырастает крупно — по высоте до самого луча, по ширине до фонаря и стволов
+  const centre = (f) => (x, z, g) => -hypot(x - mid[0], z - mid[1]) / 60 - max(0, lamp.r + 0.8 * f.r - (c.side || 1) * ((x - L.x) * cz - (z - D) * cx)) / 26 + 0.01 * g;      // ближе к середине, но не за фонарём
+  if (bare) say.push([]);
+  else if (!pure) {
+    const dry = toolkit(M, 6), cube = Manifold.cube(1); dry.mesh = () => cube; const room = { w: 124, top: 92 }; let b = null;
+    for (let i = 0; i < 9; i++) { const s = seed * 131 + turn * 17 + i * 7919, t = tell(dry, rngOf(s), topic, room), v = t.cost + rngOf(s + 1)() * 3.5; if (!b || v < b.v) b = { v, s }; }
+    const s = tell(K, rngOf(b.s), topic, room), full = centred(solidOf(s.parts)), f1 = foot(full), most = min(0.98, (free - 0.5) / s.top, 60 / f1.r);
+    for (const q of [1, 0.93, 0.86, 0.78, 0.7, 0.62, 0.54]) { const parts = scaled(full, most * q), f = foot(parts), at = seatOf(f, () => look(s.act, 0.6), centre(f), 2.2, 160, R) || seatOf(f, () => look(s.act, 1.35), centre(f), 2.2, 160, R); if (!at) continue; U = most * q; stand(mark(parts), f, at, s.act); acts.push(s.act); say.push(s.say); break; }
+  } else {
+    const list = F.relic.length ? F.relic : ['moon'], main = list[floor(R() * list.length)], ps = solidOf(FIGURES[main](K, rngOf(seed * 977 + 7))), f1 = foot(ps);
+    for (const q of [1, 0.9, 0.8, 0.68, 0.55]) { const parts = scaled(ps, min(free * 0.99 / f1.top, 62 / f1.r) * q), f = foot(parts), at = seatOf(f, () => eye + PI / 2 * (R() < 0.5 ? 1 : -1) + R3(-0.3, 0.3), centre(f), 2, 220, R); if (at) { stand(mark(parts.map(p => ({ ...p, who: 0 }))), f, at, main); break; } }
+    say.push([main]);
   }
-  const parts = all.map((p, i) => ({ c: p.c, fig: p.fig ?? -1, name: p.name, soup: S[i], mesh: mesh(p.m) })); for (const p of props) parts.push({ c: 'ground', fig: -1, name: 'Камни-опоры', soup: p.s, mesh: p.mesh });
-  let top = 0; for (const p of parts) for (let j = 0; j < p.soup.length; j += 3) { const w = c.L.y + (p.soup[j + 1] - c.L.y) * D / (D - p.soup[j + 2]); if (w > top) top = w; }
-  return { parts, info: { topic, title, main, mates: figs.slice(1).map(f => f.name), figs: figs.length, shape, clear: top < c.Wb, top, air: pc.islands, over: pc.spots.filter(s => s.held && s.area > 4).length, props: props.reduce((a, p) => a + p.n, 0), w: ob.max[0] - ob.min[0], d: ob.max[1] - ob.min[1], mark, lamp: ll } };
+  // ── ОДИН СИМВОЛ, без которого смысл не читается: мечеть для веры, корабль для моря. Стоит в стороне и сцену не теснит; не помещается — не нужен
+  if (need && placed.length) {
+    const Rf = rngOf(seed * 389 + 3), H = min(TALL[need] || 40, 90) * U; let ps = isThing(need) ? solidOf(thing(K, Rf, need, 1).parts) : solidOf(FIGURES[need](toolkit(M, 1.7, 1.25), Rf)); const f1 = foot(ps), k0 = isThing(need) ? U : min(H, free - 0.5) / f1.top;
+    for (const q of [1, 0.88, 0.76, 0.64]) { const parts = scaled(ps, k0 * q), f = foot(parts), at = seatOf(f, () => eye + PI / 2 * (R() < 0.5 ? 1 : -1) + R3(-0.35, 0.35), (x, z, g) => { const [sx, sz, sr] = placed[0].at, dx = x - sx, dz = z - sz, ov = max(0, 1 - abs(dx * cz - dz * cx) / (0.8 * (sr + f.r))); return 0.03 * min(g, 6) - z / 260 - (dx * cx + dz * cz > 0 ? 4 : 0.7) * ov; }, 3, 260, R); if (!at) continue; stand(mark(parts.map(p => ({ ...p, who: 0 }))), f, at, need, true); symbol = need; break; }
+  }
+  const all = [{ c: 'base', name: 'Основание', m: base.subtract(cav) }, { c: 'ground', name: 'Верх платформы', m: slab.subtract(cav) }, ...(sign.length ? [{ c: 'sign', name: 'Знак', m: add(...sign) }] : []), ...lamp.parts.map(p => ({ ...p, m: p.m.rotate([0, yaw, 0]).translate([L.x, 0, D]).subtract(cav) })), ...figs].filter(p => !p.m.isEmpty()); shed(Manifold, all); const S = all.map(p => soup(p.m)), props = []; let pc = null;
+  // ── что начинается в воздухе, получает стебель снизу; потолок гнезда и навес фонаря печатаются мостом
+  const mine = (s) => s.y > top + 0.5 && !(hypot(s.x - L.x, s.z - D) < 18), iF = all.findIndex(p => p.fig !== undefined), own = S.slice(iF < 0 ? S.length : iF);
+  for (let i = 0; i < 3 && own.length; i++) {
+    pc = printCheck([S[1], ...own, ...props.map(p => p.s)], { h: 0.7, side: true }); pc.spots = pc.spots.filter(mine); const all0 = pc.spots.filter(s => !s.held || s.area > 18).slice(0, 40); if (!all0.length || i === 2) break;
+    // опора растёт от ближайшего тела наискосок (не положе 45°) и того же цвета, что фигура, — сливается с ней; в пол уходит, только если рядом ничего нет
+    const by = new Map(); for (const s of all0) { let b = 1e9, w = 0; own.forEach((A, k) => { for (let j = 0; j < A.length; j += 9) { const e = (A[j] - s.x) ** 2 + (A[j + 1] - s.y) ** 2 + (A[j + 2] - s.z) ** 2; if (e < b) { b = e; w = k; } } }); (by.get(w) || by.set(w, []).get(w)).push(s); }
+    for (const [w, spots] of by) { const fs = [], b = [1e9, 1e9, -1e9, -1e9], grow = (x, z, q) => { b[0] = min(b[0], x - q); b[1] = min(b[1], z - q); b[2] = max(b[2], x + q); b[3] = max(b[3], z + q); }; for (const s of spots) { const r = max(0.95, min(2.6, sqrt(s.area / PI) * 0.8)), y1 = min(s.y, s.low + 1), o = nearBelow(own, s.x, y1, s.z, floorAt(own, s.x, s.z, s.low - 0.5, top)), d = [o[0] - s.x, o[1] - y1, o[2] - s.z], l = hypot(...d) || 1; fs.push(cone([o[0] + d[0] / l, o[1] + d[1] / l, o[2] + d[2] / l], [s.x, s.y + r * 0.2, s.z], r * 1.2 + 0.3, r)); grow(s.x, s.z, 4); grow(o[0], o[2], 5); }
+    const m = K.mesh(up(mix(0.8, ...fs), top - 0.4), [b[0] - 2, top - 1, b[1] - 2, b[2] + 2, max(...spots.map(s => s.y)) + 6, b[3] + 2], 1.1); if (!m.isEmpty()) props.push({ s: soup(m), mesh: mesh(m), n: spots.length, of: all[iF + w] }); }
+  }
+  const parts = all.map((p, i) => ({ c: p.c, fig: p.fig ?? -1, thing: !!p.thing, name: p.name, soup: S[i], mesh: mesh(p.m) })); for (const p of props) parts.push({ c: p.of.c, fig: p.of.fig, thing: !!p.of.thing, name: p.of.name, soup: p.s, mesh: p.mesh });
+  let topW = 0; for (const p of parts) if (p.fig >= 0) for (let j = 0; j < p.soup.length; j += 3) { const w = L.y + (p.soup[j + 1] - L.y) * D / max(1, D - p.soup[j + 2]); if (p.soup[j + 2] < D - 12 && w > topW) topW = w; }
+  const xs = P0.map(q => q[0]), zs = P0.map(q => q[1]);
+  return { parts, info: { topic, title: F.title, acts, say, symbol, figs: placed.length, clear: topW < c.Wb, top: topW, air: pc ? pc.spots.filter(s => !s.held).length : 0, over: pc ? pc.spots.filter(s => s.held && s.area > 18).length : 0, props: props.reduce((a, p) => a + p.n, 0), w: max(...xs) - min(...xs), d: max(...zs) - min(...zs), tilt, yaw, land: F.land, spot: placed[0]?.at, shape: c.shape, outline: P0, battery: { x: L.x, z: Bz, w: Bw, d: Bd }, scale: U } };
 }
-const inPoly = (P, x, y) => { let c = false; for (const p of P) for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
+/** крошки, которые ни к чему не приросли (кончик пальмового листа), — убрать: напечатать их нельзя */
+function shed(Manifold, all) {
+  const k = Manifold.union(all.map(p => p.m)).decompose(); if (k.length < 2) return; const v = k.map(m => m.volume()), main = v.indexOf(max(...v)), bits = k.filter((_, i) => i !== main && v[i] < 90).map(m => m.boundingBox()); if (!bits.length) return;
+  for (const p of all) { const q = p.m.decompose(); if (q.length < 2) continue; const keep = q.filter(m => { const b = m.boundingBox(); return !bits.some(c => [0, 1, 2].every(i => b.min[i] > c.min[i] - 0.02 && b.max[i] < c.max[i] + 0.02)); }); if (keep.length && keep.length < q.length) p.m = Manifold.union(keep); }
+}
+/** гранёный знак на борт платформы: стоит в плоскости (z, y), выступает по +x */
+function emblem(K, kind) {
+  const { Manifold } = K, V = (pts, r, h) => K.add(...pts.map((a, i) => { const b = pts[(i + 1) % pts.length]; return Manifold.hull([[-1.4, a[1] * r, a[0] * r], [-1.4, b[1] * r, b[0] * r], [-1.4, 0, 0], [0.5, a[1] * r, a[0] * r], [0.5, b[1] * r, b[0] * r], [h, 0, 0]]); })), poly = (n, f) => Array.from({ length: n }, (_, i) => { const a = PI / 2 + i / n * TAU, q = f(i, a); return [cos(a) * q, sin(a) * q]; });
+  const dome = (z, y, a, b, h) => Manifold.sphere(1, 24).scale([h, b, a]).translate([0.2, y, z]);
+  if (kind === 'moon') { const c = K.CrossSection.circle(6.4, 40).subtract(K.CrossSection.circle(5, 40).translate([2.2, 1.6])); return K.flat(c.toPolygons(), 4).translate([-0.2, 0, 0]); }
+  if (kind === 'paw') return K.add(dome(0, -2, 4.2, 3.3, 2.4), ...[[-4.9, 1.6], [-1.8, 4.3], [1.8, 4.3], [4.9, 1.6]].map(([z, y]) => dome(z, y, 1.55, 1.9, 2)));
+  if (kind === 'rose') return K.add(...poly(6, () => 3.9).map(([z, y]) => dome(z, y, 2.6, 2.6, 1.9)), dome(0, 0, 2.3, 2.3, 3));
+  if (kind === 'heart') return V(Array.from({ length: 36 }, (_, i) => { const t = -i / 36 * TAU; return [0.92 * sin(t) ** 3, (13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)) / 16 + 0.12]; }), 6.6, 3);
+  if (kind === 'crown') return V([[0.95, -0.7], [1, 0.62], [0.5, 0.05], [0, 0.95], [-0.5, 0.05], [-1, 0.62], [-0.95, -0.7]], 6.6, 2.8);
+  if (kind === 'leaf') return V(poly(24, (i, a) => { const s = abs(sin(a)); return 0.42 + 0.6 * s ** 5; }), 6.6, 2.8);
+  return V(poly(16, (i) => i % 2 ? 0.62 : 1), 6.8, 3);
+}
 export const whole = (parts) => pieces(parts.map(p => p.soup), 0.8);
-
-/* ── Фонарь: настоящая вещь под светодиод 5 мм. Миллиметры печати, +x — к дереву, свет в точке (0, h, 0).
-   Низ — коробочка под держатель CR2032 или 2×AAA (гнездо Ø58×14,6, снизу окно к выключателю), по стойке идёт канал Ø4,8 для провода,
-   в головке — стенка с отверстием Ø5,3, повёрнутым на слово. Спереди окно открыто, рёбра света не касаются.
-   Стойка — отдельный кусок (post), чтобы в сцене фонарь рос за пальцем. ── */
-export const LANTERN = { minH: 31, led: 5, slot: '58×14,6' };
-export function lantern(M, { h = 60, tilt = 14, seed = 1, moonTop = false }) {
-  const K = toolkit(M, 1.7), R = rngOf(seed * 71 + 9), { cyl, add, lathe, flat, box, Manifold } = K, Ht = 16.4, Ri = 29, n = [6, 8, 12, 64][floor(R() * 4)], Ro = 31.6 / cos(PI / n), y1 = max(h, LANTERN.minH) - Ht, sp = 180 / n;
-  const pr = (hh, a, b = a) => cyl(hh, a, b, n).rotate([0, sp, 0]);
-  const tray = pr(Ht, Ro).subtract(add(cyl(Ht, Ri, Ri, 64).translate([0, 1.8, 0]), box(27, 6, 14).translate([0, -1, 0]))).add(cyl(1.6, 30.4, 30.4, 64).subtract(cyl(4, 29.1, 29.1, 64).translate([0, -1, 0])).translate([0, Ht - 0.01, 0]));
-  const wire = cyl(400, 2.4, 2.4, 20).translate([0, -100, 0]), groove = cyl(2.1, 30.75, 30.75, 64).subtract(cyl(4, 28.75, 28.75, 64).translate([0, -1, 0])).translate([0, -0.1, 0]), foot = 9 + R() * 5;
-  const lid = add(pr(2.2, Ro), pr(1.4, Ro, Ro - 1.4).translate([0, 2.2, 0]), lathe([[24, 0], [17, 1.6], [foot, 3.2], [6.4, 7.5]], 40).translate([0, 3.5, 0])).subtract(add(groove, wire));
-  const pn = [6, 8, 28][floor(R() * 3)], tw = pn < 28 ? (R() < 0.5 ? 60 : 0) + R() * 90 : 0, postL = max(0.5, y1 - 20 - 3), post = (len) => Manifold.extrude(K.CrossSection.circle(5.4, pn).toPolygons(), len, 24, tw).rotate([-90, 0, 0]).subtract(wire);
-  const rb = 16.4 + R() * 1.6, H = 23 + R() * 6, bulge = R() * 1.8, ph = [52, -52, 111, -111, 180], th = 2.7, prof = (o) => Array.from({ length: 15 }, (_, i) => { const u = i / 14, y = 20 + u * H, r = (rb - o) * (1 - u ** 1.9) + bulge * sin(u * PI); return [max(0.05, r), y]; });
-  // головка: низ в нуле — на 20 мм ниже света
-  const rib = (() => { const a = [[rb, 5], ...prof(0)], b = [...prof(3.1).reverse(), [rb - 3.1, 5]]; const pl = [...a, ...b]; let ar = 0; pl.forEach(([x, y], i) => { const [q, w] = pl[(i + 1) % pl.length]; ar += x * w - q * y; }); return flat(ar < 0 ? pl.reverse() : pl, th).rotate([0, 90, 0]); })();
-  const cage = add(ph.map(a => rib.rotate([0, 180 + a, 0])), lathe([[0.95, 0], [3.2, 2.3], [2, 4.6], [0.05, 6.6]], 24).translate([0, 19.7 + H * 0.97, 0]), ...(moonTop ? [cyl(5, 1.6, 1.4, 14).translate([0, 22.5 + H, 0]), moonOn(K, 4.6).translate([0, 31 + H, 0])] : [Manifold.sphere(2.7, 20).translate([0, 24.6 + H, 0])]));
-  const plate = add(cyl(12, 5.3, rb + 1.2, 48).translate([0, -7, 0]), cyl(2.6, rb + 1.2, rb + 1.2, 48).translate([0, 4.9, 0])).trimByPlane([0, 1, 0], -7);
-  const holder = box(3, 22, 13).translate([-3.5, 6, 0]), led = K.Y(Manifold.cylinder(40, 2.65, 2.65, 28)).translate([0, -20, 0]).rotate([0, 0, -90 + tilt]).translate([0, 20, 0]), rim = K.Y(Manifold.cylinder(6, 3.1, 3.1, 28)).rotate([0, 0, 90 + tilt]).translate([-4.2, 20 - 4.2 * Math.tan(tilt * DEG), 0]), way = K.arch(6, 7.5, 8).translate([-3.5, 7, 0]);
-  const pat = Array.from({ length: 5 }, (_, i) => (i - 2) * 24), shield = cyl(20, rb - 0.6, rb - 0.6, 64).subtract(cyl(30, rb - 2.2, rb - 2.2, 64).translate([0, -2, 0])).subtract(add(box(80, 60, 80).translate([40 - 5.6, -10, 0]), ...(R() < 0.7 ? pat.map(a => flat(Array.from({ length: 10 }, (_, i) => { const q = PI / 2 + i / 10 * TAU, r = i % 2 ? 1.25 : 2.7; return [cos(q) * r, sin(q) * r]; }), 12).translate([-rb, 11, 0]).rotate([0, a, 0])) : []))).translate([0, 7, 0]);
-  const head = add(plate, holder, shield).subtract(add(wire.trimByPlane([0, -1, 0], -7.6).translate([0, 0, 0]), led, rim, way));
-  const g = (m, c) => ({ c, soup: soup(m) });
-  return { h: y1 + Ht, base: [g(tray, 'case'), g(lid.translate([0, Ht, 0]), 'case')], baseTop: Ht + 7, post: (L) => soup(post(L)), headDy: -20, head: [g(head, 'case'), g(cage, 'trim')],
-    print: () => { const up1 = add(lid, post(postL + 8).translate([0, 3, 0]), head.translate([0, y1 - 20, 0])).subtract(groove).trimByPlane([0, 1, 0], 0); return [{ c: 'case', name: 'Фонарь', soup: soup(up1), mesh: mesh(up1) }, ...[['trim', 'Рёбра и купол', cage.translate([0, y1 - 20, 0]).trimByPlane([0, 1, 0], 0.4)], ['case', 'Коробочка для батарейки', tray.translate([Ro * 2 + 6, 0, 0])]].map(([c, name, m]) => ({ c, name, soup: soup(m), mesh: mesh(m) }))]; } };
-}
-function moonOn(K, r) { const a = K.CrossSection.circle(r, 40).subtract(K.CrossSection.circle(r * 0.76, 40).translate([0, r * 0.6])); return K.flat(a.toPolygons(), 2); }

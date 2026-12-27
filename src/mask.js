@@ -1,4 +1,6 @@
 /* Маска тени: слово или картинка → сетка «чернил» + геометрия установки из понятных величин. */
+import { geometry } from './engine/layout.js';
+export { LAMPS, geometry } from './engine/layout.js';
 import '@fontsource/amiri/700.css';
 import '@fontsource/reem-kufi/700.css';
 import '@fontsource/noto-naskh-arabic/700.css';
@@ -14,28 +16,9 @@ export const FONTS = [
 const fontWeight = (id) => (FONTS.find(f => f.id === id) || FONTS[0]).weight;
 export const isArabic = (t) => /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/.test(t);
 
-export const LAMPS = { point: 3, soft: 8, spot: 2 };   // диаметр светящейся части, мм; spot — направленный (узкий конус)
-export const LAMP_HEIGHT = 80;                // центр лампы над полом по умолчанию, мм (лампа на основании-стойке)
 const TARGET_CELLS = 30000;                   // размер сетки — компромисс скорость/точность
 const CARVE = new Set(['vase', 'lamp', 'sphere', 'lantern']);
 export const isCarve = (style) => CARVE.has(style);
-
-/** Понятные величины → геометрия для генератора */
-export function geometry(P, aspect) {
-  const D = P.Dcm * 10;
-  const s0 = 0.6 - 0.3 * P.pos;               // pos: 0 — у лампы, 1 — у стены
-  const lampDiam = LAMPS[P.lamp] || LAMPS.soft;
-  const objMax = P.sizeCm * 10;
-  const wordH = objMax / s0 / Math.max(1, aspect);
-  const wordW = wordH * aspect;
-  // «ствол»: модель поднимается на trunkCm — слово на стене выше, а под кроной (ниже плоскости света) растёт ствол
-  const lampY = Math.max(40, Math.min(300, (P.lampH ?? LAMP_HEIGHT / 10) * 10));   // высота стойки лампы
-  const Wb = lampY + D * Math.tan((P.beta || 0) * Math.PI / 180) + (P.trunkCm || 0) * 10 / s0;
-  const wordX = P.wordX || 0;                                          // центр слова на стене (двигается вместе с моделью)
-  const lampX = wordX + D * Math.tan(P.alpha * Math.PI / 180);
-  const penumbra = lampDiam * (1 - s0) / s0;
-  return { D, s0, lampDiam, wordH, wordW, Wb, lampX, wordX, lampY, penumbra, objToWall: D * (1 - s0) };
-}
 
 /** Рисует источник (текст или картинку) в большой канвас и возвращает обрезанный ч/б прямоугольник. */
 async function sourceCanvas(P) {
@@ -78,13 +61,13 @@ function loadImage(src) {
 }
 
 /** Главная функция: P (настройки пользователя) → { R, C, cell, ink, geom, dilMM, mask } */
-export async function buildInk(P) {
+export async function buildInk(P, bed = 256) {
   const { bin, w, h } = await sourceCanvas(P);
   let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (bin[y * w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) throw new Error(P.mode === 'image' ? 'На картинке нет тёмных участков' : 'Введите слово');
   const iw = x1 - x0 + 1, ih = y1 - y0 + 1, aspect = iw / ih;
-  const geom = geometry(P, aspect);
+  const geom = geometry(P, aspect, bed);
   const cells = isCarve(P.style) ? 12000 : TARGET_CELLS;      // у ажура сетка шире надписи (весь предмет)
   const cell = Math.max(geom.wordH / (isCarve(P.style) ? 110 : 170), Math.sqrt(geom.wordH * geom.wordW / cells));
   const padMM = 0.07 * geom.wordH + 4 * cell;

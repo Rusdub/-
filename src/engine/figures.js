@@ -69,8 +69,9 @@ const BEAST = {
   bear: { L: 38, H: 31, c: 14.5, h: 14, neck: [9, 8, 10.4], head: 10, sn: [8, 5], ear: ['round', 4.4], tail: 'stub', leg: 6.2, pose: ['sit', 'walk', 'stand'], col: ['bear', 'pale', 'dark'] },
   camel: { L: 40, H: 52, c: 11.4, h: 10, neck: [22, 12, 5.2], head: 6, sn: [9, 4], ear: ['round', 2.6], tail: 'tuft', horn: 'hump', leg: 3.6, pose: ['lie', 'stand', 'walk'], col: ['camel', 'mane', 'dark'] },
 };
-function beast(K, kind, R) {
-  const b = BEAST[kind], pick = (a) => a[floor(R() * a.length)], v = (x, d = 0.1) => x * (1 + (R() * 2 - 1) * d), pose = pick(b.pose), low = max(b.leg, K.t * 0.62);
+/** goal: pose — поза, drink — высота миски, к которой опущена морда, mono — без мелких пятнышек. Возвращает части и точки, за которые можно взяться */
+export function beast(K, kind, R, goal = {}) {
+  const b = BEAST[kind], pick = (a) => a[floor(R() * a.length)], v = (x, d = 0.1) => x * (1 + (R() * 2 - 1) * d), pose = goal.pose && !b.pose.includes(goal.pose) ? pick(b.pose.filter(q => goal.drink ? q === 'stand' || q === 'lie' : q !== 'rear')) || 'stand' : goal.pose || pick(b.pose), low = max(b.leg, K.t * 0.62);
   const L = v(b.L), H = v(b.H, 0.07), rc = v(b.c, 0.07), rh = v(b.h, 0.07), w = rc * 0.56, body = [], hair = [], dots = [];
   let sh = [L / 2, H, 0], hip = [-L / 2, H * 0.97, 0], nk = b.neck.slice();
   const leg = (sx, sy, z, fx, bend, r) => { const k = [(sx + fx) / 2 + bend, sy * 0.47, z]; body.push(cone([sx, sy, z * 0.8], k, r * 1.75, r * 1.05), cone(k, [fx, r * 0.9, z], r * 1.05, r * 0.92), egg([fx + r * 0.7, r * 0.75, z], [r * 1.65, r * 0.95, r * 1.12])); };
@@ -88,12 +89,13 @@ function beast(K, kind, R) {
     for (const s of [-1, 1]) { leg(sh[0], H * 0.94, s * w, sh[0] + 1 + s * ph * st, 1.5, low); leg(hip[0], H * 0.94, s * w, hip[0] - 2 - s * ph * st, -3.6, low * 1.06); }
   }
   // шея, голова, морда; поворот головы — случай
-  const roar = pose === 'roar' || pose === 'howl', lift = (R() - 0.3) * 6 + (pose === 'howl' ? 7 : 0), turn = (R() * 2 - 1) * 34, hd = [sh[0] + nk[0], sh[1] + nk[1] + lift, 0], ct = cos(turn * D), stt = sin(turn * D), pit = pose === 'howl' ? 0.95 : roar ? 0.2 : -0.22;
-  const at = (f, u, s) => [hd[0] + f * ct - s * stt, hd[1] + u, f * stt + s * ct], hr = v(b.head, 0.06), [sl, sr] = b.sn;
+  const roar = pose === 'roar' || pose === 'howl', lift = (R() - 0.3) * 6 + (pose === 'howl' ? 7 : 0), turn = goal.drink ? 0 : (R() * 2 - 1) * 34, hd = [sh[0] + nk[0], sh[1] + nk[1] + lift, 0], ct = cos(turn * D), stt = sin(turn * D), pit = goal.drink ? -0.62 : pose === 'howl' ? 0.95 : roar ? 0.2 : -0.22;
+  const hr = v(b.head, 0.06), [sl, sr] = b.sn; if (goal.drink) { hd[0] = sh[0] + max(rc + hr * 0.5, hypot(nk[0], nk[1]) * 0.88); hd[1] = goal.drink + sl * 0.62 + hr * 0.42; }
+  const at = (f, u, s) => [hd[0] + f * ct - s * stt, hd[1] + u, f * stt + s * ct];
   body.push(cone([sh[0] - 2, sh[1] + 1, 0], hd, rc * 0.86, nk[2]), cone(hd, hd, hr), cone(at(hr * 0.42, -hr * 0.1, 0), at(hr * 0.42 + sl, sl * pit - hr * 0.12, 0), sr * 1.15, sr));
   if (roar && kind === 'lion') body.push(cone(at(hr * 0.4, -hr * 0.5, 0), at(hr * 0.3 + sl * 0.85, -hr * 1.02, 0), sr * 0.85, sr * 0.6));
-  if (!roar && sl < 9 && pose !== 'rear') (b.mane === 'lion' ? hair : body).push(cone(at(hr * 0.42 + sl * 0.72, sl * pit - hr * 0.12 - sr * 0.42, 0), [sh[0] + rc * 0.42, hd[1] - hr * 0.5 - sl - sr * 1.5, 0], sr * 0.72, sr * (b.mane === 'lion' ? 1.35 : 1.1)));
-  dots.push(cone(at(hr * 0.5 + sl + sr * 0.55, sl * pit + sr * 0.25, 0), at(hr * 0.5 + sl + sr * 0.55, sl * pit + sr * 0.25, 0), max(sr * 0.52, K.t * 0.6)));
+  if (!roar && sl < 9 && pose !== 'rear' && !goal.drink) (b.mane === 'lion' ? hair : body).push(cone(at(hr * 0.42 + sl * 0.72, sl * pit - hr * 0.12 - sr * 0.42, 0), [sh[0] + rc * 0.42, hd[1] - hr * 0.5 - sl - sr * 1.5, 0], sr * 0.72, sr * (b.mane === 'lion' ? 1.35 : 1.1)));
+  if (!goal.mono) dots.push(cone(at(hr * 0.5 + sl + sr * 0.55, sl * pit + sr * 0.25, 0), at(hr * 0.5 + sl + sr * 0.55, sl * pit + sr * 0.25, 0), max(sr * 0.52, K.t * 0.6)));
   const [et, er] = b.ear;
   for (const s of [-1, 1]) {
     if (et === 'round') body.push(egg(at(-hr * 0.1, hr * 0.86, s * hr * 0.68), [er * 0.72, er, er], 0, -turn));
@@ -107,7 +109,7 @@ function beast(K, kind, R) {
     const e = ground ? [[tb[0] - 7, lw + 3, sw * 0.4], [tb[0] - 6 + abs(sw) * 0.5, lw * 1.2, rh * 1.1 * (sw < 0 ? -1 : 1)], [tb[0] + 15, lw * 1.3, rh * 1.75 * (sw < 0 ? -1 : 1)]] : [[tb[0] - 6, tb[1] - 7, sw * 0.3], [tb[0] - 8, tb[1] - 17, sw * 0.6], [tb[0] - 13, tb[1] - 24, sw]];
     body.push(chain([tb, ...e], lw * 1.35, lw)); if (b.tail === 'tuft') { const l = e[2]; hair.push(egg([l[0], max(l[1], 3.2), l[2]], [4.6, 3.2, 3.2], ground ? 0 : 35)); }
   } else if (b.tail === 'bush') body.push(chain(ground ? [tb, [tb[0] - 9, 5, sw * 0.5], [tb[0] - 6, 4.2, sw + 9]] : [tb, [tb[0] - 8, tb[1] - 8, sw * 0.4], [tb[0] - 11, tb[1] - 20, sw * 0.6]], 3.4, 4.6));
-  else if (b.tail === 'horse') hair.push(chain([[tb[0] + 3, tb[1] + 1, 0], [tb[0] - 6, tb[1] - 2, sw * 0.3], [tb[0] - 10, tb[1] - 17, sw * 0.6], [tb[0] - 10, tb[1] - 29, sw * 0.8]], 3, 4));
+  else if (b.tail === 'horse') hair.push(chain([[tb[0] + 10, tb[1] - 3, 0], [tb[0] + 3, tb[1], 0], [tb[0] - 6, tb[1] - 2, sw * 0.3], [tb[0] - 10, tb[1] - 17, sw * 0.6], [tb[0] - 10, tb[1] - 29, sw * 0.8]], 3, 4));
   else if (b.tail === 'up') body.push(chain([tb, [tb[0] - 6, tb[1] + 7, sw * 0.3], [tb[0] - 4, tb[1] + 14, sw * 0.4]], 2.8, lw));
   else body.push(egg(tb, [4.4, 3.6, 3.4], 30));
   // грива, шерсть, рога, горбы
@@ -117,10 +119,11 @@ function beast(K, kind, R) {
   if (b.horn === 'antler') for (const s of [-1, 1]) { const g = (f, u, o) => at(f, hr * 0.7 + u, s * o), hw = max(1.5, K.t * 0.56), sp = v(1, 0.15); hair.push(chain([g(-1, 0, 2.4), g(-5, 10 * sp, 6), g(-3, 21 * sp, 11), g(1, 29 * sp, 11)], hw * 1.15, hw), cone(g(-5, 10 * sp, 6), g(3, 18 * sp, 6.5), hw, hw * 0.9), cone(g(-3, 21 * sp, 11), g(-9, 29 * sp, 13), hw, hw * 0.9)); }
   if (b.horn === 'spire') for (const s of [-1, 1]) hair.push(chain([at(-0.6, hr * 0.7, s * 2), at(-4, hr + 8, s * 3.6), at(-3, hr + 17, s * 4.6)], max(1.5, K.t * 0.6), max(1.1, K.t * 0.5)));
   if (b.horn === 'hump') { const two = R() < 0.6; for (const x of two ? [-9, 9] : [0]) body.push(cone([x, (hip[1] + sh[1]) / 2 + rc * 0.4, 0], [x - 1, (hip[1] + sh[1]) / 2 + rc * (two ? 1.7 : 1.95), 0], two ? 7.5 : 10.5, 3.4)); }
-  const top = max(hd[1] + hr * 2 + (b.horn ? 42 : 12), 40), B = [-L / 2 - 36, 0, -rc - 26, L / 2 + 50, top, rc + 26], [c1, c2, c3] = b.col, out = [{ c: c1, m: K.mesh(up(mix(3.4, ...body), 0), B, 1.9) }];
+  const top = max(hd[1] + hr * 2 + (b.horn ? 42 : 12), hip[1] + rh + 24, sh[1] + rc * 1.6 + 18, 40), B = [-L / 2 - 36, 0, -rc - 26, L / 2 + 50, top, rc + 26], [c1, c2, c3] = b.col, out = [{ c: c1, m: K.mesh(up(mix(3.4, ...body), 0), B, 1.9) }];
   if (hair.length) out.push({ c: c2, m: K.mesh(up(mix(2.6, ...hair), 0), B, 1.9) });
   if (wool) { out[0].c = 'dark'; out.push({ c: c1, m: K.mesh(up(wool, 0), B, 1.9) }); }
-  out.push({ c: c3, m: K.mesh(up(dots[0], 0), B, 1.4) }); return out;
+  if (dots.length) out.push({ c: c3, m: K.mesh(up(dots[0], 0), B, 1.4) }); if (!goal.pose) return out;
+  const bk = [(hip[0] + sh[0]) / 2, (hip[1] + sh[1]) / 2 + max(rh, rc) * 0.96, 0]; if (b.horn === 'hump') bk[1] += rc * 0.5; return { parts: out, back: bk, neck: [sh[0] + nk[0] * 0.2, sh[1] + rc * 0.95, 0], muzzle: at(hr * 0.42 + sl, sl * pit - hr * 0.12, 0), head: hd, chest: sh, side: [0, 0, rc], top: max(hd[1] + hr * 1.9 + (b.horn && b.horn !== 'hump' ? 26 : 0), bk[1] + 1), len: L + rh + rc };
 }
 
 /* ── птицы ── */

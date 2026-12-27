@@ -8,7 +8,7 @@ export const SPOOLS = {
   brown: ['коричневый', 0x6B4226], beige: ['бежевый', 0xD9C3A0], grey: ['серый', 0x8A8D91], black: ['чёрный', 0x202020],
   copper: ['медный', 0xB87333, 'metal'], clear: ['прозрачный', 0xDDE6E8, 'clear'],
 };
-export const SLOTS0 = ['brown', 'green', 'gold', 'black'];
+export const SLOTS0 = ['brown', 'green', 'gold', 'grey'];
 const FILE = { white: 'belyi', yellow: 'zheltyi', gold: 'zolotoi', orange: 'oranzhevyi', red: 'krasnyi', pink: 'rozovyi', magenta: 'purpurnyi', violet: 'fioletovyi', blue: 'sinii', sky: 'goluboi', green: 'zelenyi', lime: 'salatovyi', brown: 'korichnevyi', beige: 'bezhevyi', grey: 'seryi', black: 'chernyi', copper: 'mednyi', clear: 'prozrachnyi' };
 export const spoolName = (id) => SPOOLS[id]?.[0] || '—';
 export const spoolFile = (id) => FILE[id] || 'model';
@@ -44,6 +44,14 @@ const PLANT = [
   { id: 'moon', name: 'Лунная ночь', how: 'top', tipName: 'Верхушка', wood: ['black', 'blue', 'grey'], leaf: ['sky', 'blue'], tip: ['white', 'grey', 'gold'] },
   { id: 'metal', name: 'Медь и золото', how: 'top', tipName: 'Верхушка', wood: ['black', 'brown', 'copper'], leaf: ['copper', 'gold'], tip: ['gold', 'copper', 'white'] },
 ];
+/* Цветущие: какими бывают лепестки (по порядку) и стебли. Сердцевина берёт цвет, который в этом слое и так печатается: лишних смен сопла нет */
+const GREENS = ['green', 'lime'], FLOWER = {
+  sakura: { wood: [...WOOD, ...GREENS], pet: ['pink', 'white', 'magenta', 'red', 'gold', 'yellow', 'orange', 'violet'], core: ['yellow', 'gold', 'white', 'red', 'brown'] },
+  magnolia: { wood: [...WOOD, ...GREENS], pet: ['white', 'pink', 'magenta', 'violet', 'beige', 'yellow', 'gold', 'red', 'orange'], core: ['yellow', 'gold', 'pink', 'green', 'brown'] },
+  rose: { wood: ['green', 'lime', 'brown', 'black'], pet: ['red', 'pink', 'white', 'magenta', 'yellow', 'orange', 'gold', 'violet', 'sky'], core: ['red', 'pink', 'yellow', 'gold', 'white'] },
+  tulip: { wood: ['green', 'lime', 'brown', 'black'], pet: ['red', 'yellow', 'orange', 'pink', 'violet', 'magenta', 'white', 'gold'], core: ['black', 'yellow', 'gold', 'green'] },
+  jasmine: { wood: ['green', 'lime', 'brown', 'black'], pet: ['white', 'yellow', 'beige', 'gold', 'pink', 'sky', 'orange', 'red'], core: ['yellow', 'gold', 'orange', 'green', 'brown'] },
+};
 /* Цельные вещи: тело, кайма (верх и низ или гребень) и подставка */
 const SOLID = {
   coral: [{ name: 'Коралл', body: ['red', 'orange', 'pink', 'magenta'], trim: ['white', 'pink', 'yellow'], base: ['beige', 'white', 'sky', 'black'] }],
@@ -66,7 +74,16 @@ export function palettes(style, slots) {
   const c = (i) => slots[i], out = [], n = on.length;
   const left = (...u) => 7 * (n - new Set(u.filter(x => x >= 0)).size);        // стоит цвет — пусть работает
   const D = slots.map(a => slots.map(b => a && b ? dE(a, b) : 0)), fit = (list, step) => slots.map(id => id ? near(id, list, step) : 0);
-  if (isPlant(style)) {
+  if (FLOWER[style]) {
+    const t = FLOWER[style], nb = fit(BASE, 2.5), nw = fit(t.wood, 4), nl = fit(GREENS, 4), np = fit(t.pet, 2.5), ne = fit(t.core, 3);
+    for (const p of dark) {
+      let best = null; for (const w of dark) for (const l of dark) for (const e of new Set([p, w, l])) for (const b of on) {
+        const q = 1.3 * nw[w] + 1.7 * nl[l] + 1.5 * np[p] + 0.35 * ne[e] + (e === p ? 7 : 0) + 0.4 * nb[b] + left(w, l, p, b) + (p === l ? 45 : Math.max(0, 24 - D[p][l])) + (p === w ? 18 : 0) + (b === p ? 6 : 0);
+        if (!best || q < best.cost) best = { id: 'pet_' + c(p), name: `Лепестки: ${spoolName(c(p))}`, how: 'bloom', tipName: 'Лепестки', slot: { wood: w, leaf: l, tip: p, tip2: e, base: b, sup: w }, cost: q };
+      }
+      if (best) out.push(best);
+    }
+  } else if (isPlant(style)) {
     const nb = fit(BASE, 2.5);
     for (const t of PLANT) {
       const nw = fit(t.wood, 4), nl = fit(t.leaf, 4), na = fit(t.tip, 3), ne = fit([...t.tip, 'white', 'red', 'yellow', 'pink', 'gold'], 2); let best = null;
@@ -142,7 +159,13 @@ export function paintParts(d, pal, seed = 1) {
     if (rule && trim !== main) for (let i = 0; i < n; i++) if (rule(d.idx[3 * i] * 3, d.idx[3 * i + 1] * 3, d.idx[3 * i + 2] * 3, P)) { tri[i] = trim; any = true; }
     add('body', name, main, P, bt.body, { idx: d.idx, tri: any ? tri : null, trim, thin: !!d.carve });
   };
-  if (d.sc) { add('wood', 'Ствол и ветви', s.wood, d.pos, bt.body); crown(d.leafLens, d.twigs); }
+  // цветы: лепестки, сердцевина, а чашелистики — зелёные, с листьями
+  const bloom = () => {
+    const K = d.leafKind, bag = [0, 1, 2].map(() => [[], []]), lb = B(bt.leaves, d.leaves.length), tb = B(bt.twigs, d.twigs.length), put = (g, S, A, a, n) => { if (n) { bag[g][0].push(S.subarray(a, a + n)); bag[g][1].push(A.subarray(a / 3, (a + n) / 3)); } }; let a = 0, b = 0;
+    for (let i = 0; i < K.length; i++) { const p = d.leafLens[2 * i] * 9, q = d.leafLens[2 * i + 1] * 9; put(K[i], d.leaves, lb, a, p); put(0, d.twigs, tb, b, q); a += p; b += q; }
+    [['leaf', 'Листья', s.leaf], ['tip', 'Лепестки', s.tip], ['core', 'Сердцевины', s.tip2 >= 0 ? s.tip2 : s.tip]].forEach(([r, nm, sl], i) => add(r, nm, sl, cat(bag[i][0]), cat(bag[i][1]), { thin: true }));
+  };
+  if (d.sc) { add('wood', FLOWER[d.styleId] && s.wood === s.leaf ? 'Стебли' : 'Ствол и ветви', s.wood, d.pos, bt.body); if (d.leafKind?.some?.(k => k)) bloom(); else crown(d.leafLens, d.twigs); }
   else if (isPlant(d.styleId)) {
     const b = d.bird, n = d.metrics.nLeaves, per = n ? d.leaves.length / 9 / n : 0;
     solid('Ветви', s.wood, s.tip2 >= 0 ? s.tip2 : s.tip === s.wood ? s.leaf : s.tip, b && ((i, j, k, P) => {   // птица на ветке — своего цвета

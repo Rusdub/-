@@ -359,6 +359,7 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 .proj .meta svg { width: 13px; height: 13px; color: var(--copper); margin-right: 3px; }
 
 /* мини-макеты */
+.plates { margin-top: 10px; } .plates svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 .minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .minis button { min-width: 0; padding: 0 0 6px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line2); background: #0006; font-size: 11.5px; line-height: 1.2; display: flex; flex-direction: column; gap: 5px; }
 .minis img, .minis i { width: 100%; aspect-ratio: 264 / 208; object-fit: cover; display: grid; place-items: center; font-style: normal; color: var(--quiet); }
@@ -370,3 +371,12 @@ svg.side, svg.top { width: 100%; display: block; touch-action: none; }
 .panel .pr .btn { white-space: nowrap; }
 .seg3.itm button { padding: 8px; font-size: 14px; } .seg3 button:disabled { opacity: .4; }
 .panel .pr.d3 .btn { flex: 1 1 0; min-width: 0; padding: 11px 6px; font-size: 13.5px; gap: 6px; } .pr.d3 .btn svg { width: 17px; height: 17px; flex: none; }
+/* подпись роста: что сейчас происходит, сколько выросло */
+.gro { position: absolute; left: 50%; top: calc(168px + var(--safe-top)); transform: translateX(-50%); z-index: 3; width: min(236px, 54%); display: flex; flex-direction: column; gap: 7px; text-align: center; pointer-events: none; opacity: 0; transition: opacity .5s; text-shadow: 0 1px 8px #000c; }
+.gro.on { opacity: 1; }
+.gro b { font-weight: 500; font-size: 15px; letter-spacing: .06em; color: #ffe3b6; }
+.gro i { height: 2px; border-radius: 2px; background: #ffffff26; overflow: hidden; }
+.gro u { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff9d4d, #ffe2a8); box-shadow: 0 0 10px #ffb25a; }
+.gro small { font-size: 12px; color: #ffffffa8; font-variant-numeric: tabular-nums; min-height: 15px; }
+.cine .gro { display: none; }
+.shp i { width: 100%; aspect-ratio: 1; display: grid; place-items: center; font-style: normal; color: var(--copper); } .shp i svg { width: 30px; height: 30px; }

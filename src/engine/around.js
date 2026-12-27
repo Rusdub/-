@@ -1,14 +1,12 @@
 /* Что макету нужно знать о дереве, и тень самого макета на стене. Отдельно от diorama.js, чтобы основной поток не тащил генератор фигур. */
 import { rasterShadow, blurBox } from './raster.js';
-const { min, max, hypot, floor } = Math;
-/** нижняя огибающая дерева: foot — радиус его подставки, y — на какой высоте над столом висит самая низкая ветка снаружи подставки */
-export function lowGrid(soups, cx, cz, r = 170, h = 4) {
-  const nx = Math.ceil(2 * r / h), g = { x0: cx - r, z0: cz - r, h, nx, nz: nx, y: new Float32Array(nx * nx).fill(1e9), foot: 0 };
-  for (const S of soups) for (let j = 0; j < S.length; j += 3) if (S[j + 1] < 6) g.foot = max(g.foot, hypot(S[j] - cx, S[j + 2] - cz));
-  for (const S of soups) for (let j = 0; j < S.length; j += 9) for (let q = 0; q < 4; q++) {      // вершины и середина: треугольники мельче клетки
-    const m = q === 3, x = m ? (S[j] + S[j + 3] + S[j + 6]) / 3 : S[j + 3 * q], y = m ? (S[j + 1] + S[j + 4] + S[j + 7]) / 3 : S[j + 3 * q + 1], z = m ? (S[j + 2] + S[j + 5] + S[j + 8]) / 3 : S[j + 3 * q + 2];
-    if (hypot(x - cx, z - cz) < g.foot + 0.5) continue;
-    const i = floor((x - g.x0) / h), k = floor((z - g.z0) / h); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) { const u = i + a, v = k + b; if (u >= 0 && v >= 0 && u < nx && v < nx && y < g.y[v * nx + u]) g.y[v * nx + u] = y; }
+const { min, max, floor } = Math;
+/** нижняя огибающая растения: y — на какой высоте над столом висит самая низкая ветка; где стоит ствол — почти 0 */
+export function lowGrid(soups, x0, x1, z0, z1, h = 4) {
+  const nx = Math.ceil((x1 - x0) / h), nz = Math.ceil((z1 - z0) / h), g = { x0, z0, h, nx, nz, y: new Float32Array(nx * nz).fill(1e9) };
+  for (const S of soups) for (let j = 0; j < S.length; j += 9) {
+    const y = min(S[j + 1], S[j + 4], S[j + 7]), a0 = floor((min(S[j], S[j + 3], S[j + 6]) - x0) / h), a1 = floor((max(S[j], S[j + 3], S[j + 6]) - x0) / h), b0 = floor((min(S[j + 2], S[j + 5], S[j + 8]) - z0) / h), b1 = floor((max(S[j + 2], S[j + 5], S[j + 8]) - z0) / h);
+    for (let b = max(0, b0); b <= min(nz - 1, b1); b++) for (let a = max(0, a0); a <= min(nx - 1, a1); a++) { const k = b * nx + a; if (y < g.y[k]) g.y[k] = y; }
   }
   return g;
 }

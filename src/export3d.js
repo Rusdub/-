@@ -23,7 +23,8 @@ export function nozzleChanges(parts, k, h = 0.2) {
 }
 const xf = (S, k, o, yUp) => {                     // мир → координаты печати
   const out = new Float32Array(S.length);
-  for (let i = 0; i < S.length; i += 3) { const x = (S[i] - o.x) * k, y = S[i + 1] * k, z = (S[i + 2] - o.z) * k; out[i] = x; out[i + 1] = yUp ? y : -z; out[i + 2] = yUp ? z : y; }
+  for (let i = 0; i < S.length; i += 3) { const x = (o.x - S[i]) * k, y = S[i + 1] * k, z = (o.z - S[i + 2]) * k;      // на столе вещь стоит фонарём назад: в заднем углу у принтера башня прочистки
+    out[i] = x; out[i + 1] = yUp ? y : -z; out[i + 2] = yUp ? z : y; }
   return out;
 };
 /** общие вершины: индексированная сетка из супа; tri — номер цвета треугольника (вырожденные треугольники выпадают) */
