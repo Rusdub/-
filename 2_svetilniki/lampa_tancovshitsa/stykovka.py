@@ -15,6 +15,6 @@ d = sys.argv[1]; k = {j: niti('%s/k%d.gcode' % (d, j), 92, 78) for j in range(1,
 def papa(Q, s, up=1): return [Q[s + up * m].max() + .225 for m in range(1, 23)]
 def mama(Q, s, up=1): return [np.sort(Q[s + up * m][Q[s + up * m] > 14.6])[0] - .225 for m in range(1, 23)]
 pod = {q: niti(d + '/pod.gcode', *c) for q, c in dict(p=(84, 62), k=(84, 160), z=(200, 60), s=(200, 150)).items()}
-T = [('камень %d в %d' % (j, j - 1), papa(k[j], n[j]), mama(k[j - 1], 0)) for j in range(2, 6)] + [('кольцо в камень 5', papa(pod['z'], 24), mama(k[5], 0)), ('кольцо в подставку', papa(pod['z'], 25, -1), mama(pod['p'], 0)), ('крышка в подставку', papa(pod['k'], 5), mama(pod['p'], 65, -1)), ('шейка в камень 1', papa({m: q[q < 15.8] for m, q in pod['s'].items() if (q < 15.8).any()}, 25, -1), mama(k[1], 239, -1))]
+T = [('камень %d в %d' % (j, j - 1), papa(k[j], n[j]), mama(k[j - 1], 0)) for j in range(2, 6)] + [('кольцо в камень 5', papa(pod['z'], 24), mama(k[5], 0)), ('кольцо в подставку', papa(pod['z'], 25, -1), mama(pod['p'], 0)), ('крышка в подставку', papa(pod['k'], 4), mama(pod['p'], 65, -1)), ('шейка в камень 1', papa({m: q[q < 15.8] for m, q in pod['s'].items() if (q < 15.8).any()}, 25, -1), mama(k[1], 239, -1))]
 for t, a, b in T:
     a, b = np.array(a), np.array(b); print('%-20s зазор у бортика %.2f, валик заходит за бортик на %.2f, свободно под валиком %.2f, натяг плеча %s' % (t, b[2:7].min() - a[:5].min(), a[:13].max() - b[4:7].min(), b[9:13].min() - a[9:13].max(), np.round(a[6:9] - b[6:9], 2)))

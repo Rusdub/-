@@ -13,6 +13,7 @@ from scipy import ndimage as nd
 from multiprocessing import get_context
 golova.HEAD = golova.HEAD.replace('bead weave (sumka shelkunchik)', 'table lamp body')
 puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.FLOW, puti.PA = 240, 205, 80, 8., 1., .0325
+BASH = (16., 18., 4., 60.)                                               # башня: ширина, глубина, на сколько шире у стола, до какой высоты сужается (была 20×24 + 9 до 130 мм: лишний пластик, заметил владелец 27.12.2026)
 PLA = False; VV = (34., 48.)                                                          # мм/с: цветные нити, каркас
 def na_pla(t=225):
     """Шёлк CC3D: 195–225° (список владельца 16.12), PA .025, обдув сильнее."""
@@ -160,8 +161,9 @@ def main(i, fn):
     class Bash(Tower):
         def shire(s, z):
             if not hasattr(s, 'b0'): s.b0 = (s.x, s.y, s.a, s.b)
-            e = 9. * max(0., 1 - z / 130.); x, y, a, b = s.b0; s.x, s.y, s.a, s.b = x - e, y - e, a + 2 * e, b + 2 * e
-    o = Out(use[0] if use[0] != TG else use[1]); tw = Bash(219., 216., 20., 24.); o.layer(LH, LH); o.blow(0); first_lines(o, [t for t in use if t not in (o.T, TG)] + [TG], 150., 236.); tw.shire(0.); tw.pad(o); VH = np.random.default_rng(3).uniform(0, PI2, 40); nv = 0
+            e = BASH[2] * max(0., 1 - z / BASH[3]); x, y, a, b = s.b0; s.x, s.y, s.a, s.b = x - e, y - e, a + 2 * e, b + 2 * e
+    BASH = globals()['BASH'] if NZ * LH < 150 else (16., 18., 6., 120.)              # высокой — пошире у стола, чтобы не качалась
+    o = Out(use[0] if use[0] != TG else use[1]); tw = Bash(238. - BASH[0], 238. - BASH[1], *BASH[:2]); o.layer(LH, LH); o.blow(0); first_lines(o, [t for t in use if t not in (o.T, TG)] + [TG], 150., 236.); tw.shire(0.); tw.pad(o); VH = np.random.default_rng(3).uniform(0, PI2, 40); nv = 0
     for k, L in enumerate(PL):
         z = (k + 1) * LH
         if k: o.layer(z, LH)

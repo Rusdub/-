@@ -23,8 +23,8 @@ class Pod:
         if 4 <= k < 50: O += [('l', np.array([[a * math.cos(t) - b * math.sin(t), a * math.sin(t) + b * math.cos(t)] for a, b in ((r, -.22), (27., -.22), (27., .22), (r, .22))]), W) for r in [16.1 if 24 <= k < 40 else 17.5] for t in np.radians(22.5 + 45 * np.arange(8))]      # рёбрышки держат трубу за середину, концы-замки свободны
         return rez(O, box(-3.6, 38, 3.6, 60)) if k >= 47 else O
 class Kryshka:
-    def __init__(s, p): s.g = p.buffer(-B.GLB - 2 * W - .35); s.NZ = 5 + Z.NM
-    def plan(s, k): return B.kolca(s.g, 2) + shtrih(s.g.buffer(-1.85 * W), 45 if k % 2 else 135) if k < 5 else rez(papa(k - 5), box(-5.5, 0, 5.5, 30))
+    def __init__(s, p): s.g = p.buffer(-B.GLB - 2 * W - .35); s.NZ = 4 + Z.NM
+    def plan(s, k): return B.kolca(s.g, 2) + shtrih(s.g.buffer(-1.85 * W), 45 if k % 2 else 135) if k < 4 else rez(papa(k - 4), box(-5.5, 0, 5.5, 30))
 class Kolco:
     NZ = 2 * Z.NM
     def plan(s, k): return papa(k - Z.NM if k >= Z.NM else Z.NM - 1 - k)
