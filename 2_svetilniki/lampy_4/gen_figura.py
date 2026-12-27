@@ -37,7 +37,7 @@ class Fig:
             q = []; ys = np.arange(300., 560., 1.)
             for y in ys: b = s.sil.intersection(LineString([(-50, y), (650, y)])).bounds; q.append((b[0], b[2]))
             q = np.array(q)
-            for j in range(1, len(q)): q[j, 0] = min(q[j, 0], q[j - 1, 0] + 1.); q[j, 1] = max(q[j, 1], q[j - 1, 1] - 1.)
+            for j in range(1, len(q)): q[j, 0] = min(q[j, 0], q[j - 1, 0] + .8); q[j, 1] = max(q[j, 1], q[j - 1, 1] - .8)
             s.sil = s.sil.union(Polygon(np.r_[np.c_[q[:, 0], ys], np.c_[q[::-1, 1], ys[::-1]]]).buffer(0)).buffer(.01)
         n_ = nd.distance_transform_edt(C == ' ', return_distances=False, return_indices=True); s.C = C[tuple(n_)]
         s.rel = rel; s.K = K; s.svod = np.zeros(NZ)
@@ -51,10 +51,18 @@ class Fig:
         k0 = kv
         while st[k0:kv].sum() < nado - 1.0: k0 -= 1
         s.svod[k0:int(ZF / LH) + 1] = np.cumsum(st[k0:int(ZF / LH) + 1]); s.k0 = k0; s.op = {}
+        s.mat = {}; s.dob = {}                                           # внутренний скос: каждый слой лежит на прошлом, где стенка уходит внутрь
+        if i in (1, 2):
+            m_ = None; kp = int(ZF / LH) - 5; s.svod[:] = 0; s.svod[kp:] = 99.; dyr = Point(0, 0).buffer(RH, 24)       # верхние 1,5 мм сплошные, ниже свод 38° от вертикали
+            for k in range(kp, int(ZO / LH), -1):
+                q = srez(s, (k + .5) * LH); t = s.svod[k]; B = q.difference(q.buffer(-1.8)) if k < kp else q.difference(dyr)
+                m_ = B if m_ is None else unary_union([B, m_.buffer(-.24).intersection(q)])
+                e_ = m_.difference(B).buffer(-.03).buffer(.03); e_ = unary_union([p for p in chasti(e_, .25)]); m_ = unary_union([B, e_.buffer(.02)])
+                s.mat[k] = m_; e_ = unary_union([e_, e_.buffer(-.05).buffer(.27)]).intersection(q).difference(B); s.dob[k] = chasti(e_.buffer(-.12).buffer(.12), .4)
         if i == 1:                                                       # беркут: опора под клюв, стоит на груди
             zona = box(34, -40, 80, 40); q = {k: srez(s, (k + .5) * LH) for k in range(330, 640)}; S = Polygon()
             for k in range(638, 330, -1):
-                S = unary_union([S, q[k + 1].difference(q[k].buffer(.4)).intersection(zona).buffer(-.15).buffer(.5)]).difference(q[k].buffer(.3)); S = unary_union([p for p in chasti(S.buffer(-.4).buffer(.4), 2.)])
+                S = unary_union([S, q[k + 1].difference(q[k].buffer(.4)).intersection(zona).buffer(-.15).buffer(1.5)]).difference(q[k].buffer(.3)); S = unary_union([p for p in chasti(S.buffer(-.4).buffer(.4), 2.)])
                 if k < 602: S = S.buffer(2.).buffer(-2.).difference(q[k].buffer(.3))
                 if S.is_empty and k < 600: break
                 s.op[k] = S
@@ -65,14 +73,14 @@ def kontur(xa, xb, D, n, sh=.5):
     a = (xb - xa) / 2; t = np.linspace(0, PI2, 2400); c, s = np.cos(t), np.sin(t); P = np.c_[(xa + xb) / 2 + a * np.sign(c) * np.abs(c) ** (2 / n), D / 2 * np.sign(s) * np.abs(s) ** (2 / n)]; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; N = int(L[-1] / sh); q = np.arange(N) * L[-1] / N; return np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]
 def klyuv(P, z):
     """Клюв беркута: вперёд голова сужается, толщина 2·h(x)."""
-    h = np.interp(P[:, 0], [22, 34, 46, 58, 70], [60, 27, 14, 5.5, 4.5]); h = np.maximum(h, 44 - (z - 148) * 1.); y = P[:, 1]; q = np.c_[P[:, 0], y / (1 + (np.abs(y) / h) ** 5) ** .2]
+    h = np.interp(P[:, 0], [22, 34, 46, 58, 70], [60, 27, 14, 5.5, 4.5]); h = np.maximum(h, 62 - (z - 130) * 1.) + 150 * max(0., 1 - (z - 130) / 25) ** 2; y = P[:, 1]; q = np.c_[P[:, 0], y / (1 + (np.abs(y) / h) ** 5) ** .2]
     L = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([q, q[:1]]), axis=0).T))]; N = int(L[-1] / .5); t = np.arange(N) * L[-1] / N; q = np.vstack([q, q[:1]]); return np.c_[np.interp(t, L, q[:, 0]), np.interp(t, L, q[:, 1])]
 def srez(f, z):
     o = []
     for a, b in f.otr(z)[0]:
         xa, xb = a * M, b * M
         if xb - xa < 3: continue
-        P = kontur(xa, xb, min(np.interp((z - ZO) / (ZF - ZO), np.linspace(0, 1, 11), GL[f.i]), xb - xa + 6), N_[f.i], 1.); o.append(Polygon(klyuv(P, z) if f.i == 1 and z > 148 else P).buffer(0))
+        P = kontur(xa, xb, min(np.interp((z - ZO) / (ZF - ZO), np.linspace(0, 1, 11), GL[f.i]), xb - xa + 6), N_[f.i], 1.); o.append(Polygon(klyuv(P, z) if f.i == 1 and z > 130 else P).buffer(0))
     return unary_union(o)
 def kolca(g, n, w=W):
     o = []
@@ -107,7 +115,7 @@ def plan(k):
             xa, xb = a * M, b * M
             if xb - xa < 3: continue
             P = kontur(xa, xb, min(D, xb - xa + 6), N_[F.i])
-            if F.i == 1 and z > 148: P = klyuv(P, z)
+            if F.i == 1 and z > 130: P = klyuv(P, z)
             T = np.roll(P, -1, 0) - np.roll(P, 1, 0); n = np.c_[T[:, 1], -T[:, 0]]; n /= np.hypot(*n.T)[:, None]; ix = np.clip((((P[:, 0] - (xa + xb) / 2) * .985 + (xa + xb) / 2) / M + XC[F.i]) * F.K, a * F.K + XC[F.i] * F.K + 2, b * F.K + XC[F.i] * F.K - 3).astype(int); c = F.C[row, ix]; rel = F.rel[row, ix]
             c = np.where(c == ' ', 'g', c); N = np.maximum(2, np.round((rel + .9) / W)).astype(int); w = (rel + .9) / N; m = len(P); cu = np.flatnonzero(c != np.roll(c, 1))
             for l in ((1.125,) if F.svod[k] > 0 and a < 0 < b else (1.125, 1.575)): G.append(('ring', P - n * l, W))
@@ -130,7 +138,10 @@ def plan(k):
                     for j in range(nn):
                         for p in chasti(q.buffer(-w_ * (j + .5), join_style=1)): G.append(('ring', np.array(p.exterior.coords)[:-1], w_))
                 else:
-                    g = q.difference(unary_union([q.buffer(-W - t, join_style=1) if t < F.svod.max() - .01 else Polygon(), Point(0, 0).buffer(RH, 24)])); tv = z > ZF - 1.3; G += kolca(g, 3) + setka(g.buffer(-2.85 * W), k, W if tv else 3.)
+                    g = q.difference(unary_union([q.buffer(-W - t, join_style=1).difference(F.mat.get(k, Polygon())) if t < F.svod.max() - .01 else Polygon(), Point(0, 0).buffer(RH, 24)])).buffer(-.05).buffer(.05); tv = z > ZF - 1.3; G += kolca(g, 3) + setka(g.buffer(-2.85 * W), k, W if tv else 3.)
+        if F.svod[k] < 2.3:
+            for p in F.dob.get(k, ()) if F.svod[k] == 0 else ():
+                L_ = kolca(p, 2, .42) + setka(p.buffer(-.82), k, 3.); G += L_ if L_ else [('l', q_, .4) for q_ in puti.thin(p, .4)]
         if k in F.op and not F.op[k].is_empty:
             g = F.op[k]; G += [(a, P, .42) for a, P, w in kolca(g, 1)] + setka(g.buffer(-.4), 0, 2.4, .42)
         return O
