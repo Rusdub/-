@@ -55,13 +55,19 @@ public final class PhoneBridge {
         String sec = secret(c);
         if (sec.isEmpty() || !on(c) || host(c).startsWith("127.")) { Relay r = Relay.link; Relay.link = null; if (r != null) r.close(); return; }
         if (Relay.link == null) Relay.link = new Relay(sec, false);
+        try {                                             // Wi-Fi ↔ мобильный: старые соединения мертвы, поднять сразу, а не ждать минуту
+            android.net.Network n = c.getSystemService(android.net.ConnectivityManager.class).getActiveNetwork();
+            long now = n == null ? 0 : n.getNetworkHandle();
+            if (now != 0) { if (netWas != 0 && netWas != now) Relay.link.kick(); netWas = now; }
+        } catch (Throwable ignored) { }
     }
 
+    private static volatile long netWas;
     /** Строка о связи через интернет. */
     public static String linkLine() {
         Relay r = Relay.link;
         if (r == null) return "";
-        return r.ready() ? (Relay.away ? "🌍 вне дома — всё через мост" : "🌍 связь через интернет готова") : "🌍 " + r.state;
+        return r.ready() ? (Relay.away ? "🌍 вне дома — всё через мост" : "🌍 связь через интернет готова") + (r.modern() ? "" : " · обновите «C5 Мост» на телефоне у принтера") : "🌍 " + r.state;
     }
 
     public static String[] parse(String s) {

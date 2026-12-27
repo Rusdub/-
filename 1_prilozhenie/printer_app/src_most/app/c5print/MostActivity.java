@@ -114,6 +114,7 @@ public class MostActivity extends Activity {
         h.postDelayed(this::tick, showCam ? 120 : 1500);
     }
 
+    private String ver() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; } }
     private void refresh() {
         String a = MostService.address(this);
         if (!a.equals(shownAddr)) {
@@ -129,7 +130,9 @@ public class MostActivity extends Activity {
                 MostService.torch ? "фонарик горит" : "фонарик выкл",
                 MostService.prefs(this).getBoolean("listen", false) ? MostService.sound : "микрофон по запросу",
                 MostService.battery, MostService.charging ? "" : " — НЕ ЗАРЯЖАЕТСЯ", MostService.batTemp,
-                MostService.lastError.isEmpty() ? "" : "\n⚠ " + MostService.lastError));
+                (MostService.lastError.isEmpty() ? "" : "\n⚠ " + MostService.lastError)
+                        + (getSystemService(android.os.PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()) ? "" : "\n⚠ Android может усыплять мост — нажмите «🔋 Не усыплять мост»")
+                        + "\nВерсия " + ver()));
         torchB.setText(MostService.torch ? "🔦 Фонарик: горит — выключить" : "🔦 Фонарик: включить");
         listenB.setText(MostService.prefs(this).getBoolean("listen", false) ? "🎙 Слушать принтер: вкл (тревога при стуке/скрежете)" : "🎙 Слушать принтер: выкл (экономия)");
         camB.setText(showCam ? "📷 Скрыть камеру" : "📷 Показать камеру здесь");

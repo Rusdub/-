@@ -114,8 +114,13 @@ public class MostService extends Service {
         Notification n = new Notification.Builder(this, "most").setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentTitle("C5 Мост работает").setContentText("Камера, микрофон и фонарик — для приложения «Печать C5»")
                 .setContentIntent(pi).setOngoing(true).build();
-        if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        else startForeground(77, n);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try { startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); }
+            catch (RuntimeException e) {                          // система не дала камеру из фона — связь с принтером всё равно должна работать
+                lastError = "камера и микрофон — после того, как откроете «C5 Мост» на экране";
+                startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            }
+        } else startForeground(77, n);
         wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "c5:most"); wl.acquire();
         android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
         if (wm != null) { wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "c5:most"); wifiLock.acquire(); }
@@ -124,13 +129,16 @@ public class MostService extends Service {
         new Thread(this::serve, "most-http").start();
         new Thread(this::housekeeping, "most-misc").start();
         Relay.shrink = MostService::shrink;
+        Relay.selfKey = key(this); Relay.selfPort = PORT;
         relay = new Relay(secret(this), true);
+        netWatch(true);
         setListen(prefs(this).getBoolean("listen", false));
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
         running = false; inst = null;
+        netWatch(false);
         if (relay != null) { relay.close(); relay = null; }
         try { if (ss != null) ss.close(); } catch (Exception ignored) { }
         setListen(false);
@@ -142,6 +150,20 @@ public class MostService extends Service {
         setTorch(false);
         synchronized (FRAME) { FRAME.notifyAll(); }
         super.onDestroy();
+    }
+
+    private android.net.ConnectivityManager.NetworkCallback netCb;
+    /** Роутер перезагрузился или Wi-Fi переподключился — соединения поднять заново сразу. */
+    private void netWatch(boolean on) {
+        try {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            if (!on) { if (netCb != null) cm.unregisterNetworkCallback(netCb); netCb = null; return; }
+            netCb = new android.net.ConnectivityManager.NetworkCallback() {
+                private android.net.Network was;
+                @Override public void onAvailable(android.net.Network n) { if (was != null && !was.equals(n)) { Relay r = relay; if (r != null) new Thread(r::kick, "kick").start(); } was = n; }
+            };
+            cm.registerDefaultNetworkCallback(netCb);
+        } catch (Throwable e) { netCb = null; }
     }
 
     /** Раз в 5 с: батарея; камера гаснет, если её 15 с никто не смотрит. */

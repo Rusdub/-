@@ -2929,7 +2929,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     private String netDiag() {
         Relay r = Relay.link;
         String where = Relay.away ? "вне дома" : "дома (" + (PhoneBridge.onWifi(this) ? "Wi-Fi" : "моб.") + ")";
-        String rel = r == null ? "мост через интернет: не настроен (нет секрета из QR)" : "мост через интернет: " + r.state + (r.ready() ? ", готов" : ", не готов");
+        String rel = r == null ? "мост через интернет: не настроен (нет секрета из QR)" : "мост через интернет: " + r.state + (r.ready() ? (r.modern() ? ", готов" : ", готов, но мост старый — обновите «C5 Мост»") : ", мост не слышен");
         return where + " · " + rel + "\nпринтер " + prefs.getString("ip", Defaults.IP) + " · телефон " + myIp + " · порт 8898: " + portOk
                 + (lastErr.isEmpty() ? "" : "\nошибка: " + lastErr);
     }
@@ -4907,8 +4907,19 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                     try { java.nio.file.Files.copy(f.toPath(), new File(getFilesDir(), "printfile.bin").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                         prefs.edit().putString("printFileLocal", name).putString("printMaps", maps == null ? "[]" : maps.toString()).apply(); } catch (Exception ignored) { }
                 }
+                if (f != null) SendService.on(this, name);                          // экран погас или приложение свернули — отправка идёт дальше
+                final long[] t0 = {0, 0, 0};
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
-                        (sent, total) -> ui.post(() -> pb.setProgress((int) (sent * 1000 / Math.max(total, 1)))),
+                        (sent, total) -> {
+                            long now = System.currentTimeMillis();
+                            if (t0[0] == 0) { t0[0] = now; t0[1] = sent; }
+                            if (now - t0[2] < 400 && sent < total) return;
+                            t0[2] = now;
+                            int pc = (int) (sent * 100 / Math.max(total, 1)); long left = sent > t0[1] && now - t0[0] > 4000 ? (now - t0[0]) * (total - sent) / (sent - t0[1]) / 1000 : -1;
+                            String line = sent >= total && Relay.away ? "Файл на мосту — мост передаёт его принтеру…" : "Отправляю файл" + (Relay.away ? " через мост" : "") + ": " + pc + " %" + (left < 0 ? "" : left < 60 ? ", меньше минуты" : ", осталось " + (left / 60 + 1) + " мин");
+                            SendService.say(pc, line);
+                            ui.post(() -> { pb.setProgress((int) (sent * 1000 / Math.max(total, 1))); msg.setText(line); });
+                        },
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
                 prefs.edit().putString("speedMode", "normal").putString("sendResult", "✅ Печать «" + name + "» запущена").apply();
                 ui.post(() -> { safeDismiss(dlg); if (!alive()) return; prefs.edit().remove("sendResult").apply(); toast("Печать запущена"); showTab(0); poll(); });
@@ -4925,7 +4936,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                             .setPositiveButton("Понятно", null).show();
                     poll();
                 });
-            }
+            } finally { SendService.off(this); }
         });
     }
 
