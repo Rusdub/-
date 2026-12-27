@@ -48,8 +48,8 @@ def sloy(k, rel, lico, NZ):
     """[(точки, вид)] одной нитью; вид: k кольцо, z зубцы, s шнур."""
     P, N, c, u, S = forma(k); R = rel[k]; g = nd.gaussian_filter1d(np.where(lico[k][c], GLL, GL_).astype(float), 8, mode='wrap'); z = (k + .5) * LH; m = len(P); E = NL - k
     at = lambda d: P + N * np.broadcast_to(np.asarray(d, float), (m,))[:, None]; cl = lambda q: np.vstack([q, q[:1]])
-    if E <= 10:                                                             # кромка: кольца изнутри наружу
-        n = min(5, 2 + (10 - E) // 2) if E > 1 else 5; return [(cl(at(-GL_ - W / 2 + j * (GL_ / 4))), 'k') for j in range(n)] + ([] if n == 5 else zub(k, P, N, R, np.full(m, GL_ - (n - 1) * GL_ / 4), u, S, NZ, GL_ - (n - 1) * GL_ / 4))
+    if E <= 32:                                                             # верх: кольца прибавляются изнутри наружу, последние 24 слоя (7 мм) — гладкий поясок
+        n = min(4, 2 + (32 - E) // 3) if E > 24 else 5; return [(cl(at(-GL_ - W / 2 + j * (GL_ / 4))), 'k') for j in range(n)] + ([] if n == 5 else zub(k, P, N, R, np.full(m, GL_ - (n - 1) * GL_ / 4), u, S, NZ, GL_ - (n - 1) * GL_ / 4))
     return [(cl(at(-GL_ - W / 2)), 'k')] + zub(k, P, N, R, g, u, S, NZ)
 def zub(k, P, N, R, g, u, S, NZ, gp=GL_):
     m = len(P); f = (u / S * NZ + .5 * ((k // BAND) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = R > 0; verh = np.where(pol, np.maximum(R - 2 * W, -gp + .3), 0.) - W / 2; niz = np.where(pol, -gp, -g) - W * .5 + .1
