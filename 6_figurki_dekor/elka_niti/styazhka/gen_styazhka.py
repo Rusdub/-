@@ -69,5 +69,5 @@ def main(fn, slot):
                         g = LineString([w * d * W + 128 - u * 190, w * d * W + 128 + u * 190]).intersection(reg); L += [np.array(x.coords) for x in getattr(g, 'geoms', [g]) if x.geom_type == 'LineString' and x.length > .8]
                 while L:
                     e = np.array([(l[0], l[-1]) for l in L]); m, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); l = L.pop(m); putj(o, l[::-1] if t else l, vv)
-    g, sec = G.write(o, fn, slot, o.zl); print('стяжка: высота %.1f, %.0f г, %d ч %d мин' % (o.zl, g, sec // 3600, sec % 3600 // 60))
+    g, sec = G.write(o, fn, slot, o.zl); print('готово: высота %.1f, %.0f г, %d ч %d мин' % (o.zl, g, sec // 3600, sec % 3600 // 60))
 if __name__ == '__main__': main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1)
