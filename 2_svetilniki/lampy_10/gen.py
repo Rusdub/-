@@ -12,7 +12,7 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
-KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
+KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
 class Fig:
     def __init__(s, i):
         d = s.d = figury.FIG[i](); s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
@@ -23,6 +23,9 @@ class Fig:
             return np.asarray(im) > 0
         for P, c, h in d['bug']: im = new(); ImageDraw.Draw(im).polygon(T(P), fill=255); m = np.asarray(im) > 0; C[m] = c; R[m] = h; ln |= m
         for P, w, c in d['lin']: m = shtr(P, w); C[m] = c; R[m] = RELM; ln |= m
+        px = s.M / KS; kr = lambda m, r: nd.distance_transform_edt(~m) * px <= r                      # щели уже 1,6 мм между линиями закрываются: там оставались огрызки нитей (ваза, фото 27.12.2026)
+        zak = nd.distance_transform_edt(kr(ln, .8)) * px > .8; zak |= ln; j = tuple(nd.distance_transform_edt(~ln, return_distances=False, return_indices=True)); nov = zak & ~ln; C[nov] = C[j][nov]; R[nov] = R[j][nov]; ln = zak
+        e = np.clip(nd.distance_transform_edt(ln) * px / KRAI, 0, 1); R = nd.gaussian_filter(R * np.sqrt(1 - (1 - e) ** 2), 1.5) * ln      # шнур круглый: к краям сходит на нет, на пологих линиях нет ступенек
         im = new(); ImageDraw.Draw(im).polygon(T(d['sil']), fill=255); vn = np.asarray(im) > 0; lab, n = nd.label(vn & ~ln); Z = np.full(n + 1, ' ', '<U1')
         for (x, y), c in d['zona'].items():
             j = lab[int(y * KS), int(x * KS)]
