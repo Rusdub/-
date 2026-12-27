@@ -11,22 +11,24 @@ G.T0, G.BED, G.PA, G.MAT, G.RO, G.QM = 215, 60, '0.025', 'PLA', 1.24, 9.
 LH, W, H, C0 = .3, .45, 240., 128.; Y0, Y1 = 796., 94.; M = H / (Y0 - Y1); XC = 224.; NL = int(round(H / LH))
 SHAG, GL_, GLL, BAND, RELM, WL = 3.4, 2.0, .9, 12, 1.7, 8.                 # шаг зубцов, глубина, глубина на лице, слоёв в полосе, высота шнура, ширина линии (единицы картинки)
 GLU = np.array([56, 60, 72, 82, 86, 84, 78, 70, 62, 50, 44]) * 1.14          # глубина вазы снизу вверх
-PX = M / r.K                                                                # мм в точке карты
+KRAI = 1.5; PX = M / r.K                                                                # мм в точке карты
 def karty():
     m, R, C, lab = r.karta(0, WL); n = m.shape[0]; o = r.MOD[0]()[3]
     for P, c in o:                                                          # губы и камни серёг — выпуклые
         g = Image.new('L', (m.shape[1], n), 0); ImageDraw.Draw(g).polygon([tuple(q) for q in np.asarray(P) * r.K], fill=255); R = R | ((np.asarray(g) > 0) & m)
     k_ = Image.new('L', (m.shape[1], n), 0); d = ImageDraw.Draw(k_); T = lambda P: [tuple(np.array(q) * r.K) for q in P]      # канавки: вокруг камня серьги и линия рта
     for x in (89, 347): d.line(T(r.O(x, 581, 18.5)), fill=255, width=int(7 * r.K))
-    d.line(T([(178, 562), (196, 568), (216, 565), (236, 568), (254, 562)]), fill=255, width=int(5 * r.K), joint='curve'); R = R & ~(np.asarray(k_) > 0)
+    d.line(T([(178, 562), (196, 568), (216, 565), (236, 568), (254, 562)]), fill=255, width=int(5 * r.K), joint='curve'); kan = np.asarray(k_) > 0; R = R & ~kan
+    zak = nd.distance_transform_edt(nd.distance_transform_edt(~R) * PX <= .8) * PX > .8; R = (zak | R) & m & ~kan      # щели уже 1,6 мм между линиями закрыты: там оставались огрызки (фото 27.12.2026)
+    e = np.clip(nd.distance_transform_edt(R) * PX / KRAI, 0, 1); RV = nd.gaussian_filter(RELM * np.sqrt(1 - (1 - e) ** 2), 1.5) * R      # шнур круглый, к краям сходит на нет: на пологих линиях нет ступенек
     rows = [min(n - 1, int((Y0 - (k + .5) * LH / M) * r.K)) for k in range(NL)]
     rel = []; pr = None                                                     # высота шнура по точкам самой стенки
     for k in range(NL):                                                     # шнур растёт наружу не круче 45° вместе с расширением стенки
-        P, N, c, u, S = forma(k); t = R[rows[k]][c] & (k > 5); h = np.zeros(len(P))
+        P, N, c, u, S = forma(k); t = RV[rows[k]][c] * (k > 5); h = np.zeros(len(P))
         if pr is not None:
             P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3)
-            p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, np.minimum(RELM, p + ro), .02)
-        h = np.where(t, np.maximum(h, .02), 0); rel.append(h); pr = (P, h, u / S)
+            p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
+        h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); rel.append(h); pr = (P, h, u / S)
     C[:, :96 * r.K] = ' '; C[:, 347 * r.K:] = ' '                              # мелкие зубцы только на лице
     lico = np.array([(C[y] == 'w') & ~R[y] for y in rows]); return rel, lico
 SIL = Polygon(r.MOD[0]()[0]).buffer(0)
