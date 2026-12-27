@@ -5,7 +5,8 @@
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x', 'y']; sys.path[:0] = [HERE, HERE + '/../lampy_4']
 import gen_figura as G, figury
-for n_ in ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
+ARKA = "ARKA" in os.environ      # 1.3 стоит без основания: сама выше на его толщину
+for n_ in () if ARKA else ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
 G.ZO = 0.; G.NZ = int(round(G.ZN / G.LH))
 from gen_figura import kolca, setka, lin, chasti, LH, W, ZO, ZF, ZP, RH, NZ, RBASE, PI2
 from scipy import ndimage as nd
@@ -14,7 +15,7 @@ from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
 KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
 class Fig:
-    def __init__(s, i):
+    def karta(s, i):
         d = s.d = figury.FIG[i](); s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
         new = lambda: Image.new('L', (WI, HI), 0); C = np.full((HI, WI), ' ', '<U1'); R = np.zeros((HI, WI), np.float32); ln = np.zeros((HI, WI), bool); s.sil = Polygon(d['sil']).buffer(0)
         def shtr(P, w):
@@ -26,13 +27,17 @@ class Fig:
         px = s.M / KS; kr = lambda m, r: nd.distance_transform_edt(~m) * px <= r                      # щели уже 1,6 мм между линиями закрываются: там оставались огрызки нитей (ваза, фото 27.12.2026)
         zak = nd.distance_transform_edt(kr(ln, .8)) * px > .8; zak |= ln; j = tuple(nd.distance_transform_edt(~ln, return_distances=False, return_indices=True)); nov = zak & ~ln; C[nov] = C[j][nov]; R[nov] = R[j][nov]; ln = zak
         e = np.clip(nd.distance_transform_edt(ln) * px / KRAI, 0, 1); R = nd.gaussian_filter(R * np.sqrt(1 - (1 - e) ** 2), 1.5) * ln      # шнур круглый: к краям сходит на нет, на пологих линиях нет ступенек
-        im = new(); ImageDraw.Draw(im).polygon(T(d['sil']), fill=255); vn = np.asarray(im) > 0; lab, n = nd.label(vn & ~ln); Z = np.full(n + 1, ' ', '<U1')
+        im = new(); ImageDraw.Draw(im).polygon(T(d['sil']), fill=255); vn = np.asarray(im) > 0
+        if 'shchel' in d: im = new(); q = ImageDraw.Draw(im); cx, a_, yc, yt = np.array(d['shchel']) * KS; q.rectangle([cx - a_, yc, cx + a_, HI], fill=255); q.ellipse([cx - a_, yt, cx + a_, 2 * yc - yt], fill=255); vn &= np.asarray(im) == 0
+        lab, n = nd.label(vn & ~ln); Z = np.full(n + 1, ' ', '<U1')
         for (x, y), c in d['zona'].items():
             j = lab[int(y * KS), int(x * KS)]
             if j: Z[j] = c
             else: print('точка поля на линии', x, y)
         s.nezad = [(int((lab == j).sum() / KS ** 2), *[int(q) for q in np.argwhere(lab == j)[(lab == j).sum() // 2][::-1] / KS]) for j in range(1, n + 1) if Z[j] == ' ' and (lab == j).sum() > 150 * KS ** 2]; F = Z[lab]; C = np.where(ln, C, F); C = C[tuple(nd.distance_transform_edt(C == ' ', return_distances=False, return_indices=True))]
-        s.C, s.R = C, R; s.gr = [s.kray(k) for k in range(NZ)]
+        s.C, s.R = C, R
+    def __init__(s, i):
+        s.karta(i); C, R, d, HI = s.C, s.R, s.d, 1500 * KS; s.gr = [s.kray(k) for k in range(NZ)]
         for k in range(1, NZ):                                          # наружу бок расходится не положе 45°
             if s.gr[k]: a0, b0 = s.gr[k - 1]; s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + .5), max(min(s.gr[k][1], b0 + .29), b0 - .5)      # и внутрь не положе 59°
         s.kont = {}; s.rel = {}; s.cv = {}; pr = None
