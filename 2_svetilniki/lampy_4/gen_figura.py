@@ -13,7 +13,7 @@ from scipy import ndimage as nd
 from multiprocessing import get_context
 golova.HEAD = golova.HEAD.replace('bead weave (sumka shelkunchik)', 'table lamp body')
 puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.FLOW, puti.PA = 240, 205, 80, 8., 1., .0325
-PLA = False
+PLA = False; VV = (34., 48.)                                                          # мм/с: цветные нити, каркас
 def na_pla(t=225):
     """Шёлк CC3D: 195–225° (список владельца 16.12), PA .025, обдув сильнее."""
     global PLA; PLA = True; puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.PA = t, 185, 60, 7., .025
@@ -172,7 +172,7 @@ def main(i, fn):
             if v0: change(o, tw, t, j, n); j += 1; nv += 1; vh = np.array([PX, PY]) + 60 * np.array([math.cos(VH[nv % 40]), math.sin(VH[nv % 40])])
             Q = [(a, P + (PX, PY), w) for a, P, w in L[t]]; E = np.array([[P[0], P[-1]] for a, P, w in Q]); c = vh if v0 else np.array([o.x, o.y]); live = np.ones(len(Q), bool)
             while live.any():
-                d = np.where(live, ((E - c) ** 2).sum(2).min(1), 1e9); q = int(d.argmin()); live[q] = False; a, P, w = Q[q]; v = 20. if k == 0 else 34. if t != TG else 48.
+                d = np.where(live, ((E - c) ** 2).sum(2).min(1), 1e9); q = int(d.argmin()); live[q] = False; a, P, w = Q[q]; v = 20. if k == 0 else VV[0] if t != TG else VV[1]
                 if a == 'ring': i0 = int(((P - c) ** 2).sum(1).argmin()); R = np.vstack([P[i0:], P[:i0 + 1]]); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .15 / max(e, .01)); R = np.array(LineString(R).simplify(.012).coords); o.ext(R, w, v, wipe=3.)
                 else:
                     if ((P[-1] - c) ** 2).sum() < ((P[0] - c) ** 2).sum(): P = P[::-1]

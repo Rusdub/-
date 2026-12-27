@@ -8,7 +8,7 @@ def plan(k):
     z = (k + .5) * LH; O = []; c = Point(0, 0)
     if z < 11.6:
         kr = lambda q: c.buffer(q, 90); ri = RV + .25 + max(0., .6 - z) * .6
-        if z < ZL: g = unary_union([kr(20.2)] + [affinity.rotate(box(0, -3.4, 124, 3.4), 90 + 120 * j, origin=(0, 0)) for j in range(3)]).intersection(c.buffer(R0 - 1.13, 360)).difference(kr(ri))
+        if z < ZL: g = unary_union([kr(20.2)] + [affinity.rotate(box(0, -3.4, 128, 3.4), 90 + 120 * j, origin=(0, 0)) for j in range(3)]).intersection(c.buffer(R0 - 1.13, 360)).difference(kr(ri))
         else:                                                            # три лепестка .9 мм с выступом: заходят под поясок стаканчика; между ними жёсткие дуги с зазором
             v = .3 * float(np.interp(z, [5.4, 7.6, 8.4, 8.5], [0, 1, 1, 0])); sek = lambda w: unary_union([affinity.rotate(box(0, -w, 30, w), 30 + 120 * j, origin=(0, 0)) for j in range(3)])
             g = unary_union([kr(ri - v + .92).difference(kr(ri - v)).intersection(sek(6.)), kr(20.2).difference(kr(ri)).difference(sek(6.9))])
