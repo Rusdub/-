@@ -1,6 +1,6 @@
 """Корпус лампы с листа из десяти (основание и абажур у всех общие, печатаются отдельно): python3 gen.py номер выход.gcode [pla|petg]. Рисунки — figury.py.
 Корпус — звёздное плетение (зубцы цветом поля, через 12 слоёв сдвиг на полшага) и такими же зубцами изнутри: гладкой стенки нет, внутри пусто (просьба владельца 27.12.2026), под полкой только рёбрышки в одну нить; контуры — выпуклый гладкий шнур.
-Низ у всех одинаковый: дно 1,2 мм, посередине дырка под провод Ø24, три стаканчика под саморезы 4×16 снизу через основание (круг R19).
+Низ у всех одинаковый: дно 1,2 мм, посередине дырка под провод Ø24, три стаканчика под саморезы 4×16 снизу через основание (круг R17,5; сзади место под провод); вокруг дна юбка в один слой 5 мм, срезается.
 Патрон: полка с отверстием и гнездо с гибкими усиками наверху, как у четырёх прошлых ламп (../lampy_4/gen_figura.py)."""
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x', 'y']; sys.path[:0] = [HERE, HERE + '/../lampy_4']
@@ -91,7 +91,10 @@ def zub(P, N, h, cv, g, u, S, n, k):
         else: r.append([c, L_])
     if len(r) > 1 and r[0][0] == r[-1][0]: r[0][1] = np.vstack([r[-1][1], r[0][1]]); r.pop()
     return r
-SAM = [(19 * math.cos(q), 19 * math.sin(q)) for q in np.radians((90, 210, 330))]; DYR = unary_union([Point(q).buffer(1.6, 24) for q in SAM]); KD, KB = 4, 47      # саморезы: дно, верх стаканчиков
+SAM = [(17.5 * math.cos(q), 17.5 * math.sin(q)) for q in np.radians((30, 150, 270))]; DYR = unary_union([Point(q).buffer(1.6, 24) for q in SAM]); KD, KB = 4, 47      # саморезы: дно, верх стаканчиков
+def kolco(r0, r1):
+    """Кольца ровно по ширине, без лишнего."""
+    n = max(1, round((r1 - r0) / W)); w = (r1 - r0) / n; t = np.linspace(0, PI2, 145)[:-1]; return [('ring', np.c_[(r1 - (j + .5) * w) * np.cos(t), (r1 - (j + .5) * w) * np.sin(t)], w) for j in range(n)]
 def makushka(k, z):
     """Круглая макушка вокруг гнезда — от полки до верха силуэта, цвет поля под ней."""
     y = F.d['verh'] - (z - ZF) / F.M; o = {}; s = F.sil.intersection(LineString([(-50, y), (1350, y)]))
@@ -109,10 +112,11 @@ def shtrih(g, j):
     return [('l', l, W) for d in np.arange(-90, 90, W) for l in lin(LineString([(-120, d), (120, d)] if j % 2 == 0 else [(d, -120), (d, 120)]).intersection(g))]
 def plan(k):
     z = (k + .5) * LH
-    if z >= ZF: G.F = F; O = ORIG(k); [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
+    if z >= ZF: G.F = F; O = ORIG(k); r = 20.4 if z < G.ZL else 18.3 + .45 * max(0., 1 - abs(z - G.ZN + 2.4) / .7) - .5 * max(0., z - G.ZN + .7); r0 = RH if z < G.ZS else G.RT; O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']; [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
     P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
     for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k): O[TOOL[t]].append(('l', L_, W))
-    if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); return {2: kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
+    if k == 0: q = Polygon(P).buffer(.02); O[2] += [('ring', np.array(max(chasti(q.buffer(W * (j + .55), join_style=1)), key=lambda p: p.area).exterior.coords)[:-1], W) for j in range(10, -1, -1)]
+    if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); return {2: (O[2][1:] if k == 0 else []) + kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
     if k < KB: O[2] += [x for p in SAM for x in kolca(Point(p).buffer(4.7, 32).difference(Point(p).buffer(1.6, 24)), 4)]
     if k in F.verh: O[2] += shtrih(F.verh[k].buffer(.5).difference(Point(0, 0).buffer(RH, 24)), 0) if k == F.kp else kolca(F.verh[k], 1) + shtrih(F.verh[k].buffer(-.85 * W), k - F.kp)
     O[2] += [('l', L_, .48) for L_ in F.reb.get(k, ())]
