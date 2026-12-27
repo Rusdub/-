@@ -1,6 +1,6 @@
 """Переходник для первой подставки ёлки (без замка): python3 gen_perehodnik.py выход.gcode [слот=1]. PETG 240/80, без опор.
 Вставляется в подставку снизу. Обод ложится под сужение подставки, шесть лапок проходят вдоль стенки и щёлкают над нижней ступенькой ёлки: ёлка, подставка и патрон стянуты вместе.
-В середине гнездо под мини-патрон E14 (Ø26–30, мягкие рёбра), полка в 9 мм от стола, под ней канавка для провода к вырезу подставки."""
+В середине гнездо под мини-патрон E14 (Ø26–30, гибкие усики), полка в 9 мм от стола, под ней канавка для провода к вырезу подставки."""
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE, HERE + '/..']
 import gen_elka as G, gen_paz as gp
@@ -49,7 +49,8 @@ def oblast(z, i, n):
         else: U.append(Point(0, 0).buffer(r1, 48))
         if not kr: m = 26; t = (np.arange(2 * m + 1) + (i // 10 % 2)) * math.pi / m; q = np.where(np.arange(2 * m + 1) % 2, 16.45, 18.4); N.append(np.c_[q * np.cos(t), q * np.sin(t)])
         if z >= ZP + .9:
-            for j in range(6): e = RIB + max(0., z - ZT + 2.5) * .8; U.append(rot(box(e, -.45, RT + .6, .45), j * PI2 / 6 + .3))
+            e = 12.6 + 2.35 * max(0., 1 - (z - ZP - .9) / 5.) + max(0., z - ZT + 2.6) * .85; h = np.linspace(0, 1, 14); q = RT + .1 + (e - RT - .1) * np.sin(h * math.pi / 2)      # гибкие усики в одну нить вместо жёстких рёбер
+            for j in range(6): t = j * PI2 / 6 + .3 + np.radians(38) * h; N.append(np.c_[q * np.cos(t), q * np.sin(t)])
     g = unary_union(U)
     if z < ZP + .9: g = g.difference(Point(0, 0).buffer(RH, 32))
     if z < 7.6:

@@ -147,7 +147,10 @@ def plan(k):
         return O
     ro = 20.4 if z < ZL else 18.3 + .45 * max(0., 1 - abs(z - ZN + 2.4) / .7) - .5 * max(0., z - ZN + .7)
     if z < ZS: g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RH, 24)); G += kolca(g, 60); return O
-    g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RT, 64)); e = RIB + max(0., z - ZN + 2.5) * .8; g = unary_union([g] + [affinity.rotate(box(e, -.45, RT + .5, .45), 60 * j + 30, origin=(0, 0)) for j in range(6)]); G += kolca(g, 12); return O
+    g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RT, 64)); G += kolca(g, 12)
+    e = 12.6 + 2.35 * max(0., 1 - (z - ZS) / 5.) + max(0., z - ZN + 2.6) * .85; th = np.linspace(0, 1, 14)      # шесть гибких усиков в одну нить: гнутся к стенке, патрон Ø26–30
+    for q in range(6): u = np.radians(60 * q + 30 + 38 * th); rr = RT + .1 + (e - RT - .1) * np.sin(th * math.pi / 2); G.append(('l', np.c_[rr * np.cos(u), rr * np.sin(u)], .42))
+    return O
 def init(i): global F; F = Fig(i)
 def main(i, fn):
     global F; F = Fig(i)
