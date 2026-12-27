@@ -47,7 +47,7 @@ class Arka(B.Fig):
         s.opora = {}; q = Polygon(); core = box(s.x0 - 14, -21, s.x0 + 14, 21).buffer(-3).buffer(3)
         for k in range(s.ka + 3, 1, -1):
             nov = s.Q[k].difference(s.Q[k - 1].buffer(.32)).intersection(box(s.x0 - 27, -60, s.x0 + 27, 60)).buffer(-.02); q = unary_union([q, nov.buffer(.3)]).buffer(2).buffer(-2)
-            q = unary_union([q.buffer(-.09), core]) if k < s.ka - 8 and not q.is_empty else q; q = q.difference(s.Q[k - 2].buffer(.5)); q = unary_union(chasti(q.buffer(-.5).buffer(.5), 4.)); s.opora[k - 2] = q
+            q = unary_union([q.buffer(-.09), core]) if k < s.ka - 8 and not q.is_empty else q; q = q.difference(unary_union([s.Q[k - 2].buffer(.5), s.Q[k - 1].buffer(.3)])); q = unary_union(chasti(q.buffer(-.5).buffer(.5), 4.)); s.opora[k - 2] = q
 F = None
 def vyrez(L, k):
     """Окошко под провод сзади у пола, верх домиком."""
@@ -70,7 +70,7 @@ def plan(k):
         if k < K0: continue
         g = nd.gaussian_filter1d(np.where(cv == F.d['melko'], GLM, GLB), 6, mode='wrap'); O[2].append(('ring', B.vnutri(P, N, h, g, f, 1., 1, k)[:-1], W))
         for c_, L_ in B.zub(P, N, h, cv, g, f, 1., 1, k): O[TOOL[c_]].append(('l', L_, W))
-    if k < K0: O[2] += kolca(Q.difference(Q.buffer(-13)), 99)
+    if k < K0: O[2] += [('ring', r[:-1], W) for j in range(29) for p in chasti(Q.buffer(-W * (j + .5)), 1.) for r in rings(p)]
     if k == 0: O[2] += [('ring', r[:-1], W) for j in range(9, -1, -1) for q in chasti(Q.buffer(.02 + W * (j + .5), join_style=1)) for r in [np.array(q.exterior.coords)]]
     S = F.opora.get(k)
     if S is not None and not S.is_empty:
