@@ -43,6 +43,7 @@ def abazhur(m):
         if z < 3.2 or z > HSH - 3.2: o.append(krug(RSH + .35, z + z0, m, N=1600)); continue
         o.append(krug(RSH, z + z0, m, n, .42, math.pi * (j // 4 % 2), 2600)); o.append(krug(RSH - .5, z + z0, m, n, .42, math.pi * (j // 4 % 2 + 1), 2600))
     o += [krug(q, HSH + z0 - LH / 2, m, N=1600) for q in np.arange(RSH - 1.8, RSH + .4, .44)]; return np.vstack(o)
+p.MAT['l4_s'] = (.27, .30, .30, .03, .4, .35)
 OS = ['l4_w', 'l4_w', 'l4_w', 'l4_g']; AB = ['l4_n', 'l4_w', 'l4_k', 'l4_s']
 if __name__ == '__main__':
     from multiprocessing import Pool

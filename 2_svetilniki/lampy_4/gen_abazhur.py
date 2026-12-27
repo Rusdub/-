@@ -1,0 +1,29 @@
+"""Абажур Ø250×180: python3 gen_abazhur.py выход.gcode слот pla|petg. Без опор, целиком.
+Полотно: внутри гладкий круг, снаружи нить волной, каждые 4 слоя выпуклости меняются местами, как переплетение льна. Внизу три спицы и втулка: садится на стаканчик фигуры и защёлкивается."""
+import sys, os, math, numpy as np
+A_ = sys.argv; import gen_figura as gf
+from gen_figura import puti, golova, Out, finish, length, kolca, setka, affinity, box, Point, unary_union, LineString, chasti
+LH = .3; R0, AM, NV, HA = 123.6, .45, 240, 180.; RV = 18.55; C = 128.; PI2 = 2 * math.pi; ZB = 249.9 - 2.4 - 238.2       # радиус гладкого круга, волна, волн по кругу, высота, втулка, высота канавки
+def plan(k):
+    z = (k + .5) * LH; O = []; c = Point(0, 0)
+    if z < 11.6:
+        ri = RV + .4 * max(0., 1 - abs(z - ZB) / .9) + max(0., .6 - z) * .6; g = [c.buffer(20.2, 64)]
+        if z < 4.2: g += [affinity.rotate(box(0, -3.4, 124, 3.4), 90 + 120 * j, origin=(0, 0)) for j in range(3)]
+        g = unary_union(g).intersection(c.buffer(R0 - 1.13, 360)).difference(c.buffer(ri, 64)); O += kolca(g, 9)
+    t = np.linspace(0, PI2, 1440, endpoint=False); krug = lambda q: ('ring', np.c_[q * np.cos(t), q * np.sin(t)], .5)
+    if z < 3.3: O += [krug(q) for q in (R0 - .96, R0 - .48, R0, R0 + .48, R0 + .96)]
+    elif z > HA - 2.4: O += [krug(q) for q in (R0, R0 + .48, R0 + .96)]
+    else: s = np.linspace(0, PI2, NV * 12, endpoint=False); q = R0 + .47 + AM + AM * np.sin(NV * s + math.pi * (k // 4 % 2)); O += [krug(R0), ('ring', np.c_[q * np.cos(s), q * np.sin(s)], .48)]
+    return O
+def main(fn, slot, mat):
+    pla = mat == 'pla'; puti.TEMP, puti.BED = (230, 60) if pla else (240, 80); golova.HEAD = golova.HEAD.replace('table lamp body', 'woven lampshade'); T_ = golova.TAIL; golova.TAIL = T_.replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA') if pla else T_
+    o = Out(slot - 1); n = int(round(HA / LH))
+    for k in range(n):
+        o.layer((k + 1) * LH, LH); o.blow(0 if k < 1 else 100 if k < 3 else 200 if pla else 90); Q = plan(k); live = list(range(len(Q)))
+        while live:
+            c = np.array([o.x, o.y]) - C; j = min(live, key=lambda j: ((Q[j][1] - c) ** 2).sum(1).min()); live.remove(j); a, P, w = Q[j]; i0 = int(((P - c) ** 2).sum(1).argmin()); P = np.vstack([P[i0:], P[:i0 + 1]]); P[-1] += (P[-2] - P[-1]) * .3
+            if k % 2 and length(P) > 700: P = P[::-1]
+            o.ext(np.array(LineString(P).simplify(.008).coords) + C, w, 20. if k == 0 else 55., wipe=3.)
+    o.retract(); finish(o, fn, str(slot), int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 60; g = finish(o, fn, str(slot), int(q)); golova.TAIL = T_
+    print('абажур %s: слоёв %d, время %d ч %02d мин, %.0f г, МБ %.1f' % (mat, n, q // 3600, q % 3600 // 60, sum(g) * (1.24 if pla else 1.27) / 1.22, os.path.getsize(fn) / 1e6))
+if __name__ == '__main__': main(A_[1], int(A_[2]), A_[3])
