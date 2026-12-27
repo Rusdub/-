@@ -1,7 +1,7 @@
 """Вид по нитям из файла: python3 vid_g.py файл.gcode номер выход.png [поворот°] [крупно: x,z,масштаб] [путей]"""
 import sys, re, math, numpy as np; A = sys.argv; sys.argv = ['x', 'y']
 import obem as O; p = O.p; p.IDX.update(O.mat())
-SL = [dict(zip((2, 3, 1, 0), ('l4_g', 'l4_r', 'l4_b', 'l4_w')))] * 3 + [{2: 'l4_g', 3: 'l4_r', 1: 'l4_k', 0: 'l4_z'}]
+SL = [dict(zip((2, 3, 1, 0), ('l4_g', 'l4_p', 'l4_f', 'l4_s')))] * 3 + [{2: 'l4_g', 3: 'l4_r', 1: 'l4_k', 0: 'l4_z'}]
 def niti(fn, m, cx=86., cy=92.):
     r = re.compile(r'([XYZE])(-?\d*\.?\d+)'); t = 0; x = y = 0.; z = 0.; o = []; on = False
     for l in open(fn):

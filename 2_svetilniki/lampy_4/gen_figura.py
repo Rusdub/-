@@ -1,4 +1,4 @@
-"""Низ лампы на печать: python3 gen_figura.py номер(0..3) выход.gcode. PETG 240/80, 4 головки.
+"""Низ лампы на печать: python3 gen_figura.py номер(0..3) выход.gcode [pla]. PETG 240/80 или шёлк PLA 225/60, 4 головки.
 Основание звёздным плетением; фигура: два внутренних круга золотом (каркас), снаружи цветные куски с полосками и выпуклый золотой шнур; сверху стаканчик под мини-патрон E14 (Ø26–30).
 Провод: из стаканчика вниз сквозь пустую фигуру, под основанием канавка назад."""
 import sys, os, math, numpy as np
@@ -13,6 +13,11 @@ from scipy import ndimage as nd
 from multiprocessing import get_context
 golova.HEAD = golova.HEAD.replace('bead weave (sumka shelkunchik)', 'table lamp body')
 puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.FLOW, puti.PA = 240, 205, 80, 8., 1., .0325
+PLA = False
+def na_pla(t=225):
+    """Шёлк CC3D: 195–225° (список владельца 16.12), PA .025, обдув сильнее."""
+    global PLA; PLA = True; puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.PA = t, 185, 60, 7., .025
+    golova.HEAD = golova.HEAD.replace('ADVANCE=0.0325', 'ADVANCE=0.025').replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA'); golova.TAIL = golova.TAIL.replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA')
 LH, W = .3, .45; PI2 = 2 * math.pi; ZO, ZF, ZL, ZN = 24.9, 230.1, 238.2, 249.9; M = (ZF - ZO) / 700.; YV, YN = 95., 795.
 XC = [222, 263, 277, 266]; N_ = [2.5, 2.7, 2.5, 4.5]; RBASE = 60.; PX, PY = 86., 92.                # середина рисунка, угловатость, радиус основания, место на столе
 GL = [[56, 60, 72, 82, 86, 84, 78, 70, 62, 50, 44], [60, 66, 74, 80, 88, 84, 78, 72, 66, 60, 46], [54, 70, 78, 74, 68, 66, 70, 74, 70, 50, 46], [54, 62, 66, 68, 68, 66, 64, 62, 60, 52, 47]]
@@ -146,7 +151,7 @@ def main(i, fn):
     for k, L in enumerate(PL):
         z = (k + 1) * LH
         if k: o.layer(z, LH)
-        o.blow(0 if k < 2 else 70 if k < 5 else 110 if z < ZF - 25 else 140); od = ([o.T] if o.T in L else []) + [t for t in L if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * LH / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 12 or k == 0 else max(.35, tl / 12); j = 0
+        o.blow((0 if k < 1 else 100 if k < 3 else 200 if z < ZF - 25 else 230) if PLA else 0 if k < 2 else 70 if k < 5 else 110 if z < ZF - 25 else 140); od = ([o.T] if o.T in L else []) + [t for t in L if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * LH / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 12 or k == 0 else max(.35, tl / 12); j = 0
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
             v0 = t != o.T
@@ -159,6 +164,8 @@ def main(i, fn):
                     if ((P[-1] - c) ** 2).sum() < ((P[0] - c) ** 2).sum(): P = P[::-1]
                     P = np.array(LineString(P).simplify(.012).coords); o.ext(P, w, v, wipe=min(2.5, length(P) / 3) if length(P) > 2 else 0)
                 c = np.array([o.x, o.y])
-    o.retract(); sl = ','.join(str(t + 1) for t in use); finish(o, fn, sl, int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, sl, int(q)); g = [x * 1.27 / 1.22 for x in g]
+    o.retract(); sl = ','.join(str(t + 1) for t in use); finish(o, fn, sl, int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, sl, int(q)); g = [x * (1.24 if PLA else 1.27) / 1.22 for x in g]
     print('%s: слоёв %d, смен %d, время %d ч %02d мин, г по слотам 1–4: %s, вместе %.0f, МБ %.1f' % (r.IMYA[i], len(PL), len(o.chg), q // 3600, q % 3600 // 60, ', '.join('%.0f' % x for x in g), sum(g), os.path.getsize(fn) / 1e6))
-if __name__ == '__main__': main(int(A_[1]), A_[2])
+if __name__ == '__main__':
+    if 'pla' in A_: na_pla()
+    main(int(A_[1]), A_[2])

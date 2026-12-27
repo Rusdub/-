@@ -16,14 +16,16 @@ def plan(k):
     else: s = np.linspace(0, PI2, NV * 12, endpoint=False); q = R0 + .47 + AM + AM * np.sin(NV * s + math.pi * (k // 4 % 2)); O += [krug(R0), ('ring', np.c_[q * np.cos(s), q * np.sin(s)], .48)]
     return O
 def main(fn, slot, mat):
-    pla = mat == 'pla'; puti.TEMP, puti.BED = (230, 60) if pla else (240, 80); golova.HEAD = golova.HEAD.replace('table lamp body', 'woven lampshade'); T_ = golova.TAIL; golova.TAIL = T_.replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA') if pla else T_
+    pla = mat != 'petg'                                                  # petg, pla (шёлк 225°) или число — температура PLA
+    if pla: gf.na_pla(int(mat) if mat.isdigit() else 225)
+    golova.HEAD = golova.HEAD.replace('table lamp body', 'woven lampshade')
     o = Out(slot - 1); n = int(round(HA / LH))
     for k in range(n):
         o.layer((k + 1) * LH, LH); o.blow(0 if k < 1 else 100 if k < 3 else 200 if pla else 90); Q = plan(k); live = list(range(len(Q)))
         while live:
             c = np.array([o.x, o.y]) - C; j = min(live, key=lambda j: ((Q[j][1] - c) ** 2).sum(1).min()); live.remove(j); a, P, w = Q[j]; i0 = int(((P - c) ** 2).sum(1).argmin()); P = np.vstack([P[i0:], P[:i0 + 1]]); P[-1] += (P[-2] - P[-1]) * .3
             if k % 2 and length(P) > 700: P = P[::-1]
-            o.ext(np.array(LineString(P).simplify(.008).coords) + C, w, 20. if k == 0 else 55., wipe=3.)
-    o.retract(); finish(o, fn, str(slot), int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 60; g = finish(o, fn, str(slot), int(q)); golova.TAIL = T_
+            o.ext(np.array(LineString(P).simplify(.008).coords) + C, w, 20. if k == 0 else 48. if pla else 55., wipe=3.)
+    o.retract(); finish(o, fn, str(slot), int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 60; g = finish(o, fn, str(slot), int(q))
     print('абажур %s: слоёв %d, время %d ч %02d мин, %.0f г, МБ %.1f' % (mat, n, q // 3600, q % 3600 // 60, sum(g) * (1.24 if pla else 1.27) / 1.22, os.path.getsize(fn) / 1e6))
 if __name__ == '__main__': main(A_[1], int(A_[2]), A_[3])
