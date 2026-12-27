@@ -1,4 +1,4 @@
-"""Ваза «Красавица» 24 см, один цвет: python3 gen.py выход.gcode [слот=1]. Рисунок с лампы 1 (2_svetilniki/lampy_4/risunki.py, картинка владельца 27.12.2026), лицо с двух сторон.
+"""Ваза «Красавица» 24 см, один цвет: python3 gen.py выход.gcode [слот=1] [скорость, мм/с] [температура]. Рисунок с лампы 1 (2_svetilniki/lampy_4/risunki.py, картинка владельца 27.12.2026), лицо с двух сторон.
 Стенка — звёздное плетение: нить зубцами, каждые 3,6 мм зубцы сдвигаются на полшага, изнутри гладкое кольцо. Линии рисунка — выпуклый гладкий шнур в две нити, лицо — мелкие зубцы, верх — кромка.
 Слой — одна непрерывная нить: кольцо, зубцы, а на шнуре петля вперёд-назад-вперёд. Матовый PLA-хамелеон, 215/60."""
 import sys, os, math, numpy as np
@@ -69,12 +69,13 @@ def dno(k):
         for s in getattr(q := LineString([V * d - U * 90, V * d + U * 90]).intersection(n), 'geoms', [q]):
             if s.geom_type == 'LineString' and s.length > .6: L.append(np.array(s.coords)[::1 if j % 2 else -1])
     return o, L
+VMAX = float(A[3]) if len(A) > 3 else 99.; G.T0 = int(A[4]) if len(A) > 4 else G.T0      # предел скорости, мм/с; температура сопла
 def main(fn, slot=1):
-    rel, lico = karty(); o = G.Out(); o.w = W; NZ = 0; VID = {'k': 50., 'z': 45., 's': 34.}; NZ = int(round(np.mean([forma(k)[4] for k in range(0, NL, 40)]) / SHAG))
+    rel, lico = karty(); o = G.Out(); o.w = W; NZ = 0; VID = {q: min(v, VMAX) for q, v in {'k': 50., 'z': 45., 's': 34.}.items()}; NZ = int(round(np.mean([forma(k)[4] for k in range(0, NL, 40)]) / SHAG))
     for k in range(NL):
         o.layer((k + 1) * LH); o.blow(0 if k == 0 else 120 if k < 3 else 235); go = lambda p: o.go([tuple(p + C0)])
         if k < 6:
-            A_, L = dno(k); v = 20. if k == 0 else 45.
+            A_, L = dno(k); v = 20. if k == 0 else min(45., VMAX)
             for q in A_: go(q[0]); [o.ext(x, y, 1., v, W) for x, y in q[1:] + C0]
             while L: e = np.array([(l[0], l[-1]) for l in L]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); l = L.pop(j); l = l[::-1] if t else l; go(l[0]); o.ext(*(l[1] + C0), 1., v, W)
             continue
