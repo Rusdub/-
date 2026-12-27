@@ -322,7 +322,7 @@ def rays0(o, s, n, gl, rb): rays(o, s, 3 if gl else 0, gl, rb)      # низ в�
 def write(o, fn, slot, zmax):
     G = open('/home/user/-/3_vazy/vaza_kally/gen.py').read(); HEAD = G.split('HEAD = """')[1].split('"""')[0]; TAIL = G.split('TAIL = """')[1].split('"""')[0]; t = slot - 1; sec = int(o.t + 200); g = o.vol / 1000 * RO; gs = ['0.00'] * 4; gs[t] = '%.2f' % g
     HEAD = HEAD.replace('star weave (vaza kally)', 'string star tree (elka)').replace('C5MODE:slow', 'C5MODE:normal').replace('S236', 'S%d' % T0).replace('S85', 'S%d' % BED); assert 'S%d T{t}' % T0 in HEAD and 'M190 S%d' % BED in HEAD and 'ADVANCE=0.0325' in HEAD and 'PETG' in HEAD + TAIL; HEAD, TAIL = (q.replace('ADVANCE=0.0325', 'ADVANCE=' + PA).replace('PETG', MAT) for q in (HEAD, TAIL))
-    TAIL = TAIL.replace('G91\nG1 Z10 F600\nG90\n', 'G0 Z%.2f F600\nG0 X128 Y250 F9000\n' % min(zmax + 3, 254.5)); assert 'G91' not in TAIL
+    TAIL = TAIL.replace('G91\nG1 Z10 F600\nG90\n', 'G0 Z%.2f F600\nG0 X128 Y250 F9000\n' % max(min(zmax + 3, 254.5), zmax + .6)); assert 'G91' not in TAIL
     with open(fn, 'w') as f: f.write(HEAD.format(hms='%dh %dm %ds' % (sec // 3600, sec % 3600 // 60, sec % 60), slot=slot, t=t) + '\n'.join(o.b) + '\n' + TAIL.format(t=t, g=','.join(gs), gt=g))
     return g, sec
 if __name__ == '__main__':
