@@ -1,0 +1,126 @@
+"""Корпус лампы с листа из десяти (основание и абажур у всех общие, печатаются отдельно): python3 gen.py номер выход.gcode [pla|petg]. Рисунки — figury.py.
+Корпус — звёздное плетение (зубцы цветом поля, через 12 слоёв сдвиг на полшага) и такими же зубцами изнутри: гладкой стенки нет, внутри пусто (просьба владельца 27.12.2026), под полкой только рёбрышки в одну нить; контуры — выпуклый гладкий шнур.
+Низ у всех одинаковый: дно 1,2 мм, посередине дырка под провод Ø24, три стаканчика под саморезы 4×16 снизу через основание (круг R19).
+Патрон: полка с отверстием и гнездо с гибкими усиками наверху, как у четырёх прошлых ламп (../lampy_4/gen_figura.py)."""
+import sys, os, math, numpy as np
+HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x', 'y']; sys.path[:0] = [HERE, HERE + '/../lampy_4']
+import gen_figura as G, figury
+for n_ in ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
+G.ZO = 0.; G.NZ = int(round(G.ZN / G.LH))
+from gen_figura import kolca, setka, lin, chasti, LH, W, ZO, ZF, ZP, RH, NZ, RBASE, PI2
+from scipy import ndimage as nd
+from PIL import Image, ImageDraw
+from shapely.geometry import Polygon, Point, LineString, box
+from shapely.ops import unary_union
+KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
+class Fig:
+    def __init__(s, i):
+        d = s.d = figury.FIG[i](); s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
+        new = lambda: Image.new('L', (WI, HI), 0); C = np.full((HI, WI), ' ', '<U1'); R = np.zeros((HI, WI), np.float32); ln = np.zeros((HI, WI), bool); s.sil = Polygon(d['sil']).buffer(0)
+        def shtr(P, w):
+            im = new(); q = ImageDraw.Draw(im); q.line(T(P), fill=255, width=int(w * KS), joint='curve'); e = w * KS / 2
+            for x, y in T(P)[::4] + T(P)[-1:]: q.ellipse([x - e, y - e, x + e, y + e], fill=255)
+            return np.asarray(im) > 0
+        for P, c, h in d['bug']: im = new(); ImageDraw.Draw(im).polygon(T(P), fill=255); m = np.asarray(im) > 0; C[m] = c; R[m] = h; ln |= m
+        for P, w, c in d['lin']: m = shtr(P, w); C[m] = c; R[m] = RELM; ln |= m
+        im = new(); ImageDraw.Draw(im).polygon(T(d['sil']), fill=255); vn = np.asarray(im) > 0; lab, n = nd.label(vn & ~ln); Z = np.full(n + 1, ' ', '<U1')
+        for (x, y), c in d['zona'].items():
+            j = lab[int(y * KS), int(x * KS)]
+            if j: Z[j] = c
+            else: print('точка поля на линии', x, y)
+        s.nezad = [(int((lab == j).sum() / KS ** 2), *[int(q) for q in np.argwhere(lab == j)[(lab == j).sum() // 2][::-1] / KS]) for j in range(1, n + 1) if Z[j] == ' ' and (lab == j).sum() > 150 * KS ** 2]; F = Z[lab]; C = np.where(ln, C, F); C = C[tuple(nd.distance_transform_edt(C == ' ', return_distances=False, return_indices=True))]
+        s.C, s.R = C, R; s.gr = [s.kray(k) for k in range(NZ)]
+        for k in range(1, NZ):                                          # наружу бок расходится не положе 45°
+            if s.gr[k]: a0, b0 = s.gr[k - 1]; s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + .5), max(min(s.gr[k][1], b0 + .29), b0 - .5)      # и внутрь не положе 59°
+        s.kont = {}; s.rel = {}; s.cv = {}; pr = None
+        for k in range(NZ):                                              # высота шнура по точкам стенки: наружу не круче 45°
+            if s.gr[k] is None: continue
+            P, N, c, u, S = s.kont[k] = s.forma(k); y = min(HI - 1, int((d['niz'] - ((k + .5) * LH - ZO) / s.M) * KS)); t = R[y][c] * (k >= 4); h = np.zeros(len(P)); cv = C[y][c]
+            if pr is not None:
+                P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3); p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
+            h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); s.rel[k] = h; pr = (P, h, u / S); s.cv[k] = cv
+        s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}
+    def kray(s, k):
+        z = (k + .5) * LH
+        if not ZO < z < ZF: return None
+        y = s.d['niz'] - (z - ZO) / s.M; b = s.sil.intersection(LineString([(-50, y), (1350, y)])).bounds; return (b[0] - s.d['os']) * s.M, (b[2] - s.d['os']) * s.M
+    def forma(s, k):
+        a, b = s.gr[k]; z = (k + .5) * LH; D = np.interp((z - ZO) / (ZF - ZO), np.linspace(0, 1, 11), s.d['gl']); n = s.d.get('ugol', 2.5); t = np.linspace(0, PI2, 4001)
+        P = np.c_[(a + b) / 2 + (b - a) / 2 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / n), D / 2 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** (2 / n)]; q = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; m = int(round(q[-1] / .2)); u = np.linspace(0, q[-1], m + 1)[:-1]
+        P = np.c_[np.interp(u, q, P[:, 0]), np.interp(u, q, P[:, 1])]; T = np.roll(P, -2, 0) - np.roll(P, 2, 0); N = np.c_[T[:, 1], -T[:, 0]]; N /= np.hypot(*N.T)[:, None]; x = (P[:, 0] - (a + b) / 2) * .985 + (a + b) / 2
+        return P, N, np.clip((x / s.M + s.d['os']) * KS, 0, s.C.shape[1] - 1).astype(int), u, q[-1]
+    def svod_(s):
+        """Полка наверху лежит на тонких рёбрах поперёк корпуса через 4,8 мм; каждое ребро растёт от передней и задней стенки навстречу, не положе 45°."""
+        K = max(s.kont); s.kp = K - 4; dyr = Point(0, 0).buffer(RH, 24); s.verh = {}; s.reb = {}
+        vn = lambda k: Polygon(s.kont[k][0]).buffer(-GLB - W - .9)
+        for k in range(s.kp, K + 1): s.verh[k] = vn(k).difference(dyr)
+        x0, _, x1, _ = vn(s.kp).bounds; n = max(2, int(math.ceil((x1 - x0) / 4.8))); X = x0 + (x1 - x0) * np.arange(1, n) / n
+        for k in range(s.kp - 1, -1, -1):
+            q = vn(k); o = []
+            for x in X:
+                g = .29 * (s.kp - 1 - k) + (math.sqrt(max(0., (RH + .6) ** 2 - x * x)) if abs(x) < RH + .6 else 0.)
+                for l in lin(LineString([(x, -90), (x, 90)]).intersection(q)):
+                    a, b = sorted(l[:, 1]); a, b = a - .9, b + .9
+                    if g < .3: o.append(np.array([(x, a), (x, b)])); continue
+                    if a < -g - .8: o.append(np.array([(x, a), (x, -g)]))
+                    if b > g + .8: o.append(np.array([(x, g), (x, b)]))
+            if not o: break
+            s.reb[k] = o
+F = None
+def vnutri(P, N, h, g, u, S, n, k):
+    """Зубцы изнутри: наружной вершиной касаются впадины наружных зубцов."""
+    f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); w = np.where(h > 0, -GLB, -g) - W * .5 + .13 - .3; q = P + N * (w + (-GLB - W / 2 - 1.4 - w) * tr)[:, None]; return np.vstack([q, q[:1]])
+def zub(P, N, h, cv, g, u, S, n, k):
+    """Плетение одного слоя: куски (цвет, точки). На шнуре нить идёт вперёд-назад-вперёд и опирается на зубцы сзади."""
+    m = len(P); f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = h > 0; v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.) - W / 2; w = np.where(pol, -GLB, -g) - W * .5 + .13; q = P + N * (w + (v - w) * tr)[:, None]; o = []
+    b = np.flatnonzero((pol != np.roll(pol, 1)) | (cv != np.roll(cv, 1)))
+    if not len(b): return [(cv[0], np.vstack([q, q[:1]]))]
+    R = [[int(s), int((e - s) % m) or m] for s, e in zip(b, np.roll(b, -1))]
+    for (s, e) in R:
+        i = (s + np.arange(e + 1)) % m; c = cv[s]
+        if pol[s]:
+            if e < 4: o.append([cv[s - 1], q[i]]); continue
+            j = i[:-1]; d = h[j]; L_ = np.vstack([P[j] + N[j] * (d - W / 2)[:, None], (P[j] + N[j] * (d - 1.5 * W)[:, None])[::-1], q[i]])
+        else:
+            L_ = q[i]
+            if e < 5: c = cv[s - 1]
+        o.append([c, L_])
+    r = []
+    for c, L_ in o:                                                      # соседние куски одного цвета — одной нитью
+        if r and r[-1][0] == c: r[-1][1] = np.vstack([r[-1][1], L_])
+        else: r.append([c, L_])
+    if len(r) > 1 and r[0][0] == r[-1][0]: r[0][1] = np.vstack([r[-1][1], r[0][1]]); r.pop()
+    return r
+SAM = [(19 * math.cos(q), 19 * math.sin(q)) for q in np.radians((90, 210, 330))]; DYR = unary_union([Point(q).buffer(1.6, 24) for q in SAM]); KD, KB = 4, 47      # саморезы: дно, верх стаканчиков
+def makushka(k, z):
+    """Круглая макушка вокруг гнезда — от полки до верха силуэта, цвет поля под ней."""
+    y = F.d['verh'] - (z - ZF) / F.M; o = {}; s = F.sil.intersection(LineString([(-50, y), (1350, y)]))
+    if s.is_empty: return o
+    a, _, b, _ = s.bounds; y0 = F.sil.bounds[1]; q = math.sqrt(max(0., (y - y0) / (F.d['verh'] - y0))); D = max(F.d['gl'][-1] * q ** .7, 6.); t = np.linspace(0, PI2, 200); X = lambda v: (v - F.d['os']) * F.M
+    p = Polygon(np.c_[X((a + b) / 2) + (b - a) / 2 * F.M * np.cos(t), D / 2 * np.sin(t)]).buffer(0).intersection(Polygon(F.kont[max(F.kont)][0]).buffer(0)).difference(Point(0, 0).buffer(20.4, 64)); c = F.C[int((F.d['verh'] + 14) * KS)]; xs = np.arange(int(a), int(b) + 1); cc = c[xs * KS]; i = 0
+    while i < len(xs):
+        j = i
+        while j < len(xs) and cc[j] == cc[i]: j += 1
+        if j - i > 3: o.setdefault(TOOL[cc[i]], []).extend(kolca(p.intersection(box(X(xs[i]), -80, X(xs[j - 1] + 1), 80)), 60))
+        i = j
+    return o
+def shtrih(g, j):
+    """Сплошной слой полки: первый — поперёк рёбер, дальше через один."""
+    return [('l', l, W) for d in np.arange(-90, 90, W) for l in lin(LineString([(-120, d), (120, d)] if j % 2 == 0 else [(d, -120), (d, 120)]).intersection(g))]
+def plan(k):
+    z = (k + .5) * LH
+    if z >= ZF: G.F = F; O = ORIG(k); [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
+    P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
+    for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k): O[TOOL[t]].append(('l', L_, W))
+    if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); return {2: kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
+    if k < KB: O[2] += [x for p in SAM for x in kolca(Point(p).buffer(4.7, 32).difference(Point(p).buffer(1.6, 24)), 4)]
+    if k in F.verh: O[2] += shtrih(F.verh[k].buffer(.5).difference(Point(0, 0).buffer(RH, 24)), 0) if k == F.kp else kolca(F.verh[k], 1) + shtrih(F.verh[k].buffer(-.85 * W), k - F.kp)
+    O[2] += [('l', L_, .48) for L_ in F.reb.get(k, ())]
+    return O
+ORIG = G.plan
+def sdelat(i):
+    global F; F = Fig(i); return F
+if __name__ == '__main__':
+    i = int(A[1])
+    if 'petg' not in A: G.na_pla()
+    F = sdelat(i); print('поля без цвета (номер, площадь):', F.nezad); G.plan = plan; G.Fig = lambda _: F; G.r.IMYA[0] = F.d['imya']; G.golova.HEAD = G.golova.HEAD.replace('table lamp body', 'star weave lamp'); G.main(0, A[2])
