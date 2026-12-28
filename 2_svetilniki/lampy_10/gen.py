@@ -13,7 +13,7 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
-KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = True; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
+KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
 class Fig:
     def karta(s, i):
         d = s.d = figury.FIG[i](); s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]

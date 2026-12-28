@@ -1,9 +1,10 @@
-"""Только для плетёных ваз и светильников. Скорость по правилу владельца (28.12.2026): первые 30 минут 20 мм/с, дальше 30 мм/с, на критичных местах 10 и сразу после них снова 30.
-python3 -I skorost.py готовый.gcode выход.gcode [20 30 10 минут=30]. Печатать в «Стандартном» на 100 %.
-Критично — где под нитью ничего нет: до нитей ниже дальше 0,45 мм. Путь, пластик и температуры те же; медленнее заданного в файле (первый слой, маленькие слои) не ускоряется."""
+"""Только для плетёных корпусов ламп и ваз, НЕ для абажуров. Темп, на котором владелец напечатал «Солнце и луну» за 12 часов (файл на 150 %, 28.12.2026):
+первые 30 минут 20 мм/с, дальше скорость файла × 1,5 (не выше 72), на критичных местах 10 и сразу после них снова полная.
+python3 -I skorost.py готовый.gcode выход.gcode [20 1.5 10 минут=30]. Печатать в «Стандартном» на 100 %.
+Критично — где под нитью ничего нет: до нитей ниже дальше 0,45 мм. Путь, пластик и температуры те же."""
 import sys, os, re, math, numpy as np
 from scipy.spatial import cKDTree
-A = sys.argv; V1, V2, VK, MIN = [float(q) for q in A[3:7]] + [20., 30., 10., 30.][len(A[3:7]):]
+A = sys.argv; V1, KR, VK, MIN = [float(q) for q in A[3:7]] + [20., 1.5, 10., 30.][len(A[3:7]):]; VMAX = 72.
 W = re.compile(r'([XYZEF])(-?\d*\.?\d+)'); DAL = .45
 def tochki(a, b): n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / .3)); t = np.linspace(0, 1, n + 1)[:, None]; return np.array(a) + (np.array(b) - np.array(a)) * t
 def main(src, dst):
@@ -38,20 +39,23 @@ def main(src, dst):
         i = j
     G = {}
     for p, k in zip(P, K): G.setdefault(p[0], []).append((p, k))
-    T0, _ = est(src); o = []; t = 0.; last = None; f = 1800.; x = y = 0.; lay = 0; tm = {}
+    T0, _ = est(src); o = []; t = 0.; last = None; ON = False; f = 1800.; x = y = 0.; lay = 0; tm = {}
     for i, l in enumerate(L):
         if i in G:
             g = G[i]; qs = []
             for p, k in g:
-                v = min(p[7], VK if k else V1 if t < MIN * 60 else V2); t += p[5] / v; vsego += p[5]; krit += p[5] * k
+                v = min(p[7], V1) if t < MIN * 60 else min(p[7] * KR, VMAX); v = min(v, VK) if k else v; t += p[5] / v; vsego += p[5]; krit += p[5] * k
                 if qs and qs[-1][2] == v: qs[-1] = (p[3], qs[-1][1] + p[6], v)
                 else: qs.append((p[3], p[6], v))
             for xy, e, v in qs: F = '' if v == last else ' F%d' % round(v * 60); last = v; o.append('G1 X%.3f Y%.3f E%.5f%s' % (*xy, e, F))
             continue
+        if l.startswith(';LAYER:1'): ON = True                           # перелёты и отводы тоже × 1,5, как было на его 150 %; первый слой — как в файле
         if l[:3] in ('G0 ', 'G1 '):
             v = {a: float(b) for a, b in W.findall(l.split(';')[0])}
-            if 'F' in v: f = v['F']
-            elif last is not None: l += ' F%d' % f                       # своя скорость переезда не должна сбиться на скорость нити
+            if 'F' in v:
+                f = v['F']
+                if ON: l = re.sub(r'F\d+\S*', 'F%d' % (f * KR), l)
+            elif last is not None: l += ' F%d' % (f * KR if ON else f)                       # своя скорость переезда не должна сбиться на скорость нити
             last = None; t += .06 if 'E' in v or 'Z' in v else .1
         elif l[:1] == 'T' and l[1:2].isdigit(): t += 10
         elif l.startswith(';TIME_ELAPSED'): l = ';TIME_ELAPSED:%d' % t
