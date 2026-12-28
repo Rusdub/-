@@ -167,19 +167,26 @@ def main(i, fn):
     for k, L in enumerate(PL):
         z = (k + 1) * LH
         if k: o.layer(z, LH)
-        o.blow((0 if k < 1 else 100 if k < 3 else 200 if z < ZF - 25 else 230) if PLA else 0 if k < 2 else 70 if k < 5 else 110 if z < ZF - 25 else 140); od = ([o.T] if o.T in L else []) + [t for t in L if t != o.T]; n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * LH / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 12 or k == 0 else max(.35, tl / 12); j = 0
+        o.blow((0 if k < 1 else 100 if k < 3 else 200 if z < ZF - 25 else 230) if PLA else 0 if k < 2 else 70 if k < 5 else 110 if z < ZF - 25 else 140); od = ([o.T] if o.T in L else []) + [t for t in L if t != o.T]; niz = [any(q[0] == 'niz' for q in PL[i].get(TG, ())) if i < len(PL) else False for i in (k, k + 1)]
+        if niz[0]: od = [TG] + [t for t in od if t != TG]                   # половинный слой каркаса кладётся первым, пока соседние цвета ниже
+        elif niz[1] and TG in od and len(od) > 1: od = [t for t in od if t != TG] + [TG]
+        n = sum(a != b for a, b in zip([o.T] + od, od)); tl = sum(length(q[1]) * q[2] * LH * (.5 if q[0] in ('niz', 'verh') else 1) / puti.QMAX for t in od for q in L[t]) + n * 10; o.slow = 1. if tl > 12 or k == 0 else max(.35, tl / 12); j = 0
         if n == 0 and 0 < k <= last: tw.part(o, 0, 1)
         for t in od:
             v0 = t != o.T
             if v0: change(o, tw, t, j, n); j += 1; nv += 1; vh = np.array([PX, PY]) + 60 * np.array([math.cos(VH[nv % 40]), math.sin(VH[nv % 40])])
-            Q = [(a, P + (PX, PY), w) for a, P, w in L[t]]; E = np.array([[P[0], P[-1]] for a, P, w in Q]); c = vh if v0 else np.array([o.x, o.y]); live = np.ones(len(Q), bool)
-            while live.any():
-                d = np.where(live, ((E - c) ** 2).sum(2).min(1), 1e9); q = int(d.argmin()); live[q] = False; a, P, w = Q[q]; v = 20. if k == 0 else VV[0] if t != TG else VV[1]
-                if a == 'ring': i0 = int(((P - c) ** 2).sum(1).argmin()); R = np.vstack([P[i0:], P[:i0 + 1]]); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .15 / max(e, .01)); R = np.array(LineString(R).simplify(.012).coords); o.ext(R, w, v, wipe=3.)
-                else:
-                    if ((P[-1] - c) ** 2).sum() < ((P[0] - c) ** 2).sum(): P = P[::-1]
-                    P = np.array(LineString(P).simplify(.012).coords); o.ext(P, w, v, wipe=min(2.5, length(P) / 3) if length(P) > 2 else 0)
-                c = np.array([o.x, o.y])
+            for sl_, zz, hh in (('niz', z - LH / 2, LH / 2), ('verh', z, LH / 2), ('', z, LH)):
+                LQ = [q for q in L[t] if (q[0] if q[0] in ('niz', 'verh') else '') == sl_]
+                if not LQ: continue
+                o.zl, o.h = zz, hh
+                Q = [(a, P + (PX, PY), w) for a, P, w in LQ]; E = np.array([[P[0], P[-1]] for a, P, w in Q]); c = vh if v0 else np.array([o.x, o.y]); v0 = False; live = np.ones(len(Q), bool)
+                while live.any():
+                    d = np.where(live, ((E - c) ** 2).sum(2).min(1), 1e9); q = int(d.argmin()); live[q] = False; a, P, w = Q[q]; v = 20. if k == 0 else VV[0] if t != TG else VV[1]
+                    if a == 'ring': i0 = int(((P - c) ** 2).sum(1).argmin()); R = np.vstack([P[i0:], P[:i0 + 1]]); e = np.hypot(*(R[-1] - R[-2])); R[-1] += (R[-2] - R[-1]) * min(.8, .15 / max(e, .01)); R = np.array(LineString(R).simplify(.012).coords); o.ext(R, w, v, wipe=3.)
+                    else:
+                        if ((P[-1] - c) ** 2).sum() < ((P[0] - c) ** 2).sum(): P = P[::-1]
+                        P = np.array(LineString(P).simplify(.012).coords); o.ext(P, w, v, wipe=min(2.5, length(P) / 3) if length(P) > 2 else 0)
+                    c = np.array([o.x, o.y])
     o.retract(); sl = ','.join(str(t + 1) for t in use); finish(o, fn, sl, int(o.t)); sys.argv = ['x']; import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 9. * tc + 60; g = finish(o, fn, sl, int(q)); g = [x * (1.24 if PLA else 1.27) / 1.22 for x in g]
     print('%s: слоёв %d, смен %d, время %d ч %02d мин, г по слотам 1–4: %s, вместе %.0f, МБ %.1f' % (r.IMYA[i], len(PL), len(o.chg), q // 3600, q % 3600 // 60, ', '.join('%.0f' % x for x in g), sum(g), os.path.getsize(fn) / 1e6))
 if __name__ == '__main__':
