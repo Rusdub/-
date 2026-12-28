@@ -11,9 +11,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -133,12 +135,38 @@ public class CatalogActivity extends Activity {
     /** p — печатали, b — был брак, n — ещё нет; отметка владельца важнее записанной в списке. */
     private String bylo(JSONObject it) { return prefs().getString("nashi_" + it.optString("id"), it.optString("status", "n")); }
 
+    /** Ключ к закрытому хранилищу моделей: вводится один раз, на экране не показывается. */
+    private void klyuch() {
+        final boolean est = !Nashi.klyuch(this).isEmpty();
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL); l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text(est ? "Ключ сохранён. Чтобы заменить его, вставьте новый." : "Вставьте ключ GitHub с доступом только на чтение. Он останется на этом телефоне.", 14, FG, false));
+        final EditText e = new EditText(this);
+        e.setSingleLine(true); e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);      
+        e.setHint("github_pat_…"); e.setTextColor(FG); e.setHintTextColor(DIM);
+        l.addView(e);
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("🔑 Доступ к каталогу").setView(l).setNegativeButton("Отмена", null).setPositiveButton("Сохранить", (d, w) -> {
+            String k = e.getText().toString().replaceAll("\\s", "");
+            if (k.isEmpty()) return;
+            if (!k.matches("[A-Za-z0-9_]{20,255}")) { Toast.makeText(this, "Это не похоже на ключ GitHub: он начинается с github_pat_", Toast.LENGTH_LONG).show(); return; }
+            zapomni(k);
+        });
+        if (est) b.setNeutralButton("Убрать", (d, w) -> zapomni(""));
+        b.show();
+    }
+
+    private void zapomni(String k) {
+        try { Nashi.klyuch(this, k); } catch (Exception x) { Toast.makeText(this, "Не сохранилось: " + x.getMessage(), Toast.LENGTH_LONG).show(); return; }
+        setTv.setVisibility(View.VISIBLE); izSeti();
+    }
+
     private void izSeti() {
         setTv.setText("Обновляю список…");
         set.execute(() -> {
             String m;
             boolean nov = false;
             try { nov = Nashi.obnovit(this); m = ""; }
+            catch (Nashi.Zakryto e) { m = Nashi.klyuch(this).isEmpty() ? "🔒 Каталог закрыт. Нажмите, чтобы ввести ключ доступа." : "🔒 Ключ не подходит или кончился его срок. Нажмите, чтобы ввести новый."; }
             catch (Throwable e) { m = Nashi.spisok(this).isEmpty() ? "Список не загрузился: нужен интернет. Нажмите, чтобы повторить." : "Нет связи — показываю сохранённый список."; }
             final String t = m; final boolean n = nov;
             runOnUiThread(() -> { if (isDestroyed()) return; setTv.setText(t); setTv.setVisibility(t.isEmpty() ? View.GONE : View.VISIBLE); if (n || grid.getChildCount() == 0) reload(); });
@@ -363,11 +391,14 @@ public class CatalogActivity extends Activity {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(px(16), px(12), px(14), px(6));
         head.addView(text("Каталог моделей", 22, FG, true), new LinearLayout.LayoutParams(0, -2, 1));
-        Button add = button("Добавить пакет", T.btn2);
+        Button add = button("Пакет", T.btn2);
         add.setOnClickListener(v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             startActivityForResult(i, PICK);
         });
+        Button kl = button("🔑", T.btn2); kl.setContentDescription("Ключ доступа к каталогу"); kl.setOnClickListener(v -> klyuch());
+        LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(px(52), -2); kp.setMargins(0, 0, px(6), 0);
+        head.addView(kl, kp);
         head.addView(add);
         root.addView(head);
 
@@ -383,9 +414,9 @@ public class CatalogActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(px(12), 0, px(12), px(24));
         setTv = text("", 13, DIM, false);
-        setTv.setPadding(px(8), px(2), px(8), px(6)); setTv.setOnClickListener(v -> izSeti());
+        setTv.setPadding(px(8), px(2), px(8), px(6)); setTv.setOnClickListener(v -> { if (setTv.getText().toString().startsWith("🔒")) klyuch(); else izSeti(); });
         body.addView(setTv);
-        empty = text("Каталог пуст.\n\nОткройте файл пакета (PechatC5_katalog.zip) из чата через «Открыть с помощью → Печать C5» или нажмите «Добавить пакет».", 15, DIM, false);
+        empty = text("Каталог пуст.\n\nОткройте файл пакета (PechatC5_katalog.zip) из чата через «Открыть с помощью → Печать C5» или нажмите «Пакет».", 15, DIM, false);
         empty.setPadding(px(8), px(30), px(8), 0);
         body.addView(empty);
         grid = new LinearLayout(this);
