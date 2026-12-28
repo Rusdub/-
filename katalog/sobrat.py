@@ -1,7 +1,8 @@
 """Каталог для приложения «Печать C5»: python3 sobrat.py → index.json и foto/*.jpg. Новая вещь — строка в VESHI, пути от корня репозитория.
 Строка: (код, раздел, название, картинка, пояснение, было, [(часть, файл, «слот цвет»)]). было: p — печатали, n — ещё нет, b — печатали, вышло с браком.
 Время, вес и пластик берутся из самих файлов. Картинка: путь или путь@x0,y0,x1,y1 (вырез, доли 0…1)."""
-import json, os, re, sys
+import io, json, os, re, sys, zlib
+import numpy as np
 from PIL import Image, ImageOps
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 HEX = dict(чёрный='#1E1E20', белый='#F2F2EE', красный='#C81E28', синий='#1E46C8', зелёный='#1E9650', жёлтый='#F2C21C', золотой='#C89632', серый='#8C9196', медный='#A0522D', фиолетовый='#5A32BE', розовый='#E678A0', сиреневый='#C35AB4', прозрачный='#DCE6EB',
@@ -100,7 +101,9 @@ def foto(kod, src):
     if im.mode in ('RGBA', 'LA', 'P'): im = im.convert('RGBA'); f = Image.new('RGBA', im.size, (236, 233, 228, 255)); im = Image.alpha_composite(f, im)
     im = im.convert('RGB')
     if m: x0, y0, x1, y1 = [float(q) for q in m[2].split(',')]; im = im.crop((int(x0 * im.width), int(y0 * im.height), int(x1 * im.width), int(y1 * im.height)))
-    im.thumbnail((640, 640)); im.save(os.path.join(HERE, 'foto', kod + '.jpg'), quality=84); return 'foto/%s.jpg' % kod
+    if '/vidy/' in src and im.height > im.width:      # лампы на ровном фоне: дополнить до квадрата, чтобы карточка не срезала верх
+        k = (im.height - im.width) // 2; a = np.asarray(im).astype(float); w = np.pad(a, ((0, 0), (k, k), (0, 0)), 'reflect'); im = Image.fromarray(w.astype(np.uint8))
+    im.thumbnail((640, 640)); b = io.BytesIO(); im.save(b, 'JPEG', quality=84); b = b.getvalue(); n = 'foto/%s_%08x.jpg' % (kod, zlib.crc32(b)); open(os.path.join(HERE, n), 'wb').write(b); return n      # имя меняется вместе с картинкой: телефон не покажет старую
 if __name__ == '__main__':
     os.makedirs(HERE + '/foto', exist_ok=True); from multiprocessing import Pool; net = []; ks = {}
     def est(p): return os.path.exists(os.path.join(ROOT, p.split('@')[0]))

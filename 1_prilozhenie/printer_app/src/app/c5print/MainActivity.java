@@ -4844,7 +4844,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         l.addView(text(cvet ? "Пластик тот, но цвета стоят в других слотах." : "Файл сделан под другой пластик, чем заправлен сейчас.", 15, WARN, true));
         final List<Spinner> sp = new ArrayList<>();
         List<String> names = new ArrayList<>();
-        for (Slot s : sl) names.add("Слот " + s.id + ": " + (s.has ? (s.material.isEmpty() ? "?" : s.material) : "пусто"));
+        for (Slot s : sl) names.add(s.id + ": " + (s.has ? (s.material.isEmpty() ? "?" : s.material) : "пусто"));
         final TextView w = text("", 14, WARN, false);
         for (int i = 0; i < need.size(); i++) {
             SliceInfo.Filament t = need.get(i);
@@ -4918,7 +4918,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             if (!s.has) net = "Слот " + s.id + " пуст: заправьте или выберите другой.";
             else if (t.id > 4 || s.id > 4) net = "Файл на пять и больше пластиков.";
             else if (!Podgonka.mozhno(t.type, s.material)) net = "Из " + t.type + " в " + s.material + " файл не перевести: другие скорости и форма нити. Нужна новая нарезка или " + t.type + ".";
-            else if (!sameMaterial(t.type, s.material)) o.append(t.type).append(" → ").append(s.material).append(": исправлю нагрев, стол, обдув и прижим нити.\n");
+            else if (!sameMaterial(t.type, s.material)) { String q = t.type + " → " + s.material + ": исправлю нагрев, стол, обдув и прижим нити.\n"; if (o.indexOf(q) < 0) o.append(q); }
             pla |= Podgonka.vid(s.material) == Podgonka.PLA; petg |= Podgonka.vid(s.material) == Podgonka.PETG;
         }
         if (net == null && pla && petg) o.append("⚠ В одной детали будут PLA и PETG: они плохо держатся друг за друга, деталь может расслоиться.\n");

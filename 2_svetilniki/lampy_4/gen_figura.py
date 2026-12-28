@@ -64,19 +64,21 @@ class Fig:
                 e_ = m_.difference(B).buffer(-.03).buffer(.03); e_ = unary_union([p for p in chasti(e_, .25)]); m_ = unary_union([B, e_.buffer(.02)])
                 s.mat[k] = m_; e_ = unary_union([e_, e_.buffer(-.05).buffer(.27)]).intersection(q).difference(B); s.dob[k] = chasti(e_.buffer(-.12).buffer(.12), .4)
         if i == 1:                                                       # беркут: опора под клюв, стоит на груди
-            zona = box(34, -40, 80, 40); q = {k: srez(s, (k + .5) * LH) for k in range(330, 640)}; S = Polygon()
-            for k in range(638, 330, -1):
+            zona = box(34, -40, 80, 40); q = {k: srez(s, (k + .5) * LH) for k in range(KL(330), KL(638) + 2)}; S = Polygon()
+            for k in range(KL(638), KL(330), -1):
                 S = unary_union([S, q[k + 1].difference(q[k].buffer(.4)).intersection(zona).buffer(-.15).buffer(1.5)]).difference(q[k].buffer(.3)); S = unary_union([p for p in chasti(S.buffer(-.4).buffer(.4), 2.)])
-                if k < 602: S = S.buffer(2.).buffer(-2.).difference(q[k].buffer(.3))
-                if S.is_empty and k < 600: break
+                if k < KL(602): S = S.buffer(2.).buffer(-2.).difference(q[k].buffer(.3))
+                if S.is_empty and k < KL(600): break
                 s.op[k] = S
     def otr(s, z):
         """Куски силуэта на высоте z, мм от середины."""
         y = YN - (z - ZO) / M; g = s.sil.intersection(LineString([(-50, y), (650, y)])); return sorted((q.bounds[0] - XC[s.i], q.bounds[2] - XC[s.i]) for q in getattr(g, 'geoms', [g]) if q.length > 4) if not g.is_empty else [], y
 def kontur(xa, xb, D, n, sh=.5):
     a = (xb - xa) / 2; t = np.linspace(0, PI2, 2400); c, s = np.cos(t), np.sin(t); P = np.c_[(xa + xb) / 2 + a * np.sign(c) * np.abs(c) ** (2 / n), D / 2 * np.sign(s) * np.abs(s) ** (2 / n)]; L = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; N = int(L[-1] / sh); q = np.arange(N) * L[-1] / N; return np.c_[np.interp(q, L, P[:, 0]), np.interp(q, L, P[:, 1])]
+def KL(k): return round((ZO + (k * LH - ZO) * (ZF - ZO) / 205.2) / LH)      # слой по корпусу 25 см → слой при нынешней высоте
 def klyuv(P, z):
     """Клюв беркута: вперёд голова сужается, толщина 2·h(x)."""
+    z = ZO + (z - ZO) * 205.2 / (ZF - ZO)      # числа высот даны для корпуса 25 см
     h = np.interp(P[:, 0], [22, 34, 46, 58, 70], [60, 27, 14, 5.5, 4.5]); h = np.maximum(h, 62 - (z - 130) * 1.) + 150 * max(0., 1 - (z - 130) / 25) ** 2; y = P[:, 1]; q = np.c_[P[:, 0], y / (1 + (np.abs(y) / h) ** 5) ** .2]
     L = np.r_[0, np.cumsum(np.hypot(*np.diff(np.vstack([q, q[:1]]), axis=0).T))]; N = int(L[-1] / .5); t = np.arange(N) * L[-1] / N; q = np.vstack([q, q[:1]]); return np.c_[np.interp(t, L, q[:, 0]), np.interp(t, L, q[:, 1])]
 def srez(f, z):

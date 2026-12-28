@@ -225,6 +225,7 @@ public class CatalogActivity extends Activity {
             if (sl.length() == 0 || q == null) return "";
             StringBuilder o = new StringBuilder();
             boolean mozhno = true;
+            int raz = 0; String para = null; boolean odna = true;      // во всех слотах одно и то же расхождение — сказать одной фразой
             for (int i = 0; i < q.length(); i++) {
                 JSONObject f = q.getJSONObject(i);
                 for (int j = 0; j < sl.length(); j++) {
@@ -232,9 +233,10 @@ public class CatalogActivity extends Activity {
                     if (x.optInt("id") != f.optInt("id")) continue;
                     String m = x.optString("material"), t = f.optString("type");
                     if (!x.optBoolean("has")) o.append("слот ").append(f.optInt("id")).append(" пуст; ");
-                    else if (!Podgonka.sem(t).equals(Podgonka.sem(m))) { o.append("в слоте ").append(f.optInt("id")).append(" сейчас ").append(m).append(", а нужен ").append(t).append("; "); mozhno &= Podgonka.mozhno(t, m); }
+                    else if (!Podgonka.sem(t).equals(Podgonka.sem(m))) { o.append("в слоте ").append(f.optInt("id")).append(" сейчас ").append(m).append(", а нужен ").append(t).append("; "); raz++; if (para == null) para = m + ", а нужен " + t; else odna &= para.equals(m + ", а нужен " + t); mozhno &= Podgonka.mozhno(t, m); }
                 }
             }
+            if (raz > 1 && raz == q.length() && odna) { o.setLength(0); o.append("сейчас везде ").append(para).append("; "); }
             return o.length() == 0 ? "" : "⚠ " + o.substring(0, o.length() - 2) + (mozhno ? ". Перед печатью подготовлю файл под заправленное." : ". Под этот пластик файл не перевести.");
         } catch (Exception e) { return ""; }
     }
@@ -244,9 +246,9 @@ public class CatalogActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setPadding(px(18), px(8), px(18), px(8));
         ImageView iv = new ImageView(this);
-        iv.setAdjustViewBounds(true); iv.setBackground(shape(0xFFECE9E4, 12)); iv.setClipToOutline(true);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setClipToOutline(true);
         kartinka(iv, it.optString("thumb"), 1);
-        l.addView(iv, new LinearLayout.LayoutParams(-1, -2));
+        l.addView(iv, new LinearLayout.LayoutParams(-1, px(230)));
         TextView d = text(it.optString("description"), 14.5f, FG, false);
         d.setPadding(0, px(10), 0, px(6));
         if (!it.optString("description").isEmpty()) l.addView(d);
@@ -392,6 +394,9 @@ public class CatalogActivity extends Activity {
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(HoloView.under(this, root, 3)); HoloDeck3.tilt(sv, grid);
+        sv.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            if (pokazano < vidno.size() && sv.getScrollY() + sv.getHeight() * 2 > body.getHeight()) grid.post(() -> { if (pokazano < vidno.size() && sv.getScrollY() + sv.getHeight() * 2 > body.getHeight()) eshche(); });
+        });
         reload(); izSeti();
     }
 
@@ -419,6 +424,8 @@ public class CatalogActivity extends Activity {
         }).start();
     }
 
+    private static final int PORCIYA = 12;
+
     private void reload() {
         items.clear();
         items.addAll(Nashi.spisok(this)); items.addAll(load(this));
@@ -444,22 +451,34 @@ public class CatalogActivity extends Activity {
         }
         grid.removeAllViews();
         empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-        LinearLayout row = null;
-        int n = 0;
+        int bylo = category.equals(pokKat) ? pokazano : 0;      // обновление из сети не сбрасывает прокрутку
+        vidno.clear(); pokazano = 0; pokKat = category;
         for (JSONObject it : items) {
             if (category.equals(BYLO)) { if (!it.has("_net") || !bylo(it).equals("p")) continue; }
             else if (category.equals("Можно продавать")) { if (it.has("_net") || !it.optBoolean("sell_ok", true)) continue; }
             else if (!category.equals("Все") && !category.equals(it.optString("category"))) continue;
-            if (n % 2 == 0) {
-                row = new LinearLayout(this);
-                grid.addView(row);
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(px(4), px(4), px(4), px(4));
-            row.addView(it.has("_net") ? kartochka(it) : card(it), lp);
-            n++;
+            vidno.add(it);
         }
-        if (n % 2 == 1 && row != null) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        do eshche(); while (pokazano < bylo && pokazano < vidno.size());
+    }
+
+    /** Карточки добавляются порциями: 76 сразу — тяжёлый первый кадр. */
+    private final List<JSONObject> vidno = new ArrayList<>();
+    private int pokazano;
+    private String pokKat = "";
+
+    private void eshche() {
+        for (int k = 0; k < PORCIYA && pokazano < vidno.size(); k += 2) {
+            LinearLayout row = new LinearLayout(this);
+            for (int i = 0; i < 2; i++) {
+                if (pokazano >= vidno.size()) { row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1)); break; }
+                JSONObject it = vidno.get(pokazano++);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMargins(px(4), px(4), px(4), px(4));
+                row.addView(it.has("_net") ? kartochka(it) : card(it), lp);
+            }
+            grid.addView(row);
+        }
     }
 
     private Bitmap thumb(JSONObject it) {
