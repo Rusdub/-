@@ -7,6 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x'
 import gen_figura as G, figury
 ARKA = "ARKA" in os.environ      # 1.3 стоит без основания: сама выше на его толщину
 for n_ in () if ARKA else ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
+VYS = 30. if 'v255' in A else 0.      # корпус 255 мм вместо 225 (владелец, 28.12.2026): рисунок растёт целиком, резьба, гнездо и низ под основание прежние
+for n_ in ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) + VYS)
 G.ZO = 0.; G.NZ = int(round(G.ZN / G.LH))
 from gen_figura import kolca, setka, lin, chasti, LH, W, ZO, ZF, ZP, RH, NZ, RBASE, PI2
 from scipy import ndimage as nd
@@ -16,7 +18,7 @@ from shapely.ops import unary_union
 KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
 class Fig:
     def karta(s, i):
-        d = s.d = figury.FIG[i](); s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
+        d = s.d = figury.FIG[i](); d['gl'] = [q * (1 + VYS / (ZF - ZO - VYS)) for q in d['gl']]; s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
         new = lambda: Image.new('L', (WI, HI), 0); C = np.full((HI, WI), ' ', '<U1'); R = np.zeros((HI, WI), np.float32); ln = np.zeros((HI, WI), bool); s.sil = Polygon(d['sil']).buffer(0)
         def shtr(P, w):
             im = new(); q = ImageDraw.Draw(im); q.line(T(P), fill=255, width=int(w * KS), joint='curve'); e = w * KS / 2
@@ -46,7 +48,7 @@ class Fig:
         s.kont = {}; s.rel = {}; s.cv = {}; pr = None
         for k in range(NZ):                                              # высота шнура по точкам стенки: наружу не круче 45°
             if s.gr[k] is None: continue
-            P, N, c, u, S = s.kont[k] = s.forma(k); y = min(HI - 1, int((d['niz'] - ((k + .5) * LH - ZO) / s.M) * KS)); t = R[y][c] * (k >= 4); h = np.zeros(len(P)); cv = C[y][c]
+            P, N, c, u, S = s.kont[k] = s.forma(k); y = min(HI - 1, int((d['niz'] - ((k + .5) * LH - ZO) / s.M) * KS)); t = R[y][c] * (k >= KD); h = np.zeros(len(P)); cv = C[y][c]
             if pr is not None:
                 P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3); p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
             h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); s.rel[k] = h; pr = (P, h, u / S); s.cv[k] = cv
@@ -115,6 +117,7 @@ def zub(P, N, h, cv, g, u, S, n, k, pol_=None):
     if len(r) > 1 and r[0][0] == r[-1][0]: r[0][1] = np.vstack([r[-1][1], r[0][1]]); r.pop()
     return r
 SAM = [(17.5 * math.cos(q), 17.5 * math.sin(q)) for q in np.radians((30, 150, 270))]; DYR = unary_union([Point(q).buffer(1.6, 24) for q in SAM]); KD, KB = 4, 47      # саморезы: дно, верх стаканчиков
+KAIMA = 6. if 'kaima' in A else 0.; KD = 7 if KAIMA else KD; RST = 6.2 if KAIMA else 4.7; PLOSH = unary_union([Point(q).buffer(10., 48).union(LineString([q, (q[0], q[1] + math.copysign(60, q[1]))]).buffer(8., cap_style=2)) for q in SAM])      # вместо сплошного дна кайма и площадки под саморезы, усиленные (владелец, 28.12.2026)
 def kolco(r0, r1):
     """Кольца ровно по ширине, без лишнего."""
     n = max(1, round((r1 - r0) / W)); w = (r1 - r0) / n; t = np.linspace(0, PI2, 145)[:-1]; return [('ring', np.c_[(r1 - (j + .5) * w) * np.cos(t), (r1 - (j + .5) * w) * np.sin(t)], w) for j in range(n)]
@@ -149,8 +152,8 @@ def plan(k):
     for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None): O[TOOL[t]].append(('l', L_, W))
     O[2] += pol
     if k == 0: q = Polygon(P).buffer(.02); O[2] += [('ring', np.array(max(chasti(q.buffer(W * (j + .55), join_style=1)), key=lambda p: p.area).exterior.coords)[:-1], W) for j in range(10, -1, -1)]
-    if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); return {2: (O[2][1:] if k == 0 else []) + kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
-    if k < KB: O[2] += [x for p in SAM for x in kolca(Point(p).buffer(4.7, 32).difference(Point(p).buffer(1.6, 24)), 4)]
+    if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); d = d.intersection(d.difference(d.buffer(-KAIMA)).union(PLOSH)).buffer(-.6).buffer(.6) if KAIMA else d; return {2: (O[2][1:] if k == 0 else []) + kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
+    if k < KB: O[2] += [x for p in SAM for x in kolca(Point(p).buffer(RST, 32).difference(Point(p).buffer(1.6, 24)), 10 if KAIMA else 4)]
     if k in F.verh: O[2] += shtrih(F.verh[k].buffer(.5).difference(Point(0, 0).buffer(RH, 24)), 0) if k == F.kp else kolca(F.verh[k], 1) + shtrih(F.verh[k].buffer(-.85 * W), k - F.kp)
     O[2] += [('l', L_, .48) for L_ in F.reb.get(k, ())]
     return O

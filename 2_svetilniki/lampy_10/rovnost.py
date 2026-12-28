@@ -1,8 +1,8 @@
 """Насколько ровные края контуров: python3 rovnost.py номер [номер…]. Полочка — насколько слой шнура выступает над слоем ниже или выше в той же точке стенки (мм); обрывок — кусок шнура короче 1,5 мм."""
 import sys, os, numpy as np
-A = sys.argv; sys.argv = ['x', 'y']; sys.path.insert(0, os.environ.get('GEN', os.path.dirname(os.path.abspath(__file__)))); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+A = sys.argv; sys.argv = ['x', 'y'] + [q for q in A if q == 'v255']; sys.path.insert(0, os.environ.get('GEN', os.path.dirname(os.path.abspath(__file__)))); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import importlib; g = importlib.import_module(os.environ.get('MOD', 'gen')); g.G.na_pla()
-for i in map(int, A[1:]):
+for i in map(int, [q for q in A[1:] if q != 'v255']):
     F = g.sdelat(i); pr = None; V = []; B = []; n = 0
     for k in sorted(F.rel):
         if k < 6: continue
