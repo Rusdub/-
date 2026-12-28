@@ -1,6 +1,7 @@
 """Только для плетёных корпусов ламп и ваз, НЕ для абажуров. Темп, на котором владелец напечатал «Солнце и луну» за 12 часов (файл на 150 %, 28.12.2026):
 первые 30 минут 20 мм/с, дальше скорость файла × 1,5 (не выше 72), на критичных местах 10 и сразу после них снова полная.
 python3 -I skorost.py готовый.gcode выход.gcode [20 1.5 10 минут=30]. Печатать в «Стандартном» на 100 %.
+После смены цвета первые 25 мм нити идут не быстрее 25 мм/с: иначе мелкие куски рвутся (серый у горлышка «Солнца и луны», 28.12.2026).
 Критично — где под нитью ничего нет: до нитей ниже дальше 0,45 мм. Путь, пластик и температуры те же."""
 import sys, os, re, math, numpy as np
 from scipy.spatial import cKDTree
@@ -39,12 +40,12 @@ def main(src, dst):
         i = j
     G = {}
     for p, k in zip(P, K): G.setdefault(p[0], []).append((p, k))
-    T0, _ = est(src); o = []; t = 0.; last = None; ON = False; f = 1800.; x = y = 0.; lay = 0; tm = {}
+    T0, _ = est(src); o = []; t = 0.; last = None; ON = False; star = 99.; f = 1800.; x = y = 0.; lay = 0; tm = {}
     for i, l in enumerate(L):
         if i in G:
             g = G[i]; qs = []
             for p, k in g:
-                v = min(p[7], V1) if t < MIN * 60 else min(p[7] * KR, VMAX); v = min(v, VK) if k else v; t += p[5] / v; vsego += p[5]; krit += p[5] * k
+                v = min(p[7], V1) if t < MIN * 60 else min(p[7] * KR, VMAX); v = min(v, 25.) if star < 25 else v; v = min(v, VK) if k else v; star += p[5]; t += p[5] / v; vsego += p[5]; krit += p[5] * k
                 if qs and qs[-1][2] == v: qs[-1] = (p[3], qs[-1][1] + p[6], v)
                 else: qs.append((p[3], p[6], v))
             for xy, e, v in qs: F = '' if v == last else ' F%d' % round(v * 60); last = v; o.append('G1 X%.3f Y%.3f E%.5f%s' % (*xy, e, F))
@@ -57,7 +58,7 @@ def main(src, dst):
                 if ON: l = re.sub(r'F\d+\S*', 'F%d' % (f * KR), l)
             elif last is not None: l += ' F%d' % (f * KR if ON else f)                       # своя скорость переезда не должна сбиться на скорость нити
             last = None; t += .06 if 'E' in v or 'Z' in v else .1
-        elif l[:1] == 'T' and l[1:2].isdigit(): t += 10
+        elif l[:1] == 'T' and l[1:2].isdigit(): t += 10; star = 0.
         elif l.startswith(';TIME_ELAPSED'): l = ';TIME_ELAPSED:%d' % t
         o.append(l)
     open(dst, 'w').write('\n'.join(o)); T1, tc = est(dst); s = int(sum(T1.values()) + 9 * tc + 60); s0 = int(sum(T0.values()) + 9 * tc + 60); h = lambda s: '%d ч %02d мин' % (s // 3600, s % 3600 // 60)

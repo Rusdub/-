@@ -39,7 +39,10 @@ class Fig:
     def __init__(s, i):
         s.karta(i); C, R, d, HI = s.C, s.R, s.d, 1500 * KS; s.gr = [s.kray(k) for k in range(NZ)]
         for k in range(1, NZ):                                          # наружу бок расходится не положе 45°
-            if s.gr[k]: a0, b0 = s.gr[k - 1]; s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + .5), max(min(s.gr[k][1], b0 + .29), b0 - .5)      # и внутрь не положе 59°
+            if s.gr[k]: a0, b0 = s.gr[k - 1]; q = .5 if (k + .5) * LH < ZF else .95; s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + q), max(min(s.gr[k][1], b0 + .29), b0 - q)      # и внутрь не положе 59°
+        s.dg = {}; y0 = s.sil.bounds[1]                                    # макушка до горлышка — той же стенкой: плетение и шнуры, а не гладкие кольца (лампа 1.7 с печати, 28.12.2026)
+        for k in range(NZ):
+            if s.gr[k] and (k + .5) * LH >= ZF: y = s.d['niz'] - ((k + .5) * LH - ZO) / s.M; D = max(s.d['gl'][-1] * max(0., (y - y0) / max(1e-6, s.d['verh'] - y0)) ** .35, 6.); s.dg[k] = min(D, s.dg.get(k - 1, 1e9)) if k - 1 not in s.dg else min(s.dg[k - 1], max(D, s.dg[k - 1] - 1.9))
         s.kont = {}; s.rel = {}; s.cv = {}; pr = None
         for k in range(NZ):                                              # высота шнура по точкам стенки: наружу не круче 45°
             if s.gr[k] is None: continue
@@ -47,7 +50,7 @@ class Fig:
             if pr is not None:
                 P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3); p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
             h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); s.rel[k] = h; pr = (P, h, u / S); s.cv[k] = cv
-        s.plavno(); s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}
+        s.plavno(); s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont if (k + .5) * LH < ZF]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}
     def plavno(s, st=.22):
         """Лежачие контуры без полочек (лампа 1.7 с печати, 28.12.2026): между соседними слоями шнур меняет высоту не больше st и вверх, и вниз, а не только снизу."""
         K = sorted(s.rel); U = {k: s.kont[k][3] / s.kont[k][4] for k in K}
@@ -57,16 +60,17 @@ class Fig:
                     p = nd.maximum_filter1d(np.interp(U[b], U[a], s.rel[a], period=1), 3, mode='wrap'); h = s.rel[b]; m = h > 0; s.rel[b] = np.where(m, np.maximum(np.minimum(h, p + st), .02), 0)
     def kray(s, k):
         z = (k + .5) * LH
-        if not ZO < z < ZF: return None
-        y = s.d['niz'] - (z - ZO) / s.M; b = s.sil.intersection(LineString([(-50, y), (1350, y)])).bounds; return (b[0] - s.d['os']) * s.M, (b[2] - s.d['os']) * s.M
+        y = s.d['niz'] - (z - ZO) / s.M
+        if not ZO < z < G.ZL or z >= ZF and y < s.sil.bounds[1] + 1: return None
+        b = s.sil.intersection(LineString([(-50, y), (1350, y)])).bounds; return (b[0] - s.d['os']) * s.M, (b[2] - s.d['os']) * s.M
     def forma(s, k):
-        a, b = s.gr[k]; z = (k + .5) * LH; D = np.interp((z - ZO) / (ZF - ZO), np.linspace(0, 1, 11), s.d['gl']); n = s.d.get('ugol', 2.5); t = np.linspace(0, PI2, 4001)
+        a, b = s.gr[k]; z = (k + .5) * LH; D = np.interp((z - ZO) / (ZF - ZO), np.linspace(0, 1, 11), s.d['gl']) if z < ZF else s.dg[k]; n = s.d.get('ugol', 2.5); t = np.linspace(0, PI2, 4001)
         P = np.c_[(a + b) / 2 + (b - a) / 2 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / n), D / 2 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** (2 / n)]; q = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; m = int(round(q[-1] / .2)); u = np.linspace(0, q[-1], m + 1)[:-1]
         P = np.c_[np.interp(u, q, P[:, 0]), np.interp(u, q, P[:, 1])]; T = np.roll(P, -2, 0) - np.roll(P, 2, 0); N = np.c_[T[:, 1], -T[:, 0]]; N /= np.hypot(*N.T)[:, None]; x = (P[:, 0] - (a + b) / 2) * .985 + (a + b) / 2
         return P, N, np.clip((x / s.M + s.d['os']) * KS, 0, s.C.shape[1] - 1).astype(int), u, q[-1]
     def svod_(s):
         """Полка наверху лежит на тонких рёбрах поперёк корпуса через 4,8 мм; каждое ребро растёт от передней и задней стенки навстречу, не положе 45°."""
-        K = max(s.kont); s.kp = K - 4; dyr = Point(0, 0).buffer(RH, 24); s.verh = {}; s.reb = {}
+        K = max(k for k in s.kont if (k + .5) * LH < ZF); s.kp = K - 4; dyr = Point(0, 0).buffer(RH, 24); s.verh = {}; s.reb = {}
         vn = lambda k: Polygon(s.kont[k][0]).buffer(-GLB - W - .9)
         for k in range(s.kp, K + 1): s.verh[k] = vn(k).difference(dyr)
         x0, _, x1, _ = vn(s.kp).bounds; n = max(2, int(math.ceil((x1 - x0) / 4.8))); X = x0 + (x1 - x0) * np.arange(1, n) / n
@@ -126,12 +130,18 @@ def makushka(k, z):
         if j - i > 3: o.setdefault(TOOL[cc[i]], []).extend(kolca(p.intersection(box(X(xs[i]), -80, X(xs[j - 1] + 1), 80)), 60))
         i = j
     return o
+def length_(l): return float(np.hypot(*np.diff(l, axis=0).T).sum())
 def shtrih(g, j):
     """Сплошной слой полки: первый — поперёк рёбер, дальше через один."""
     return [('l', l, W) for d in np.arange(-90, 90, W) for l in lin(LineString([(-120, d), (120, d)] if j % 2 == 0 else [(d, -120), (d, 120)]).intersection(g))]
 def plan(k):
     z = (k + .5) * LH
-    if z >= ZF: G.F = F; O = ORIG(k); r = 20.4 if z < G.ZL else 18.3 + .45 * max(0., 1 - abs(z - G.ZN + 2.4) / .7) - .5 * max(0., z - G.ZN + .7); r0 = RH if z < G.ZS else G.RT; O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']; [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
+    if z >= ZF:
+        G.F = F; O = ORIG(k); r = 20.4 if z < G.ZL else 18.3 + .45 * max(0., 1 - abs(z - G.ZN + 2.4) / .7) - .5 * max(0., z - G.ZN + .7); r0 = RH if z < G.ZS else G.RT; O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']
+        if k not in getattr(F, 'kont', {}): [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
+        P, N, c, u, S = F.kont[k]; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); sh = Point(0, 0).buffer(r + W / 2 - .05, 64)
+        for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]
+        O[2] += kolca(Polygon(P - N * (np.where(F.rel[k] > 0, GLB, g) + .33)[:, None]).buffer(0).difference(Point(0, 0).buffer(r - .02, 64)), 60); return O
     P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
     h = F.rel[k]; f = u / S; sos = lambda j: np.interp(f, F.kont[j][3] / F.kont[j][4], F.rel[j], period=1) if j in F.rel else h; hn, hv = (np.where(h > 0, np.maximum(h + .25 * (sos(j) - h), .02), 0) for j in (k - 1, k + 1)); pol = []
     for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None): O[TOOL[t]].append(('l', L_, W))
