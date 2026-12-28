@@ -6,7 +6,7 @@ os.environ['ARKA'] = '1'; HERE = os.path.dirname(os.path.abspath(__file__)); sys
 import gen as B
 from gen import G, nd, Polygon, Point, LineString, box, unary_union, LH, W, ZF, GLB, GLM, SHAG, RH, KS, TOOL, PI2, chasti, lin, kolca, kolco, shtrih, makushka
 from scipy.spatial import cKDTree
-G.PX, G.PY = 114.5, 100.; K0 = 4; OKNO = 4.                                      # слоёв дна; полуширина окошка под провод
+G.PX, G.PY = 118.5, 100.; K0 = 4; OKNO = 4.                                      # слоёв дна; полуширина окошка под провод
 def rings(p): return [np.array(q.exterior.coords) for q in chasti(p, 3.)]
 class Arka(B.Fig):
     def __init__(s, i):

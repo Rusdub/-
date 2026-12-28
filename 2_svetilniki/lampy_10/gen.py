@@ -15,7 +15,7 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
-KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
+KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 120. if A[1:2] == ['2'] else 106., 100.
 from gladko import gladko
 class Fig:
     def karta(s, i):

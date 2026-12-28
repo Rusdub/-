@@ -39,7 +39,7 @@ import java.util.zip.ZipInputStream;
 
 /** Каталог готовых моделей: пакеты (zip с index.json, .gcode и картинками), разбитые по категориям. */
 public class CatalogActivity extends Activity {
-    static final String EXTRA_FILE = "catalogFile", EXTRA_NAME = "catalogName";
+    static final String EXTRA_FILE = "catalogFile", EXTRA_NAME = "catalogName", EXTRA_FIL = "catalogFilaments", EXTRA_SLOTS = "catalogSlots";
     private Theme T;
     private int BG, CARD, FG, DIM, ACCENT;
     private static final int PICK = 2;
@@ -124,6 +124,202 @@ public class CatalogActivity extends Activity {
         f.delete();
     }
 
+    // ------------------------------------------------------------------ наши модели из сети
+    static final String BYLO = "✅ Печатали";
+    private final java.util.concurrent.ExecutorService set = java.util.concurrent.Executors.newFixedThreadPool(3);
+    private TextView setTv;
+    private android.content.SharedPreferences prefs() { return getSharedPreferences("printer", MODE_PRIVATE); }
+
+    /** p — печатали, b — был брак, n — ещё нет; отметка владельца важнее записанной в списке. */
+    private String bylo(JSONObject it) { return prefs().getString("nashi_" + it.optString("id"), it.optString("status", "n")); }
+
+    private void izSeti() {
+        setTv.setText("Обновляю список…");
+        set.execute(() -> {
+            String m;
+            boolean nov = false;
+            try { nov = Nashi.obnovit(this); m = ""; }
+            catch (Throwable e) { m = Nashi.spisok(this).isEmpty() ? "Список не загрузился: нужен интернет. Нажмите, чтобы повторить." : "Нет связи — показываю сохранённый список."; }
+            final String t = m; final boolean n = nov;
+            runOnUiThread(() -> { if (isDestroyed()) return; setTv.setText(t); setTv.setVisibility(t.isEmpty() ? View.GONE : View.VISIBLE); if (n || grid.getChildCount() == 0) reload(); });
+        });
+    }
+
+    private void kartinka(ImageView iv, String t, int mel) {
+        if (t.isEmpty()) return;
+        set.execute(() -> {
+            if (isDestroyed() || !Nashi.estFoto(this, t)) return;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = mel;
+            Bitmap b = BitmapFactory.decodeFile(Nashi.foto(this, t).getPath(), o);
+            if (b != null) runOnUiThread(() -> iv.setImageBitmap(b));
+        });
+    }
+
+    @Override protected void onDestroy() { set.shutdownNow(); super.onDestroy(); }
+
+    private static int vsego(JSONObject it, boolean sek) {
+        JSONArray f = it.optJSONArray("files");
+        double s = 0;
+        for (int i = 0; f != null && i < f.length(); i++) if (!f.optJSONObject(i).optBoolean("extra")) s += f.optJSONObject(i).optDouble(sek ? "seconds" : "grams", 0);
+        return (int) Math.round(s);
+    }
+
+    private static String vidy(JSONObject it) {
+        java.util.TreeSet<String> k = new java.util.TreeSet<>(), m = new java.util.TreeSet<>();
+        JSONArray f = it.optJSONArray("files");
+        for (int i = 0; f != null && i < f.length(); i++) {
+            k.add(f.optJSONObject(i).optString("kind"));
+            JSONArray q = f.optJSONObject(i).optJSONArray("filaments");
+            for (int j = 0; q != null && j < q.length(); j++) m.add(q.optJSONObject(j).optString("type"));
+        }
+        return android.text.TextUtils.join(" + ", k) + (m.isEmpty() ? "" : " · " + android.text.TextUtils.join(" и ", m));
+    }
+
+    private double cena(JSONObject f) {
+        JSONArray q = f.optJSONArray("filaments");
+        if (q == null || q.length() == 0) return 0;
+        String[] m = new String[q.length()]; double[] g = new double[q.length()];
+        for (int i = 0; i < m.length; i++) { m[i] = q.optJSONObject(i).optString("type"); g[i] = q.optJSONObject(i).optDouble("grams", 0); }
+        return Cost.calc(prefs(), m, g, f.optInt("seconds"))[4];
+    }
+
+    private View znak(String s, int fg, int bg) {
+        TextView t = text(s, 11.5f, fg, true);
+        t.setPadding(px(8), px(3), px(8), px(3));
+        t.setBackground(shape(bg, 10));
+        return t;
+    }
+
+    private View znakBylo(String b) {
+        return b.equals("p") ? znak("печатали", 0xFF7FD6A0, 0xFF1E3A2B) : b.equals("b") ? znak("был брак", 0xFFE0A030, 0xFF3A2E1A) : znak("ещё не печатали", 0xFFB8BEC6, 0xFF2A2F36);
+    }
+
+    private View kartochka(JSONObject it) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(shape(CARD, 18));
+        c.setPadding(px(10), px(10), px(10), px(12));
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iv.setBackground(shape(0xFFECE9E4, 12)); iv.setClipToOutline(true);
+        kartinka(iv, it.optString("thumb"), 1);
+        c.addView(iv, new LinearLayout.LayoutParams(-1, px(170)));
+        TextView n = text(it.optString("name"), 14.5f, FG, true);
+        n.setPadding(0, px(8), 0, px(2)); n.setMaxLines(2);
+        c.addView(n);
+        int s = vsego(it, true);
+        c.addView(text(s == 0 ? "нарезать в приложении" : SliceInfo.hms(s) + " · " + vsego(it, false) + " г", 13, DIM, false));
+        c.addView(text(vidy(it), 12.5f, DIM, false));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, px(6), 0, 0);
+        c.addView(znakBylo(bylo(it)), lp);
+        c.setOnClickListener(v -> podrobno(it));
+        return c;
+    }
+
+    /** Что не так с заправленным сейчас: пусто — всё совпадает или неизвестно. */
+    private String sverka(JSONArray q) {
+        try {
+            JSONArray sl = new JSONArray(getIntent().getStringExtra(EXTRA_SLOTS));
+            if (sl.length() == 0 || q == null) return "";
+            StringBuilder o = new StringBuilder();
+            boolean mozhno = true;
+            for (int i = 0; i < q.length(); i++) {
+                JSONObject f = q.getJSONObject(i);
+                for (int j = 0; j < sl.length(); j++) {
+                    JSONObject x = sl.getJSONObject(j);
+                    if (x.optInt("id") != f.optInt("id")) continue;
+                    String m = x.optString("material"), t = f.optString("type");
+                    if (!x.optBoolean("has")) o.append("слот ").append(f.optInt("id")).append(" пуст; ");
+                    else if (!Podgonka.sem(t).equals(Podgonka.sem(m))) { o.append("в слоте ").append(f.optInt("id")).append(" сейчас ").append(m).append(", а нужен ").append(t).append("; "); mozhno &= Podgonka.mozhno(t, m); }
+                }
+            }
+            return o.length() == 0 ? "" : "⚠ " + o.substring(0, o.length() - 2) + (mozhno ? ". Перед печатью подготовлю файл под заправленное." : ". Под этот пластик файл не перевести.");
+        } catch (Exception e) { return ""; }
+    }
+
+    private void podrobno(JSONObject it) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(18), px(8), px(18), px(8));
+        ImageView iv = new ImageView(this);
+        iv.setAdjustViewBounds(true); iv.setBackground(shape(0xFFECE9E4, 12)); iv.setClipToOutline(true);
+        kartinka(iv, it.optString("thumb"), 1);
+        l.addView(iv, new LinearLayout.LayoutParams(-1, -2));
+        TextView d = text(it.optString("description"), 14.5f, FG, false);
+        d.setPadding(0, px(10), 0, px(6));
+        if (!it.optString("description").isEmpty()) l.addView(d);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle(it.optString("name")).setView(sv).setNegativeButton("Назад", null)
+                .setNeutralButton(bylo(it).equals("p") ? "Снять «печатали»" : "Отметить: печатали", (dd, w) -> { prefs().edit().putString("nashi_" + it.optString("id"), bylo(it).equals("p") ? "n" : "p").apply(); reload(); }).create();
+        JSONArray fs = it.optJSONArray("files");
+        for (int i = 0; fs != null && i < fs.length(); i++) {
+            final JSONObject f = fs.optJSONObject(i);
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setBackground(shape(T.btn2, 14));
+            c.setPadding(px(12), px(10), px(12), px(12));
+            c.addView(text(f.optString("label") + "  ·  " + f.optString("kind"), 15, FG, true));
+            boolean g = f.optInt("seconds") > 0;
+            c.addView(text(g ? String.format(Locale.ROOT, "%s · %.0f г · ≈ %.0f ₸", SliceInfo.hms(f.optInt("seconds")), f.optDouble("grams", 0), cena(f)) : "Модель: сначала нарезать", 13.5f, DIM, false));
+            JSONArray q = f.optJSONArray("filaments");
+            for (int j = 0; q != null && j < q.length(); j++) {
+                JSONObject x = q.optJSONObject(j);
+                LinearLayout r = new LinearLayout(this);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                View o = new View(this);
+                GradientDrawable gd = new GradientDrawable();
+                gd.setShape(GradientDrawable.OVAL); gd.setStroke(px(1), 0xFF5A6068);
+                int col = 0;
+                try { col = Color.parseColor(x.optString("color")); } catch (Exception ignored) { }
+                gd.setColor(col); o.setBackground(gd);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(14), px(14));
+                lp.setMargins(0, 0, px(7), 0);
+                r.addView(o, lp);
+                r.addView(text(String.format(Locale.ROOT, "слот %d: %s %s, %.0f г", x.optInt("id"), x.optString("type"), x.optString("name"), x.optDouble("grams", 0)), 13, FG, false));
+                c.addView(r);
+            }
+            String sv0 = sverka(q);
+            if (!sv0.isEmpty()) c.addView(text(sv0, 13, 0xFFE0A030, false));
+            Button b = button((g ? "Печатать" : "Открыть и нарезать") + (Nashi.skachan(this, f) ? "" : String.format(Locale.ROOT, "  (скачать %.0f МБ)", Math.max(1, f.optLong("bytes") / 1e6))), ACCENT);
+            b.setOnClickListener(v -> vzyat(f, dlg));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.setMargins(0, px(8), 0, 0);
+            c.addView(b, bp);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.setMargins(0, px(8), 0, 0);
+            l.addView(c, cp);
+        }
+        dlg.show();
+    }
+
+    private void vzyat(JSONObject f, AlertDialog dlg) {
+        final boolean[] stop = {false};
+        final AlertDialog w = new AlertDialog.Builder(this).setMessage("Скачиваю…").setCancelable(false).setNegativeButton("Отмена", (d, k) -> stop[0] = true).show();
+        final TextView mt = w.findViewById(android.R.id.message);
+        final int[] was = {-1};
+        new Thread(() -> {
+            try {
+                File g = Nashi.fail(this, f, (a, n) -> {
+                    int p = n > 0 ? (int) (100 * a / n) : 0;
+                    if (p != was[0]) { was[0] = p; runOnUiThread(() -> { if (mt != null) mt.setText("Скачиваю… " + p + " %"); }); }
+                    return !stop[0] && !isDestroyed();
+                });
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    w.dismiss(); dlg.dismiss();
+                    String p = f.optString("path");
+                    setResult(RESULT_OK, new Intent().putExtra(EXTRA_FILE, g.getPath()).putExtra(EXTRA_NAME, p.substring(p.lastIndexOf('/') + 1)).putExtra(EXTRA_FIL, f.optJSONArray("filaments") == null ? "" : f.optJSONArray("filaments").toString()));
+                    finish();
+                });
+            } catch (Throwable e) {
+                runOnUiThread(() -> { if (isDestroyed()) return; w.dismiss(); Toast.makeText(this, e instanceof Nashi.Otmena ? "Отменено" : "Не скачалось: " + e.getMessage(), Toast.LENGTH_LONG).show(); });
+            }
+        }).start();
+    }
+
     // ------------------------------------------------------------------ экран
     private int px(float v) { return Math.round(v * dp); }
 
@@ -184,6 +380,9 @@ public class CatalogActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(px(12), 0, px(12), px(24));
+        setTv = text("", 13, DIM, false);
+        setTv.setPadding(px(8), px(2), px(8), px(6)); setTv.setOnClickListener(v -> izSeti());
+        body.addView(setTv);
         empty = text("Каталог пуст.\n\nОткройте файл пакета (PechatC5_katalog.zip) из чата через «Открыть с помощью → Печать C5» или нажмите «Добавить пакет».", 15, DIM, false);
         empty.setPadding(px(8), px(30), px(8), 0);
         body.addView(empty);
@@ -193,7 +392,7 @@ public class CatalogActivity extends Activity {
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(HoloView.under(this, root, 3)); HoloDeck3.tilt(sv, grid);
-        reload();
+        reload(); izSeti();
     }
 
     @Override
@@ -222,12 +421,14 @@ public class CatalogActivity extends Activity {
 
     private void reload() {
         items.clear();
-        items.addAll(load(this));
+        items.addAll(Nashi.spisok(this)); items.addAll(load(this));
         Map<String, Integer> cats = new LinkedHashMap<>();
         cats.put("Все", items.size());
         int sellCount = 0;
-        for (JSONObject it : items) if (it.optBoolean("sell_ok", true)) sellCount++;
-        cats.put("Можно продавать", sellCount);
+        int pech = 0;
+        for (JSONObject it : items) if (it.has("_net")) { if (bylo(it).equals("p")) pech++; } else if (it.optBoolean("sell_ok", true)) sellCount++;
+        if (pech > 0) cats.put(BYLO, pech);
+        if (sellCount > 0) cats.put("Можно продавать", sellCount);
         for (JSONObject it : items) { String c = it.optString("category", "Разное"); cats.put(c, cats.getOrDefault(c, 0) + 1); }
         if (!cats.containsKey(category)) category = "Все";
         chips.removeAllViews();
@@ -246,7 +447,8 @@ public class CatalogActivity extends Activity {
         LinearLayout row = null;
         int n = 0;
         for (JSONObject it : items) {
-            if (category.equals("Можно продавать")) { if (!it.optBoolean("sell_ok", true)) continue; }
+            if (category.equals(BYLO)) { if (!it.has("_net") || !bylo(it).equals("p")) continue; }
+            else if (category.equals("Можно продавать")) { if (it.has("_net") || !it.optBoolean("sell_ok", true)) continue; }
             else if (!category.equals("Все") && !category.equals(it.optString("category"))) continue;
             if (n % 2 == 0) {
                 row = new LinearLayout(this);
@@ -254,7 +456,7 @@ public class CatalogActivity extends Activity {
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.setMargins(px(4), px(4), px(4), px(4));
-            row.addView(card(it), lp);
+            row.addView(it.has("_net") ? kartochka(it) : card(it), lp);
             n++;
         }
         if (n % 2 == 1 && row != null) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));

@@ -1612,7 +1612,7 @@ public class MainActivity extends Activity {
         menu(v, "Печать",
                 "📂 Файл с телефона", (Runnable) this::pick,
                 "🖨 На принтере — запустить снова", (Runnable) this::storedFiles,
-                "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG),
+                "🗂 Каталог моделей", (Runnable) () -> startActivityForResult(katalog(), CATALOG),
                 "🎨 Художественная печать", (Runnable) this::artOpen);
     }
 
@@ -1826,7 +1826,7 @@ public class MainActivity extends Activity {
         LinearLayout files = ocard();
         String[] fn = {"Нарезка", "Файл с телефона", "На принтере", "Каталог моделей", "Художественная", "План печати"}, fs = {"STL, 3MF, GLB", "готовый G-code", "запустить снова", "выбрать модель", "вязка, бисер, чешуя", ""},
                 fi = {"scissors", "folder", "printer", "grid", "spark", "calendar"};
-        View.OnClickListener[] fa = {v -> openSlicer(null, null), v -> pick(), v -> storedFiles(), v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG), v -> artOpen(), this::plansMenu};
+        View.OnClickListener[] fa = {v -> openSlicer(null, null), v -> pick(), v -> storedFiles(), v -> startActivityForResult(katalog(), CATALOG), v -> artOpen(), this::plansMenu};
         LinearLayout[] ft = new LinearLayout[6];
         for (int i = 0; i < 6; i++) { ft[i] = feat(fi[i], fn[i], fa[i]); featState(ft[i], true, fs[i]); }
         holoPlan = ft[5];
@@ -2365,7 +2365,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     private void actionWidget(LinearLayout home) {
         LinearLayout ac = card("Печать");
         bSend = gtile("📂", "Файл", "с телефона", ACCENT, v -> pick());
-        bCatalog = gtile("🗂", "Каталог", "модели по категориям", T.catalog, v -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+        bCatalog = gtile("🗂", "Каталог", "модели по категориям", T.catalog, v -> startActivityForResult(katalog(), CATALOG));
         bFiles = gtile("🖨", "На принтере", "запустить снова", T.btn, v -> storedFiles());
         bPlanTile = gtile("⏰", "План", "печать по времени", T.plan, v -> planSource());
         Button bSlice = gtile("✂", "Нарезка", "STL / 3MF в телефоне", T.accent2, v -> openSlicer(null, null));
@@ -2443,7 +2443,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                     if (w == 0) {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
                         startActivityForResult(i, PICK_PLAN);
-                    } else if (w == 1) startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG_PLAN);
+                    } else if (w == 1) startActivityForResult(katalog(), CATALOG_PLAN);
                     else planStored();
                 }).show();
     }
@@ -3618,6 +3618,13 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                 .setNegativeButton("Отмена", null).show();
     }
 
+    /** Каталог, которому сказано, что сейчас заправлено. */
+    private Intent katalog() {
+        JSONArray a = new JSONArray();
+        try { for (Slot s : slots(last)) a.put(new JSONObject().put("id", s.id).put("has", s.has).put("material", s.material).put("color", s.color)); } catch (Exception ignored) { }
+        return new Intent(this, CatalogActivity.class).putExtra(CatalogActivity.EXTRA_SLOTS, a.toString());
+    }
+
     private static List<Slot> slots(JSONObject d) {
         List<Slot> r = new ArrayList<>();
         JSONObject ms = d == null ? null : d.optJSONObject("matlStationInfo");
@@ -4467,7 +4474,9 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         if (rq == CATALOG && rc == RESULT_OK && data != null) {
             File f = new File(data.getStringExtra(CatalogActivity.EXTRA_FILE));
             String name = data.getStringExtra(CatalogActivity.EXTRA_NAME);
-            printDialog(f, name, SliceInfo.read(f, name), null);
+            SliceInfo si = SliceInfo.read(f, name);
+            izKataloga(si, data.getStringExtra(CatalogActivity.EXTRA_FIL));
+            printDialog(f, name, si, null);
         }
     }
 
@@ -4498,7 +4507,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             final boolean m = model;
             ui.post(() -> {
                 if (m) prepare(u);
-                else if (openCatalog) CatalogActivity.doImport(this, u, () -> startActivityForResult(new Intent(this, CatalogActivity.class), CATALOG));
+                else if (openCatalog) CatalogActivity.doImport(this, u, () -> startActivityForResult(katalog(), CATALOG));
                 else CatalogActivity.doImport(this, u, null);
             });
         });
@@ -4568,6 +4577,8 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             return;
         }
         final List<Slot> sl = slots(last);
+        boolean bez = bezPodgonki; bezPodgonki = false;
+        if (!isStored && !si.is3mf && !resume && !bez && podgonka(f, name, si, sl)) return;
         final List<SliceInfo.Filament> tools = new ArrayList<>();
         int seconds = 0; double grams = 0;
         if (isStored) {
@@ -4791,6 +4802,127 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             });
         });
         dlg.show();
+    }
+
+    /** Цвета, а у старых файлов и сами пластики — из списка каталога: в простом G-code их нет. */
+    private static void izKataloga(SliceInfo si, String js) {
+        if (js == null || js.isEmpty() || si.is3mf) return;
+        try {
+            JSONArray a = new JSONArray(js);
+            if (si.filaments.isEmpty()) for (int i = 0; i < a.length(); i++) {
+                SliceInfo.Filament f = new SliceInfo.Filament();
+                f.id = a.getJSONObject(i).optInt("id"); f.type = a.getJSONObject(i).optString("type"); f.grams = a.getJSONObject(i).optDouble("grams", 0);
+                si.filaments.add(f);
+            }
+            for (SliceInfo.Filament f : si.filaments) for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).optInt("id") == f.id && !a.getJSONObject(i).optString("color").isEmpty()) f.color = a.getJSONObject(i).optString("color");
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * Заправлено не то, под что сделан простой .gcode: показать и предложить подготовить файл (слоты, PLA ↔ PETG).
+     * true — окно показано, обычное окно печати откроется из него.
+     */
+    private boolean podgonka(File f, String name, SliceInfo si, List<Slot> sl) {
+        final List<SliceInfo.Filament> need = si.filaments;
+        if (need.isEmpty() || sl.isEmpty()) return false;
+        final int n = sl.size();
+        int[] id = new int[n]; boolean[] has = new boolean[n]; String[] mat = new String[n], col = new String[n];
+        for (int i = 0; i < n; i++) { Slot s = sl.get(i); id[i] = s.id; has[i] = s.has; mat[i] = s.material; col[i] = s.color; }
+        boolean inoy = false, pust = false;
+        double tek = 0, luch = 0;
+        for (SliceInfo.Filament t : need) for (int i = 0; i < n; i++) if (id[i] == t.id) {
+            if (!has[i]) pust = true; else if (!sameMaterial(t.type, mat[i])) inoy = true;
+            tek += Podgonka.raznica(t.color, col[i]);
+        }
+        final int[] r = Podgonka.razlozhit(need, id, has, mat, col);
+        if (r != null) for (int i = 0; i < r.length; i++) luch += Podgonka.raznica(need.get(i).color, col[r[i]]);
+        boolean cvet = r != null && !inoy && !pust && tek - luch > 25 * need.size();                       // те же материалы, но цвета стоят в других слотах
+        if (!inoy && !pust && !cvet) return false;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(px(20), px(8), px(20), 0);
+        l.addView(text(cvet ? "Пластик тот, но цвета стоят в других слотах." : "Файл сделан под другой пластик, чем заправлен сейчас.", 15, WARN, true));
+        final List<Spinner> sp = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (Slot s : sl) names.add("Слот " + s.id + ": " + (s.has ? (s.material.isEmpty() ? "?" : s.material) : "пусто"));
+        final TextView w = text("", 14, WARN, false);
+        for (int i = 0; i < need.size(); i++) {
+            SliceInfo.Filament t = need.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            View dot = new View(this);
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.OVAL); g.setColor(color(t.color, 0)); g.setStroke(px(1), T.stroke2);
+            dot.setBackground(g);
+            LinearLayout.LayoutParams dp0 = new LinearLayout.LayoutParams(px(20), px(20));
+            dp0.setMargins(0, 0, px(8), 0);
+            row.addView(dot, dp0);
+            row.addView(text(String.format(Locale.ROOT, "%d: %s, %.0f г", t.id, t.type, t.grams), 14, FG, false), new LinearLayout.LayoutParams(0, -2, 1));
+            Spinner s = new Spinner(this);
+            final int no = i;
+            ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
+            ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            s.setAdapter(ad);
+            int q = r != null ? r[i] : 0;
+            if (r == null) for (int j = 0; j < n; j++) if (id[j] == t.id) q = j;
+            s.setSelection(q);
+            final View kv = new View(this);
+            s.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long x) { GradientDrawable gd = new GradientDrawable(); gd.setShape(GradientDrawable.OVAL); gd.setColor(color(sl.get(pos).color, 0)); gd.setStroke(px(1), T.stroke2); kv.setBackground(gd); if (sp.size() == need.size()) w.setText(podText(need, sl, sp)[0]); }
+                @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+            });
+            sp.add(s);
+            row.addView(text("→ ", 14, DIM, false));
+            row.addView(kv, new LinearLayout.LayoutParams(px(16), px(16)));
+            row.addView(s, new LinearLayout.LayoutParams(0, -2, 1.3f));
+            l.addView(row);
+        }
+        l.addView(w);
+        w.setText(podText(need, sl, sp)[0]);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(l);
+        final AlertDialog d = new AlertDialog.Builder(this).setTitle("Подготовить под заправленное?").setView(sv).setPositiveButton("Подготовить", null)
+                .setNeutralButton("Как есть", (a, b) -> { bezPodgonki = true; printDialog(f, name, si, null); }).setNegativeButton("Отмена", null).create();
+        d.setOnShowListener(a -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String[] e = podText(need, sl, sp);
+            if (e[1] != null) { toast(e[1]); return; }
+            int[] slot = {-1, -1, -1, -1}; String[] to = new String[4];
+            for (int i = 0; i < need.size(); i++) { Slot s = sl.get(sp.get(i).getSelectedItemPosition()); slot[need.get(i).id - 1] = s.id - 1; to[need.get(i).id - 1] = s.material; }
+            d.dismiss();
+            final AlertDialog wt = new AlertDialog.Builder(this).setMessage("Готовлю файл под заправленный пластик…").setCancelable(false).show();
+            work.execute(() -> {
+                try {
+                    String nm = name.replaceAll("(?i)\\.gcode$", "") + "_podgotovlen.gcode";
+                    File out = new File(getCacheDir(), "podgotovlen.gcode");
+                    Podgonka.sdelat(f, out, si, slot, to);
+                    SliceInfo ni = SliceInfo.read(out, nm);
+                    for (SliceInfo.Filament t : ni.filaments) for (Slot s : sl) if (s.id == t.id) t.color = s.color;
+                    ui.post(() -> { wt.dismiss(); bezPodgonki = true; printDialog(out, nm, ni, null); });
+                } catch (Throwable x) { ui.post(() -> { wt.dismiss(); toast("Не подготовил: " + x.getMessage()); }); }
+            });
+        }));
+        d.show();
+        return true;
+    }
+    private boolean bezPodgonki;
+
+    /** {что показать, почему нельзя (null — можно)} */
+    private static String[] podText(List<SliceInfo.Filament> need, List<Slot> sl, List<Spinner> sp) {
+        StringBuilder o = new StringBuilder();
+        String net = null;
+        boolean pla = false, petg = false;
+        for (int i = 0; i < need.size(); i++) {
+            SliceInfo.Filament t = need.get(i);
+            Slot s = sl.get(sp.get(i).getSelectedItemPosition());
+            for (int j = 0; j < i; j++) if (sp.get(j).getSelectedItemPosition() == sp.get(i).getSelectedItemPosition()) net = "Два пластика в одном слоте — выберите разные.";
+            if (!s.has) net = "Слот " + s.id + " пуст: заправьте или выберите другой.";
+            else if (t.id > 4 || s.id > 4) net = "Файл на пять и больше пластиков.";
+            else if (!Podgonka.mozhno(t.type, s.material)) net = "Из " + t.type + " в " + s.material + " файл не перевести: другие скорости и форма нити. Нужна новая нарезка или " + t.type + ".";
+            else if (!sameMaterial(t.type, s.material)) o.append(t.type).append(" → ").append(s.material).append(": исправлю нагрев, стол, обдув и прижим нити.\n");
+            pla |= Podgonka.vid(s.material) == Podgonka.PLA; petg |= Podgonka.vid(s.material) == Podgonka.PETG;
+        }
+        if (net == null && pla && petg) o.append("⚠ В одной детали будут PLA и PETG: они плохо держатся друг за друга, деталь может расслоиться.\n");
+        return new String[]{(net == null ? o.toString() : o + "⛔ " + net).trim(), net};
     }
 
     /** Простой .gcode: пластик N берётся из слота N — есть ли расхождение материала. */
