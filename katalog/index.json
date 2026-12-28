@@ -1,0 +1,3873 @@
+{
+"pack": "Наши модели",
+"version": 1,
+"items": [
+{
+"id": "lampa_1",
+"category": "Светильники",
+"name": "Лампа «Саукеле»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_2",
+"category": "Светильники",
+"name": "Лампа «Взгляд кочевника»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_4",
+"category": "Светильники",
+"name": "Лампа «Беркут»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_5",
+"category": "Светильники",
+"name": "Лампа «Домбра»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_5_Dombra_v5_korpus_255_rezba_1zoloto_2tzelenyi_3med_4tseryi_PLA.gcode",
+"bytes": 48049566,
+"kind": "G-код",
+"seconds": 61685,
+"grams": 207.6,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#C89632",
+"name": "золотой",
+"grams": 25.6
+},
+{
+"id": 2,
+"type": "PLA",
+"color": "#14553C",
+"name": "тёмно-зелёный",
+"grams": 36.9
+},
+{
+"id": 3,
+"type": "PLA",
+"color": "#A0522D",
+"name": "медный",
+"grams": 125.9
+},
+{
+"id": 4,
+"type": "PLA",
+"color": "#4B4E54",
+"name": "тёмно-серый",
+"grams": 19.2
+}
+],
+"label": "Корпус 25,5 см"
+},
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_6",
+"category": "Светильники",
+"name": "Лампа «Тұмар»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_7",
+"category": "Светильники",
+"name": "Лампа «Солнце и луна»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16. Прошлая версия (22,5 см, PETG) напечатана; эта выше и с исправленными контурами.",
+"status": "p",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_8",
+"category": "Светильники",
+"name": "Лампа «Тюльпан»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_9",
+"category": "Светильники",
+"name": "Лампа «Балбал»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "lampa_10",
+"category": "Светильники",
+"name": "Лампа «Құрақ»",
+"thumb": "",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_10/Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode",
+"bytes": 2853825,
+"kind": "G-код",
+"seconds": 6117,
+"grams": 46.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#8C9196",
+"name": "серый",
+"grams": 46.8
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "tancovshitsa",
+"category": "Светильники",
+"name": "Лампа «Танцовщица» из камней",
+"thumb": "foto/tancovshitsa.jpg",
+"description": "Пять камней защёлкиваются друг в друга. Абажур свой, конус 25,5 см.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampa_tancovshitsa/Tancovshitsa_podstavka_sheika_zamok_v2_slot1_chern_PETG.gcode",
+"bytes": 10044308,
+"kind": "G-код",
+"seconds": 12722,
+"grams": 80.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 80.6
+}
+],
+"label": "Подставка, шейка, замок"
+},
+{
+"path": "2_svetilniki/lampa_tancovshitsa/Tancovshitsa_abazhur_konus_slot2_krasn_PETG.gcode",
+"bytes": 39836437,
+"kind": "G-код",
+"seconds": 18247,
+"grams": 168.4,
+"filaments": [
+{
+"id": 2,
+"type": "PETG",
+"color": "#C81E28",
+"name": "красный",
+"grams": 168.4
+}
+],
+"label": "Абажур-конус"
+}
+]
+},
+{
+"id": "plafon191",
+"category": "Светильники",
+"name": "Светильник с плафоном 19 см",
+"thumb": "foto/plafon191.jpg",
+"description": "Плафон звёздным плетением, подставка под два патрона E27.",
+"status": "p",
+"files": [
+{
+"path": "2_svetilniki/svetilnik_v2/Svetilnik_V2_plafon_191_PLA_kromka.gcode",
+"bytes": 29948349,
+"kind": "G-код",
+"seconds": 18138,
+"grams": 161.3,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#C89632",
+"name": "золотой",
+"grams": 161.3
+}
+],
+"label": "Плафон 191 мм"
+},
+{
+"path": "2_svetilniki/svetilnik_v2/podstavka_shary/Podstavka_pod_plafon191_2xE27_cherny_PETG.gcode",
+"bytes": 66525748,
+"kind": "G-код",
+"seconds": 18139,
+"grams": 115.6,
+"filaments": [
+{
+"id": 2,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 115.6
+}
+],
+"label": "Подставка, 2 патрона E27"
+}
+]
+},
+{
+"id": "plafon236",
+"category": "Светильники",
+"name": "Светильник с плафоном 24 см",
+"thumb": "foto/plafon236.jpg",
+"description": "Звёздное плетение.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/svetilnik_v2/Svetilnik_V2_plafon_236_kromka.gcode",
+"bytes": 36907792,
+"kind": "G-код",
+"seconds": 35328,
+"grams": 204.0,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#E678A0",
+"name": "розовый",
+"grams": 204.0
+}
+],
+"label": "Плафон 236 мм"
+},
+{
+"path": "2_svetilniki/svetilnik_v2/Svetilnik_V2_podstavka_pod_236.gcode",
+"bytes": 41215240,
+"kind": "G-код",
+"seconds": 45229,
+"grams": 247.3,
+"filaments": [
+{
+"id": 4,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 247.3
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "plisse",
+"category": "Светильники",
+"name": "Лампа «Плиссе»",
+"thumb": "foto/plisse.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampa_plisse/Lampa_plisse_abazhur.gcode",
+"bytes": 17489217,
+"kind": "G-код",
+"seconds": 12130,
+"grams": 59.0,
+"filaments": [
+{
+"id": 2,
+"type": "PLA",
+"color": "#C89632",
+"name": "золотой",
+"grams": 59.0
+}
+],
+"label": "Абажур"
+},
+{
+"path": "2_svetilniki/lampa_plisse/Lampa_plisse_nozhka.gcode",
+"bytes": 16627177,
+"kind": "G-код",
+"seconds": 10462,
+"grams": 72.7,
+"filaments": [
+{
+"id": 2,
+"type": "PLA",
+"color": "#C89632",
+"name": "золотой",
+"grams": 72.7
+}
+],
+"label": "Ножка"
+}
+]
+},
+{
+"id": "rebra",
+"category": "Светильники",
+"name": "Лампа с рёбрами",
+"thumb": "foto/rebra.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampa_rebra/Lampa_plafon_med_PLA_slot1.gcode",
+"bytes": 17577279,
+"kind": "G-код",
+"seconds": 21184,
+"grams": 233.8,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#A0522D",
+"name": "медный",
+"grams": 233.8
+}
+],
+"label": "Плафон"
+},
+{
+"path": "2_svetilniki/lampa_rebra/Lampa_podstavka_E14_cherny_PETG_slot2.gcode",
+"bytes": 16047012,
+"kind": "G-код",
+"seconds": 11835,
+"grams": 65.2,
+"filaments": [
+{
+"id": 2,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 65.2
+}
+],
+"label": "Подставка E14"
+}
+]
+},
+{
+"id": "jaryq",
+"category": "Светильники",
+"name": "Ночник «Жарық»",
+"thumb": "foto/jaryq.jpg",
+"description": "Бисер и звёздное плетение.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/jaryq/Jaryq_vse_razom_bez_dereva.gcode",
+"bytes": 61609002,
+"kind": "G-код",
+"seconds": 51639,
+"grams": 108.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 14.9
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 63.8
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 2.2
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 26.1
+}
+],
+"label": "Всё разом, без дерева"
+},
+{
+"path": "2_svetilniki/jaryq/Jaryq_derevo_otdelno.3mf",
+"bytes": 986772,
+"kind": "3MF",
+"label": "Дерево"
+},
+{
+"path": "2_svetilniki/jaryq/Jaryq_kryshka_batarei.3mf",
+"bytes": 1697,
+"kind": "3MF",
+"label": "Крышка батареи"
+}
+]
+},
+{
+"id": "lampa_dombra_stl",
+"category": "Светильники",
+"name": "Лампа-домбра из частей",
+"thumb": "foto/lampa_dombra_stl.jpg",
+"description": "Модель из шести частей, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampa_dombra/1_opora.stl",
+"bytes": 41084,
+"kind": "STL",
+"label": "Опора"
+},
+{
+"path": "2_svetilniki/lampa_dombra/2_konus.stl",
+"bytes": 1536184,
+"kind": "STL",
+"label": "Конус"
+},
+{
+"path": "2_svetilniki/lampa_dombra/3_nakidka_niz.stl",
+"bytes": 3071884,
+"kind": "STL",
+"label": "Накидка, низ"
+},
+{
+"path": "2_svetilniki/lampa_dombra/4_nakidka_verh.stl",
+"bytes": 3071884,
+"kind": "STL",
+"label": "Накидка, верх"
+},
+{
+"path": "2_svetilniki/lampa_dombra/5_abazhur.stl",
+"bytes": 282584,
+"kind": "STL",
+"label": "Абажур"
+},
+{
+"path": "2_svetilniki/lampa_dombra/6_dombra.stl",
+"bytes": 80484,
+"kind": "STL",
+"label": "Домбра"
+}
+]
+},
+{
+"id": "shanyrak_lampa",
+"category": "Светильники",
+"name": "Светильник «Шаңырақ»",
+"thumb": "foto/shanyrak_lampa.jpg",
+"description": "Звёздное плетение, домбры-бусы.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/shanyrak/Shanyrak_kolpak_zvezda.gcode",
+"bytes": 42562982,
+"kind": "G-код",
+"seconds": 16581,
+"grams": 110.7,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 23.5
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 87.0
+}
+],
+"label": "Колпак"
+},
+{
+"path": "2_svetilniki/shanyrak/Shanyrak_korpus_dombra.gcode",
+"bytes": 49937074,
+"kind": "G-код",
+"seconds": 24003,
+"grams": 154.6,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 0.6
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 153.9
+}
+],
+"label": "Корпус с домброй"
+},
+{
+"path": "2_svetilniki/shanyrak/Shanyrak_opora_zvezda.gcode",
+"bytes": 35196348,
+"kind": "G-код",
+"seconds": 21575,
+"grams": 131.1,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 131.1
+}
+],
+"label": "Опора"
+},
+{
+"path": "2_svetilniki/shanyrak/Shanyrak_dombra_busy.gcode",
+"bytes": 8750110,
+"kind": "G-код",
+"seconds": 4529,
+"grams": 13.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 0.7
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 13.0
+}
+],
+"label": "Домбры"
+},
+{
+"path": "2_svetilniki/shanyrak/shtyri/Shanyrak_shtyri_dombra_stupenchatye_4.5-3.3.gcode",
+"bytes": 578323,
+"kind": "G-код",
+"seconds": 396,
+"grams": 0.7,
+"filaments": [
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 0.7
+}
+],
+"label": "Штыри домбры"
+}
+]
+},
+{
+"id": "vaza_kally",
+"category": "Вазы",
+"name": "Ваза «Каллы»",
+"thumb": "foto/vaza_kally.jpg",
+"description": "Цельная.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/vaza_kally/v3_kally_celnaya.gcode",
+"bytes": 84371457,
+"kind": "G-код",
+"seconds": 26756,
+"grams": 167.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 167.9
+}
+],
+"label": "Ваза"
+}
+]
+},
+{
+"id": "vaza_lico",
+"category": "Вазы",
+"name": "Ваза «Лицо» 24 см",
+"thumb": "foto/vaza_lico.jpg",
+"description": "Звёздное плетение.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/vaza_lico/vaza_lico_240_zvezda.gcode",
+"bytes": 60138320,
+"kind": "G-код",
+"seconds": 30994,
+"grams": 205.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 123.8
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 81.2
+}
+],
+"label": "Ваза"
+}
+]
+},
+{
+"id": "vaza_provoloka",
+"category": "Вазы",
+"name": "Ваза «Проволока»",
+"thumb": "foto/vaza_provoloka.jpg",
+"description": "Лёгкая, 9 г.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/provoloka/vaza_provoloka.gcode",
+"bytes": 943270,
+"kind": "G-код",
+"seconds": 6022,
+"grams": 8.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 8.9
+}
+],
+"label": "Ваза"
+}
+]
+},
+{
+"id": "vaza_amfora",
+"category": "Вазы",
+"name": "Ваза «Амфора» как на фото",
+"thumb": "foto/vaza_amfora.jpg",
+"description": "Плетение.",
+"status": "n",
+"files": [
+{
+"path": "7_proby/tests_woven/vaza_amfora_kak_foto_180.gcode",
+"bytes": 7369345,
+"kind": "G-код",
+"seconds": 8214,
+"grams": 70.0,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 38.2
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#F5D000",
+"name": "",
+"grams": 8.2
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E9E3A",
+"name": "",
+"grams": 7.5
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#1F5FD1",
+"name": "",
+"grams": 16.2
+}
+],
+"label": "18 см"
+},
+{
+"path": "7_proby/tests_woven/vaza_amfora_kak_foto_200.gcode",
+"bytes": 9063179,
+"kind": "G-код",
+"seconds": 9898,
+"grams": 86.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 47.8
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#F5D000",
+"name": "",
+"grams": 9.2
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E9E3A",
+"name": "",
+"grams": 9.4
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#1F5FD1",
+"name": "",
+"grams": 19.9
+}
+],
+"label": "20 см"
+}
+]
+},
+{
+"id": "vaza_nlo",
+"category": "Вазы",
+"name": "Ваза «НЛО», звёздное плетение",
+"thumb": "foto/vaza_nlo.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "7_proby/tests_woven/vaza_nlo_zvezda.gcode",
+"bytes": 18830467,
+"kind": "G-код",
+"seconds": 15420,
+"grams": 119.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F5C400",
+"name": "",
+"grams": 60.5
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#D7261E",
+"name": "",
+"grams": 18.8
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1F5FD1",
+"name": "",
+"grams": 25.6
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#1E9E3A",
+"name": "",
+"grams": 14.4
+}
+],
+"label": "Ваза"
+},
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_nlo_zvezda.stl",
+"bytes": 16380084,
+"kind": "STL",
+"label": "Модель"
+}
+]
+},
+{
+"id": "vaza_granenaya",
+"category": "Вазы",
+"name": "Ваза гранёная 24 см",
+"thumb": "foto/vaza_granenaya.jpg",
+"description": "Модель под плетение, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_granenaya_24sm.3mf",
+"bytes": 659430,
+"kind": "3MF",
+"label": "24 см"
+},
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_granenaya_20sm.3mf",
+"bytes": 557679,
+"kind": "3MF",
+"label": "20 см"
+},
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_granenaya_tejido_24sm.3mf",
+"bytes": 6263481,
+"kind": "3MF",
+"label": "Тканьё"
+}
+]
+},
+{
+"id": "vaza_kuvshin",
+"category": "Вазы",
+"name": "Ваза-кувшин бисером",
+"thumb": "foto/vaza_kuvshin.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_kuvshin_biser_24sm.3mf",
+"bytes": 26092714,
+"kind": "3MF",
+"label": "24 см"
+}
+]
+},
+{
+"id": "vaza_vyazka",
+"category": "Вазы",
+"name": "Ваза вязаная с бисером",
+"thumb": "foto/vaza_vyazka.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_biser_vyazanaya_24sm.3mf",
+"bytes": 16897388,
+"kind": "3MF",
+"label": "24 см"
+}
+]
+},
+{
+"id": "vaza_tejido",
+"category": "Вазы",
+"name": "Ваза «Тканьё»",
+"thumb": "foto/vaza_tejido.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/modeli_pletenie/vaza_tejido_24sm_prochnaya.3mf",
+"bytes": 4797873,
+"kind": "3MF",
+"label": "Прочная, 24 см"
+}
+]
+},
+{
+"id": "vaza_koza",
+"category": "Вазы",
+"name": "Ваза с козой",
+"thumb": "foto/vaza_koza.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/vase/out/goat_vase_Creator5Pro_FlashStudio.3mf",
+"bytes": 475126,
+"kind": "3MF",
+"label": "Проект"
+}
+]
+},
+{
+"id": "vaza_liliya",
+"category": "Вазы",
+"name": "Ваза «Лилия»",
+"thumb": "foto/vaza_liliya.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/lily_vase/out/lily_vase_Creator5Pro_FlashStudio.3mf",
+"bytes": 9058256,
+"kind": "3MF",
+"label": "Проект"
+}
+]
+},
+{
+"id": "vaza_buton",
+"category": "Вазы",
+"name": "Ваза «Бутон»",
+"thumb": "foto/vaza_buton.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "3_vazy/bud_vase/out/bud_vase_Creator5Pro_FlashStudio.3mf",
+"bytes": 4541216,
+"kind": "3MF",
+"label": "Проект"
+}
+]
+},
+{
+"id": "shkatulka_1",
+"category": "Шкатулки",
+"name": "Шкатулка 1",
+"thumb": "foto/shkatulka_1.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulka_1/shkatulka1_60mm.gcode",
+"bytes": 11659418,
+"kind": "G-код",
+"seconds": 12027,
+"grams": 46.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 6.9
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 4.8
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 34.8
+}
+],
+"label": "60 мм"
+},
+{
+"path": "4_shkatulki/shkatulka_1/shkatulka1_85mm.gcode",
+"bytes": 18983062,
+"kind": "G-код",
+"seconds": 19787,
+"grams": 96.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 15.3
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 9.0
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 72.4
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "shkatulka_2",
+"category": "Шкатулки",
+"name": "Шкатулка 2",
+"thumb": "foto/shkatulka_2.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka2_60mm.gcode",
+"bytes": 13007586,
+"kind": "G-код",
+"seconds": 17903,
+"grams": 58.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 5.6
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#6A2C91",
+"name": "",
+"grams": 42.2
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 1.9
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 8.3
+}
+],
+"label": "60 мм"
+},
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka2_85mm.gcode",
+"bytes": 21638717,
+"kind": "G-код",
+"seconds": 28347,
+"grams": 121.5,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 11.6
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#6A2C91",
+"name": "",
+"grams": 85.4
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 4.4
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 20.2
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "shkatulka_3",
+"category": "Шкатулки",
+"name": "Шкатулка 3",
+"thumb": "foto/shkatulka_3.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka3_60mm.gcode",
+"bytes": 12849405,
+"kind": "G-код",
+"seconds": 13834,
+"grams": 56.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 3.1
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 43.6
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 10.1
+}
+],
+"label": "60 мм"
+},
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka3_85mm.gcode",
+"bytes": 21300489,
+"kind": "G-код",
+"seconds": 22015,
+"grams": 119.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 7.2
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 88.3
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 24.2
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "shkatulka_4",
+"category": "Шкатулки",
+"name": "Шкатулка 4",
+"thumb": "foto/shkatulka_4.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulka_4/shkatulka4_72mm.gcode",
+"bytes": 21257069,
+"kind": "G-код",
+"seconds": 16554,
+"grams": 91.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 63.0
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#FFFFFF",
+"name": "",
+"grams": 2.4
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 26.3
+}
+],
+"label": "72 мм"
+},
+{
+"path": "4_shkatulki/shkatulka_4/shkatulka4_85mm.gcode",
+"bytes": 27040489,
+"kind": "G-код",
+"seconds": 21985,
+"grams": 128.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 85.0
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#FFFFFF",
+"name": "",
+"grams": 2.8
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 40.9
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "shkatulka_5",
+"category": "Шкатулки",
+"name": "Шкатулка 5",
+"thumb": "foto/shkatulka_5.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka5_60mm.gcode",
+"bytes": 12659888,
+"kind": "G-код",
+"seconds": 18443,
+"grams": 57.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 6.1
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#FFFFFF",
+"name": "",
+"grams": 3.1
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#6A2C91",
+"name": "",
+"grams": 42.5
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 5.9
+}
+],
+"label": "60 мм"
+},
+{
+"path": "4_shkatulki/shkatulki_po_modeli/shkatulka5_85mm.gcode",
+"bytes": 21144478,
+"kind": "G-код",
+"seconds": 29656,
+"grams": 120.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 14.0
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#FFFFFF",
+"name": "",
+"grams": 7.5
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#6A2C91",
+"name": "",
+"grams": 85.3
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 13.9
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "shkatulka_6",
+"category": "Шкатулки",
+"name": "Шкатулка 6",
+"thumb": "foto/shkatulka_6.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "4_shkatulki/shkatulka_6/shkatulka6_60mm.gcode",
+"bytes": 11236740,
+"kind": "G-код",
+"seconds": 11058,
+"grams": 54.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 2.1
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 5.3
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 46.9
+}
+],
+"label": "60 мм"
+},
+{
+"path": "4_shkatulki/shkatulka_6/shkatulka6_85mm.gcode",
+"bytes": 18526216,
+"kind": "G-код",
+"seconds": 18920,
+"grams": 114.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#F2C200",
+"name": "",
+"grams": 4.7
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#1E8C3A",
+"name": "",
+"grams": 10.0
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C8102E",
+"name": "",
+"grams": 99.5
+}
+],
+"label": "85 мм"
+}
+]
+},
+{
+"id": "pova6_shashki",
+"category": "Чехлы",
+"name": "Чехол Tecno Pova 6 «Шашки»",
+"thumb": "foto/pova6_shashki.jpg",
+"description": "TPU и светящийся PETG (он стачивает сопло).",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/chehol_pautinka/Pova6_v4_shashki_pupyrki_TPU_PETGsvet.gcode",
+"bytes": 13452722,
+"kind": "G-код",
+"seconds": 17697,
+"grams": 37.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 6.5
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 19.7
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 9.8
+}
+],
+"label": "Чехол"
+},
+{
+"path": "5_chehly/chehol_pautinka/Pova6_v5_TPU_prozr_svet.gcode",
+"bytes": 13452724,
+"kind": "G-код",
+"seconds": 17697,
+"grams": 37.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 6.5
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "",
+"name": "",
+"grams": 19.7
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 9.8
+}
+],
+"label": "Прозрачный"
+}
+]
+},
+{
+"id": "pova6_cheshuya",
+"category": "Чехлы",
+"name": "Чехол Tecno Pova 6 «Чешуя»",
+"thumb": "foto/pova6_cheshuya.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/chehol_pautinka/Pova6_v3_cheshuya_spinoi_vniz_TPU_PETGsvet.gcode",
+"bytes": 10055614,
+"kind": "G-код",
+"seconds": 20871,
+"grams": 27.5,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 11.3
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 15.7
+}
+],
+"label": "Чехол"
+}
+]
+},
+{
+"id": "s23_shit",
+"category": "Чехлы",
+"name": "Чехол Galaxy S23 Ultra «Щит»",
+"thumb": "foto/s23_shit.jpg",
+"description": "Надпись светится в темноте.",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/s23_ayat/S23_Ultra_shit_svet.gcode",
+"bytes": 19077328,
+"kind": "G-код",
+"seconds": 23984,
+"grams": 36.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 4.1
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 26.8
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 5.1
+}
+],
+"label": "Чехол"
+}
+]
+},
+{
+"id": "s23_ayat",
+"category": "Чехлы",
+"name": "Чехол Galaxy S23 Ultra «Аят»",
+"thumb": "foto/s23_ayat.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/s23_ayat/S23_Ultra_ayat_svet_v2.gcode",
+"bytes": 28765198,
+"kind": "G-код",
+"seconds": 16895,
+"grams": 37.8,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 3.1
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 14.3
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 20.0
+}
+],
+"label": "Чехол"
+}
+]
+},
+{
+"id": "s23_moto",
+"category": "Чехлы",
+"name": "Чехол Galaxy S23 Ultra «Мотоцикл»",
+"thumb": "foto/s23_moto.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/s23_portret/S23_Ultra_moto_svet.gcode",
+"bytes": 32299198,
+"kind": "G-код",
+"seconds": 22992,
+"grams": 37.0,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 7.1
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 29.7
+}
+],
+"label": "Чехол"
+}
+]
+},
+{
+"id": "s23_portret",
+"category": "Чехлы",
+"name": "Чехол Galaxy S23 Ultra «Портрет»",
+"thumb": "foto/s23_portret.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "5_chehly/s23_portret/S23_Ultra_portret_svet.gcode",
+"bytes": 54502409,
+"kind": "G-код",
+"seconds": 23016,
+"grams": 36.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#D8F5C8",
+"name": "светящийся",
+"grams": 8.2
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 28.5
+}
+],
+"label": "Чехол"
+}
+]
+},
+{
+"id": "yurta",
+"category": "Сумки",
+"name": "Сумка-юрта",
+"thumb": "foto/yurta.jpg",
+"description": "Напечатана 25.12.2026: форма и орнамент вышли, были волоски спереди.",
+"status": "p",
+"files": [
+{
+"path": "8_idei_dizain/sumka_yurta/Sumka1_yurta_1ch_2sin_3kr_4zel_TPU.gcode",
+"bytes": 43389514,
+"kind": "G-код",
+"seconds": 47296,
+"grams": 149.3,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 53.7
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 9.1
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 80.6
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 5.9
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumka_yurta/Remeshok_KOSA_110cm_1ch_3kr_TPU.gcode",
+"bytes": 14027913,
+"kind": "G-код",
+"seconds": 13202,
+"grams": 43.0,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 29.3
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 13.7
+}
+],
+"label": "Ремешок-коса 110 см"
+}
+]
+},
+{
+"id": "zvezda_sumka",
+"category": "Сумки",
+"name": "Сумка «Звезда»",
+"thumb": "foto/zvezda_sumka.jpg",
+"description": "Первая печать испорчена (торцы низа провисли), это исправленный файл с крепким низом. Вид вязки.",
+"status": "b",
+"files": [
+{
+"path": "8_idei_dizain/sumka_zvezda/Sumka_zvezda2_nizkrepche_1cher_2sin_3kras_4zel_TPU.gcode",
+"bytes": 71932866,
+"kind": "G-код",
+"seconds": 98796,
+"grams": 266.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 228.5
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 7.6
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 19.6
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 11.1
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumka_zvezda/Ruchki_zvezda_1cher_3kras_4zel_TPU.gcode",
+"bytes": 26854320,
+"kind": "G-код",
+"seconds": 31897,
+"grams": 104.5,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 66.6
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 22.0
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 15.9
+}
+],
+"label": "Ручки"
+},
+{
+"path": "8_idei_dizain/sumka_zvezda/Remen_zvezda_1cher_TPU.gcode",
+"bytes": 30655093,
+"kind": "G-код",
+"seconds": 15380,
+"grams": 53.9,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 53.9
+}
+],
+"label": "Ремень"
+}
+]
+},
+{
+"id": "zemlya_sumka",
+"category": "Сумки",
+"name": "Сумка «Земля»",
+"thumb": "foto/zemlya_sumka.jpg",
+"description": "⚠ Наклон низа не проходит проверку: перед печатью попроси исправить. Белый TPU сушить.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumka_zemlya/Zemlya3_sumka_bashnya_v_uglu_1cher_2sin_3BEL_4zel_TPU.gcode",
+"bytes": 54712830,
+"kind": "G-код",
+"seconds": 82549,
+"grams": 207.0,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 2.5
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 75.2
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 81.7
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 47.6
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumka_zemlya/Zemlya2_remni_2sin_4zel_TPU.gcode",
+"bytes": 34957392,
+"kind": "G-код",
+"seconds": 27714,
+"grams": 107.1,
+"filaments": [
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 27.7
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 79.4
+}
+],
+"label": "Ремни"
+}
+]
+},
+{
+"id": "klatch",
+"category": "Сумки",
+"name": "Клатч с орнаментом",
+"thumb": "foto/klatch.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/klatch/Klatch_1ch_2sin_3kr_4zel_TPU.gcode",
+"bytes": 39309870,
+"kind": "G-код",
+"seconds": 43767,
+"grams": 132.9,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 101.2
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 9.2
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 6.6
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 16.0
+}
+],
+"label": "Клатч"
+},
+{
+"path": "8_idei_dizain/klatch/Klatch_remeshki_1ch_TPU.gcode",
+"bytes": 9280890,
+"kind": "G-код",
+"seconds": 8143,
+"grams": 25.6,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 25.6
+}
+],
+"label": "Ремешки"
+}
+]
+},
+{
+"id": "shelkunchik",
+"category": "Сумки",
+"name": "Сумка «Щелкунчик»",
+"thumb": "foto/shelkunchik.jpg",
+"description": "Бусины печатаются слоями, а не каплей.",
+"status": "p",
+"files": [
+{
+"path": "8_idei_dizain/sumka_shelkunchik/Sumka_1_korpus.gcode",
+"bytes": 30080332,
+"kind": "G-код",
+"seconds": 19497,
+"grams": 123.6,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 63.4
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#C81E28",
+"name": "красный",
+"grams": 16.0
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 22.8
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 21.4
+}
+],
+"label": "Корпус"
+},
+{
+"path": "8_idei_dizain/sumka_shelkunchik/Sumka_2_spinka_verh.gcode",
+"bytes": 17483237,
+"kind": "G-код",
+"seconds": 11716,
+"grams": 75.2,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 26.9
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#C81E28",
+"name": "красный",
+"grams": 12.7
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 11.3
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 24.3
+}
+],
+"label": "Спинка и верх"
+},
+{
+"path": "8_idei_dizain/sumka_shelkunchik/razmer_255/Sumka255_1_korpus.gcode",
+"bytes": 34235381,
+"kind": "G-код",
+"seconds": 29083,
+"grams": 207.2,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 113.3
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#C81E28",
+"name": "красный",
+"grams": 25.6
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 35.6
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 32.7
+}
+],
+"label": "Корпус 25,5 см"
+},
+{
+"path": "8_idei_dizain/sumka_shelkunchik/razmer_255/Sumka255_2_spinka_verh.gcode",
+"bytes": 20018794,
+"kind": "G-код",
+"seconds": 18453,
+"grams": 129.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 48.7
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "#C81E28",
+"name": "красный",
+"grams": 21.3
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 19.0
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 40.8
+}
+],
+"label": "Спинка и верх 25,5 см"
+}
+]
+},
+{
+"id": "sumka_3",
+"category": "Сумки",
+"name": "Торба",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka3_torba_1BEL_2sin_4zel_TPU.gcode",
+"bytes": 46897048,
+"kind": "G-код",
+"seconds": 45939,
+"grams": 141.1,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 79.0
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 35.6
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 26.6
+}
+],
+"label": "Торба"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka3_ruchka_i_shnurok_1BEL_TPU.gcode",
+"bytes": 985119,
+"kind": "G-код",
+"seconds": 5837,
+"grams": 23.0,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 23.0
+}
+],
+"label": "Ручка и шнурок"
+}
+]
+},
+{
+"id": "sumka_4",
+"category": "Сумки",
+"name": "Поясная сумка",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka4_poyasnaya_1ch_2sin_3kr_TPU.gcode",
+"bytes": 23767083,
+"kind": "G-код",
+"seconds": 30033,
+"grams": 96.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 69.1
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 10.4
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 17.3
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka4_remen_1ch_TPU.gcode",
+"bytes": 3822926,
+"kind": "G-код",
+"seconds": 11048,
+"grams": 43.6,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 43.6
+}
+],
+"label": "Ремень"
+}
+]
+},
+{
+"id": "sumka_5",
+"category": "Сумки",
+"name": "Сумка-тоут",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka5_tout_2sin_3kr_4zel_TPU.gcode",
+"bytes": 43398751,
+"kind": "G-код",
+"seconds": 44013,
+"grams": 140.2,
+"filaments": [
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 68.2
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 66.0
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 6.0
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka5_ruchki_2sin_TPU.gcode",
+"bytes": 1571383,
+"kind": "G-код",
+"seconds": 5352,
+"grams": 21.5,
+"filaments": [
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 21.5
+}
+],
+"label": "Ручки"
+}
+]
+},
+{
+"id": "sumka_6",
+"category": "Сумки",
+"name": "Сумка «Полумесяц»",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka6_polumesyac_1ch_2sin_3kr_TPU.gcode",
+"bytes": 34859500,
+"kind": "G-код",
+"seconds": 38357,
+"grams": 108.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 56.4
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 28.8
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 23.5
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka6_remen_i_ruchka_1ch_TPU.gcode",
+"bytes": 3042796,
+"kind": "G-код",
+"seconds": 12063,
+"grams": 47.9,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 47.9
+}
+],
+"label": "Ремень и ручка"
+}
+]
+},
+{
+"id": "sumka_8",
+"category": "Сумки",
+"name": "Сумка-бочонок",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka8_bochonok_1ch_2sin_3kr_TPU.gcode",
+"bytes": 45625843,
+"kind": "G-код",
+"seconds": 47787,
+"grams": 146.2,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 76.2
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 29.0
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 41.1
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka8_kryshka_1ch_3kr_TPU.gcode",
+"bytes": 633837,
+"kind": "G-код",
+"seconds": 6044,
+"grams": 22.4,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 20.8
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 1.6
+}
+],
+"label": "Крышка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka8_ruchka_1ch_TPU.gcode",
+"bytes": 580726,
+"kind": "G-код",
+"seconds": 3743,
+"grams": 14.9,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 14.9
+}
+],
+"label": "Ручка"
+}
+]
+},
+{
+"id": "sumka_9",
+"category": "Сумки",
+"name": "Рюкзак",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka9_ryukzak_1ch_2sin_3kr_4zel_TPU.gcode",
+"bytes": 51508942,
+"kind": "G-код",
+"seconds": 51066,
+"grams": 166.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 96.6
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 8.4
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 56.0
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 5.7
+}
+],
+"label": "Рюкзак"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka9_lyamki_1ch_TPU.gcode",
+"bytes": 7586248,
+"kind": "G-код",
+"seconds": 13830,
+"grams": 51.6,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 51.6
+}
+],
+"label": "Лямки"
+}
+]
+},
+{
+"id": "sumka_10",
+"category": "Сумки",
+"name": "Сумка гранёная",
+"thumb": "",
+"description": "По твоему фото, TPU.",
+"status": "n",
+"files": [
+{
+"path": "8_idei_dizain/sumki/Sumka10_granenaya_1ch_2sin_3kr_TPU.gcode",
+"bytes": 47545270,
+"kind": "G-код",
+"seconds": 53313,
+"grams": 146.8,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 71.6
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 33.0
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 42.1
+}
+],
+"label": "Сумка"
+},
+{
+"path": "8_idei_dizain/sumki/Sumka10_ruchki_1ch_TPU.gcode",
+"bytes": 1571389,
+"kind": "G-код",
+"seconds": 5352,
+"grams": 21.5,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 21.5
+}
+],
+"label": "Ручки"
+}
+]
+},
+{
+"id": "slipony",
+"category": "Обувь",
+"name": "Слипоны детские 21,5 см",
+"thumb": "foto/slipony.jpg",
+"description": "Под носком опора из PLA, вынимается.",
+"status": "n",
+"files": [
+{
+"path": "8_krossovki/slipon/Slipon3_levyi_21_5_1ch_2PLA_3kr_4sin.gcode",
+"bytes": 46924274,
+"kind": "G-код",
+"seconds": 70368,
+"grams": 226.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 126.9
+},
+{
+"id": 2,
+"type": "PLA",
+"color": "#8C9196",
+"name": "серый",
+"grams": 42.6
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 42.7
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 14.4
+}
+],
+"label": "Левый"
+},
+{
+"path": "8_krossovki/slipon/Slipon3_pravyi_21_5_1ch_2PLA_3kr_4sin.gcode",
+"bytes": 46940559,
+"kind": "G-код",
+"seconds": 70394,
+"grams": 226.7,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 126.9
+},
+{
+"id": 2,
+"type": "PLA",
+"color": "#8C9196",
+"name": "серый",
+"grams": 42.6
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 42.7
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 14.4
+}
+],
+"label": "Правый"
+}
+]
+},
+{
+"id": "krossovok40",
+"category": "Обувь",
+"name": "Кроссовок EU40",
+"thumb": "foto/krossovok40.jpg",
+"description": "Старый файл: перед печатью попроси проверить обдув.",
+"status": "n",
+"files": [
+{
+"path": "8_krossovki/Krossovok_EU40_TPU.gcode",
+"bytes": 29164445,
+"kind": "G-код",
+"seconds": 58474,
+"grams": 213.9,
+"filaments": [
+{
+"id": 2,
+"type": "TPU",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 213.9
+}
+],
+"label": "Один кроссовок"
+}
+]
+},
+{
+"id": "dum",
+"category": "Обувь",
+"name": "Шлёпанец DUM 25,5 см",
+"thumb": "foto/dum.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "8_krossovki/dum_tpu/Shlepanec_DUM_25_5_1kr_2ch_3zel_4bel_TPU.gcode",
+"bytes": 19789860,
+"kind": "G-код",
+"seconds": 57679,
+"grams": 213.9,
+"filaments": [
+{
+"id": 1,
+"type": "TPU",
+"color": "#C81E28",
+"name": "красный",
+"grams": 0.8
+},
+{
+"id": 2,
+"type": "TPU",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 126.3
+},
+{
+"id": 3,
+"type": "TPU",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 50.0
+},
+{
+"id": 4,
+"type": "TPU",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 36.8
+}
+],
+"label": "Один шлёпанец"
+}
+]
+},
+{
+"id": "elka",
+"category": "Новый год",
+"name": "Ёлка из нитей 25 см",
+"thumb": "foto/elka.jpg",
+"description": "Как на видео.",
+"status": "p",
+"files": [
+{
+"path": "6_figurki_dekor/elka_niti/Elka_kak_na_video_1_VERH_slot1_PLA_shelk.gcode",
+"bytes": 2589494,
+"kind": "G-код",
+"seconds": 11181,
+"grams": 55.8,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#14553C",
+"name": "тёмно-зелёный",
+"grams": 55.8
+}
+],
+"label": "Верх"
+},
+{
+"path": "6_figurki_dekor/elka_niti/Elka_kak_na_video_2_NIZ_slot1_PLA_shelk.gcode",
+"bytes": 2966611,
+"kind": "G-код",
+"seconds": 28413,
+"grams": 154.3,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#14553C",
+"name": "тёмно-зелёный",
+"grams": 154.3
+}
+],
+"label": "Низ"
+},
+{
+"path": "6_figurki_dekor/elka_niti/Elka_VERH_pod_zvezdu_slot1_PLA_shelk.gcode",
+"bytes": 2866725,
+"kind": "G-код",
+"seconds": 11974,
+"grams": 59.8,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#14553C",
+"name": "тёмно-зелёный",
+"grams": 59.8
+}
+],
+"label": "Верх под звезду"
+},
+{
+"path": "6_figurki_dekor/elka_niti/styazhka/Kolco_zamok_prostoe_slot1_PETG_zelenyi.gcode",
+"bytes": 2489390,
+"kind": "G-код",
+"seconds": 5001,
+"grams": 33.5,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 33.5
+}
+],
+"label": "Кольцо-замок"
+},
+{
+"path": "6_figurki_dekor/elka_niti/podstavki/Podstavka_elki_s_zamkom_slot1_PLA_shelk.gcode",
+"bytes": 10417657,
+"kind": "G-код",
+"seconds": 7993,
+"grams": 56.9,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "#14553C",
+"name": "тёмно-зелёный",
+"grams": 56.9
+}
+],
+"label": "Подставка с замком"
+}
+]
+},
+{
+"id": "elka_legkaya",
+"category": "Новый год",
+"name": "Ёлка лёгкая 25 см",
+"thumb": "foto/elka_legkaya.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/elka_niti/Elka_LEGKAYA_niz_25sm_slot4_PETG.gcode",
+"bytes": 3010286,
+"kind": "G-код",
+"seconds": 15909,
+"grams": 87.6,
+"filaments": [
+{
+"id": 4,
+"type": "PETG",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 87.6
+}
+],
+"label": "Низ"
+},
+{
+"path": "6_figurki_dekor/elka_niti/Elka_LEGKAYA_verh_25sm_slot4_PETG.gcode",
+"bytes": 3161620,
+"kind": "G-код",
+"seconds": 9075,
+"grams": 33.3,
+"filaments": [
+{
+"id": 4,
+"type": "PETG",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 33.3
+}
+],
+"label": "Верх"
+}
+]
+},
+{
+"id": "elka_zvezda",
+"category": "Новый год",
+"name": "Звезда на ёлку",
+"thumb": "foto/elka_zvezda.jpg",
+"description": "С крючком.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/elka_niti/Zvezda_s_kryuchkom_2_slot3_PETG.gcode",
+"bytes": 657485,
+"kind": "G-код",
+"seconds": 3808,
+"grams": 15.0,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2C21C",
+"name": "жёлтый",
+"grams": 15.0
+}
+],
+"label": "Звезда"
+}
+]
+},
+{
+"id": "igrushki",
+"category": "Новый год",
+"name": "Игрушки на ёлку, 16 штук",
+"thumb": "foto/igrushki.jpg",
+"description": "И 28 крючков.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/elka_niti/igrushki/Igrushki_16sht_i_28_kryuchkov_1zel_3zhelt_PETG.gcode",
+"bytes": 11618341,
+"kind": "G-код",
+"seconds": 13055,
+"grams": 25.7,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E9650",
+"name": "зелёный",
+"grams": 6.6
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2C21C",
+"name": "жёлтый",
+"grams": 19.1
+}
+],
+"label": "Все сразу"
+}
+]
+},
+{
+"id": "barashek",
+"category": "Новый год",
+"name": "Костюм «Барашек»",
+"thumb": "foto/barashek.jpg",
+"description": "Ободок с ушками, рога, маска.",
+"status": "p",
+"files": [
+{
+"path": "8_idei_dizain/barashek/Barashek_1z_obodok_ushki_zvezda_PETG.gcode",
+"bytes": 4845144,
+"kind": "G-код",
+"seconds": 4947,
+"grams": 44.6,
+"filaments": [
+{
+"id": 2,
+"type": "PETG",
+"color": "#E678A0",
+"name": "розовый",
+"grams": 1.5
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2F2EE",
+"name": "белый",
+"grams": 43.1
+}
+],
+"label": "Ободок и ушки"
+},
+{
+"path": "8_idei_dizain/barashek/Barashek_2_roga_ploskie_PETG_slot3.gcode",
+"bytes": 1117652,
+"kind": "G-код",
+"seconds": 1575,
+"grams": 13.8,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 13.8
+}
+],
+"label": "Рога"
+},
+{
+"path": "8_idei_dizain/barashek/Barashek_3_maska_plavnaya_PETG_slot3.gcode",
+"bytes": 1263495,
+"kind": "G-код",
+"seconds": 1636,
+"grams": 13.4,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#F2C21C",
+"name": "жёлтый",
+"grams": 13.4
+}
+],
+"label": "Маска"
+}
+]
+},
+{
+"id": "shanyrak255",
+"category": "Декор",
+"name": "Шаңырақ 25,5 см",
+"thumb": "foto/shanyrak255.jpg",
+"description": "Крышка и дно.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak255_kryshka_szhat.gcode",
+"bytes": 25550468,
+"kind": "G-код",
+"seconds": 38077,
+"grams": 158.8,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 21.5
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 77.0
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 24.7
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 35.0
+}
+],
+"label": "Крышка"
+},
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak255_dno_szhat.gcode",
+"bytes": 28214540,
+"kind": "G-код",
+"seconds": 31904,
+"grams": 81.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 16.3
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 37.6
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 13.0
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 14.7
+}
+],
+"label": "Дно"
+}
+]
+},
+{
+"id": "shanyrak236",
+"category": "Декор",
+"name": "Шаңырақ 23,6 см",
+"thumb": "foto/shanyrak236.jpg",
+"description": "Крышка и дно.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak236_kryshka_szhat.gcode",
+"bytes": 19680549,
+"kind": "G-код",
+"seconds": 32777,
+"grams": 115.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 18.4
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 29.8
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 17.1
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 49.4
+}
+],
+"label": "Крышка"
+},
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak236_dno_szhat.gcode",
+"bytes": 23785384,
+"kind": "G-код",
+"seconds": 26634,
+"grams": 71.0,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 13.9
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 12.5
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 9.0
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 35.4
+}
+],
+"label": "Дно"
+}
+]
+},
+{
+"id": "mandala",
+"category": "Декор",
+"name": "Шаңырақ-мандала",
+"thumb": "foto/mandala.jpg",
+"description": "С уступами.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak_mandala_ustupy_236_szhat.gcode",
+"bytes": 42784355,
+"kind": "G-код",
+"seconds": 57036,
+"grams": 178.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 32.3
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 42.2
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 26.1
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 76.5
+}
+],
+"label": "23,6 см"
+},
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak_mandala_ustupy_230_szhat.gcode",
+"bytes": 41784701,
+"kind": "G-код",
+"seconds": 55121,
+"grams": 169.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 30.7
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 39.9
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 24.6
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 72.9
+}
+],
+"label": "23 см"
+}
+]
+},
+{
+"id": "shanyrak_lico",
+"category": "Декор",
+"name": "Шаңырақ, лицо",
+"thumb": "foto/shanyrak_lico.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/shanyrak_v2/Shanyrak_lico.gcode",
+"bytes": 97599055,
+"kind": "G-код",
+"seconds": 32634,
+"grams": 108.5,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 3.5
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 26.6
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 19.3
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 58.5
+}
+],
+"label": "Лицо"
+}
+]
+},
+{
+"id": "tumarsha",
+"category": "Декор",
+"name": "Тумарша со звездой",
+"thumb": "foto/tumarsha.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/tumarsha/Tumarsha_lico.gcode",
+"bytes": 29109503,
+"kind": "G-код",
+"seconds": 16435,
+"grams": 46.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 11.1
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 4.4
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 7.5
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 22.8
+}
+],
+"label": "Лицо"
+},
+{
+"path": "6_figurki_dekor/tumarsha/Tumarsha_spinka.gcode",
+"bytes": 28682556,
+"kind": "G-код",
+"seconds": 15218,
+"grams": 44.0,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 11.1
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 4.4
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 7.4
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 20.9
+}
+],
+"label": "Спинка"
+},
+{
+"path": "6_figurki_dekor/tumarsha/Tumarsha_spinka_led.gcode",
+"bytes": 35511479,
+"kind": "G-код",
+"seconds": 21528,
+"grams": 70.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 11.1
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 4.4
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 7.4
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 47.0
+}
+],
+"label": "Спинка со светом"
+},
+{
+"path": "6_figurki_dekor/tumarsha/Tumarsha_podstavka.gcode",
+"bytes": 3451822,
+"kind": "G-код",
+"seconds": 3357,
+"grams": 10.5,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 0.2
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 10.2
+}
+],
+"label": "Подставка"
+}
+]
+},
+{
+"id": "dala",
+"category": "Декор",
+"name": "Кукла «Дала»",
+"thumb": "foto/dala.jpg",
+"description": "Шапка напечатана.",
+"status": "p",
+"files": [
+{
+"path": "6_figurki_dekor/dala/Dala_korpus_zvezda.gcode",
+"bytes": 33693361,
+"kind": "G-код",
+"seconds": 48376,
+"grams": 130.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 79.1
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 24.3
+},
+{
+"id": 3,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 0.1
+},
+{
+"id": 4,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 14.4
+}
+],
+"label": "Корпус"
+},
+{
+"path": "6_figurki_dekor/dala/Dala_golova.gcode",
+"bytes": 7884587,
+"kind": "G-код",
+"seconds": 4549,
+"grams": 8.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 8.9
+}
+],
+"label": "Голова"
+},
+{
+"path": "6_figurki_dekor/dala/Dala_shapka_zvezda.gcode",
+"bytes": 3084282,
+"kind": "G-код",
+"seconds": 3527,
+"grams": 10.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 7.4
+},
+{
+"id": 2,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 3.5
+}
+],
+"label": "Шапка"
+},
+{
+"path": "6_figurki_dekor/dala/Dala_zoloto_uzory.gcode",
+"bytes": 13329931,
+"kind": "G-код",
+"seconds": 2125,
+"grams": 4.0,
+"filaments": [
+{
+"id": 3,
+"type": "PETG",
+"color": "#C89632",
+"name": "золотой",
+"grams": 4.0
+}
+],
+"label": "Золотые узоры"
+}
+]
+},
+{
+"id": "byust",
+"category": "Декор",
+"name": "Бюст в шарах",
+"thumb": "foto/byust.jpg",
+"description": "",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/byust_shary/Byust_golova_gladko.gcode",
+"bytes": 23021122,
+"kind": "G-код",
+"seconds": 7511,
+"grams": 46.5,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 46.5
+}
+],
+"label": "Голова"
+},
+{
+"path": "6_figurki_dekor/byust_shary/Byust_korona_shary.gcode",
+"bytes": 52341777,
+"kind": "G-код",
+"seconds": 26763,
+"grams": 171.2,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 171.2
+}
+],
+"label": "Корона"
+},
+{
+"path": "6_figurki_dekor/byust_shary/Byust_tulovishe_gladko.gcode",
+"bytes": 47783126,
+"kind": "G-код",
+"seconds": 49755,
+"grams": 225.1,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "",
+"name": "",
+"grams": 225.1
+}
+],
+"label": "Туловище"
+}
+]
+},
+{
+"id": "baran2027",
+"category": "Декор",
+"name": "Баран 2027, 24 см",
+"thumb": "foto/baran2027.jpg",
+"description": "Модель, режется в приложении.",
+"status": "n",
+"files": [
+{
+"path": "6_figurki_dekor/baran_2027/qoshqar_24sm_telo.3mf",
+"bytes": 12664123,
+"kind": "3MF",
+"label": "Тело"
+},
+{
+"path": "6_figurki_dekor/baran_2027/qoshqar_24sm_kryshka.3mf",
+"bytes": 773894,
+"kind": "3MF",
+"label": "Крышка"
+}
+]
+},
+{
+"id": "veshalka",
+"category": "Полезное",
+"name": "Вешалка на трубу 19 мм",
+"thumb": "foto/veshalka.jpg",
+"description": "Обычная печать.",
+"status": "n",
+"files": [
+{
+"path": "9_instrumenty/kryuchok_truba/Veshalka_2_kryuchka_truba19_slot1_PETG.gcode",
+"bytes": 7787074,
+"kind": "G-код",
+"seconds": 2109,
+"grams": 25.2,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 25.2
+}
+],
+"label": "1 штука"
+},
+{
+"path": "9_instrumenty/kryuchok_truba/Veshalka_2sht_na_stol_truba19_slot1_PETG.gcode",
+"bytes": 15137361,
+"kind": "G-код",
+"seconds": 4133,
+"grams": 50.3,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E46C8",
+"name": "синий",
+"grams": 50.3
+}
+],
+"label": "2 штуки"
+},
+{
+"path": "9_instrumenty/kryuchok_truba/Veshalka_2_kryuchka_truba19.stl",
+"bytes": 27358984,
+"kind": "STL",
+"label": "Модель"
+}
+]
+},
+{
+"id": "zazhim",
+"category": "Полезное",
+"name": "Зажим для футболки, мягкий",
+"thumb": "foto/zazhim.jpg",
+"description": "Обычная печать. Первая версия была тугой, эта мягче.",
+"status": "n",
+"files": [
+{
+"path": "9_instrumenty/zazhim_futbolka/Zazhim2_myagkiy_1sht_slot1_PETG.gcode",
+"bytes": 1985774,
+"kind": "G-код",
+"seconds": 1035,
+"grams": 6.9,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 6.9
+}
+],
+"label": "1 штука"
+},
+{
+"path": "9_instrumenty/zazhim_futbolka/Zazhim2_myagkiy_4sht_slot1_PETG.gcode",
+"bytes": 7732235,
+"kind": "G-код",
+"seconds": 2488,
+"grams": 27.4,
+"filaments": [
+{
+"id": 1,
+"type": "PETG",
+"color": "#1E1E20",
+"name": "чёрный",
+"grams": 27.4
+}
+],
+"label": "4 штуки"
+},
+{
+"path": "9_instrumenty/zazhim_futbolka/Zazhim2_futbolka_4sht.stl",
+"bytes": 956084,
+"kind": "STL",
+"label": "Модель"
+}
+]
+}
+]
+}
