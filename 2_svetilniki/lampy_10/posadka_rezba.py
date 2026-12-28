@@ -15,7 +15,8 @@ def krai(fn, cx, cy, z0, z1, vnut):
         x, y = nx, ny
     k = sorted(D); return np.array(k), np.array([D[q] for q in k])
 V = float(sys.argv[3]) if len(sys.argv) > 3 else 0.      # на сколько корпус выше обычных 225
-zb, B = krai(sys.argv[1], 106., 100., 213.31 + V, 225.2 + V, False); zs, H = krai(sys.argv[2], 128., 128., .01, 11.75, True); print('слоёв: горлышко %d, втулка %d; горлышко R %.2f…%.2f, втулка R %.2f…%.2f' % (len(zb), len(zs), np.percentile(B[3:-6], 1), np.percentile(B[3:-6], 99), np.percentile(H[5:], 1), np.percentile(H[5:], 99)))
+CX, CY = [float(q) for q in sys.argv[4].split(",")] if len(sys.argv) > 4 else (106., 100.)      # центр горлышка на столе: арка 1.3 114.5,100; lampy_4 86,92
+zb, B = krai(sys.argv[1], CX, CY, 213.31 + V, 225.2 + V, False); zs, H = krai(sys.argv[2], 128., 128., .01, 11.75, True); print('слоёв: горлышко %d, втулка %d; горлышко R %.2f…%.2f, втулка R %.2f…%.2f' % (len(zb), len(zs), np.percentile(B[3:-6], 1), np.percentile(B[3:-6], 99), np.percentile(H[5:], 1), np.percentile(H[5:], 99)))
 def zazor(dz, a):          # абажур поднят на dz и повёрнут на a (в долях оборота)
     G = np.roll(H, int(round(a * NA)), 1); o = [G[i] - B[j] for i, z in enumerate(zs) for j in (int(round((z + dz) / .3)) - 1,) if 0 <= j < len(zb)]; return np.concatenate(o)
 def ideal(dz): return max(((np.percentile(zazor(dz, a), 1)), a) for a in np.linspace(-.5, .5, 121))

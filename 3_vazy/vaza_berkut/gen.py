@@ -21,7 +21,7 @@ def kont(k):
         if q.length < 4: continue
         a, b = (q.bounds[0] - XC) * M, (q.bounds[2] - XC) * M; D = min(np.interp(k / NL, np.linspace(0, 1, 11), D_), 9. if a > XK else 999); n = 2.7; t = np.linspace(np.pi, 3 * np.pi, 6001)
         P = np.c_[(a + b) / 2 + (b - a) / 2 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / n), D / 2 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** (2 / n)]
-        if y < 330 and a < XK:                                             # голова вперёд сужается в клюв
+        if y < 400 and a < XK:                                             # голова вперёд сужается в клюв
             h = np.interp(P[:, 0] / M + XC, [330, 352, 378, 420, 450, 478], [60, 24, 13, 8.5, 5.5, 4.5]) + 1.2 * M * max(0., y - 262); P[:, 1] /= (1 + (np.abs(P[:, 1]) / h) ** 4) ** .25
         s = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; m = int(round(s[-1] / .2)); u = np.linspace(0, s[-1], m + 1)[:-1]; P = np.c_[np.interp(u, s, P[:, 0]), np.interp(u, s, P[:, 1])]
         T = np.roll(P, -2, 0) - np.roll(P, 2, 0); N = np.c_[T[:, 1], -T[:, 0]]; N /= np.hypot(*N.T)[:, None]; o.append((P, N, s[-1], (a + b) / 2))
