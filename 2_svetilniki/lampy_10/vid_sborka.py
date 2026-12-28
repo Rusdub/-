@@ -31,7 +31,7 @@ def seg(fn, cx, cy, bash=False):
 def sob(q, m): return np.c_[q[:, 0], q[:, 1], q[:, 2] - .15, q[:, 3], q[:, 4], np.clip(q[:, 5] + .02, .15, .45), np.full(len(q), .17), m].astype(np.float32)
 if __name__ == '__main__':
     n = int(A[1]); W, HH, spp = [int(v) for v in A[6:9]] or (520, 760, 14); cv = CV[n]; b = seg(A[2], *CEN.get(n, (106., 100.)), True); bez = n == 3 or n > 10; niz = 0. if bez else 24.9
-    if n == 3: mx = (b[:, 0] + b[:, 3]) / 2; b = b[~((mx > -7.5) & (mx < 26) & (b[:, 2] < 92) & ~((mx > 23.4) & (b[:, 2] > 86)))]; b[b[:, 2] < 15, 6] = 3      # опора под сводом вынимается, низ ног серый
+    if n == 3: mx = (b[:, 0] + b[:, 3]) / 2; b = b[~((mx > -19) & (mx < 26) & (b[:, 2] < 92) & ~((mx > 23.4) & (b[:, 2] > 86)))]; b[b[:, 2] < 15, 6] = 3      # опора под сводом вынимается, низ ног серый
     f = np.clip((np.sin(np.arctan2(b[:, 1] + b[:, 4], b[:, 0] + b[:, 3]) * 2 + .6) + 1) / 2 * ND, 0, ND - 1).astype(int); m = np.zeros(len(b), int)
     for t, c in enumerate(cv[:4]): s = b[:, 6] == t; m[s] = [p.IDX['d%d' % j] for j in f[s]] if c == 'dva' else p.IDX['p_' + c]
     b[:, 2] += niz; Q = [sob(b, m)]; o = seg(A[4], 128., 128.); o[:, 2] += niz + (243.3 if V5 else 238.2 if bez else 213.3); Q.append(sob(o, np.full(len(o), p.IDX['t_' + cv[4]])))
