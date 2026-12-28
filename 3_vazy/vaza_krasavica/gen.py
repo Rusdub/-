@@ -29,6 +29,7 @@ def karty():
             P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3)
             p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
         h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); rel.append(h); pr = (P, h, u / S)
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)) + '/../../2_svetilniki/lampy_10'); from gladko import gladko; gladko([forma(k)[0] for k in range(NL)], rel)      # контуры без полочек (владелец, 28.12.2026)
     C[:, :96 * r.K] = ' '; C[:, 347 * r.K:] = ' '                              # мелкие зубцы только на лице
     lico = np.array([(C[y] == 'w') & ~R[y] for y in rows]); return rel, lico
 SIL = Polygon(r.MOD[0]()[0]).buffer(0)

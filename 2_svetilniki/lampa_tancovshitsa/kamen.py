@@ -16,6 +16,7 @@ class Kam(B.Fig):
             if pr is not None:
                 P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3); p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
             h = np.where(t > .05, np.maximum(np.minimum(h, t), .02), 0); s.rel[k] = h; pr = (P, h, u / S); s.cv[k] = cv
+        s.plavno()                                                      # контуры без полочек (владелец, 28.12.2026)
         s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont]) / SHAG))
     def forma(s, k, H):
         a, b = s.gr[k]; g = s.d['gl']; D = np.interp((k + .5) * LH / H, np.linspace(0, 1, len(g)), g); n = s.d['ugol']; t = np.linspace(0, PI2, 4001); P = np.c_[(a + b) / 2 + (b - a) / 2 * np.sign(np.cos(t)) * np.abs(np.cos(t)) ** (2 / n), D / 2 * np.sign(np.sin(t)) * np.abs(np.sin(t)) ** (2 / n)]; q = np.r_[0, np.cumsum(np.hypot(*np.diff(P, axis=0).T))]; m = int(round(q[-1] / .2)); u = np.linspace(0, q[-1], m + 1)[:-1]

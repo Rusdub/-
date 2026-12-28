@@ -1,10 +1,11 @@
-"""Абажур Ø200×140 (на листе он шириной с корпус; Ø250 уходило 183 г) звёздным плетением, одна нить без внутреннего круга: python3 gen_abazhur_zvezda.py telo|kryshka выход.gcode слот
+"""Абажур Ø200×140 (на листе он шириной с корпус; Ø250 уходило 183 г) звёздным плетением, одна нить без внутреннего круга: python3 gen_abazhur_zvezda.py telo|kryshka выход.gcode слот [230]
 Полосы по 2,4 мм со сдвигом на ползубца, зубцы вырастают за три слоя, чтобы кончики не висели: свет идёт наискось через просветы. Низ и защёлка к корпусу — из gen_abazhur.py.
 kryshka — отдельный тонкий круг 0,6 мм с рисунком-звездой (рисунок внутрь), держится шестью лепестками за буртик в 7 мм ниже верха."""
 import sys, os, math, numpy as np
 A_ = sys.argv; sys.argv = ['x', 'y']; import gen_abazhur as ga; gf = ga.gf
 from gen_figura import golova, Out, finish, Point, LineString, unary_union, affinity, box, lin
-LH, HA, C = .3, 139.8, 128.; RO, SH, GL, PO, WN = 99.5, 6., 3., 2.4, .5; N = round(2 * math.pi * RO / SH); T = np.linspace(0, 2 * math.pi, 1440, endpoint=False)
+D230 = '230' in A_                                                     # Ø230×161 под корпуса 255 мм (владелец, 28.12.2026: «абажуру пока всем делай 23»)
+LH, HA, C = .3, 160.8 if D230 else 139.8, 128.; RO, SH, GL, PO, WN = 114.5 if D230 else 99.5, 6., 3., 2.4, .5; N = round(2 * math.pi * RO / SH); T = np.linspace(0, 2 * math.pi, 1440, endpoint=False)
 krug = lambda q, w=.5: ('ring', np.c_[q * np.cos(T), q * np.sin(T)], w)
 def zvezda(z):
     b = int(z / PO); d = min(GL, 1. + max(0., z - 3.3) * .65, 1. + max(0., HA - 10.5 - z) * .65); s = np.arange(4 * N) / (4 * N) * 2 * math.pi; f = (np.arange(4 * N) / 4 + .5 * (b % 2)) % 1

@@ -20,21 +20,23 @@ def na_pla(t=225):
     global PLA; PLA = True; puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.PA = t, 185, 60, 7., .025
     golova.HEAD = golova.HEAD.replace('ADVANCE=0.0325', 'ADVANCE=0.025').replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA'); golova.TAIL = golova.TAIL.replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA')
 import rezba
-LH, W = .3, .45; PI2 = 2 * math.pi; ZO, ZF, ZL, ZN = 24.9, 230.1, 238.2, 249.9; M = (ZF - ZO) / 700.; YV, YN = 95., 795.
+LH, W = .3, .45; PI2 = 2 * math.pi; V5 = 5.1 if 'V255' in os.environ else 0.; ZO, ZF, ZL, ZN = 24.9, 230.1 + V5, 238.2 + V5, 249.9 + V5; M = (ZF - ZO) / 700.; YV, YN = 95., 795.
 XC = [222, 263, 277, 266]; N_ = [2.5, 2.7, 2.5, 4.5]; RBASE = 60.; PX, PY = 86., 92.                # середина рисунка, угловатость, радиус основания, место на столе
 GL = [[56, 60, 72, 82, 86, 84, 78, 70, 62, 50, 44], [60, 66, 74, 80, 88, 84, 78, 72, 66, 60, 46], [54, 70, 78, 74, 68, 66, 70, 74, 70, 50, 46], [54, 62, 66, 68, 68, 66, 64, 62, 60, 52, 47]]
 SLOT = [dict(g=2, r=3, b=1, w=0)] * 3 + [dict(g=2, r=3, k=1, z=0)]; NZ = int(round(ZN / LH)); TG = 2
-RT, RIB, RH = 15.5, 12.8, 5.5; ZP = 231.3; ZS = 233.1                    # гнездо: внутри, рёбра, дырка под провод; низ и верх полки
+RT, RIB, RH = 15.5, 12.8, 5.5; ZP = 231.3 + V5; ZS = 233.1 + V5                    # гнездо: внутри, рёбра, дырка под провод; низ и верх полки
 def chasti(g, a=.1): return [p for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon' and p.area > a]
 def lin(g): return [np.array(s.coords) for s in getattr(g, 'geoms', [g]) if s.geom_type == 'LineString' and s.length > .5]
 class Fig:
     def __init__(s, i):
         s.i = i; m, R, C, lab = r.karta(i); K = r.K; s.sil = Polygon(r.MOD[i]()[0]).buffer(0); s.C = C; px = M / K
+        zak = nd.distance_transform_edt(nd.distance_transform_edt(~R) * px <= .8) * px > .8; nov = zak & m & ~R; j_ = tuple(nd.distance_transform_edt(~R, return_distances=False, return_indices=True)); C[nov] = C[j_][nov]; R = R | nov      # щели уже 1,6 мм между линиями закрыты
         ds = nd.distance_transform_edt(R) * px; vs = np.minimum(1.2, np.sqrt(np.maximum(0, 1.8 * ds))) * R; dc = nd.distance_transform_edt(~R & m) * px; u = (lab * 2.399) % math.pi; Y, X = np.mgrid[:m.shape[0], :m.shape[1]] * px
         rel = nd.gaussian_filter(vs + .26 * np.sin(PI2 / 2.4 * (X * np.cos(u) + Y * np.sin(u))) * ~R * np.clip(dc / 1.5, 0, 1) + np.minimum(dc, 6) * .1 * ~R, 1.5)
         yy = np.arange(int(YV * K), int(YN * K)); xr = np.array([(q[0], q[-1]) if len(q := np.flatnonzero(m[y])) else (0, 0) for y in yy], float) * px; sl = np.zeros(m.shape[0])
         d = int(3 / px); xs = np.c_[nd.gaussian_filter1d(xr[:, 0], d / 3), nd.gaussian_filter1d(xr[:, 1], d / 3)]; sl[yy] = np.maximum(0, np.maximum(-np.gradient(xs[:, 0]), np.gradient(xs[:, 1])) * -1) / px
         for y in range(int(YN * K) - 2, int(YV * K), -1): rel[y] = np.minimum(rel[y], rel[y + 1] + np.clip(1.1 - sl[y], .2, .8) * px)      # снизу вверх рельеф растёт полого, нити не висят
+        for y in range(int(YV * K) + 1, int(YN * K)): rel[y] = np.minimum(rel[y], rel[y - 1] + .73 * px)      # и сверху вниз: линии без полочек (владелец, 28.12.2026)
         if i == 2:                                                       # баран: низ рогов не положе 45°, без опор
             q = []; ys = np.arange(300., 560., 1.)
             for y in ys: b = s.sil.intersection(LineString([(-50, y), (650, y)])).bounds; q.append((b[0], b[2]))

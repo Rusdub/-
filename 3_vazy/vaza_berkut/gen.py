@@ -1,4 +1,4 @@
-"""Ваза «Беркут» 24 см, один цвет: python3 gen.py выход.gcode [слот=2]. Корпус первой лампы-беркута (2_svetilniki/lampy_4/risunki.py), рисунок с двух сторон.
+"""Ваза «Беркут» 24 см, один цвет: python3 gen.py выход.gcode [слот=2] [высота=240]. Корпус первой лампы-беркута (2_svetilniki/lampy_4/risunki.py), рисунок с двух сторон.
 Стенка — звёздное плетение и гладкое кольцо изнутри, линии рисунка — выпуклый круглый шнур, клюв сплошной с мелкими зубцами, верх — кромка, дно — строчки. Приёмы стенки — из ../vaza_krasavica/gen.py.
 Под клювом опора того же пластика: стоит на груди, до клюва зазор в один слой, отламывается. Шёлк PLA 220/60."""
 import sys, os, math, importlib.util, numpy as np
@@ -10,8 +10,8 @@ from shapely.ops import unary_union
 from scipy.spatial import cKDTree
 from PIL import Image, ImageDraw
 G.T0, G.QM = 220, 7.
-LH, W, H, C0 = .3, .45, 240., 128.; Y0, Y1 = 796., 94.; M = H / (Y0 - Y1); XC = 263.5; NL = int(round(H / LH)); SHAG, GL, GLL, RELM, KRAI = 3.4, 2.0, 1.3, 1.7, 1.5
-D_ = np.array([62, 68, 76, 84, 92, 90, 82, 74, 68, 60, 52.]); XK = (374 - XC) * M              # толщина снизу вверх; отсюда вперёд — клюв (сплошной)
+LH, W, H, C0 = .3, .45, float(A[3]) if len(A) > 3 else 240., 128.; Y0, Y1 = 796., 94.; M = H / (Y0 - Y1); XC = 263.5; NL = int(round(H / LH)); SHAG, GL, GLL, RELM, KRAI = 3.4, 2.0, 1.3, 1.7, 1.5
+D_ = np.array([62, 68, 76, 84, 92, 90, 82, 74, 68, 60, 52.]) * H / 240; XK = (374 - XC) * M              # толщина снизу вверх; отсюда вперёд — клюв (сплошной)
 SIL = Polygon(r.MOD[1]()[0]).buffer(0); U = lambda k: Y0 - (k + .5) * LH / M
 def chasti(g, a=.1): return [p for p in getattr(g, 'geoms', [g]) if p.geom_type == 'Polygon' and p.area > a]
 def kont(k):
@@ -43,6 +43,7 @@ def model():
             if L: t = t * 0                                               # кончик клюва без шнура: иначе прирастёт к опоре
             L.append(np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0))
         s.rel.append(L); P = np.vstack([q[0] for q in s.K_[k]]); h = np.concatenate([nd.maximum_filter1d(q, 5, mode='wrap') for q in L]); pr = (cKDTree(P), P, h)
+    sys.path.append(os.path.dirname(os.path.abspath(__file__)) + '/../../2_svetilniki/lampy_10'); from gladko import gladko; gladko([[q[0] for q in L] for L in s.K_], s.rel)      # контуры без полочек (владелец, 28.12.2026)
     # шаг зубцов: счёт от спины, клюв не сбивает его при своём появлении
     kj = next(k for k in range(NL) if s.K_[k][0][0][:, 0].max() > XK + 8 and U(k) < 300); L = np.zeros(NL)
     def dl(k): P, N, S, c = s.K_[k][0]; i = np.flatnonzero(P[:len(P) // 2, 0] < XK - 1); return (i[-1] + 1) * .2 if len(i) else 0

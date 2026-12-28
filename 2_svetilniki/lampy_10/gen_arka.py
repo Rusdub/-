@@ -38,6 +38,7 @@ class Arka(B.Fig):
                 L.append((P, N, c, U, Sd)); RL.append(np.where(t_ > 0, np.maximum(np.minimum(h, t_), .02), 0)); CV.append(s.C[yy][c]); FZ.append(f)
             s.L.append(L); s.rel.append(RL); s.cv.append(CV); s.faz.append(FZ); s.__dict__.setdefault('_', 0); pr = (cKDTree(A_ := np.vstack([q[0] for q in L])), A_, np.concatenate([nd.maximum_filter1d(q, 5, mode='wrap') for q in RL]))
             if not hw: s.kont[k] = L[0]
+        B.gladko([[q[0] for q in L] for L in s.L], s.rel)
         s.svod_(); s.svod = np.zeros(G.NZ); s.op = {}; s.ka = min(s.kont); print('свод закрывается на слое', s.ka, 'рёбра полки до слоя', min(s.reb), 'зубцов слева/справа', s.nl, s.np_)
         c = s.L[10][0][0]; s.xn = (c[:, 0].min() + c[:, 0].max()) / 2            # окошко провода: посередине левой ноги, сзади
         s.pol = {}
@@ -48,6 +49,19 @@ class Arka(B.Fig):
         for k in range(s.ka + 3, 1, -1):
             nov = s.Q[k].difference(s.Q[k - 1].buffer(.32)).intersection(box(s.x0 - 27, -60, s.x0 + 27, 60)).buffer(-.02); q = unary_union([q, nov.buffer(.3)]).buffer(2).buffer(-2)
             q = unary_union([q.buffer(-.09), core]) if k < s.ka - 8 and not q.is_empty else q; q = q.difference(unary_union([s.Q[k - 2].buffer(.5), s.Q[k - 1].buffer(.3)])); q = unary_union(chasti(q.buffer(-.5).buffer(.5), 4.)); s.opora[k - 2] = q
+        s.verhushka(gr)
+    def verhushka(s, gr):
+        """Рисунок и плетение до самого горлышка, а не гладкие кольца (владелец, 28.12.2026)."""
+        d = s.d; s.dg = {}; y0 = s.sil.bounds[1]; s.NZub = 2 * (s.nl + s.np_); P0 = s.L[-1][0][0]; h0 = s.rel[-1][0]; s.gr = {}; D0 = float(np.ptp(P0[:, 1]))
+        for k in range(s.K, int(G.ZL / LH)):
+            g = s.kray(k)
+            if g is None: break
+            y = d['niz'] - (k + .5) * LH / s.M; gr = s.gr[k] = min(max(g[0], gr[0] - .29), gr[0] + .95), max(min(g[1], gr[1] + .29), gr[1] - .95); D0 = s.dg[k] = min(D0, max(d['gl'][-1] * max(0., (y - y0) / (d['verh'] - y0)) ** .35, 6., D0 - 1.9))
+            P, N, c, u, S_ = s.kont[k] = s.forma(k); yy = min(s.C.shape[0] - 1, int(y * KS)); s.cv[k:] = [s.C[yy][c]]; e, ix = cKDTree(P0).query(P); q = nd.maximum_filter1d(h0, 5, mode='wrap')[ix]; t = s.R[yy][c]
+            h = np.where(t > 0, np.maximum(np.minimum(np.where(q > .01, q + np.clip(.3 - ((P - P0[ix]) * N).sum(1), .08, .22), .02), t), .02), 0); s.rel[k:] = [h]; P0, h0 = P, h
+        s.K = min(s.K, len(s.L))
+        n = len(s.L); q = sorted(k for k in s.kont if k >= n); R = [np.concatenate(s.rel[n - 1])] + [s.rel[k] for k in q]; B.gladko([np.vstack([x[0] for x in s.L[-1]])] + [s.kont[k][0] for k in q], R)
+        for k, h in zip(q, R[1:]): s.rel[k] = h
 F = None
 def vyrez(L, k):
     """Окошко под провод сзади у пола, верх домиком."""

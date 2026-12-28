@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x'
 import gen_figura as G, figury
 ARKA = "ARKA" in os.environ      # 1.3 стоит без основания: сама выше на его толщину
 for n_ in () if ARKA else ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
-VYS = 30. if 'v255' in A else 0.      # корпус 255 мм вместо 225 (владелец, 28.12.2026): рисунок растёт целиком, резьба, гнездо и низ под основание прежние
+VYS = (5.1 if ARKA else 30.) if 'v255' in A else 0.      # корпус 255 мм вместо 225 (владелец, 28.12.2026): рисунок растёт целиком, резьба, гнездо и низ под основание прежние
 for n_ in ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) + VYS)
 G.ZO = 0.; G.NZ = int(round(G.ZN / G.LH))
 from gen_figura import kolca, setka, lin, chasti, LH, W, ZO, ZF, ZP, RH, NZ, RBASE, PI2
@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
 KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 106., 100.
+from gladko import gladko
 class Fig:
     def karta(s, i):
         d = s.d = figury.FIG[i](); d['gl'] = [q * (1 + VYS / (ZF - ZO - VYS)) for q in d['gl']]; s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
@@ -55,11 +56,7 @@ class Fig:
         s.plavno(); s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont if (k + .5) * LH < ZF]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}
     def plavno(s, st=.22):
         """Лежачие контуры без полочек (лампа 1.7 с печати, 28.12.2026): между соседними слоями шнур меняет высоту не больше st и вверх, и вниз, а не только снизу."""
-        K = sorted(s.rel); U = {k: s.kont[k][3] / s.kont[k][4] for k in K}
-        for _ in range(2):
-            for o in (K[::-1], K):
-                for a, b in zip(o, o[1:]):
-                    p = nd.maximum_filter1d(np.interp(U[b], U[a], s.rel[a], period=1), 3, mode='wrap'); h = s.rel[b]; m = h > 0; s.rel[b] = np.where(m, np.maximum(np.minimum(h, p + st), .02), 0)
+        K = sorted(s.rel); R = [s.rel[k] for k in K]; gladko([s.kont[k][0] for k in K], R, st); s.rel.update(zip(K, R))
     def kray(s, k):
         z = (k + .5) * LH
         y = s.d['niz'] - (z - ZO) / s.M
