@@ -137,7 +137,9 @@ def shtrih(g, j):
 def plan(k):
     z = (k + .5) * LH
     if z >= ZF:
-        G.F = F; O = ORIG(k); r = 20.4 if z < G.ZL else 18.3 + .45 * max(0., 1 - abs(z - G.ZN + 2.4) / .7) - .5 * max(0., z - G.ZN + .7); r0 = RH if z < G.ZS else G.RT; O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']
+        G.F = F; O = ORIG(k); r = 20.4; r0 = RH if z < G.ZS else G.RT
+        if z >= G.ZL: return O                                          # горлышко с резьбой целиком из gen_figura.py
+        O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']
         if k not in getattr(F, 'kont', {}): [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
         P, N, c, u, S = F.kont[k]; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); sh = Point(0, 0).buffer(r + W / 2 - .05, 64)
         for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]

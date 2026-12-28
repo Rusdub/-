@@ -19,6 +19,7 @@ def na_pla(t=225):
     """Шёлк CC3D: 195–225° (список владельца 16.12), PA .025, обдув сильнее."""
     global PLA; PLA = True; puti.TEMP, puti.IDLE, puti.BED, puti.QMAX, puti.PA = t, 185, 60, 7., .025
     golova.HEAD = golova.HEAD.replace('ADVANCE=0.0325', 'ADVANCE=0.025').replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA'); golova.TAIL = golova.TAIL.replace('PETG;PETG;PETG;PETG', 'PLA;PLA;PLA;PLA')
+import rezba
 LH, W = .3, .45; PI2 = 2 * math.pi; ZO, ZF, ZL, ZN = 24.9, 230.1, 238.2, 249.9; M = (ZF - ZO) / 700.; YV, YN = 95., 795.
 XC = [222, 263, 277, 266]; N_ = [2.5, 2.7, 2.5, 4.5]; RBASE = 60.; PX, PY = 86., 92.                # середина рисунка, угловатость, радиус основания, место на столе
 GL = [[56, 60, 72, 82, 86, 84, 78, 70, 62, 50, 44], [60, 66, 74, 80, 88, 84, 78, 72, 66, 60, 46], [54, 70, 78, 74, 68, 66, 70, 74, 70, 50, 46], [54, 62, 66, 68, 68, 66, 64, 62, 60, 52, 47]]
@@ -146,9 +147,10 @@ def plan(k):
         if k in F.op and not F.op[k].is_empty:
             g = F.op[k]; G += [(a, P, .42) for a, P, w in kolca(g, 1)] + setka(g.buffer(-.4), 0, 2.4, .42)
         return O
-    ro = 20.4 if z < ZL else 18.3 + .45 * max(0., 1 - abs(z - ZN + 2.4) / .7) - .5 * max(0., z - ZN + .7)
+    ro = 20.4                                                          # выше ZL — резьба под абажур (rezba.py)
     if z < ZS: g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RH, 24)); G += kolca(g, 60); return O
-    g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RT, 64)); G += kolca(g, 12)
+    if z < ZL: g = Point(0, 0).buffer(ro, 64).difference(Point(0, 0).buffer(RT, 64)); G += kolca(g, 12)
+    else: G += rezba.vorot(z - ZL, RT, kolca)
     e = 12.6 + 2.35 * max(0., 1 - (z - ZS) / 5.) + max(0., z - ZN + 2.6) * .85; th = np.linspace(0, 1, 14)      # шесть гибких усиков в одну нить: гнутся к стенке, патрон Ø26–30
     for q in range(6): u = np.radians(60 * q + 30 + 38 * th); rr = RT + .1 + (e - RT - .1) * np.sin(th * math.pi / 2); G.append(('l', np.c_[rr * np.cos(u), rr * np.sin(u)], .42))
     return O
