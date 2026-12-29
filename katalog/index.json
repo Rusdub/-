@@ -1304,6 +1304,67 @@
 ]
 },
 {
+"id": "lampa_mukarnas",
+"category": "Светильники",
+"name": "Лампа «Мукарнас»",
+"thumb": "foto/lampa_mukarnas_92e9c8a3.jpg",
+"description": "Три части на резьбе, 38 см, один цвет. Звёздное плетение глубокими складками, рёбра шнуром. Патрон E14, лампочка LED. Опор нет.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_1_niz_slot1_PLA.gcode",
+"bytes": 15001294,
+"kind": "G-код",
+"seconds": 9205,
+"grams": 64.8,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 64.8
+}
+],
+"label": "Низ"
+},
+{
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_slot1_PLA.gcode",
+"bytes": 36564387,
+"kind": "G-код",
+"seconds": 19760,
+"grams": 124.9,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 124.9
+}
+],
+"label": "Корпус"
+},
+{
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_slot1_PLA.gcode",
+"bytes": 37551268,
+"kind": "G-код",
+"seconds": 24168,
+"grams": 158.6,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 158.6
+}
+],
+"label": "Абажур"
+}
+]
+},
+{
 "id": "tancovshitsa",
 "category": "Светильники",
 "name": "Лампа «Танцовщица» из камней",
