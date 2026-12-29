@@ -21,9 +21,15 @@ class St(M2.Chast):
     def zatuh(s, z): return min([1.] + [abs(z - e) / 6.5 for e in s.kr2])
     def baza(s, th, z): r = float(s.r(z)); return r - (r - super().baza(th, z)) * s.zatuh(z)
     def zub(s, t, z):
-        r = float(s.r(z)); g = abs(float(s.r(z + .1) - s.r(z - .1)) / .2); GL = min(4., max(2., 1.6 * g)); m = max(1, int(round(PI2 * r / s.N / 4.4))); f = t / PI2 * s.N * m; zn = 1. - 2 * (int(z / 1.8) % 2)
-        if g > .55: u = (z / 3.6) % 1; K = max(1., .8 / (1.11 * GL * min(.3, max(.12, .45 / g)))); zn = float(np.clip((1 - 4 * abs(u - .5)) * -K, -1, 1))      # на пологом зубцы переходят плавно, слой за слоем, петли не висят
+        r = float(s.r(z)); g = abs(float(s.r(z + .1) - s.r(z - .1)) / .2); GL = min(4., max(2., 1.6 * g)); m = max(1, int(round(PI2 * r / s.N / 4.4))); f = t / PI2 * s.N * m
+        h = s.h; dd = [s.sdvig(t, min(max(z + q, .3), s.H - .3)) * 1. for q in (-1.5, 0, 1.5)]; ds = np.max(dd, 0); gl = ds / h; g = max(abs(float(s.r(z + q + .1) - s.r(z + q - .1)) / .2) * 1. for q in (-1.5, 0, 1.5)); v = (z / 3.6 - .25) % 1; tri = -(1 - 4 * abs(v - .5))      # на пологом зубцы переходят плавно: ход зубца и уход стенки вместе не больше 0,40 мм за слой
+        K = np.clip(.52 - ds, .10, .30) / (1.11 * 1.35 * GL / 2 * h); K = K if g > .72 else np.exp(np.log(np.maximum(K, .05)) * max(0., (g - .5) / .22) + math.log(40.) * min(1., (.72 - g) / .22)); zn = np.clip(tri * K, -1, 1)      # на крутом боку — обычные зубцы звёздного плетения
         return s.baza(t, z) - GL / 2 + GL / 2 * zn * np.clip(1.35 * np.cos(PI2 * f), -1, 1), GL
+    h = .2
+    def sdvig(s, t, z): a, b = min(z + s.h / 2, s.H - .02), max(z - s.h / 2, .01); return np.abs(s.baza(t, a) - s.baza(t, b))
+    def shir(s, t, z):
+        """где нить уходит от нижней, она шире, чтобы легла на неё; рывок зубца (больше 0,8) идёт мостиком обычной ширины."""
+        u = np.abs(s.zub(t, z)[0] - s.zub(t, max(z - s.h, .05))[0]); return np.where(u > .8, .5, np.clip(.45 + .75 * (u - .12), .45, .66))
     def vnutr(s, z): t = np.linspace(0, PI2, 720, endpoint=False); q, GL = s.zub(t, z); q = s.baza(t, z) - GL + .3; return Polygon(np.c_[q * np.cos(t), q * np.sin(t)]).buffer(0)
     def stena(s, z):
         """линия (точки, ширины) вдоль всей стенки."""
@@ -38,12 +44,12 @@ class St(M2.Chast):
                 if j * .35 < 1.6 and m[(a + j) % n]: m[(a + np.arange(j)) % n] = True
             k = np.flatnonzero(m & ~np.roll(m, 1))
         def pyat(i):
-            t = th[i % n]; T = I + e[i % n]; tol = np.clip((T - 2.25) / .3, 0, 1); o = []; w = np.maximum(.3, np.minimum(W, T / 5))
+            t = th[i % n]; T = I + e[i % n]; tol = np.clip((T - 2.25) / .3, 0, 1); o = []; w = np.maximum(.3, np.minimum(W, T / 5)) * (1 + np.clip(1.6 * (s.sdvig(t, z) - .2), 0, .3))
             for j in range(5): rav = T * (j + .5) / 5; pl = np.where(j < 2, .225 + .45 * j, T - .225 - .45 * (4 - j)); q = r - I + rav * (1 - tol) + pl * tol; p = np.c_[q * np.cos(t), q * np.sin(t)]; o.append((p, w))
             return o
         if not len(k):
             if m.all(): return [(np.vstack([p, p[:1]]), np.r_[w, w[:1]]) for p, w in pyat(np.arange(n))]
-            t = np.linspace(s.a0, s.a0 + PI2, 2 * n); q, _ = s.zub(t, z); return [(np.c_[q * np.cos(t), q * np.sin(t)], np.full(len(t), W))]
+            t = np.linspace(s.a0, s.a0 + PI2, 2 * n); q, _ = s.zub(t, z); return [(np.c_[q * np.cos(t), q * np.sin(t)], s.shir(t, z))]
         g0 = [(np.angle(np.exp(1j * (th[a] - s.a0 - .5 * wr / r))) , a) for a in k]; a = min(g0, key=lambda q: abs(q[0]))[1]      # начало у того же ребра, что в прошлом слое
         s.a0 = th[a] - .5 * wr / r; i = a; P = []; Q = []
         while i < a + n:
@@ -52,7 +58,7 @@ class St(M2.Chast):
             for u, (p, w) in enumerate(pyat(np.arange(i, j))): P.append(p[::-1] if u % 2 else p); Q.append(w[::-1] if u % 2 else w)
             b = j
             while not m[b % n] and b < a + n: b += 1
-            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(np.full(len(t), W))
+            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))
             i = b
         return [(np.vstack(P), np.concatenate(Q))]
     def kaima(s, z, k):
@@ -86,7 +92,7 @@ def dob(s, z, k, smena=False):
     if s.n == 'niz' and s.H - 7.5 < z < s.H: b = 18.4 + max(0., s.H - .9 - z); O += [kol(q) for q in np.arange(b, r - 2.3, W)]; O += [kol(q) for q in np.arange(r - 2.3 + .2, r, W)] if False else []
     if s.n == 'niz' and z < 7.2:                                         # гнездо под крышку
         p = s_rezboi(RD, lambda: rezba.vtulka(z, 1), .45)[0][1]; p = np.vstack([p, p[:1]]); o4 = np.hypot(*p.T); fi = np.arctan2(p[:, 1], p[:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(5) for q in [o4 + (r - 2.42 - o4) * u / 4.]]
-    if smena and s.n != 'kupol' and not 0 < s.H - z < 8: O += [kol(r - 2.45)]      # разгон головки: кольцо внутри, снаружи не видно
+    if smena and s.n != 'kupol' and not 0 < s.H - z < 8: O += [kol(min(float(s.zub(T_, z - s.h)[0].min()) - .3, float(s.zub(T_, z)[0].min()) - .3 if z < 3 else 999.))]      # разгон головки: кольцо внутри, снаружи не видно
     if s.n == 'korpus':
         if 12.9 <= z < 15.4: O += [kol(q) for q in np.arange(r - 3.8, r - 2.3, W)]
         if z < 12.9:
@@ -124,14 +130,14 @@ def main(n, fn, slot, slot2=None):
         for u in c[1:]:
             while j < len(P) - 1 and (P[j + 1] != u).any(): j += 1
             j += 1; I.append(min(j, len(P) - 1))
-        for a, b in zip(I, I[1:]): o.ext(P[b, 0], P[b, 1], h / E.H, v, float(np.mean(w[a:b + 1])))
+        for a, b in zip(I, I[1:]): wm = float(np.mean(w[a:b + 1])); o.ext(P[b, 0], P[b, 1], h / E.H, v * (1. if wm < .5 else max(.55, 1 - 3.2 * (wm - .5))), wm)      # широкая нить на пологом — медленнее
     sl = [(float(z), float(h), None) for z, h in zip(Z, H)]; top = sl[-1][0]
     for h, L in sverh(s): top += h; sl.append((top, h, L))
     for k, (zv, h, L) in enumerate(sl):
         z = min(zv - h / 2, H_ - .02) if L is None else zv - h / 2; vv = o.vol; nov = b_ if L is None and s.poyas(z) or n == 'korpus' and z > 149 else a_; sm = nov != tek
         if k == 0 and a_ != b_: prolog(o, a_, b_)
         if sm: smena(o, tek, nov, SM, MET); tek = nov
-        o.layer(zv); MET.append((len(o.b), o.t)); t0 = o.t; o.blow(0 if k == 0 else 100 if k < 3 else 230 if h < .2 else 200); G = []
+        s.h = h; o.layer(zv); MET.append((len(o.b), o.t)); t0 = o.t; o.blow(0 if k == 0 else 100 if k < 3 else 230 if h < .2 else 200); G = []
         if L is None:
             G = [(p, w) for p, w in (s.kaima(z, k) if s.poyas(z) else s.stena(z))]
             D = dob(s, z, k, sm)
