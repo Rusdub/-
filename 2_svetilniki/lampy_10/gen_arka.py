@@ -62,6 +62,24 @@ class Arka(B.Fig):
         s.K = min(s.K, len(s.L))
         n = len(s.L); q = sorted(k for k in s.kont if k >= n); R = [np.concatenate(s.rel[n - 1])] + [s.rel[k] for k in q]; B.gladko([np.vstack([x[0] for x in s.L[-1]])] + [s.kont[k][0] for k in q], R)
         for k, h in zip(q, R[1:]): s.rel[k] = h
+        s.opora_n()
+    def opora_n(s, st=.25, most=17):
+        """Шнур опирается на напечатанное ниже — то же, что Fig.opora_ в gen.py, но слой из нескольких кусков (29.12.2026)."""
+        s.nar = {}; s.narL = {}; pr = None; niz = -GLB + 2 * W + .2; n = len(s.L)
+        for k in range(max(max(s.kont) + 1, n)):
+            if k < s.K: K_ = [(P, N, h, cv, f) for (P, N, c, u, Sd), h, cv, f in zip(s.L[k], s.rel[k], s.cv[k], s.faz[k])]
+            elif k in s.kont: P, N, c, u, S_ = s.kont[k]; K_ = [(P, N, s.rel[k], s.cv[k], u / S_ * s.NZub)]
+            else: break
+            TP, PP, o = [], [], []
+            for P, N, h, cv, f in K_:
+                pol = h > 0; g = nd.gaussian_filter1d(np.where(cv == s.d['melko'], GLM, GLB), 6, mode='wrap'); tr = 1 - np.abs(2 * ((f + .5 * ((k // B.POL) % 2)) % 1) - 1); pole = (-g + .13) * (1 - tr); d = h.copy()
+                if k < K0: pole = np.zeros(len(P))
+                elif pr is not None:
+                    di, ix = pr[0].query(P); dv = np.clip(st - ((P - pr[1][ix]) * N).sum(1), .03, st); a = pr[2][ix] + dv; a = np.where(pol, a, -9.); a = np.maximum(a, np.where(pol, nd.grey_closing(a, most, mode='wrap'), -9.)); d = np.where(pol, np.minimum(h, a), h)
+                o.append(np.where(pol & (d < niz), niz, d)); TP.append(nd.maximum_filter1d(np.where(pol, np.maximum(d, -1.75), pole), 3, mode='wrap')); PP.append(P)
+            if k < s.K: s.narL[k] = o
+            else: s.nar[k] = o[0]
+            A_ = np.vstack(PP); pr = (cKDTree(A_), A_, np.concatenate(TP))
 F = None
 def vyrez(L, k):
     """Окошко под провод сзади у пола, верх домиком."""
@@ -80,10 +98,10 @@ def plan(k):
     z = (k + .5) * LH
     if k >= F.K: B.F = F; return B.plan(k)
     O = {t: [] for t in range(4)}; Q = F.Q[k]
-    for (P, N, c, u, Sd), h, cv, f in zip(F.L[k], F.rel[k], F.cv[k], F.faz[k]):
+    for (P, N, c, u, Sd), h, cv, f, dd in zip(F.L[k], F.rel[k], F.cv[k], F.faz[k], F.narL[k]):
         if k < K0: continue
         g = nd.gaussian_filter1d(np.where(cv == F.d['melko'], GLM, GLB), 6, mode='wrap'); O[2].append(('ring', B.vnutri(P, N, h, g, f, 1., 1, k)[:-1], W))
-        for c_, L_ in B.zub(P, N, h, cv, g, f, 1., 1, k): O[TOOL[c_]].append(('l', L_, W))
+        for c_, L_ in B.zub(P, N, h, cv, g, f, 1., 1, k, None, dd): O[TOOL[c_]].append(('l', L_, W))
     if k < K0: O[2] += [('ring', r[:-1], W) for j in range(29) for p in chasti(Q.buffer(-W * (j + .5)), 1.) for r in rings(p)]
     if k == 0: O[2] += [('ring', r[:-1], W) for j in range(9, -1, -1) for q in chasti(Q.buffer(.02 + W * (j + .5), join_style=1)) for r in [np.array(q.exterior.coords)]]
     S = F.opora.get(k)

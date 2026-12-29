@@ -53,10 +53,21 @@ class Fig:
             if pr is not None:
                 P0, h0, u0 = pr; f = u / S; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; ro = np.clip(.3 - ((P - q) * N).sum(1), .08, .3); p = nd.maximum_filter1d(np.interp(f, u0, h0, period=1), 5, mode='wrap'); h = np.where(p > .01, p + ro, .02)
             h = np.where(t > 0, np.maximum(np.minimum(h, t), .02), 0); s.rel[k] = h; pr = (P, h, u / S); s.cv[k] = cv
-        s.plavno(); s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont if (k + .5) * LH < ZF]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}
+        s.plavno(); s.svod_(); s.NZub = int(round(np.mean([s.kont[k][4] for k in s.kont if (k + .5) * LH < ZF]) / SHAG)); s.svod = np.zeros(NZ); s.op = {}; s.opora_()
     def plavno(s, st=.22):
         """Лежачие контуры без полочек (лампа 1.7 с печати, 28.12.2026): между соседними слоями шнур меняет высоту не больше st и вверх, и вниз, а не только снизу."""
         K = sorted(s.rel); R = [s.rel[k] for k in K]; gladko([s.kont[k][0] for k in K], R, st); s.rel.update(zip(K, R))
+    def opora_(s, st=.25, most=17):
+        """Шнур опирается на то, что напечатано ниже («Домбра» с печати, 29.12.2026: края шнура висели над впадинами плетения и расходились петлями).
+        nar[k] — наружная грань шнура, может быть глубже стенки: от плетения растёт не больше st за слой, мостиком — только через впадину до 3,4 мм с опорой с обеих сторон."""
+        s.nar = {}; pr = None; niz = -GLB + 2 * W + .2
+        for k in sorted(s.rel):
+            P, N, c, u, S = s.kont[k]; h = s.rel[k]; pol = h > 0; g = nd.gaussian_filter1d(np.where(s.cv[k] == s.d['melko'], GLM, GLB), 6, mode='wrap'); tr = 1 - np.abs(2 * ((u / S * s.NZub + .5 * ((k // POL) % 2)) % 1) - 1); pole = (-g + .13) * (1 - tr); f = u / S; d = h.copy()
+            if k < KD: pole = np.zeros(len(P))
+            elif pr is not None:
+                P0, S0, u0 = pr; q = np.c_[np.interp(f, u0, P0[:, 0], period=1), np.interp(f, u0, P0[:, 1], period=1)]; dv = np.clip(st - ((P - q) * N).sum(1), .03, st)
+                a = nd.maximum_filter1d(np.interp(f, u0, S0, period=1), 3, mode='wrap') + dv; a = np.where(pol, a, -9.); a = np.maximum(a, np.where(pol, nd.grey_closing(a, most, mode='wrap'), -9.)); d = np.where(pol, np.minimum(h, a), h)
+            s.nar[k] = np.where(pol & (d < niz), niz, d); pr = (P, np.where(pol, np.maximum(d, -1.75), pole), f)      # ровно niz — шнуру там ещё не на что лечь, пока только плетение
     def kray(s, k):
         z = (k + .5) * LH
         y = s.d['niz'] - (z - ZO) / s.M
@@ -88,9 +99,9 @@ F = None
 def vnutri(P, N, h, g, u, S, n, k):
     """Зубцы изнутри: наружной вершиной касаются впадины наружных зубцов."""
     f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); w = np.where(h > 0, -GLB, -g) - W * .5 + .13 - .3; q = P + N * (w + (-GLB - W / 2 - 1.4 - w) * tr)[:, None]; return np.vstack([q, q[:1]])
-def zub(P, N, h, cv, g, u, S, n, k, pol_=None):
+def zub(P, N, h, cv, g, u, S, n, k, pol_=None, dd=None):
     """Плетение одного слоя: куски (цвет, точки). На шнуре нить идёт вперёд-назад-вперёд и опирается на зубцы сзади."""
-    m = len(P); f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = h > 0; v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.) - W / 2; w = np.where(pol, -GLB, -g) - W * .5 + .13; q = P + N * (w + (v - w) * tr)[:, None]; o = []
+    m = len(P); f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = h > 0; h = h if dd is None else dd; v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.) - W / 2; w = np.where(pol, -GLB, -g) - W * .5 + .13; q = P + N * (w + (v - w) * tr)[:, None]; o = []
     b = np.flatnonzero((pol != np.roll(pol, 1)) | (cv != np.roll(cv, 1)))
     if not len(b): return [(cv[0], np.vstack([q, q[:1]]))]
     R = [[int(s), int((e - s) % m) or m] for s, e in zip(b, np.roll(b, -1))]
@@ -102,7 +113,12 @@ def zub(P, N, h, cv, g, u, S, n, k, pol_=None):
                 j = i[:-1]
                 for a_, d in (('niz', pol_[1][j]), ('verh', pol_[2][j])): pol_[0].append((a_, np.vstack([P[j] + N[j] * (d - W / 2)[:, None], (P[j] + N[j] * (d - 1.5 * W)[:, None])[::-1]]), W))
                 o.append([c, q[i]]); continue
-            j = i[:-1]; d = h[j]; L_ = np.vstack([P[j] + N[j] * (d - W / 2)[:, None], (P[j] + N[j] * (d - 1.5 * W)[:, None])[::-1], q[i]])
+            j = i[:-1]
+            if dd is not None:
+                q_ = np.flatnonzero(h[j] > -GLB + 2 * W + .2 + 1e-9)
+                if len(q_) < 4: o.append([c, q[i]]); continue
+                j = j[q_[0]:q_[-1] + 1]; d = h[j]; o.append([c, np.vstack([q[i], (P[j] + N[j] * (d - W / 2)[:, None])[::-1], P[j] + N[j] * (d - 1.5 * W)[:, None], q[i][-1:]])]); continue
+            d = h[j]; L_ = np.vstack([q[i], (P[j] + N[j] * (d - W / 2)[:, None])[::-1], P[j] + N[j] * (d - 1.5 * W)[:, None], q[i][-1:]])      # начало и конец нити в глубине, наружная — в середине хода
         else:
             L_ = q[i]
             if e < 5: c = cv[s - 1]
@@ -142,11 +158,11 @@ def plan(k):
         O[2] = kolco(r0, r) + [x for x in O[2] if x[0] == 'l']
         if k not in getattr(F, 'kont', {}): [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
         P, N, c, u, S = F.kont[k]; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); sh = Point(0, 0).buffer(r + W / 2 - .05, 64)
-        for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]
+        for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k, None, F.nar.get(k)): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]
         O[2] += kolca(Polygon(P - N * (np.where(F.rel[k] > 0, GLB, g) + .33)[:, None]).buffer(0).difference(Point(0, 0).buffer(r - .02, 64)), 60); return O
     P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
     h = F.rel[k]; f = u / S; sos = lambda j: np.interp(f, F.kont[j][3] / F.kont[j][4], F.rel[j], period=1) if j in F.rel else h; hn, hv = (np.where(h > 0, np.maximum(h + .25 * (sos(j) - h), .02), 0) for j in (k - 1, k + 1)); pol = []
-    for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None): O[TOOL[t]].append(('l', L_, W))
+    for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None, F.nar[k]): O[TOOL[t]].append(('l', L_, W))
     O[2] += pol
     if k == 0: q = Polygon(P).buffer(.02); O[2] += [('ring', np.array(max(chasti(q.buffer(W * (j + .55), join_style=1)), key=lambda p: p.area).exterior.coords)[:-1], W) for j in range(10, -1, -1)]
     if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); d = d.intersection(d.difference(d.buffer(-KAIMA)).union(PLOSH)).buffer(-.6).buffer(.6) if KAIMA else d; return {2: (O[2][1:] if k == 0 else []) + kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
