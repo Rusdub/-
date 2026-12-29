@@ -386,8 +386,8 @@
 "category": "Светильники",
 "name": "Лампа «Домбра»",
 "thumb": "foto/lampa_5_9ead471e.jpg",
-"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16.",
-"status": "n",
+"description": "Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная. Крепится к подставке тремя саморезами 4×16. Корпус напечатан 29.12.2026. Абажур медный, PLA, слот 2.",
+"status": "p",
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_5_Dombra_korpus_255_rezba_4slota_PLA.gcode",
@@ -399,15 +399,15 @@
 {
 "id": 1,
 "type": "PLA",
-"color": "#C89632",
-"name": "золотой",
+"color": "#4B4E54",
+"name": "тёмно-серый",
 "grams": 25.9
 },
 {
 "id": 2,
 "type": "PLA",
-"color": "#14553C",
-"name": "тёмно-зелёный",
+"color": "#C89632",
+"name": "золотой",
 "grams": 37.0
 },
 {
@@ -420,26 +420,26 @@
 {
 "id": 4,
 "type": "PLA",
-"color": "#4B4E54",
-"name": "тёмно-серый",
+"color": "#14553C",
+"name": "тёмно-зелёный",
 "grams": 19.2
 }
 ],
 "label": "Корпус 25,5 см"
 },
 {
-"path": "2_svetilniki/lampy_10/Lampy_abazhur_230_rezba_slot4_PETG.gcode",
-"bytes": 8057813,
+"path": "2_svetilniki/lampy_10/Lampy_abazhur_230_rezba_slot2_PLA.gcode",
+"bytes": 9572640,
 "kind": "G-код",
-"seconds": 14180,
-"grams": 110.8,
+"seconds": 15489,
+"grams": 108.2,
 "filaments": [
 {
-"id": 4,
-"type": "PETG",
-"color": "#C89632",
-"name": "золотой",
-"grams": 110.8
+"id": 2,
+"type": "PLA",
+"color": "#A0522D",
+"name": "медный",
+"grams": 108.2
 }
 ],
 "label": "Абажур 23 см на резьбе"
