@@ -32,7 +32,7 @@ def sloy(k):
 def main(fn, slot=1):
     o = E.Out(); o.w = W
     for k in range(NL):
-        o.layer((k + 1) * LH); o.blow(0 if k == 0 else 100 if k < 3 else 200); P, L = sloy(k); v = 20. if k == 0 else 42.; go = lambda p: o.go([tuple(np.asarray(p) + C0)])
+        o.layer((k + 1) * LH); o.blow(0 if k == 0 else 100 if k < 3 else 200); P, L = sloy(k); v = 25. if k == 0 else 52.; go = lambda p: o.go([tuple(np.asarray(p) + C0)])
         for part in (P, L):
             part = list(part)
             while part:
