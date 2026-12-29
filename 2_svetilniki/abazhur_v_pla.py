@@ -4,7 +4,7 @@ import re, sys
 VR = '/home/user/-/8_idei_dizain/barashek'                  # расчёт времени vremya.py
 def pere(src, dst, sl):
     n = int(sl) - 1; o = []; seen = set(); L = 0
-    OB = {0: 0, 100: 100, 90: 200, 170: 230}
+    OB = {0: 0, 100: 100, 90: 200, 170: 230, 200: 230}
     T = open(src).readlines(); st = {int(l[1]) for l in T if re.match(r'T\d', l)}; assert len(st) == 1, st; s = st.pop()
     p = lambda t: n if t == s else s if t == n else t
     for l in T:
