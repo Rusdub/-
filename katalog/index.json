@@ -1307,49 +1307,63 @@
 "id": "lampa_mukarnas",
 "category": "Светильники",
 "name": "Лампа «Мукарнас»",
-"thumb": "foto/lampa_mukarnas_92e9c8a3.jpg",
-"description": "Три части на резьбе, 38 см, один цвет. Звёздное плетение глубокими складками, рёбра шнуром. Патрон E14, лампочка LED. Опор нет.",
+"thumb": "foto/lampa_mukarnas_0063c1d9.jpg",
+"description": "Части на резьбе, 38 см. Звёздное плетение складками, пояса и кромки вторым цветом, снизу крышка. Патрон E14, лампочка LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_1_niz_slot1_PLA.gcode",
-"bytes": 15001294,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_1_niz_slot1_4_PLA.gcode",
+"bytes": 15698227,
 "kind": "G-код",
-"seconds": 9205,
-"grams": 64.8,
+"seconds": 10138,
+"grams": 73.2,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 64.8
+"grams": 37.8
+},
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 35.4
 }
 ],
 "label": "Низ"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_slot1_PLA.gcode",
-"bytes": 36564387,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_slot1_4_PLA.gcode",
+"bytes": 36706964,
 "kind": "G-код",
-"seconds": 19760,
-"grams": 124.9,
+"seconds": 19968,
+"grams": 125.9,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 124.9
+"grams": 81.2
+},
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 44.7
 }
 ],
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_slot1_PLA.gcode",
-"bytes": 37551268,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_slot1_4_PLA.gcode",
+"bytes": 37551767,
 "kind": "G-код",
-"seconds": 24168,
+"seconds": 24177,
 "grams": 158.6,
 "filaments": [
 {
@@ -1357,10 +1371,34 @@
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 158.6
+"grams": 126.9
+},
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 31.6
 }
 ],
 "label": "Абажур"
+},
+{
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_4_kryshka_dna_slot4_PLA.gcode",
+"bytes": 470349,
+"kind": "G-код",
+"seconds": 3984,
+"grams": 22.1,
+"filaments": [
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 22.1
+}
+],
+"label": "Крышка дна"
 }
 ]
 },

@@ -1,11 +1,13 @@
-"""Лампа «Мукарнас», файлы печати: python3 gen.py niz|korpus|kupol выход.gcode слот [вид: npy]
+"""Лампа «Мукарнас», файлы печати: python3 gen.py niz|korpus|kupol выход.gcode слот_плетения слот_поясов; python3 gen.py dno выход.gcode слот
+Пояса, кромки и ножка — вторым цветом целыми слоями: смен всего 1–4, башни нет, головка разгоняется на скрытом внутреннем кольце.
+dno — крышка снизу, закручивается в подставку (RS 66)
 Стенка — одна непрерывная нить на слой: зубцы звёздного плетения, у каждого ребра пять проходов туда-обратно, поэтому переездов поперёк складок нет.
 Резьба (lampy_4/rezba.py): низ -> корпус RS 20, корпус -> абажур RS 18,3. Патрон E14 26–30 мм стоит в чашке над ножкой, провод через ножку и вырез сзади у стола."""
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x', 'y', 'pla']; sys.path[:0] = [HERE, HERE + '/../lampy_4', HERE + '/../../6_figurki_dekor/elka_niti']
 import gen_elka as E; E.T0, E.BED, E.PA, E.MAT, E.RO, E.QM = 220, 60, '0.025', 'PLA', 1.24, 7.
 import model2 as M2, rezba; from shapely.geometry import Polygon, Point, LineString, box
-PI2 = 2 * math.pi; W = .45; C0 = 128.; RN = 20.; HS = 14.; RT = 15.5
+PI2 = 2 * math.pi; W = .45; C0 = 128.; RN = 20.; RD, VD = 66., 6.6; HS = 14.; RT = 15.5
 T_ = np.linspace(0, PI2, 361); kol = lambda r: np.c_[r * np.cos(T_), r * np.sin(T_)]
 class St(M2.Chast):
     def __init__(s, n):
@@ -65,13 +67,30 @@ class St(M2.Chast):
         if zaz.max() > .75: f = th * int(r * 1.1); u = .5 + .5 * np.clip(1.3 * np.cos(f), -1, 1); O.append(L(r + .36 + np.maximum(0., zaz - .72) * u))
         return O + [L(q - W * j) for j in range(n)[::-1]]
 def kus(g): return [np.array(l.coords) for l in getattr(g, 'geoms', [g]) if l.geom_type in ('LineString', 'LinearRing') and l.length > .8]
-def dob(s, z, k):
+def s_rezboi(RS, f, zaz=.4, vys=11.7):
+    a = rezba.RS, rezba.ZAZ, rezba.VYS; rezba.RS, rezba.ZAZ, rezba.VYS = RS, zaz, vys; q = f(); rezba.RS, rezba.ZAZ, rezba.VYS = a; return q
+def dno():
+    """слои крышки: диск 0,9 мм, над ним кольцо с резьбой; три просвета, чтобы провод вышел при любом заходе."""
+    L = []; R0_ = 73.6; dyr = [Point(x, 0).buffer(4.5, 24) for x in (-34, 34)]
+    for k in range(3):
+        O = [kol(R0_ - (j + .5) * W) for j in range(3)] + [np.array(q.buffer((j + .5) * W).exterior.coords) for q in dyr for j in range(2)]; g = Point(0, 0).buffer(R0_ - 3 * W + .03, 180)
+        for q in dyr: g = g.difference(q.buffer(2 * W - .03))
+        a = math.radians(45 + 90 * (k % 2)); u, v = np.array((math.cos(a), math.sin(a))), np.array((-math.sin(a), math.cos(a))); L.append((.3, O, [q for i, d in enumerate(np.arange(-75, 75, W)) for q in kus(LineString([v * d - u * 80, v * d + u * 80][::1 if i % 2 else -1]).intersection(g))]))
+    from shapely.ops import unary_union
+    pr = unary_union([Polygon([(0, 0)] + [(90 * math.cos(b), 90 * math.sin(b)) for b in np.radians(np.linspace(c - 17, c + 17, 9))]) for c in (90, 210, 330)])
+    for z in np.arange(.15, VD, .3): L.append((.3, [q for p in s_rezboi(RD, lambda: rezba.vorot(z, 60, lambda g, n: []), .45, VD) for q in kus(LineString(np.vstack([p[1], p[1][:1]])).difference(pr))], []))
+    return L
+def dob(s, z, k, smena=False):
     """внутренности: резьбы, полки, ножка, спицы."""
     O = []; r = float(s.r(min(z, s.H)))
     if s.n == 'niz' and s.H - 7.5 < z < s.H: b = 18.4 + max(0., s.H - .9 - z); O += [kol(q) for q in np.arange(b, r - 2.3, W)]; O += [kol(q) for q in np.arange(r - 2.3 + .2, r, W)] if False else []
+    if s.n == 'niz' and z < 7.2:                                         # гнездо под крышку
+        p = s_rezboi(RD, lambda: rezba.vtulka(z, 1), .45)[0][1]; p = np.vstack([p, p[:1]]); o4 = np.hypot(*p.T); fi = np.arctan2(p[:, 1], p[:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(5) for q in [o4 + (r - 2.42 - o4) * u / 4.]]
+    if smena and s.n != 'kupol' and not 0 < s.H - z < 8: O += [kol(r - 2.45)]      # разгон головки: кольцо внутри, снаружи не видно
     if s.n == 'korpus':
+        if 12.9 <= z < 15.4: O += [kol(q) for q in np.arange(r - 3.8, r - 2.3, W)]
         if z < 12.9:
-            rs = rezba.RS; rezba.RS = RN; O += [q[1] for q in rezba.vtulka(z, 4)]; rezba.RS = rs; O = [np.vstack([p, p[:1]]) for p in O]; a = rezba.gnezdo(z) if False else None; o4 = np.hypot(*O[3].T); fi = np.arctan2(O[3][:, 1], O[3][:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(1, 6) for q in [o4 + (r - 2.05 - o4) * u / 6.]]
+            O += [q[1] for q in s_rezboi(RN, lambda: rezba.vtulka(z, 4))]; O = [np.vstack([p, p[:1]]) for p in O]; a = rezba.gnezdo(z) if False else None; o4 = np.hypot(*O[3].T); fi = np.arctan2(O[3][:, 1], O[3][:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(1, 6) for q in [o4 + (r - 2.05 - o4) * u / 6.]]
         h = s.H - z
         if 0 < h < 15:
             c = 9.38 + 1.7 * max(0., h - .9); O += [kol(c + j * W) for j in range(4)]
@@ -95,8 +114,8 @@ def usy(h):
     e = 12.6 + 2.35 * max(0., 1 - h / 5.) + max(0., h - 18.) * .85; a = np.linspace(0, 1, 14); O = []
     for q in range(6): u = np.radians(60 * q + 30 + 38 * a); rr = RT + .1 + (e - RT - .1) * np.sin(a * math.pi / 2); O.append(np.c_[rr * np.cos(u), rr * np.sin(u)])
     return O
-def main(n, fn, slot):
-    s = St(n); Z, H = s.sloi(); o = E.Out(); o.w = W; V0 = 48.; H_ = s.H; zt = 0.; ves = {}
+def main(n, fn, slot, slot2=None):
+    slot2 = slot2 or slot; a_, b_ = slot - 1, slot2 - 1; MET = []; VT = {a_: 0., b_: 0.}; SM = []; s = St(n); Z, H = s.sloi(); o = E.Out(); o.w = W; tek = b_; V0 = 48.; H_ = s.H; zt = 0.; ves = {}
     def put(p, w, v, h):
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; i = 0; P = p + C0
         if math.hypot(P[0, 0] - o.x, P[0, 1] - o.y) > .9 or abs(o.z - o.zl) > 1e-6: o.go([tuple(P[0])])
@@ -109,22 +128,46 @@ def main(n, fn, slot):
     sl = [(float(z), float(h), None) for z, h in zip(Z, H)]; top = sl[-1][0]
     for h, L in sverh(s): top += h; sl.append((top, h, L))
     for k, (zv, h, L) in enumerate(sl):
-        z = min(zv - h / 2, H_ - .02) if L is None else zv - h / 2; o.layer(zv); t0 = o.t; o.blow(0 if k == 0 else 100 if k < 3 else 230 if h < .2 else 200); G = []
+        z = min(zv - h / 2, H_ - .02) if L is None else zv - h / 2; vv = o.vol; nov = b_ if L is None and s.poyas(z) or n == 'korpus' and z > 149 else a_; sm = nov != tek
+        if k == 0 and a_ != b_: prolog(o, a_, b_)
+        if sm: smena(o, tek, nov, SM, MET); tek = nov
+        o.layer(zv); MET.append((len(o.b), o.t)); t0 = o.t; o.blow(0 if k == 0 else 100 if k < 3 else 230 if h < .2 else 200); G = []
         if L is None:
             G = [(p, w) for p, w in (s.kaima(z, k) if s.poyas(z) else s.stena(z))]
-            D = dob(s, z, k)
+            D = dob(s, z, k, sm)
         else: D = L
         if n == 'niz' and z < 8.2:                                      # вырез под провод сзади, свод 45 град.
             hw = 4.2 if z < 4. else 4.2 - (z - 4.) * 1.0
-            if hw > .1: v = box(-hw, 20, hw, 100); G = [(q, np.full(len(q), W)) for p, _ in G for q in kus(LineString(p).difference(v))]
+            if hw > .1: v = box(-hw, 20, hw, 100); G = [(q, np.full(len(q), W)) for p, _ in G for q in kus(LineString(p).difference(v))]; D = [q for p in D for q in kus(LineString(p).difference(v))]
         l = sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in [g[0] for g in G] + D); v = 20. if k == 0 else 35. if h < .2 else V0; v = max(9., min(v, l / 9.))
         v0 = o.vol; part = [(p, np.full(len(p), W)) for p in D]
         while part:
             e = np.array([(q[0][0], q[0][-1]) for q in part]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); p, w = part.pop(j); put(p[::-1] if t else p, w, min(v, 40.) if len(p) > 20 else min(v, 25.), h)
         ves['внутри'] = ves.get('внутри', 0) + o.vol - v0; v0 = o.vol
         for p, w in G: put(p, w, v, h)
-        ves['стенка'] = ves.get('стенка', 0) + o.vol - v0
-    g, sec = E.write(o, fn, slot, o.zl); t = open(fn).read().replace('string star tree (elka)', 'muqarnas lamp ' + n); open(fn, 'w').write(t); sys.path.insert(0, HERE + '/../../8_idei_dizain/barashek'); sys.argv = ['x']
-    import vremya; T, tc = vremya.est(fn); q = sum(T.values()) + 60; h_ = '%dh %dm %ds' % (q // 3600, q % 3600 // 60, q % 60); import re; t = re.sub(r'(estimated printing time \(normal mode\) = ).*', r'\g<1>' + h_, t); open(fn, 'w').write(t)
-    print('%s: верх %.1f мм, слоёв %d, %.0f г (%s), %d ч %02d мин, %.0f МБ' % (n, o.zl, o.nl, g, ', '.join('%s %.0f' % (a, b / 1000 * 1.24) for a, b in ves.items()), q // 3600, q % 3600 // 60, os.path.getsize(fn) / 1e6))
-if __name__ == '__main__': main(A[1], A[2], int(A[3]))
+        ves['стенка'] = ves.get('стенка', 0) + o.vol - v0; VT[tek] += o.vol - vv
+    itog(o, fn, n, b_, VT, SM, ves)
+def prolog(o, a, b):
+    """вторая головка один раз прочищается у края стола и остывает до своей очереди."""
+    T = E.T0; o.zl = .3; o.raw('G1 E-1.20 F2100\nG0 Z3.00 F1200\nM104 S%d T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\nG0 X250.00 Y4.40 F12000\nG0 Z0.30 F1200\nG1 E8.20 F200\nG1 X214.00 Y4.40 E2.70 F840\nG1 X214.00 Y4.95 E0.04\nG1 X246.00 Y4.95 E2.40\nG1 E-1.20 F2100\nG0 X238 Y4.95 F6000\nG0 Z3.00 F1200\nM104 S0 T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\nG1 E1.20 F2100' % (T, b, a, T, a, E.PA, a, b, T, b, E.PA), 60.); o.f = 0; o.x, o.y, o.z = 238., 4.95, 3.
+def smena(o, a, b, SM, MET):
+    SM.append((len(o.b), o.t, a, b)); o.raw('G1 E-1.20 F2100\nG0 Z%.2f F1200\nM104 S0 T%d\nT%d\nM109 S%d T%d\nSET_PRESSURE_ADVANCE ADVANCE=%s\nG1 E2.40 F1200' % (o.z + 2, a, b, E.T0, b, E.PA), 12.); o.f = 0; o.z += 2; o.MET = MET
+def itog(o, fn, n, t0, VT, SM, ves):
+    for i, t, a, b in reversed(SM):                                      # греть вторую головку заранее, за 110 с
+        j = next((q for q, w in reversed(o.MET) if w < t - 110 and q < i), None)
+        if j: o.b.insert(j, 'M104 S%d T%d' % (E.T0, b))
+    T = sorted(VT)
+    for t in T: o.raw('M104 S0 T%d' % t)
+    g, sec = E.write(o, fn, t0 + 1, o.zl); t = open(fn).read().replace('string star tree (elka)', 'muqarnas lamp ' + n); gg = [VT.get(q, 0.) / 1000 * E.RO for q in range(4)]; import re
+    t = re.sub(r'; filament: .*', '; filament: ' + ','.join(str(q + 1) for q in T), t, count=1); t = re.sub(r'; filament used \[g\] = .*', '; filament used [g] = ' + ','.join('%.2f' % q for q in gg), t); open(fn, 'w').write(t); sys.path.insert(0, HERE + '/../../8_idei_dizain/barashek'); sys.argv = ['x']
+    import vremya; Q, tc = vremya.est(fn); q = sum(Q.values()) + 60; h_ = '%dh %dm %ds' % (q // 3600, q % 3600 // 60, q % 60); t = re.sub(r'(estimated printing time \(normal mode\) = ).*', r'\g<1>' + h_, t); open(fn, 'w').write(t)
+    print('%s: верх %.1f мм, слоёв %d, %.0f г (%s; по слотам %s), смен %d, %d ч %02d мин, %.0f МБ' % (n, o.zl, o.nl, g, ', '.join('%s %.0f' % (a, b / 1000 * 1.24) for a, b in ves.items()), ' '.join('%d: %.0f' % (q + 1, gg[q]) for q in T), len(SM), q // 3600, q % 3600 // 60, os.path.getsize(fn) / 1e6))
+def main_dno(fn, slot):
+    o = E.Out(); o.w = W; zv = 0.
+    for k, (h, O, L) in enumerate(dno()):
+        zv += h; o.layer(zv); o.blow(0 if k == 0 else 100 if k < 3 else 200); v = 22. if k == 0 else 50. if k < 3 else 30.
+        for part in (list(O), list(L)):
+            while part:
+                e = np.array([(l[0], l[-1]) for l in part]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); l = part.pop(j); l = (l[::-1] if t else l) + C0; o.go([tuple(l[0])]); [o.ext(x, y, h / E.H, v, W) for x, y in np.array(LineString(l).simplify(.012).coords)[1:]]
+    itog(o, fn, 'dno', slot - 1, {slot - 1: o.vol}, [], {})
+if __name__ == '__main__': main_dno(A[2], int(A[3])) if A[1] == 'dno' else main(A[1], A[2], int(A[3]), int(A[4]) if len(A) > 4 else None)
