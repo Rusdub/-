@@ -15,7 +15,7 @@ VST = px([(88, 13.7), (92, 10.2), (99, 12.), (104, 11.5), (108, 9), (112, 7.6), 
 def mnog(P_, c=554.): P_ = np.array(P_, float); t = np.r_[0, np.cumsum(np.hypot(*np.diff(P_, axis=0).T))]; f = PI(t, P_); q = f(np.linspace(0, t[-1], 160)); x, a = (c - q[:, 0]) / 12 * M, (YB - 86 - q[:, 1] / 12) * M; return Polygon(np.vstack([np.c_[x, a], np.c_[-x[::-1], a[::-1]]])).buffer(0)
 KR = mnog([(554, 213), (480, 219), (420, 240), (340, 300), (280, 370), (252, 450), (262, 530), (292, 610), (335, 690), (356, 760), (346, 830), (310, 900), (230, 1010), (190, 1120), (184, 1220), (218, 1340), (290, 1440), (400, 1518), (480, 1540), (554, 1546)])      # кромка (снято с картинки, увеличение 12)
 OK1 = mnog([(554, 268), (512, 272), (470, 285), (390, 335), (335, 405), (318, 480), (335, 570), (385, 645), (460, 705), (554, 726)]); OK2 = mnog([(554, 850), (515, 854), (480, 868), (390, 950), (310, 1060), (270, 1180), (290, 1280), (350, 1360), (440, 1408), (554, 1420)])
-OKNA = unary_union([OK1, OK2]); A_ = np.linspace(0, HK, 420); ZV = D - 17.
+OKNA = unary_union([OK1, OK2]); A_ = np.linspace(0, HK, 420); ZV = D - 26.
 from scipy.ndimage import distance_transform_edt as edt, gaussian_filter
 import contourpy, shapely
 GX, GA = np.arange(-70, 70.1, .5), np.arange(-2, HK + 2, .5); _X, _Y = np.meshgrid(GX, GA); _k = shapely.contains_xy(KR, _X, _Y); _o = shapely.contains_xy(OKNA, _X, _Y); _dk = edt(_k) - edt(~_k); _do = edt(~_o) - edt(_o)
@@ -26,14 +26,15 @@ def voronka(z):
     t = ((z - ZV) / (D - ZV)) ** 1.; g = [Polygon(q) for q in _cg.lines(float(np.clip(t, .02, .985))) if len(q) > 8]; g = [q.buffer(0) for q in g if q.area > 30]; return unary_union(g + [OKNA])
 def siluet(z):
     u = min(1., abs(z - PD) / PD); w0 = SH(A_)
-    if z > PD: w = w0 - VST(A_) * np.where(A_ > (YB - 102) * M, 1 - math.sqrt(max(0., 1 - u ** 2.1)), u ** 1.7)
+    if z > PD: q = np.clip((A_ - (YB - 112) * M) / 18., 0, 1); q = q * q * (3 - 2 * q); w = w0 - VST(A_) * (q * (1 - math.sqrt(max(0., 1 - u ** 2.1))) + (1 - q) * max(0., (u - .12) / .88) ** 1.35)      # к шее бок плавно округляется
     else: w = w0 - np.minimum(9., VST(A_) * .6) * u ** 1.4
     w = np.maximum(w, .6); return Polygon(np.vstack([np.c_[w, A_], np.c_[-w[::-1], A_[::-1]]])).buffer(0)
 def setka(ring, z):
-    """косое плетение по боку: две диагонали выпуклыми прядями, между ними впадины до 3 мм."""
+    """косое плетение по боку: пряди 2 мм крест-накрест, клетка 13 x 11 мм, между ними впадины 5 мм."""
     L = ring.length; n = int(L / .55); u = (np.arange(n) + .5) / n * L; P = np.array([ring.interpolate(q).coords[0] for q in u]); e = np.roll(P, -2, 0) - np.roll(P, 2, 0); e /= np.hypot(*e.T)[:, None] + 1e-9; nr = np.c_[-e[:, 1], e[:, 0]]
-    p = L / round(L / 9.6); g = lambda q: abs(q - np.round(q)); d = np.minimum(g(u / p + z / 9.6), g(u / p - z / 9.6)) * 9.6 * .707; v = np.clip((d - .45) / 1.35, 0, 1); v = v * v * (3 - 2 * v)
-    a = P[:, 1]; k = np.clip((a - 9) / 5, 0, 1) * np.clip(((YB - 101) * M - a) / 9, 0, 1) * min(1., max(0., (z - 2.4) / 3.), max(0., (D - 1.8 - z) / 1.5)); P = P + nr * (.25 + 4.2 * v * k)[:, None]; return np.vstack([P, P[:1]])
+    PU, PZ = 13., 11.; p = L / round(L / PU); g = lambda q: abs(q - np.round(q)); d = np.minimum(g(u / p + z / PZ), g(u / p - z / PZ)) * 8.4; v = np.clip((d - 1.05) / .75, 0, 1); v = v * v * (3 - 2 * v)
+    vyp = .9 * np.clip(1 - d / 1.05, 0, 1) ** .5      # пряди круглые, выступают
+    a = P[:, 1]; k = np.clip((a - 9) / 5, 0, 1) * np.clip(((YB - 102) * M - a) / 16, 0, 1) * min(1., max(0., (z - 2.4) / 3.), max(0., (D - 1.8 - z) / 1.5)); P = P + nr * (1.1 * k + .25 * (1 - k) + (5. * v - vyp) * k)[:, None]; return np.vstack([P, P[:1]])
 def vint(z, vniz):
     """контур винта со срезанными боками в слое z: снаружи волна резьбы, высота a от плечика."""
     h = z - PD; a = np.arange(0, VR + .01, .15); X = []
@@ -85,7 +86,7 @@ def struny():
     """отдельная деталь лицом вниз: четыре струны вторым цветом, язычок с порожком цветом лампы. z от лица."""
     O = []; por = box(-5.2 * M, (YB - 193) * M, 5.2 * M, (YB - 191) * M)
     for k in range(20):
-        z = (k + .5) * LH; L = unary_union([l.buffer(.8, cap_style=2) for l in STRUNY] + [por]) if z < 1.8 else Polygon(); fas = 2.2 * max(0., 1 - z / 2.4) ** 1.5; Y = YAZ.buffer(-fas - .2) if z < 4.4 else YAZ.buffer(-(z - 4.4) * 1.5); q = []
+        z = (k + .5) * LH; L = unary_union([l.buffer(.8, cap_style=2) for l in STRUNY] + [por]) if z < 1.8 else Polygon(); fas = 3.4 * max(0., 1 - z / 4.2) ** 1.8; Y = YAZ.buffer(-fas - .2) if z < 4.4 else YAZ.buffer(-(z - 4.4) * 1.5); q = []
         if not L.is_empty: q = [x for j in range(3) for x in kolca(L.buffer(-(j + .5) * W))]; O.append((z + LH / 2, LH, q, 1)); Y = Y.difference(L.buffer(.12))
         O.append((z + LH / 2, LH, [x for j in range(2) for x in kolca(Y.buffer(-(j + .5) * W))] + shtrih(Y.buffer(-1.9 * W), math.radians(45 + 90 * (k % 2))), 0))
     return O
@@ -116,7 +117,7 @@ def abazhur():
     """крупная корзинка: 42 столбца, пряди подушками со сдвигом на полряда, между ними сквозные просветы до 6,6 мм."""
     O = []; t = np.linspace(0, PI2, 42 * 30 + 1); x = t / PI2 * NK; c = np.round(x); dx = x - c
     for zt in np.arange(LH, HA + .01, LH):
-        z = zt - LH / 2; r = float(RA(z)); Q = []; sh = PI2 * r / NK; zz = z - dx * sh * .22; f = np.cos(PI2 * zz / RP_) * np.cos(math.pi * x); kk = min(1., max(0., (z - 6) / 4), max(0., (HA - 5 - z) / 4)); q = r - 1.4 + 1.4 * kk * f * -1
+        z = zt - LH / 2; r = float(RA(z)); Q = []; sh = PI2 * r / NK; zz = z - dx * sh * .22; f = np.cos(PI2 * zz / RP_) * np.cos(math.pi * x); kk = min(1., max(0., (z - 6) / 4), max(0., (HA - 5 - z) / 4)); q = r - 1.6 - 2.1 * kk * f
         zc = (zz / RP_ + .5 * (c % 2)) % 1; zc = np.minimum(zc, 1 - zc) * RP_; ok = (np.abs(dx * sh) / 3.3) ** 2 + (zc / 1.35) ** 2 < 1 if 9 < z < HA - 8 else np.zeros(len(t), bool)
         P = np.c_[q * np.cos(t), q * np.sin(t)]; i = np.flatnonzero(~ok); Q += [(P[g], .5) for g in np.split(i, np.flatnonzero(np.diff(i) > 1) + 1) if len(g) > 1]
         if z < 7.5: Q += zhgut(z, r - 1., 7.5, 0)
