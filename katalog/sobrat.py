@@ -11,7 +11,7 @@ L10, L4, TAN, SV, SH, KR, EL, SU = '2_svetilniki/lampy_10/', '2_svetilniki/lampy
 def lampa(n, im, ru, cv, ab, was='n', note=''):
     c = cv.split(); q = [('Корпус 25,5 см', L10 + 'Lampa_1_%d_%s_korpus_255_rezba_4slota_PLA.gcode' % (n, im), ' '.join('%d %s' % (i + 1, x) for i, x in enumerate(c))),
          ('Абажур 23 см на резьбе', L10 + 'Lampy_abazhur_230_rezba_%s.gcode' % ('slot2_PLA' if ab == 'медный' else 'slot4_PETG'), ('2 ' if ab == 'медный' else '4 ') + ab)]
-    if n != 3: q.append(('Подставка', L10 + 'Lampa_1_7_osnovanie_v3_slot3_seryi_PETG.gcode', '3 серый'))
+    if n != 3: q.append(('Подставка', L10 + 'Lampa_osnovanie_slot3_seryi_PETG.gcode', '3 серый'))
     q.append(('Крышка абажура (по желанию)', L10 + 'Lampy_kryshka_abazhura_230_slot4_PETG.gcode', '4 прозрачный'))
     return ('lampa_%d' % n, 'Светильники', 'Лампа «%s»' % ru, 'katalog/vidy/lampa_%d.png' % n, 'Звёздное плетение, выпуклый контур. Корпус PLA, абажур и подставка PETG. Патрон E14 в корпусе, лампочка только светодиодная.' + (' Крепится к подставке тремя саморезами 4×16.' if n != 3 else ' Арка стоит сама: в ноги мешочки с песком.') + (' ' + note if note else ''), was, q)
 VESHI = [
