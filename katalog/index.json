@@ -12,38 +12,38 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_1_Saukele_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 45961903,
+"bytes": 45947823,
 "kind": "G-код",
-"seconds": 59649,
-"grams": 215.1,
+"seconds": 59552,
+"grams": 216.2,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 25.1
+"grams": 25.2
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 38.0
+"grams": 38.1
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 130.9
+"grams": 131.7
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "#4B4E54",
 "name": "тёмно-серый",
-"grams": 21.1
+"grams": 21.2
 }
 ],
 "label": "Корпус 25,5 см"
@@ -111,38 +111,38 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_2_Vzglyad_kochevnika_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 48332240,
+"bytes": 48296990,
 "kind": "G-код",
-"seconds": 58741,
-"grams": 238.3,
+"seconds": 58783,
+"grams": 239.7,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 21.2
+"grams": 21.5
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "#A03CA0",
 "name": "розово-синий",
-"grams": 41.8
+"grams": 42.1
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#4B4E54",
 "name": "тёмно-серый",
-"grams": 155.7
+"grams": 156.4
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 19.6
+"grams": 19.7
 }
 ],
 "label": "Корпус 25,5 см"
@@ -210,10 +210,10 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_3_Rog_i_lico_arka_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 54644248,
+"bytes": 54637997,
 "kind": "G-код",
-"seconds": 69861,
-"grams": 291.5,
+"seconds": 69790,
+"grams": 292.6,
 "filaments": [
 {
 "id": 1,
@@ -227,14 +227,14 @@
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 34.3
+"grams": 34.6
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 200.2
+"grams": 201.0
 },
 {
 "id": 4,
@@ -292,10 +292,10 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_4_Berkut_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 44717544,
+"bytes": 44564246,
 "kind": "G-код",
-"seconds": 55468,
-"grams": 220.7,
+"seconds": 55376,
+"grams": 221.5,
 "filaments": [
 {
 "id": 1,
@@ -316,7 +316,7 @@
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 159.6
+"grams": 160.3
 },
 {
 "id": 4,
@@ -391,38 +391,38 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_5_Dombra_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 48070173,
+"bytes": 46911031,
 "kind": "G-код",
-"seconds": 62085,
-"grams": 208.3,
+"seconds": 60541,
+"grams": 210.5,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#4B4E54",
 "name": "тёмно-серый",
-"grams": 25.9
+"grams": 28.5
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 37.0
+"grams": 36.9
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 126.1
+"grams": 126.9
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 19.2
+"grams": 18.2
 }
 ],
 "label": "Корпус 25,5 см"
@@ -490,10 +490,10 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_6_Tumar_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 43710606,
+"bytes": 43709340,
 "kind": "G-код",
-"seconds": 56887,
-"grams": 221.6,
+"seconds": 56884,
+"grams": 222.9,
 "filaments": [
 {
 "id": 1,
@@ -507,14 +507,14 @@
 "type": "PLA",
 "color": "#A03CA0",
 "name": "розово-синий",
-"grams": 39.9
+"grams": 40.1
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 144.3
+"grams": 145.3
 },
 {
 "id": 4,
@@ -589,17 +589,17 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_7_Solnce_i_luna_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 45357502,
+"bytes": 45413785,
 "kind": "G-код",
-"seconds": 60327,
-"grams": 229.0,
+"seconds": 60361,
+"grams": 230.4,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 27.7
+"grams": 28.0
 },
 {
 "id": 2,
@@ -613,7 +613,7 @@
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 140.8
+"grams": 141.9
 },
 {
 "id": 4,
@@ -688,17 +688,17 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_8_Tulpan_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 45547371,
+"bytes": 45578836,
 "kind": "G-код",
-"seconds": 61632,
-"grams": 225.1,
+"seconds": 61634,
+"grams": 226.6,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 19.4
+"grams": 19.5
 },
 {
 "id": 2,
@@ -712,14 +712,14 @@
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 145.7
+"grams": 146.9
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "#A03CA0",
 "name": "розово-синий",
-"grams": 38.4
+"grams": 38.6
 }
 ],
 "label": "Корпус 25,5 см"
@@ -787,10 +787,10 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_9_Balbal_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 45347273,
+"bytes": 45423448,
 "kind": "G-код",
-"seconds": 57524,
-"grams": 230.3,
+"seconds": 57498,
+"grams": 231.1,
 "filaments": [
 {
 "id": 1,
@@ -804,14 +804,14 @@
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 42.6
+"grams": 43.0
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#A0522D",
 "name": "медный",
-"grams": 148.2
+"grams": 148.7
 },
 {
 "id": 4,
@@ -886,38 +886,38 @@
 "files": [
 {
 "path": "2_svetilniki/lampy_10/Lampa_1_10_Kurak_korpus_255_rezba_4slota_PLA.gcode",
-"bytes": 44128262,
+"bytes": 44078635,
 "kind": "G-код",
-"seconds": 57358,
-"grams": 212.8,
+"seconds": 57510,
+"grams": 214.8,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "#C89632",
 "name": "золотой",
-"grams": 28.2
+"grams": 28.6
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "#14553C",
 "name": "тёмно-зелёный",
-"grams": 45.2
+"grams": 46.1
 },
 {
 "id": 3,
 "type": "PLA",
 "color": "#4B4E54",
 "name": "тёмно-серый",
-"grams": 122.6
+"grams": 123.1
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "#A03CA0",
 "name": "розово-синий",
-"grams": 16.8
+"grams": 17.0
 }
 ],
 "label": "Корпус 25,5 см"
