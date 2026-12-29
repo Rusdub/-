@@ -1,4 +1,4 @@
-"""Общее круглое основание Ø120×25 для всех корпусов: python3 gen_osnova.py выход.gcode [слот=1] [petg]. Печатается верхом вниз.
+"""Общее круглое основание Ø138×28 для всех корпусов: python3 gen_osnova.py выход.gcode [слот=1] [petg]. Печатается верхом вниз.
 Бок — звёздное плетение с гладкими кромками. Внутри пусто: чашка под гипс или песок с клеем, чтобы лампа не падала. Три столбика под саморезы 4×16 (R17,5), середина и канал вбок — под провод: выход справа, если смотреть на лицо лампы (просьба владельца, 29.12.2026; раньше канал выходил вперёд, под лицо)."""
 import sys, os, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x', 'y', 'petg' if 'petg' in A else 'pla']; sys.path[:0] = [HERE, HERE + '/../../6_figurki_dekor/elka_niti']
@@ -7,7 +7,7 @@ if 'petg' not in A: E.T0, E.BED, E.PA, E.MAT, E.RO, E.QM = 225, 60, '0.025', 'PL
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely import ops
 from shapely.ops import unary_union
-LH, W, H, RB, GLB, POL, C0, PI2 = .3, .45, 24.9, 60., 2., 12, 128., 2 * math.pi; NL = int(round(H / LH)); N = int(PI2 * RB / 3.4)
+LH, W, H, RB, GLB, POL, C0, PI2 = .3, .45, 28.2, 69., 2., 12, 128., 2 * math.pi; NL = int(round(H / LH)); N = int(PI2 * RB / 3.4)
 SAM = [(17.5 * math.cos(q), 17.5 * math.sin(q)) for q in np.radians((330, 210, 90))]; KV = 5.5                  # зеркально корпусу: деталь лежит верхом вниз; полуширина канала под провод
 KANAL = unary_union([Point(0, 0).buffer(12., 90), box(0, -KV, 80, KV), Point(SAM[0]).buffer(5.3, 48)]).buffer(1.5).buffer(-1.5)      # труба, канал вправо и место под головку ближнего самореза
 def kol(r, w=W): t = np.linspace(0, PI2, 361); return np.c_[r * np.cos(t), r * np.sin(t)]
@@ -17,7 +17,7 @@ def sloy(k):
     st = unary_union([Point(p).buffer(1.0 if 0 else 2.2, 32) for p in SAM]); dyr = Point(0, 0).buffer(12., 64)
     if k < 6:                                                             # верхняя плита: 1,8 мм
         o += [kol(R - (j + .5) * W) for j in range(3)] + [kol(12. + (j + .5) * W) for j in range(2)] + [np.array(p) + kol(2.2 + (j + .5) * W) for p in SAM for j in range(2)]
-        g = niz.buffer(-3 * W + .05).difference(Point(0, 0).buffer(12.85, 64)).difference(unary_union([Point(p).buffer(3.05, 32) for p in SAM])); a = math.radians(45 if k % 2 else 135); u = np.array((math.cos(a), math.sin(a))); v = np.array((-u[1], u[0])); L = [s for d in np.arange(-70, 70, W) for s in kus(LineString([v * d - u * 90, v * d + u * 90]).intersection(g))]; return o, L
+        g = niz.buffer(-3 * W + .05).difference(Point(0, 0).buffer(12.85, 64)).difference(unary_union([Point(p).buffer(3.05, 32) for p in SAM])); a = math.radians(45 if k % 2 else 135); u = np.array((math.cos(a), math.sin(a))); v = np.array((-u[1], u[0])); L = [s for d in np.arange(-80, 80, W) for s in kus(LineString([v * d - u * 90, v * d + u * 90]).intersection(g))]; return o, L
     kan = z > H - 7.; vyr = box(RB - 12, -3.4, RB + 5, 3.4) if kan else Polygon()                                       # выход провода сбоку, у самого стола
     bk = z < 1.8 + .1 or z > H - 1.8; S = [kol(R - (j + .5) * W) for j in range(3)] if bk else []
     if not bk:
