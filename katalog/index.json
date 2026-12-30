@@ -1715,6 +1715,91 @@
 ]
 },
 {
+"id": "lampa_oyu_1_2cveta",
+"category": "Светильники",
+"name": "Лампа «Домбыра», абажур в два цвета",
+"thumb": "foto/lampa_oyu_1_2cveta_2fbfade0.jpg",
+"description": "Высота 42 см, абажур 25 см, ромбы и полосы цветом корпуса. Звёздное плетение, части на резьбе. Патрон E14, лампочка только LED. Опор нет.",
+"status": "n",
+"files": [
+{
+"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_v2_slot3_PLA.gcode",
+"bytes": 15177639,
+"kind": "G-код",
+"seconds": 19364,
+"grams": 108.1,
+"filaments": [
+{
+"id": 3,
+"type": "PLA",
+"color": "#C0C0C0",
+"name": "",
+"grams": 108.1
+}
+],
+"label": "Подставка"
+},
+{
+"path": "2_svetilniki/lampy_oyu/Dombyra_2_korpus_v2_slot3_PLA.gcode",
+"bytes": 31400361,
+"kind": "G-код",
+"seconds": 14760,
+"grams": 98.0,
+"filaments": [
+{
+"id": 3,
+"type": "PLA",
+"color": "#C0C0C0",
+"name": "",
+"grams": 98.0
+}
+],
+"label": "Корпус"
+},
+{
+"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_v3_slot4_uzor_slot3_PLA.gcode",
+"bytes": 25478804,
+"kind": "G-код",
+"seconds": 20665,
+"grams": 98.9,
+"filaments": [
+{
+"id": 3,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 37.5
+},
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 61.4
+}
+],
+"label": "Абажур, узор слот 3"
+},
+{
+"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot3_PLA.gcode",
+"bytes": 470401,
+"kind": "G-код",
+"seconds": 3984,
+"grams": 22.1,
+"filaments": [
+{
+"id": 3,
+"type": "PLA",
+"color": "#C0C0C0",
+"name": "",
+"grams": 22.1
+}
+],
+"label": "Крышка дна"
+}
+]
+},
+{
 "id": "tancovshitsa",
 "category": "Светильники",
 "name": "Лампа «Танцовщица» из камней",
