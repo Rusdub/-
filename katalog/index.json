@@ -1360,28 +1360,52 @@
 "label": "Корпус (исправлен)"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_slot1_4_PLA.gcode",
-"bytes": 37551767,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v2_legkii_romby1_kromka2_PLA.gcode",
+"bytes": 21764786,
 "kind": "G-код",
-"seconds": 24177,
-"grams": 158.6,
+"seconds": 17703,
+"grams": 108.9,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 126.9
+"grams": 83.7
 },
 {
-"id": 4,
+"id": 2,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 31.6
+"grams": 25.2
 }
 ],
-"label": "Абажур"
+"label": "Абажур лёгкий, ромбы слот 1"
+},
+{
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v2_legkii_romby2_kromka1_PLA.gcode",
+"bytes": 21764786,
+"kind": "G-код",
+"seconds": 17703,
+"grams": 108.9,
+"filaments": [
+{
+"id": 1,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 25.2
+},
+{
+"id": 2,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 83.7
+}
+],
+"label": "Абажур лёгкий, ромбы слот 2"
 },
 {
 "path": "2_svetilniki/lampa_mukarnas/Mukarnas_4_kryshka_dna_slot4_PLA.gcode",

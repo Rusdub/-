@@ -37,7 +37,7 @@ class St(M2.Chast):
         e = hr * np.sqrt(np.clip(1 - (d / wr) ** 2, 0, 1)); I = 1.8
         k = np.flatnonzero(m & ~np.roll(m, 1)); L = []
         if not m.any(): k = []
-        if len(k):                                                       # просвет уже 1,6 мм закрыть
+        if len(k) and s.NP > 1:                                          # просвет уже 1,6 мм закрыть; у полых рёбер нельзя: нить повисла бы над впадиной
             for a in np.flatnonzero(~m & np.roll(m, 1)):
                 j = 0
                 while not m[(a + j) % n] and j < 8: j += 1
@@ -61,7 +61,7 @@ class St(M2.Chast):
             for u, (p, w) in enumerate(pyat(np.arange(i, j))): P.append(p[::-1] if u % 2 else p); Q.append(w[::-1] if u % 2 else w)
             b = j
             while not m[b % n] and b < a + n: b += 1
-            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))
+            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); q = q if s.NP > 1 else r - .225 - (r - .225 - q) * min(1., (b - j) * PI2 * r / n / 9.); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))      # у полых рёбер впадина в узком углу мельчает: где рёбра сходятся, нить не прыгает
             i = b
         return [(np.vstack(P), np.concatenate(Q))]
     def kaima(s, z, k):
