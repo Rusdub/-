@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); A = sys.argv; sys.argv = ['x'
 import gen_figura as G, figury
 ARKA = "ARKA" in os.environ      # 1.3 стоит без основания: сама выше на его толщину
 for n_ in () if ARKA else ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) - G.ZO)      # корпус стоит прямо на столе
-VYS = (5.1 if ARKA else 30.) if 'v255' in A else 0.      # корпус 255 мм вместо 225 (владелец, 28.12.2026): рисунок растёт целиком, резьба, гнездо и низ под основание прежние
+VYS = (5.1 if ARKA else 30.) if 'v255' in A else 5. if 'v230' in A else 0.      # корпус 255 мм вместо 225 (владелец, 28.12.2026): рисунок растёт целиком, резьба, гнездо и низ под основание прежние
 for n_ in ("ZF", "ZL", "ZN", "ZP", "ZS"): setattr(G, n_, getattr(G, n_) + VYS)
 G.ZO = 0.; G.NZ = int(round(G.ZN / G.LH))
 from gen_figura import kolca, setka, lin, chasti, LH, W, ZO, ZF, ZP, RH, NZ, RBASE, PI2
@@ -15,7 +15,7 @@ from scipy import ndimage as nd
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
-KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 120. if A[1:2] == ['2'] else 106., 100.
+KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=3, b=2, g=2, r=3) if 'dva' in A else dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 120. if A[1:2] == ['2'] else 106., 100.
 from gladko import gladko
 class Fig:
     def karta(s, i):
