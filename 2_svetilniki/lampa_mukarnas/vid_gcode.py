@@ -1,6 +1,9 @@
 """Вид собранной лампы по готовым файлам печати: python3 vid_gcode.py выход.jpg путей W H цвет[+цвет слота 4] z_камеры foc zc [razn]"""
 import os, sys; A = sys.argv; sys.argv = ['x']; T = os.path.dirname(os.path.abspath(__file__)); L_ = T + '/../lampy_10/'; os.chdir(L_); sys.path.insert(0, L_)
-s = open('podstavki_cveta.py').read(); s = s[:s.index("b = v.seg(")].replace("A = sys.argv;", ""); exec(s.replace("spp = int(A[2]) if len(A) > 2 else 22", "spp = 1")); os.chdir(A[9] if len(A) > 9 else T)
+s = open('podstavki_cveta.py').read(); s = s[:s.index("b = v.seg(")].replace("A = sys.argv;", ""); import re as R_
+def rr(s, k, v): s, n = R_.subn(r"ramp\('%s', \[.*?\]\)" % k, "ramp('%s', %s)" % (k, v), s, count=1); assert n == 1; return s
+s = rr(s, 'h2', '[(.62, .36, .04), (.70, .20, .03), (.54, .06, .03), (.36, .05, .05)]'); s = rr(s, 'zz', '[(.05, .30, .09), (.22, .13, .13), (.36, .06, .17), (.22, .04, .17)]')      # цвета с фото напечатанного низа 29.12.2026
+exec(s.replace("spp = int(A[2]) if len(A) > 2 else 22", "spp = 1")); os.chdir(A[9] if len(A) > 9 else T)
 import re, math
 use = tuple(A[5].split('+')); [p.MAT.pop(k) for k in list(p.MAT) if k[:2] in ('zz', 'ff', 'h1', 'h2', 'h3') and k[2:].isdigit() and k[:2] not in use]; p.IDX.clear(); p.IDX.update({k: i for i, k in enumerate(p.MAT)})      # программе рисования хватает места не на все цвета сразу
 def nit(fn, dz):
