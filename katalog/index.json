@@ -1628,10 +1628,10 @@
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_v4_slot4_uzor_slot3_PLA.gcode",
-"bytes": 25316296,
+"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_v5_slot4_uzor_slot3_PLA.gcode",
+"bytes": 25281992,
 "kind": "G-код",
-"seconds": 20638,
+"seconds": 20527,
 "grams": 98.8,
 "filaments": [
 {
@@ -1639,14 +1639,14 @@
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 37.5
+"grams": 37.4
 },
 {
 "id": 4,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 61.2
+"grams": 61.3
 }
 ],
 "label": "Абажур, узор слот 3"

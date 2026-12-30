@@ -28,7 +28,7 @@ class Ab(L1.Abazhur):
                 j = i
                 while j < N and M[j] == M[i]: j += 1
                 if M[i]:
-                    if j - i < 4: M[i:j] = False
+                    if j - i < 11: M[i:j] = False                              # короче 3 мм не красить: точки у остриёв давали комки и волоски (печать 30.12.2026)
                     else:
                         a, b = [p[i:j] + n[i:j] * (u - .225) for u in (.42, .84)]; g = np.flatnonzero(R[i:j] > 1.); a = a[1:-1]      # вплотную к стенке; вторая нить только на середине линии: край скруглён
                         U.append(np.vstack([a, b[g[0]:g[-1] + 1][::-1]]) if len(g) > 3 else a)
