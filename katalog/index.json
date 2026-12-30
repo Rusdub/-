@@ -1336,18 +1336,18 @@
 "label": "Низ"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v2_slot1_2_PLA.gcode",
-"bytes": 37919578,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v3_legkii_slot1_2_PLA.gcode",
+"bytes": 28194871,
 "kind": "G-код",
-"seconds": 20255,
-"grams": 132.7,
+"seconds": 17148,
+"grams": 102.3,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 88.2
+"grams": 57.8
 },
 {
 "id": 2,
@@ -1357,7 +1357,7 @@
 "grams": 44.6
 }
 ],
-"label": "Корпус (исправлен)"
+"label": "Корпус лёгкий"
 },
 {
 "path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v2_legkii_romby1_kromka2_PLA.gcode",

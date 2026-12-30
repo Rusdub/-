@@ -11,7 +11,7 @@ PI2 = 2 * math.pi; W = .45; C0 = 128.; RN = 20.; RD, VD = 66., 6.6; HS = 14.; RT
 T_ = np.linspace(0, PI2, 361); kol = lambda r: np.c_[r * np.cos(T_), r * np.sin(T_)]
 class St(M2.Chast):
     def __init__(s, n):
-        super().__init__(n); s.NP = 1 if n == 'kupol' else 5; s.kr2 = [s.H] if n == 'niz' else []; s.a0 = math.pi / 2; r0 = s.r
+        super().__init__(n); s.NP = 5 if n == 'niz' else 1; s.kr2 = [s.H] if n == 'niz' else []; s.a0 = math.pi / 2; r0 = s.r
     def sloi(s):
         Z, H = super().sloi()
         if s.n != 'korpus': return Z, H
@@ -33,17 +33,17 @@ class St(M2.Chast):
     def vnutr(s, z): t = np.linspace(0, PI2, 720, endpoint=False); q, GL = s.zub(t, z); q = s.baza(t, z) - GL + .3; return Polygon(np.c_[q * np.cos(t), q * np.sin(t)]).buffer(0)
     def stena(s, z):
         """линия (точки, ширины) вдоль всей стенки."""
+        NP = 5 if s.n == 'korpus' and z > 115 else s.NP      # плечи над средним поясом пологие и держат потолок: там рёбра плотные, полые только у чаши
         r = float(s.r(z)); sh = PI2 * r / s.N; wr = max(.8, min(2., .3 * sh)); n = int(PI2 * r / .35); th = np.arange(n) / n * PI2; d = s.d(th, z); m = d < wr; kr = min([abs(z - x) for y in s.po for x in y[:2]] + [abs(z - e) for e in s.kr2]); hr = 3. * min(1., .35 + kr / 5.) * min(1., wr / 1.4)
         e = hr * np.sqrt(np.clip(1 - (d / wr) ** 2, 0, 1)); I = 1.8
         k = np.flatnonzero(m & ~np.roll(m, 1)); L = []
         if not m.any(): k = []
-        if len(k) and s.NP > 1:                                          # просвет уже 1,6 мм закрыть; у полых рёбер нельзя: нить повисла бы над впадиной
+        if len(k) and NP > 1:                                          # просвет уже 1,6 мм закрыть; у полых рёбер нельзя: нить повисла бы над впадиной
             for a in np.flatnonzero(~m & np.roll(m, 1)):
                 j = 0
                 while not m[(a + j) % n] and j < 8: j += 1
                 if j * .35 < 1.6 and m[(a + j) % n]: m[(a + np.arange(j)) % n] = True
             k = np.flatnonzero(m & ~np.roll(m, 1))
-        NP = s.NP
         def pyat(i):
             t = th[i % n]; T = I + e[i % n]; tol = np.clip((T - .45 * NP) / .3, 0, 1); o = []; w = np.maximum(.3, np.minimum(W, T / NP)) * (1 + np.clip(1.6 * (s.sdvig(t, z) - .2), 0, .3))
             if NP == 1: q = r - I + T - .225; return [(np.c_[q * np.cos(t), q * np.sin(t)], np.clip(.45 + .75 * (s.sdvig(t, z) - .12), .45, .66))]      # лёгкое ребро: одна нить по гребню, внутри пусто
@@ -61,7 +61,7 @@ class St(M2.Chast):
             for u, (p, w) in enumerate(pyat(np.arange(i, j))): P.append(p[::-1] if u % 2 else p); Q.append(w[::-1] if u % 2 else w)
             b = j
             while not m[b % n] and b < a + n: b += 1
-            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); q = q if s.NP > 1 else r - .225 - (r - .225 - q) * min(1., (b - j) * PI2 * r / n / 9.); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))      # у полых рёбер впадина в узком углу мельчает: где рёбра сходятся, нить не прыгает
+            if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); q = q if NP > 1 else r - .225 - (r - .225 - q) * min(1., (b - j) * PI2 * r / n / 9.); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))      # у полых рёбер впадина в узком углу мельчает: где рёбра сходятся, нить не прыгает
             i = b
         return [(np.vstack(P), np.concatenate(Q))]
     def kaima(s, z, k):
