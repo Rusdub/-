@@ -1403,107 +1403,29 @@
 ]
 },
 {
-"id": "lampa_oyu_1",
-"category": "Светильники",
-"name": "Лампа «Домбыра»",
-"thumb": "foto/lampa_oyu_1_226e18c9.jpg",
-"description": "Высота 42 см, абажур 25 см, складками. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
-"status": "n",
-"files": [
-{
-"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_v2_slot2_PLA.gcode",
-"bytes": 15177639,
-"kind": "G-код",
-"seconds": 19364,
-"grams": 108.1,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 108.1
-}
-],
-"label": "Подставка"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Dombyra_2_korpus_v2_slot2_PLA.gcode",
-"bytes": 31400361,
-"kind": "G-код",
-"seconds": 14760,
-"grams": 98.0,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 98.0
-}
-],
-"label": "Корпус"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_v2_slot4_PLA.gcode",
-"bytes": 28156699,
-"kind": "G-код",
-"seconds": 15313,
-"grams": 96.9,
-"filaments": [
-{
-"id": 4,
-"type": "PLA",
-"color": "#A6CE39",
-"name": "",
-"grams": 96.9
-}
-],
-"label": "Абажур"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot2_PLA.gcode",
-"bytes": 470401,
-"kind": "G-код",
-"seconds": 3984,
-"grams": 22.1,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 22.1
-}
-],
-"label": "Крышка дна (общая)"
-}
-]
-},
-{
 "id": "lampa_oyu_2",
 "category": "Светильники",
 "name": "Лампа «Сәукеле с тюльпаном»",
-"thumb": "foto/lampa_oyu_2_182b90d3.jpg",
-"description": "Высота 42 см, абажур-тюльпан 24 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
+"thumb": "foto/lampa_oyu_2_7922fae4.jpg",
+"description": "Высота 41 см, абажур-тюльпан 24 см. Подставка-чаша с дном, корпус и абажур на резьбе. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Saukele_1_podstavka_v2_slot2_PLA.gcode",
-"bytes": 13638495,
+"path": "2_svetilniki/lampy_oyu/Saukele_1_podstavka_v3_chasha_slot2_PLA.gcode",
+"bytes": 5554503,
 "kind": "G-код",
-"seconds": 18602,
-"grams": 106.3,
+"seconds": 7704,
+"grams": 43.3,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
-"color": "#2E6B5A",
+"color": "",
 "name": "",
-"grams": 106.3
+"grams": 43.3
 }
 ],
-"label": "Подставка"
+"label": "Подставка с дном"
 },
 {
 "path": "2_svetilniki/lampy_oyu/Saukele_2_korpus_v2_slot2_PLA.gcode",
@@ -1538,23 +1460,6 @@
 }
 ],
 "label": "Абажур"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot2_PLA.gcode",
-"bytes": 470401,
-"kind": "G-код",
-"seconds": 3984,
-"grams": 22.1,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 22.1
-}
-],
-"label": "Крышка дна (общая)"
 }
 ]
 },
@@ -1562,26 +1467,26 @@
 "id": "lampa_oyu_3",
 "category": "Светильники",
 "name": "Лампа «Торсық»",
-"thumb": "foto/lampa_oyu_3_6a9f75e4.jpg",
-"description": "Высота 39 см, абажур 24 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
+"thumb": "foto/lampa_oyu_3_01789577.jpg",
+"description": "Высота 39 см, абажур 24 см. Подставка-чаша с дном, корпус и абажур на резьбе. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_1_podstavka_v2_slot2_PLA.gcode",
-"bytes": 13409732,
+"path": "2_svetilniki/lampy_oyu/Torsyk_1_podstavka_v3_chasha_slot2_PLA.gcode",
+"bytes": 6858203,
 "kind": "G-код",
-"seconds": 17764,
-"grams": 101.7,
+"seconds": 7735,
+"grams": 36.7,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
-"color": "#2E6B5A",
+"color": "",
 "name": "",
-"grams": 101.7
+"grams": 36.7
 }
 ],
-"label": "Подставка"
+"label": "Подставка с дном"
 },
 {
 "path": "2_svetilniki/lampy_oyu/Torsyk_2_korpus_v2_slot2_PLA.gcode",
@@ -1601,38 +1506,21 @@
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_v3_slot4_PLA.gcode",
-"bytes": 23776356,
+"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_v4_slot4_PLA.gcode",
+"bytes": 23759921,
 "kind": "G-код",
-"seconds": 18713,
-"grams": 119.5,
+"seconds": 18525,
+"grams": 118.4,
 "filaments": [
 {
 "id": 4,
 "type": "PLA",
-"color": "#A6CE39",
+"color": "",
 "name": "",
-"grams": 119.5
+"grams": 118.4
 }
 ],
 "label": "Абажур"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot2_PLA.gcode",
-"bytes": 470401,
-"kind": "G-код",
-"seconds": 3984,
-"grams": 22.1,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 22.1
-}
-],
-"label": "Крышка дна (общая)"
 }
 ]
 },
@@ -1640,26 +1528,26 @@
 "id": "lampa_oyu_4",
 "category": "Светильники",
 "name": "Лампа «Шаңырақ»",
-"thumb": "foto/lampa_oyu_4_1f524996.jpg",
-"description": "Высота 33 см, абажур 25,5 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
+"thumb": "foto/lampa_oyu_4_0446115f.jpg",
+"description": "Высота 33 см, абажур 25,5 см. Подставка-чаша с дном, корпус и абажур на резьбе. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_v2_slot2_PLA.gcode",
-"bytes": 13223048,
+"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_v3_chasha_slot2_PLA.gcode",
+"bytes": 6498413,
 "kind": "G-код",
-"seconds": 15780,
-"grams": 85.8,
+"seconds": 7028,
+"grams": 34.3,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
-"color": "#2E6B5A",
+"color": "",
 "name": "",
-"grams": 85.8
+"grams": 34.3
 }
 ],
-"label": "Подставка"
+"label": "Подставка с дном"
 },
 {
 "path": "2_svetilniki/lampy_oyu/Shanyrak_2_korpus_v2_slot2_PLA.gcode",
@@ -1694,23 +1582,6 @@
 }
 ],
 "label": "Абажур"
-},
-{
-"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot2_PLA.gcode",
-"bytes": 470401,
-"kind": "G-код",
-"seconds": 3984,
-"grams": 22.1,
-"filaments": [
-{
-"id": 2,
-"type": "PLA",
-"color": "#2E6B5A",
-"name": "",
-"grams": 22.1
-}
-],
-"label": "Крышка дна (общая)"
 }
 ]
 },

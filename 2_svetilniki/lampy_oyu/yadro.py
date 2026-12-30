@@ -124,17 +124,20 @@ class Detal:
                 np_ = max(3, int(round(R.max() / .52)) + 1); [O.append((z2(p + n * (R * (j / (np_ - 1)) - .225)[:, None]), np.r_[w, W])) for j in range(np_)]
                 continue
             if M.any(): i = int(np.flatnonzero(~M & np.roll(M, 1))[0]); p, n, R, q, M = [np.roll(a, -i, axis=0) for a in (p, n, R, q, M)]
-            X = []; i = 0; N = len(p)
+            X = []; V = []; i = 0; N = len(p)
             while i < N:
                 j = i
                 while j < N and M[j] == M[i]: j += 1
-                if not M[i]: X.append(p[i:j] + n[i:j] * (q[i:j] - .225)[:, None])
-                elif j - i < 3: X.append(p[i:j] + n[i:j] * (R[i:j] - .225)[:, None])
+                if not M[i]: X.append(p[i:j] + n[i:j] * (q[i:j] - .225)[:, None]); V.append(w[i:j])
+                elif j - i < 3: X.append(p[i:j] + n[i:j] * (R[i:j] - .225)[:, None]); V.append(w[i:j])
                 else:
                     np_ = 3
-                    for u in range(np_): a = p[i:j] + n[i:j] * (R[i:j] * (u / (np_ - 1)) - .225)[:, None]; X.append(a[::-1] if u % 2 else a)
+                    for u in range(np_):
+                        r = R[i:j]; o_ = r * (1 - u / (np_ - 1)); v = w[i:j]
+                        if getattr(s, 'myag', False): g = np.clip((r - .7) / .35, 0, 1); o_ = o_ * g + .21 * (2 - u) * (1 - g); v = v * g + .3 * (1 - g)      # начало рельефа: три узкие нити рядом у прошлой, а не сразу на всю толщину
+                        a = p[i:j] + n[i:j] * (r - o_ - .225)[:, None]; X.append(a[::-1] if u % 2 else a); V.append(v[::-1] if u % 2 else v)
                 i = j
-            X = np.vstack(X); O.append((z2(X), np.full(len(X) + 1, W)))
+            X = np.vstack(X); V = np.concatenate(V); O.append((z2(X), np.r_[V, V[:1]]))
         return O, unary_union(S)
     def polosti(s):
         """пустота внутри сверху вниз: сужается вверх не положе KV мм на мм."""

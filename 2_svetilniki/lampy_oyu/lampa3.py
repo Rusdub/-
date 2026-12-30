@@ -58,11 +58,12 @@ def panel():
         r(f(plav([(0, 430), (16, 402), (40, 392), (68, 398)])), (*np.linspace(6.4, 6.4, 40), *np.linspace(6.2, 2.4, 20)))
     K.plita(F(list_(0, 118, 0, 275, 44, .45)), 1.7); K.plita(F(list_(0, 322, 0, 500, 42, .35)), 1.7); r([(0, 440), (0, 580)], 6.); return K.gotovo(.8, .9)
 class Abazhur(Detal):
-    ZP = 2.4; H = zb(92); dvoinaya = False; vtul = True; GL = .8
+    myag = True; ZP = 2.4; H = zb(92); dvoinaya = False; vtul = True; GL = .8
     def __init__(s): s.K = panel(); s.L = PI2 * 100 / NP_
     def kont(s, z): return [pol(np.full(len(TT), float(RA(min(max(z, 0.), s.H)))))]
     def plet(s, z): return s.GL * min(1., max(0., (z - 4.) / 3.), max(0., (s.H - 2 - z) / 3.))
     def relef(s, P, n, z):
-        t = (np.arctan2(P[:, 1], P[:, 0]) + math.pi / 2) / PI2 * NP_; O = s.K(((t + .5) % 1 - .5) * s.L, z); return np.maximum(O, 1.7 * min(1., max(0., (11. - z) / 1.6, (z - s.H + 9.) / 1.8)))
+        t = (np.arctan2(P[:, 1], P[:, 0]) + math.pi / 2) / PI2 * NP_; u = ((t + .5) % 1 - .5) * s.L; O = np.min([s.K(u, z + d) + abs(d) * .85 for d in np.arange(-2., 2.01, .25)], 0)      # рельеф меняется не круче 0,85 мм на 1 мм высоты: было 19 % нити мимо и мосты 5 мм
+        return np.maximum(O, 1.7 * min(1., max(0., (13. - z) / 4., (z - s.H + 9.) / 3.)))
 CH = {'korpus': Korpus, 'podstavka': Podstavka, 'abazhur': Abazhur}
 if __name__ == '__main__': pechat(CH[ARG[1]](), ARG[2], int(ARG[3]), 'torsyk ' + ARG[1])

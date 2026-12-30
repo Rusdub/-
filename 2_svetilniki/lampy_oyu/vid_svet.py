@@ -2,8 +2,8 @@
 import os, sys, subprocess, math, re, numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter as gf
-T = os.path.dirname(os.path.abspath(__file__)); n, spp = int(sys.argv[1]), sys.argv[2]; N = ('', 'Dombyra', 'Saukele', 'Torsyk', 'Shanyrak')[n]; HP = (0, 42., 30., 32., 32.)[n]; HK = (0, 238.9, 235.8, 227.6, 200.3)[n]; Z0 = HP + HK - 19.4
-f = [T + '/%s_%s.gcode' % (N, q) for q in ('1_podstavka_v2_slot2_PLA', '2_korpus_v2_slot2_PLA', '3_abazhur_v%d_slot4_PLA' % (3 if n > 2 else 2))]; f[2] = sys.argv[3] if len(sys.argv) > 3 else f[2]; dv = len(sys.argv) > 3; W, H = 850, 1200; ze, fo, zc = 330, 3.25, 205; den = T + '/_den%d.png' % n
+T = os.path.dirname(os.path.abspath(__file__)); n, spp = int(sys.argv[1]), sys.argv[2]; N = ('', 'Dombyra', 'Saukele', 'Torsyk', 'Shanyrak')[n]; HP = (0, 46., 22., 30., 28.)[n]; HK = (0, 238.9, 235.8, 227.6, 200.3)[n]; Z0 = HP + HK - 19.4
+f = [T + '/%s_%s.gcode' % (N, q) for q in ('1_podstavka_v3_legkaya_slot3_PLA' if n == 1 else '1_podstavka_v3_chasha_slot2_PLA', '2_korpus_v2_slot2_PLA', '3_abazhur_v%d_slot4_PLA' % {1: 2, 2: 2, 3: 4, 4: 3}[n])]; f[2] = sys.argv[3] if len(sys.argv) > 3 else f[2]; dv = len(sys.argv) > 3; W, H = 850, 1200; ze, fo, zc = 330, 3.25, 205; den = T + '/_den%d.png' % n
 subprocess.run([sys.executable, T + '/vid.py', den, spp, str(W), str(H), str(ze), str(fo), str(zc), f[0] + ':0', f[1] + ':%g' % HP, f[2] + ':%g:0:s%s' % (Z0, '3' if dv else '')], check=True, cwd=T); D = np.asarray(Image.open(den).convert('RGB')).astype(float) / 255; os.remove(den)
 r_ = re.compile(r'([XYZE])(-?\d*\.?\d+)'); x = y = z = 0.; S = []; on = False; tl = 3
 for l in open(f[2]):

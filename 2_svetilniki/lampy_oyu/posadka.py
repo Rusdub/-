@@ -22,8 +22,8 @@ def para(im, muzh, zm, gn, R):
     ok = f(0.); m = np.median(ok) if ok else None; best = max(np.percentile(zaz(0., i), 1) for i in I)
     print('%-22s сидит до упора: свободный поворот %s град., зазор в лучшем месте %.2f; на полрезьбы (поднят на 6 мм) проходит: %s; тянуть вверх на 1,5 мм без поворота — задевает на %.2f мм' % (im, (min(ok) / 4., max(ok) / 4.) if ok else 'НЕТ', best, bool(f(6.)), max(0, -np.percentile(zaz(1.5, int(m)), 2)) if ok else 0))
 if __name__ == '__main__':
-    N = dict(Dombyra=(42., 212.6, 20.), Saukele=(30., 215.7, 50.), Torsyk=(32., 194.9 + 0, 34.), Shanyrak=(32., 0, 34.))
+    N = dict(Saukele=(22., 215.7, 50.), Torsyk=(30., 194.9 + 0, 34.), Shanyrak=(28., 0, 34.))
     for n in sys.argv[1:] or N:
         z, _, R = N[n]; k = n + '_%s_v2_slot%d_PLA.gcode'; hk = max(float(m) for m in re.findall(r' Z(\d+\.?\d*)', open(D0 + k % ('2_korpus', 2)).read()) if float(m) < 256); hk = [float(l.split(':')[1]) for l in open(D0 + k % ('2_korpus', 2)) if l.startswith(';Z:')][-1] if False else None
         T = re.findall(r'^G[01] [^\n]*Z(\d+\.?\d*)', open(D0 + k % ('2_korpus', 2)).read(), re.M); Zs = sorted({float(t) for t in T}); e = [q for q in Zs if q < 250]; import collections; top = {'Dombyra': 238.91, 'Saukele': 235.8, 'Torsyk': 227.64, 'Shanyrak': 200.33}[n]
-        para(n + ' корпус–подставка', k % ('1_podstavka', 2), z, k % ('2_korpus', 2), R); para(n + ' абажур–корпус', k % ('2_korpus', 2), top - 19.5, (k % ('3_abazhur', 4)).replace('v2', 'v3' if n in ('Torsyk', 'Shanyrak') else 'v2'), 18.3)
+        para(n + ' корпус–подставка', n + '_1_podstavka_v3_chasha_slot2_PLA.gcode', z, k % ('2_korpus', 2), R); para(n + ' абажур–корпус', k % ('2_korpus', 2), top - 19.5, (k % ('3_abazhur', 4)).replace('v2', {'Torsyk': 'v4', 'Shanyrak': 'v3'}.get(n, 'v2')), 18.3)
