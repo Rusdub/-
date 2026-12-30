@@ -180,6 +180,23 @@ public class FfClient {
         } catch (org.json.JSONException e) { throw new IOException(e); }
     }
 
+    /** Каким путём идёт (или шёл последний раз) файл — для экрана. */
+    public static volatile String route = "";
+    /**
+     * Большой файл — через мост или напрямую. Дома всегда сначала прямой путь: одна сорвавшаяся проверка за последнюю минуту
+     * не повод гнать 30 МБ через интернет. Мост — только если принтер по Wi-Fi не ответил три раза подряд.
+     */
+    static boolean byBridge(String url) {
+        if (Relay.away) return Relay.via(url);
+        for (int k = 0; k < 3; k++) {
+            HttpURLConnection c = null;
+            try { c = open(url); c.setConnectTimeout(3000); c.connect(); Relay.reached(url); return false; }
+            catch (IOException e) { if (k < 2) try { Thread.sleep(400); } catch (InterruptedException x) { break; } }
+            finally { if (c != null) c.disconnect(); }
+        }
+        return Relay.fallback(url);
+    }
+
     /**
      * Загрузка файла БЕЗ запуска печати (printNow=false) и без привязки катушек:
      * привязки из загрузки принтер держит в памяти до конца следующей печати, поэтому
@@ -191,7 +208,9 @@ public class FfClient {
                 + "Content-Disposition: form-data; name=\"gcodeFile\"; filename=\"" + fileName + "\"\r\n"
                 + "Content-Type: application/octet-stream\r\n\r\n").getBytes(StandardCharsets.UTF_8);
         byte[] tail = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
-        if (Relay.via(base + "uploadGcode")) {                 // не дома — файл идёт через телефон-мост
+        boolean most = byBridge(base + "uploadGcode");
+        route = most ? "через мост и интернет — это медленно" : "напрямую по Wi-Fi";
+        if (most) {                                            // не дома (или принтер по Wi-Fi молчит) — файл идёт через телефон-мост
             if (Relay.link == null) throw new IOException("Вы не дома, а мост не подключён — файл отправить нельзя.");
             java.util.Map<String, String> hd = new java.util.LinkedHashMap<>();
             hd.put("Content-Type", "multipart/form-data; boundary=" + boundary);

@@ -5032,8 +5032,6 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                         prefs.edit().putString("lastPrintName", name).apply();
                         ArtLog.started(prefs, name, f);                                  // вид художественной печати — для галочек
                     } catch (Exception ignored) { }
-                    String dip = prefs.getString("deskIp", "");                      // и ноутбуку-мосту — для супер-паузы и агента
-                    if (!dip.isEmpty()) { File lpf = lp; net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), lpf, name); } catch (Throwable ignored) { } }); }
                 }
                 if (f != null) {                                                    // копия файла и привязки — для «сколько смен и когда»
                     try { java.nio.file.Files.copy(f.toPath(), new File(getFilesDir(), "printfile.bin").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -5048,11 +5046,16 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                             if (now - t0[2] < 400 && sent < total) return;
                             t0[2] = now;
                             int pc = (int) (sent * 100 / Math.max(total, 1)); long left = sent > t0[1] && now - t0[0] > 4000 ? (now - t0[0]) * (total - sent) / (sent - t0[1]) / 1000 : -1;
-                            String line = sent >= total && Relay.away ? "Файл на мосту — мост передаёт его принтеру…" : "Отправляю файл" + (Relay.away ? " через мост" : "") + ": " + pc + " %" + (left < 0 ? "" : left < 60 ? ", меньше минуты" : ", осталось " + (left / 60 + 1) + " мин");
-                            SendService.say(pc, line);
+                            boolean most = FfClient.route.startsWith("через"); double mbs = sent > t0[1] && now - t0[0] > 1500 ? (sent - t0[1]) / 1048.576 / (now - t0[0]) : 0;
+                            String way = "\n" + (FfClient.route.isEmpty() ? "" : "Путь: " + FfClient.route) + String.format(Locale.ROOT, "\n%.1f из %.1f МБ", sent / 1048576.0, total / 1048576.0) + (mbs > 0 ? String.format(Locale.ROOT, ", %.2f МБ/с", mbs) : "");
+                            String line = sent >= total ? (most ? "Файл на мосту — мост передаёт его принтеру…" : "Файл передан, жду ответа принтера…") : "Отправляю файл: " + pc + " %" + (left < 0 ? "" : left < 60 ? ", меньше минуты" : ", осталось " + (left / 60 + 1) + " мин") + way;
+                            SendService.say(pc, line.replace("\n", " · "));
                             ui.post(() -> { pb.setProgress((int) (sent * 1000 / Math.max(total, 1))); msg.setText(line); });
                         },
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
+                String dip = prefs.getString("deskIp", "");                          // ноутбуку-мосту (супер-пауза, агент) — после принтера: вместе они делили бы один Wi-Fi
+                if (f != null && !dip.isEmpty() && name.toLowerCase(Locale.ROOT).endsWith(".gcode"))
+                    net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), new File(getFilesDir(), "lastprint.gcode"), name); } catch (Throwable ignored) { } });
                 prefs.edit().putString("speedMode", "normal").putString("sendResult", "✅ Печать «" + name + "» запущена").apply();
                 ui.post(() -> { safeDismiss(dlg); if (!alive()) return; prefs.edit().remove("sendResult").apply(); toast("Печать запущена"); showTab(0); poll(); });
             } catch (Throwable e) {

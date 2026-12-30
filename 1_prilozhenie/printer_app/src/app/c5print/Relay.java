@@ -90,6 +90,8 @@ public final class Relay {
         Relay r = link;
         return r != null && r.ready();
     }
+    /** Напрямую принтер отвечает — забыть прошлую неудачу, больше не ходить через мост. */
+    public static void reached(String url) { failAt.remove(hostOf(url)); }
     public static boolean connectFail(Throwable e) {
         return e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException
                 || (e instanceof java.net.SocketTimeoutException && String.valueOf(e.getMessage()).toLowerCase().contains("connect"));
