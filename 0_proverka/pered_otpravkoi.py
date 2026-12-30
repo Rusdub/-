@@ -2,6 +2,7 @@
 python3 -I 0_proverka/pered_otpravkoi.py корпус.gcode подставка.gcode абажур.gcode ...
 СТОП — файл не отправлять, пока не исправлено или не объяснено владельцу первой строкой."""
 import sys, os, re, subprocess
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk
 from concurrent.futures import ThreadPoolExecutor as TP
 D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = sys.argv[1:]
 def run(a):
@@ -18,6 +19,8 @@ S = [shapka(f) for f in F]; plohо = 0
 for i, f in enumerate(F):
     g, h, nan = S[i]; B = []; n = os.path.basename(f); print('\n%s: %.0f г, %.1f ч' % (n, g, h))
     if nan: B.append('NaN в файле')
+    q = [t for t in spusk(f) if t[2] - t[1] > 3.2]      # абажур с полосами 30.12.2026: головка ушла к столу и смяла деталь
+    if q: B.append('сопло спускается ниже готового: строка %d, Z%.1f при высоте детали %.1f мм — каретка сомнёт деталь' % max(q, key=lambda t: t[2] - t[1]))
     if i and re.search(r'podstavk|osnov|kryshk', n) and g > .6 * S[0][0]: B.append('тяжёлая: %.0f %% веса главной детали (подставка «Домбыры» 30.12 была 110 %%)' % (100 * g / S[0][0]))
     for k in ('сдвиг', 'висит', 'куски', 'общая'):
         if 'СБОЙ' in R[f, k] or not R[f, k].strip(): B.append('проверка «%s» не отработала' % k)
