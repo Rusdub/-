@@ -17,6 +17,10 @@ from shapely.geometry import Polygon, Point, LineString, box
 from shapely.ops import unary_union
 KS = 2; SHAG, GLB, GLM, POL, RELM = 3.4, 2.0, .9, 12, 1.7; KRAI = 1.5; TONKO = 'tonko' in A; TOOL = dict(w=3, b=2, g=2, r=3) if 'dva' in A else dict(w=0, b=1, g=2, r=3); G.PX, G.PY = 120. if A[1:2] == ['2'] else 106., 100.
 from gladko import gladko
+LEGKO = 'legko' in A
+def mak(k):
+    """Сколько макушка уходит внутрь за слой: у облегчённых — нарастает, чтобы плечо было круглым, без угла."""
+    return min(1.9, .35 * 1.24 ** ((k + .5) * LH - ZF) ** 1 * (1 + .28 * ((k + .5) * LH - ZF) / LH)) if LEGKO else .95
 class Fig:
     def karta(s, i):
         d = s.d = figury.FIG[i](); d['gl'] = [q * (1 + VYS / (ZF - ZO - VYS)) for q in d['gl']]; s.M = (ZF - ZO) / (d['niz'] - d['verh']); s.i = 0; WI, HI = 1300 * KS, 1500 * KS; T = lambda P: [tuple(q) for q in np.asarray(P) * KS]
@@ -42,10 +46,10 @@ class Fig:
     def __init__(s, i):
         s.karta(i); C, R, d, HI = s.C, s.R, s.d, 1500 * KS; s.gr = [s.kray(k) for k in range(NZ)]
         for k in range(1, NZ):                                          # наружу бок расходится не положе 45°
-            if s.gr[k]: a0, b0 = s.gr[k - 1]; q = .5 if (k + .5) * LH < ZF else .95; s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + q), max(min(s.gr[k][1], b0 + .29), b0 - q)      # и внутрь не положе 59°
+            if s.gr[k]: a0, b0 = s.gr[k - 1]; q = (.26 if LEGKO else .5) if (k + .5) * LH < ZF else mak(k); s.gr[k] = min(max(s.gr[k][0], a0 - .29), a0 + q), max(min(s.gr[k][1], b0 + .29), b0 - q)      # и внутрь не положе 59°
         s.dg = {}; y0 = s.sil.bounds[1]                                    # макушка до горлышка — той же стенкой: плетение и шнуры, а не гладкие кольца (лампа 1.7 с печати, 28.12.2026)
         for k in range(NZ):
-            if s.gr[k] and (k + .5) * LH >= ZF: y = s.d['niz'] - ((k + .5) * LH - ZO) / s.M; D = max(s.d['gl'][-1] * max(0., (y - y0) / max(1e-6, s.d['verh'] - y0)) ** .35, 6.); s.dg[k] = min(D, s.dg.get(k - 1, 1e9)) if k - 1 not in s.dg else min(s.dg[k - 1], max(D, s.dg[k - 1] - 1.9))
+            if s.gr[k] and (k + .5) * LH >= ZF: y = s.d['niz'] - ((k + .5) * LH - ZO) / s.M; D = max(s.d['gl'][-1] * max(0., (y - y0) / max(1e-6, s.d['verh'] - y0)) ** .35, 6.); s.dg[k] = min(D, s.dg.get(k - 1, 1e9)) if k - 1 not in s.dg else min(s.dg[k - 1], max(D, s.dg[k - 1] - 2 * mak(k)))
         s.kont = {}; s.rel = {}; s.cv = {}; pr = None
         for k in range(NZ):                                              # высота шнура по точкам стенки: наружу не круче 45°
             if s.gr[k] is None: continue
@@ -152,7 +156,7 @@ def length_(l): return float(np.hypot(*np.diff(l, axis=0).T).sum())
 def shtrih(g, j):
     """Сплошной слой полки: первый — поперёк рёбер, дальше через один."""
     return [('l', l, W) for d in np.arange(-90, 90, W) for l in lin(LineString([(-120, d), (120, d)] if j % 2 == 0 else [(d, -120), (d, 120)]).intersection(g))]
-LEGKO = 'legko' in A      # 30.12.2026, просьба владельца «уменьшить вес и время»: без второй нити внутри; жёлтый заходит за золотой контур изнутри, рёбрышки и полка достают до самой стенки
+# legko: 30.12.2026, просьба владельца «уменьшить вес и время»: без второй нити внутри; жёлтый заходит за золотой контур изнутри, рёбрышки и полка достают до самой стенки
 def glubina():
     """Одна нить без внутренней: мелкие зубцы к лежачему контуру углубляются заранее, по 0,25 мм за слой, иначе нить под шнуром ложилась мимо нижней. Сам шнур не трогать: сдвинутый начинается рваным."""
     n = 3000; f = np.arange(n) / n; K = sorted(F.kont); D = np.zeros((len(K), n)); F.vz, F.wz, F.fr = {}, {}, {}
@@ -196,7 +200,8 @@ def plan(k):
         if k not in getattr(F, 'kont', {}): [O[t].extend(v) for t, v in makushka(k, z).items()]; return O
         P, N, c, u, S = F.kont[k]; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); sh = Point(0, 0).buffer(r + W / 2 - .05, 64)
         for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k, None, F.nar.get(k)): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]
-        O[2] += kolca(Polygon(P - N * (np.where(F.rel[k] > 0, GLB, g) + .33)[:, None]).buffer(0).difference(Point(0, 0).buffer(r - .02, 64)), 60); return O
+        vn = max(chasti(Polygon(zubec(P, N, F.nar[k], g, u, S, F.NZub, k)).buffer(0).buffer(-.42)), key=lambda p: p.area) if LEGKO else Polygon(P - N * (np.where(F.rel[k] > 0, GLB, g) + .33)[:, None]).buffer(0)
+        O[2] += kolca(vn.difference(Point(0, 0).buffer(r - .02, 64)), 60); return O
     P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; LEGKO and k >= KD or O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
     h = F.rel[k]; f = u / S; sos = lambda j: np.interp(f, F.kont[j][3] / F.kont[j][4], F.rel[j], period=1) if j in F.rel else h; hn, hv = (np.where(h > 0, np.maximum(h + .25 * (sos(j) - h), .02), 0) for j in (k - 1, k + 1)); pol = []
     for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None, F.nar[k]): O[TOOL[t]].append(('l', L_, .5 + .1 * min(1., max(0., (z - ZF + 16) / 4)) if LEGKO and k >= KD else W))
