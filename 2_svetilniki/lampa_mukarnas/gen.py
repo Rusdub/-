@@ -11,7 +11,7 @@ PI2 = 2 * math.pi; W = .45; C0 = 128.; RN = 20.; RD, VD = 66., 6.6; HS = 14.; RT
 T_ = np.linspace(0, PI2, 361); kol = lambda r: np.c_[r * np.cos(T_), r * np.sin(T_)]
 class St(M2.Chast):
     def __init__(s, n):
-        super().__init__(n); s.kr2 = [s.H] if n == 'niz' else []; s.a0 = math.pi / 2; r0 = s.r
+        super().__init__(n); s.NP = 1 if n == 'kupol' else 5; s.kr2 = [s.H] if n == 'niz' else []; s.a0 = math.pi / 2; r0 = s.r
     def sloi(s):
         Z, H = super().sloi()
         if s.n != 'korpus': return Z, H
@@ -21,11 +21,11 @@ class St(M2.Chast):
     def zatuh(s, z): return min([1.] + [abs(z - e) / 6.5 for e in s.kr2])
     def baza(s, th, z): r = float(s.r(z)); return r - (r - super().baza(th, z)) * s.zatuh(z)
     def zub(s, t, z):
-        r = float(s.r(z)); g = abs(float(s.r(z + .1) - s.r(z - .1)) / .2); GL = min(4., max(2., 1.6 * g)); m = max(1, int(round(PI2 * r / s.N / 4.4))); f = t / PI2 * s.N * m
+        r = float(s.r(z)); g = abs(float(s.r(z + .1) - s.r(z - .1)) / .2); GL = min(s.GX, max(2., 1.6 * g)); m = max(1, int(round(PI2 * r / s.N / 4.4))); f = t / PI2 * s.N * m
         h = s.h; dd = [s.sdvig(t, min(max(z + q, .3), s.H - .3)) * 1. for q in (-1.5, 0, 1.5)]; ds = np.max(dd, 0); gl = ds / h; g = max(abs(float(s.r(z + q + .1) - s.r(z + q - .1)) / .2) * 1. for q in (-1.5, 0, 1.5)); v = (z / 3.6 - .25) % 1; tri = -(1 - 4 * abs(v - .5))      # на пологом зубцы переходят плавно: ход зубца и уход стенки вместе не больше 0,40 мм за слой
         K = np.clip(.52 - ds, .10, .30) / (1.11 * 1.35 * GL / 2 * h); K = K if g > .72 else np.exp(np.log(np.maximum(K, .05)) * max(0., (g - .5) / .22) + math.log(40.) * min(1., (.72 - g) / .22)); zn = np.clip(tri * K, -1, 1)      # на крутом боку — обычные зубцы звёздного плетения
         return s.baza(t, z) - GL / 2 + GL / 2 * zn * np.clip(1.35 * np.cos(PI2 * f), -1, 1), GL
-    h = .2
+    h = .2; NP = 5; GX = 4.
     def sdvig(s, t, z): a, b = min(z + s.h / 2, s.H - .02), max(z - s.h / 2, .01); return np.abs(s.baza(t, a) - s.baza(t, b))
     def shir(s, t, z):
         """где нить уходит от нижней, она шире, чтобы легла на неё; рывок зубца (больше 0,8) идёт мостиком обычной ширины."""
@@ -43,9 +43,12 @@ class St(M2.Chast):
                 while not m[(a + j) % n] and j < 8: j += 1
                 if j * .35 < 1.6 and m[(a + j) % n]: m[(a + np.arange(j)) % n] = True
             k = np.flatnonzero(m & ~np.roll(m, 1))
+        NP = s.NP
         def pyat(i):
-            t = th[i % n]; T = I + e[i % n]; tol = np.clip((T - 2.25) / .3, 0, 1); o = []; w = np.maximum(.3, np.minimum(W, T / 5)) * (1 + np.clip(1.6 * (s.sdvig(t, z) - .2), 0, .3))
-            for j in range(5): rav = T * (j + .5) / 5; pl = np.where(j < 2, .225 + .45 * j, T - .225 - .45 * (4 - j)); q = r - I + rav * (1 - tol) + pl * tol; p = np.c_[q * np.cos(t), q * np.sin(t)]; o.append((p, w))
+            t = th[i % n]; T = I + e[i % n]; tol = np.clip((T - .45 * NP) / .3, 0, 1); o = []; w = np.maximum(.3, np.minimum(W, T / NP)) * (1 + np.clip(1.6 * (s.sdvig(t, z) - .2), 0, .3))
+            if NP == 1: q = r - I + T - .225; return [(np.c_[q * np.cos(t), q * np.sin(t)], np.clip(.45 + .75 * (s.sdvig(t, z) - .12), .45, .66))]      # лёгкое ребро: одна нить по гребню, внутри пусто
+            iz = (NP - 1) // 2                                          # сколько проходов прижато к изнанке, остальные к лицу
+            for j in range(NP): rav = T * (j + .5) / NP; pl = np.where(j < iz, .225 + .45 * j, T - .225 - .45 * (NP - 1 - j)); q = r - I + rav * (1 - tol) + pl * tol; p = np.c_[q * np.cos(t), q * np.sin(t)]; o.append((p, w))
             return o
         if not len(k):
             if m.all(): return [(np.vstack([p, p[:1]]), np.r_[w, w[:1]]) for p, w in pyat(np.arange(n))]
@@ -63,13 +66,13 @@ class St(M2.Chast):
         return [(np.vstack(P), np.concatenate(Q))]
     def kaima(s, z, k):
         """гладкий пояс: внутри зубцы, снаружи три кольца, между ними распорка."""
-        r = float(s.r(z)); p = s.poyas(z); t = (z - p[0]) / (p[1] - p[0]); th = np.linspace(0, PI2, int(PI2 * r / .4)); niz = 9. if p[0] == 0 else z - p[0]; mx = 2.4 if p[2] else 3.2 if s.n == 'kupol' else 3.9; B = min(mx, niz * .95, (p[1] - z) * 1.15)
+        r = float(s.r(z)); p = s.poyas(z); t = (z - p[0]) / (p[1] - p[0]); th = np.linspace(0, PI2, int(PI2 * r / .4)); niz = 9. if p[0] == 0 else z - p[0]; mx = 2.4 if p[2] else 2.0 if s.n == 'kupol' else 3.9; B = min(mx, niz * .95, (p[1] - z) * 1.15)
         if s.n == 'niz' and t > .62: B = min(B, 2.6)
         q = r + .42 + max(0., B - .7 * max(0., 1 - min(niz, p[1] - z) / 1.5) ** 2) * np.ones(len(th))
         if p[2]: a = th * 9; kk = min(1., (p[1] - z) / 2.); q = np.maximum(r + .42, q + kk * (2.1 * np.maximum(np.abs(np.sin(a + 2.6 * t)), np.abs(np.sin(a - 2.6 * t))) - 1.5))
         L = lambda q: (np.c_[q * np.cos(th), q * np.sin(th)], np.full(len(th), W)); z_, _ = s.zub(th, z); O = [L(z_)]
         if p[0] == 0 and k < 3: n = int((q.max() - r + 2) / W); return [L(r - 2 + (q - r + 2) * (j + .5) / n) for j in range(n)]
-        n = max(1, min(3, int((q.min() - r) / W))); zaz = q - (n - 1) * W - r
+        n = max(1, min(1 if s.n == 'kupol' else 3, int((q.min() - r) / W))); zaz = q - (n - 1) * W - r
         if zaz.max() > .75: f = th * int(r * 1.1); u = .5 + .5 * np.clip(1.3 * np.cos(f), -1, 1); O.append(L(r + .36 + np.maximum(0., zaz - .72) * u))
         return O + [L(q - W * j) for j in range(n)[::-1]]
 def kus(g): return [np.array(l.coords) for l in getattr(g, 'geoms', [g]) if l.geom_type in ('LineString', 'LinearRing') and l.length > .8]
