@@ -15,15 +15,15 @@ class St(M2.Chast):
     def sloi(s):
         Z, H = super().sloi()
         if s.n != 'korpus': return Z, H
-        a = s.H - 17.5; q = [z for z in Z if z < a]; b = [(z, h) for z, h in zip(Z, H) if z >= a]; z = q[-1]                  # под потолком плеч слой не толще 0,2
-        while z < s.H - .05: h = min(.2, next((h for u, h in b if u >= z), .2), max(.12, s.H - z)); z += h; q.append(z)
+        a = s.H - 25.; q = [z for z in Z if z < a]; b = [(z, h) for z, h in zip(Z, H) if z >= a]; z = q[-1]                  # под потолком плеч слой не толще 0,2
+        while z < s.H - .05: h = min(.13 if z < s.H - .9 else .2, next((h for u, h in b if u >= z), .2), max(.12, s.H - z)); z += h; q.append(z)
         return np.array(q), np.diff(np.r_[0, q])
     def zatuh(s, z): return min([1.] + [abs(z - e) / 6.5 for e in s.kr2])
     def baza(s, th, z): r = float(s.r(z)); return r - (r - super().baza(th, z)) * s.zatuh(z)
     def zub(s, t, z):
         r = float(s.r(z)); g = abs(float(s.r(z + .1) - s.r(z - .1)) / .2); GL = min(s.GX, max(2., 1.6 * g)); m = max(1, int(round(PI2 * r / s.N / 4.4))); f = t / PI2 * s.N * m
         h = s.h; dd = [s.sdvig(t, min(max(z + q, .3), s.H - .3)) * 1. for q in (-1.5, 0, 1.5)]; ds = np.max(dd, 0); gl = ds / h; g = max(abs(float(s.r(z + q + .1) - s.r(z + q - .1)) / .2) * 1. for q in (-1.5, 0, 1.5)); v = (z / 3.6 - .25) % 1; tri = -(1 - 4 * abs(v - .5))      # на пологом зубцы переходят плавно: ход зубца и уход стенки вместе не больше 0,40 мм за слой
-        K = np.clip(.52 - ds, .10, .30) / (1.11 * 1.35 * GL / 2 * h); K = K if g > .72 else np.exp(np.log(np.maximum(K, .05)) * max(0., (g - .5) / .22) + math.log(40.) * min(1., (.72 - g) / .22)); zn = np.clip(tri * K, -1, 1)      # на крутом боку — обычные зубцы звёздного плетения
+        K = np.clip(.30 - ds, .02, .22) / (1.11 * 1.35 * GL / 2 * h); K = K if g > .72 else np.exp(np.log(np.maximum(K, .05)) * max(0., (g - .5) / .22) + math.log(40.) * min(1., (.72 - g) / .22)); zn = np.clip(tri * K, -1, 1)      # на крутом боку — обычные зубцы звёздного плетения
         return s.baza(t, z) - GL / 2 + GL / 2 * zn * np.clip(1.35 * np.cos(PI2 * f), -1, 1), GL
     h = .2; NP = 5; GX = 4.
     def sdvig(s, t, z): a, b = min(z + s.h / 2, s.H - .02), max(z - s.h / 2, .01); return np.abs(s.baza(t, a) - s.baza(t, b))
@@ -74,6 +74,7 @@ class St(M2.Chast):
         if p[0] == 0 and k < 3: n = int((q.max() - r + 2) / W); return [L(r - 2 + (q - r + 2) * (j + .5) / n) for j in range(n)]
         n = max(1, min(1 if s.n == 'kupol' else 3, int((q.min() - r) / W))); zaz = q - (n - 1) * W - r
         if zaz.max() > .75: f = th * int(r * 1.1); u = .5 + .5 * np.clip(1.3 * np.cos(f), -1, 1); O.append(L(r + .36 + np.maximum(0., zaz - .72) * u))
+        if s.n != 'niz' and .02 < p[1] - z < .95 and s.n + str(p[1] > s.H - 5) != 'kupolTrue': O = [L(r + .3 - W * j * np.ones(len(th))) for j in range(4 if p[1] > s.H - 5 else 8 if s.n == 'korpus' else 4)[::-1] ]; return O + [L(q)] * int(q.min() > r + .6)      # верх пояса закрыт кольцами: иначе у стенки видна чёрная щель (фото 30.12.2026)
         return O + [L(q - W * j) for j in range(n)[::-1]]
 def kus(g): return [np.array(l.coords) for l in getattr(g, 'geoms', [g]) if l.geom_type in ('LineString', 'LinearRing') and l.length > .8]
 def s_rezboi(RS, f, zaz=.4, vys=11.7):
@@ -101,12 +102,12 @@ def dob(s, z, k, smena=False):
         if z < 12.9:
             O += [q[1] for q in s_rezboi(RN, lambda: rezba.vtulka(z, 4))]; O = [np.vstack([p, p[:1]]) for p in O]; a = rezba.gnezdo(z) if False else None; o4 = np.hypot(*O[3].T); fi = np.arctan2(O[3][:, 1], O[3][:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(1, 6) for q in [o4 + (r - 2.05 - o4) * u / 6.]]
         h = s.H - z
-        if 0 < h < 18:
-            c = 7.85 + 1.7 * max(0., h - .9); O += [kol(c + j * W) for j in range(8)]      # ножка (7,6–9,6) стоит на них целиком, а не на одном кольце
-            if h > .9: O += [np.c_[np.linspace(c + 3.4, r, 20) * math.cos(a), np.linspace(c + 3.4, r, 20) * math.sin(a)][::1 if j % 2 else -1] for j, a in enumerate(np.arange(30) / 30 * PI2)]
-            else: O += [kol(q) for q in np.arange(c + 8 * W, r - 1.6, W)]
-    if s.n == 'kupol' and z < 11.6: import gen_abazhur as ga; ga.R0 = 122.2; O += [np.vstack([q[1], q[1][:1]]) for q in ga.plan(k) if np.hypot(*q[1].T).min() < 115.]
-    if s.n == 'kupol' or (s.n == 'korpus' and 0 < s.H - z < 18): g = s.vnutr(z).buffer(.35); O = [q for p in O for q in ([p] if np.hypot(*p.T).max() < 60 and s.n == 'kupol' else kus(LineString(p).intersection(g)))]
+        if 0 < h < 24.6:
+            c = 7.85 + 2.0 * max(0., h - .9); O += [kol(c + j * W) for j in range(5)]      # ножка (7,6–9,6) стоит на них целиком, а не на одном кольце
+            if h > .9: O += [np.c_[np.linspace(c + 1.2, r, 20) * math.cos(a), np.linspace(c + 1.2, r, 20) * math.sin(a)][::1 if j % 2 else -1] for j, a in enumerate(np.arange(30) / 30 * PI2)]
+            else: O += [kol(q) for q in np.arange(c + 5 * W, r - 1.6, W)]
+    if s.n == 'kupol' and z < 11.6: import gen_abazhur as ga; ga.R0 = 122.2; O += [np.vstack([q[1], q[1][:1]]) for q in ga.plan(z / ga.LH - .5) if np.hypot(*q[1].T).min() < 115.]
+    if s.n == 'kupol' or (s.n == 'korpus' and 0 < s.H - z < 24.6): g = s.vnutr(z).buffer(.35); O = [q for p in O for q in ([p] if np.hypot(*p.T).max() < 60 and s.n == 'kupol' else kus(LineString(p).intersection(g)))]
     return O
 def sverh(s):
     """выше стенки: у низа резьба, у корпуса ножка, раструб, резьба и чашка."""
@@ -148,7 +149,7 @@ def main(n, fn, slot, slot2=None):
         if n == 'niz' and z < 8.2:                                      # вырез под провод сзади, свод 45 град.
             hw = 4.2 if z < 4. else 4.2 - (z - 4.) * 1.0
             if hw > .1: v = box(-hw, 20, hw, 100); G = [(q, np.full(len(q), W)) for p, _ in G for q in kus(LineString(p).difference(v))]; D = [q for p in D for q in kus(LineString(p).difference(v))]
-        l = sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in [g[0] for g in G] + D); v = 20. if k == 0 else 35. if h < .2 else V0; v = max(9., min(v, l / 9.))
+        l = sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in [g[0] for g in G] + D); v = 20. if k == 0 else 23. if n == 'korpus' and 118 < z < 146 else 35. if h < .2 else V0; v = max(9., min(v, l / 9.))
         v0 = o.vol; part = [(p, np.full(len(p), W)) for p in D]
         while part:
             e = np.array([(q[0][0], q[0][-1]) for q in part]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); p, w = part.pop(j); put(p[::-1] if t else p, w, min(v, 40.) if len(p) > 20 else min(v, 25.), h)

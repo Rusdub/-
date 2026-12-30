@@ -28,7 +28,7 @@ class Podstavka(Detal):
         k = min(1., (z - 7.6) / 2., (21.5 - z) / 2.); return k * s.f(np.arctan2(P[:, 1], P[:, 0]), z, np.hypot(*P.T).mean())
     def sverhu(s): return vint(34.)
 YB = 640.; zb = lambda y: (YB - y) * m; HA = zb(135); NB = 8; RB = 126.2; ZO = zb(412)
-KN = 2.9                                                                 # верх купола: конус, не положе 19 град.
+KN = 2.0                                                                 # верх купола: конус, не положе 27 град.: положе нити сползают
 def _kup():
     z = np.arange(0, 90, .05); r = []; q = RB - 6.4
     for x in z:
@@ -47,10 +47,10 @@ def poyas():
         e = lambda g: f(g) + (200, 0); r(e(spir(42, 545, 28, 9, 180, -170)), 3.); r(e(plav([(16, 578), (50, 580), (82, 574), (112, 584)])), 2.8); r(e(plav([(0, 505), (10, 520), (15, 545)])), 2.8)
     r([(0, 440), (0, 592)], 3.6); r([(200, 466), (200, 596)], 3.4); return K.gotovo(.8, .9)
 class Abazhur(Detal):
-    H = HK; VN = .36; dvoinaya = False; vtul = True; GL = .8; HM = .25
+    H = HK; VN = .25; NAR = .25; HMN = .1; ZP = 2.4; dvoinaya = False; vtul = True; GL = .8; HM = .22
     def __init__(s): s.K = poyas(); s.L = PI2 * 123 / NB
     def kont(s, z): return [pol(np.full(len(TT), max(7.5, _ra(min(max(z, 0), s.H)))))]
-    def plet(s, z): return s.GL * min(1., max(0., (z - 3.) / 3.), max(0., (zb(190) - z) / 12.))
+    def plet(s, z): return s.GL * min(1., max(0., (z - 3.) / 3.), max(0., (zb(190) - z) / 12.)) * float(np.clip(1.15 - .85 * (_ra(max(z - .4, 0.)) - _ra(min(z + .4, s.H))) / .8, .2, 1))
     def relef(s, P, n, z):
         t = np.arctan2(P[:, 1], P[:, 0]) + math.pi / 2; r = np.hypot(*P.T); O = np.zeros(len(P)); st = lambda a, b: 1.5 * min(1., max(0., (z - a) / 1.5 if a > 0 else 1.), max(0., (b - z) / 1.5))
         O = O + max(st(0, zb(588)), st(zb(447), zb(408)))

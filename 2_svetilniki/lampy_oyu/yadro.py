@@ -86,7 +86,7 @@ def pov(p, a): c, s = math.cos(a), math.sin(a); return p @ np.array([[c, s], [-s
 # ---------- деталь ----------
 class Detal:
     """kont(z) -> [(точки контура N×2)], relef(P, n, z) -> высота рисунка, plet(z) -> амплитуда зубцов."""
-    H = 100.; dvoinaya = True; HM = .25; HMN = .12; GL = .9; niz_rs = None; niz_ug = 0.; dno66 = False; verh = None; vtul = False; provod = False; NP = 3; hole = 0.; KV = 1.2; ogr = True; NAR = .27; VN = .36
+    H = 100.; dvoinaya = True; HM = .25; HMN = .12; GL = .9; niz_rs = None; niz_ug = 0.; dno66 = False; verh = None; vtul = False; provod = False; NP = 3; hole = 0.; KV = 1.2; ogr = True; NAR = .27; VN = .36; ZP = 1.8
     def plet(s, z): return s.GL * min(1., max(0., min(z - 1.5, s.H - 2.2 - z) / 2.))
     def relef(s, P, n, z): return np.zeros(len(P))
     def nach(s, p): return (0., 200.)
@@ -114,7 +114,7 @@ class Detal:
         """нити стенки в слое: [(точки, ширины)], и контур для внутренностей."""
         O = []; S = []
         for p in s.kont(z):
-            S.append(Polygon(p)); p = ravno(p, .35, s.nach(p)); n = norm(p); R = s.rel(p, n, z); gl = s.plet(z); d = rasst(p); L = d[-1]; m = max(3, int(round(L / 4.4))); f = d[:-1] / L * m; sm = float(np.clip(2.1 * math.cos(math.pi * z / 1.8), -1, 1))     # зубцы меняют сторону плавно, за 3–4 слоя
+            S.append(Polygon(p)); p = ravno(p, .35, s.nach(p)); n = norm(p); R = s.rel(p, n, z); gl = s.plet(z); d = rasst(p); L = d[-1]; m = max(3, int(round(L / 4.4))); f = d[:-1] / L * m; sm = float(np.clip(2.1 * math.cos(math.pi * z / s.ZP), -1, 1))     # зубцы меняют сторону плавно, за 3–4 слоя
             k = np.clip(1 - R / 1., 0, 1); q = R + k * (-gl / 2 + gl / 2 * sm * np.clip(1.35 * np.cos(PI2 * f), -1, 1)); w = np.full(len(p), W); z2 = lambda a: np.vstack([a, a[:1]])
             if s.dvoinaya:
                 for j in (1, 0): O.append((z2(p + n * (q - .225 - .43 * j)[:, None]), np.r_[w, W]))

@@ -1336,76 +1336,52 @@
 "label": "Низ"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v4_legkii_slot1_2_PLA.gcode",
-"bytes": 29552209,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v5_slot1_2_PLA.gcode",
+"bytes": 35854927,
 "kind": "G-код",
-"seconds": 18088,
-"grams": 106.1,
+"seconds": 25356,
+"grams": 106.8,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 60.8
+"grams": 59.6
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 45.4
+"grams": 47.1
 }
 ],
 "label": "Корпус лёгкий"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v2_legkii_romby1_kromka2_PLA.gcode",
-"bytes": 21764786,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v4_slot1_2_PLA.gcode",
+"bytes": 29056431,
 "kind": "G-код",
-"seconds": 17703,
-"grams": 108.9,
+"seconds": 21956,
+"grams": 102.5,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 83.7
+"grams": 76.6
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 25.2
+"grams": 25.9
 }
 ],
-"label": "Абажур лёгкий, ромбы слот 1"
-},
-{
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v2_legkii_romby2_kromka1_PLA.gcode",
-"bytes": 21764786,
-"kind": "G-код",
-"seconds": 17703,
-"grams": 108.9,
-"filaments": [
-{
-"id": 1,
-"type": "PLA",
-"color": "",
-"name": "",
-"grams": 25.2
-},
-{
-"id": 2,
-"type": "PLA",
-"color": "",
-"name": "",
-"grams": 83.7
-}
-],
-"label": "Абажур лёгкий, ромбы слот 2"
+"label": "Абажур, ромбы слот 1"
 },
 {
 "path": "2_svetilniki/lampa_mukarnas/Mukarnas_4_kryshka_dna_slot4_PLA.gcode",
@@ -1625,10 +1601,10 @@
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_v2_slot4_PLA.gcode",
-"bytes": 23772930,
+"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_v3_slot4_PLA.gcode",
+"bytes": 23776356,
 "kind": "G-код",
-"seconds": 18715,
+"seconds": 18713,
 "grams": 119.5,
 "filaments": [
 {
@@ -1664,7 +1640,7 @@
 "id": "lampa_oyu_4",
 "category": "Светильники",
 "name": "Лампа «Шаңырақ»",
-"thumb": "foto/lampa_oyu_4_0a85b268.jpg",
+"thumb": "foto/lampa_oyu_4_1f524996.jpg",
 "description": "Высота 33 см, абажур 25,5 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
@@ -1703,18 +1679,18 @@
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_3_abazhur_v2_slot4_PLA.gcode",
-"bytes": 19032390,
+"path": "2_svetilniki/lampy_oyu/Shanyrak_3_abazhur_v3_slot4_PLA.gcode",
+"bytes": 21468815,
 "kind": "G-код",
-"seconds": 16022,
-"grams": 97.4,
+"seconds": 19353,
+"grams": 95.2,
 "filaments": [
 {
 "id": 4,
 "type": "PLA",
 "color": "#A6CE39",
 "name": "",
-"grams": 97.4
+"grams": 95.2
 }
 ],
 "label": "Абажур"

@@ -58,7 +58,7 @@ def panel():
         r(f(plav([(0, 430), (16, 402), (40, 392), (68, 398)])), (*np.linspace(6.4, 6.4, 40), *np.linspace(6.2, 2.4, 20)))
     K.plita(F(list_(0, 118, 0, 275, 44, .45)), 1.7); K.plita(F(list_(0, 322, 0, 500, 42, .35)), 1.7); r([(0, 440), (0, 580)], 6.); return K.gotovo(.8, .9)
 class Abazhur(Detal):
-    H = zb(92); dvoinaya = False; vtul = True; GL = .8
+    ZP = 2.4; H = zb(92); dvoinaya = False; vtul = True; GL = .8
     def __init__(s): s.K = panel(); s.L = PI2 * 100 / NP_
     def kont(s, z): return [pol(np.full(len(TT), float(RA(min(max(z, 0.), s.H)))))]
     def plet(s, z): return s.GL * min(1., max(0., (z - 4.) / 3.), max(0., (s.H - 2 - z) / 3.))

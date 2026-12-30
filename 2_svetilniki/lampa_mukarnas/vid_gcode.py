@@ -22,4 +22,4 @@ def nit(fn, dz):
     return np.array(o, np.float32)
 F = [('Mukarnas_1_niz_slot1_4_PLA.gcode', 0.), ('Mukarnas_2_korpus_slot1_4_PLA.gcode', 75.3), ('Mukarnas_3_abazhur_slot1_4_PLA.gcode', 75.3 + 153.6 + 14.1)]
 if len(A) > 10: F = [F[int(A[10])]]; F[0] = (F[0][0], 0.)
-C = (A[5] + '+' + A[5]).split('+')[:2]; q = np.vstack([nit(f, d) for f, d in F]); foc, zk, zc = float(A[7]), float(A[6]), float(A[8]); W, H = int(A[3]), int(A[4]); p.snimok(v.sob(q, np.where(q[:, 6] == 3, cvet(q, C[1]), cvet(q, C[0]))), (0, -1700, zk), (0, 0, zc), foc * H, W, H, int(A[2]), (), .95, 5.0, (.80, .79, .76), (.74, .73, .70)).convert('RGB').save(A[1], quality=93)
+C = (A[5] + '+' + A[5]).split('+')[:2]; q = np.vstack([nit(f, d) for f, d in F]); foc, zk, zc = float(A[7]), float(A[6]), float(A[8]); W, H = int(A[3]), int(A[4]); p.snimok(v.sob(q, np.where((q[:, 6] == 3) | (q[:, 6] == 1), cvet(q, C[1]), cvet(q, C[0]))), (0, -1700, zk), (0, 0, zc), foc * H, W, H, int(A[2]), (), .95, 5.0, (.80, .79, .76), (.74, .73, .70)).convert('RGB').save(A[1], quality=93)
