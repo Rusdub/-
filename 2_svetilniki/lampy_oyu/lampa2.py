@@ -64,8 +64,8 @@ class Abazhur(Detal):
         for i in range(NL):                                              # лепестки порознь: две-три нити туда и обратно
             c = -math.pi / 2 + i * PI2 / NL; l = hw * R
             if l < .7: continue
-            t = np.linspace(-hw, hw, max(6, int(2 * l / .4))); a = np.abs(t) / (math.pi / NL); kr = (hw - np.abs(t)) * R; q = R - 9. * a ** 2.4; e = 2. * np.sqrt(np.clip(1 - (np.maximum(0, kr - .8) / 3.6) ** 2, 0, 1)); e = np.maximum(np.maximum(e, 1.2 * np.sqrt(np.clip(1 - (np.abs(t) * R / 1.5) ** 2, 0, 1))), .43); e = np.maximum(1.1 * np.tanh(e / .9), .43); e = np.minimum(e, np.interp(t, *s.ep) + .24) if s.ep else e; en = t, e; f = lambda r: np.c_[r * np.cos(c + t), r * np.sin(c + t)]
-            O.append((np.vstack([f(q - .225 + e * u / 4)[::-1 if u % 2 else 1] for u in range(5)]) if e.max() > 1.35 else np.vstack([f(q - .225), f(q - .225 + e / 2)[::-1], f(q - .225 + e)]) if e.max() > .7 else np.vstack([f(q - .225), f(q - .225 + e)[::-1]]), 0))
+            t = np.linspace(-hw, hw, max(6, int(2 * l / .4))); a = np.abs(t) / (math.pi / NL); kr = (hw - np.abs(t)) * R; q = R - 9. * a ** 2.4; e = 2. * np.sqrt(np.clip(1 - (np.maximum(0, kr - .8) / 3.6) ** 2, 0, 1)); e = np.maximum(np.maximum(e, 1.2 * np.sqrt(np.clip(1 - (np.abs(t) * R / 1.5) ** 2, 0, 1))), .43); e = np.maximum(1. * np.tanh(e / .9), min(.43, .2 + (z - ZR) * .3)); e = np.minimum(e, np.interp(t, *s.ep) + .24) if s.ep else e; en = t, e; f = lambda r: np.c_[r * np.cos(c + t), r * np.sin(c + t)]
+            O.append((np.vstack([f(q - .225), f(q - .225 + e)[::-1]]), 0))
         s.ep = en if O else s.ep; return O, Polygon(s.kont(z)[0])
 CH = {'korpus': Korpus, 'podstavka': Podstavka, 'abazhur': Abazhur}; IMYA = 'Saukele'
 if __name__ == '__main__': pechat(CH[ARG[1]](), ARG[2], int(ARG[3]), 'saukele ' + ARG[1])
