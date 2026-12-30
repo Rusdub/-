@@ -86,7 +86,7 @@ def pov(p, a): c, s = math.cos(a), math.sin(a); return p @ np.array([[c, s], [-s
 # ---------- деталь ----------
 class Detal:
     """kont(z) -> [(точки контура N×2)], relef(P, n, z) -> высота рисунка, plet(z) -> амплитуда зубцов."""
-    H = 100.; dvoinaya = True; HM = .25; HMN = .12; GL = .9; niz_rs = None; niz_ug = 0.; dno66 = False; verh = None; vtul = False; provod = False; NP = 3; hole = 0.; KV = 1.2; ogr = True; NAR = .27; VN = .36; ZP = 1.8
+    H = 100.; dvoinaya = True; HM = .25; HMN = .12; GL = .9; niz_rs = None; niz_ug = 0.; dno66 = False; verh = None; vtul = False; provod = False; NP = 3; hole = 0.; KV = 1.2; ogr = True; NAR = .27; VN = .36; ZP = 1.8; RSD = 66.
     def plet(s, z): return s.GL * min(1., max(0., min(z - 1.5, s.H - 2.2 - z) / 2.))
     def relef(s, P, n, z): return np.zeros(len(P))
     def nach(s, p): return (0., 200.)
@@ -150,7 +150,7 @@ class Detal:
         cur = dy if s.verh else s.Sv[-1]
         for i in range(n - 1, -1, -1): cur = unary_union([cur.buffer(s.KV * s.dh[i], 12), dy]).intersection(s.Sv[i]).simplify(.03); V[i] = cur
         if s.dno66:                                                      # свод не должен заходить в резьбу крышки
-            i = int(np.searchsorted(s.Z, 7.4)); r = min(np.hypot(*np.array(q.exterior.coords).T).min() for q in poly(V[i])); print('пустота над крышкой: r %.1f (надо от 66.5)' % r)
+            i = int(np.searchsorted(s.Z, 7.4)); r = min(np.hypot(*np.array(q.exterior.coords).T).min() for q in poly(V[i])); print('пустота над крышкой: r %.1f (надо от %.1f)' % (r, s.RSD + .5))
         s.V = V
     def vnutri(s, i, z, h):
         O = []; S = s.Sv[i]
@@ -167,7 +167,7 @@ class Detal:
                 else: s.Tp = Polygon()
                 O += s.luchi(R)
         if s.niz_rs and z < 12.6: O += s.gnezdo(z, S, s.niz_rs, 12.6, s.niz_ug, .4)
-        if s.dno66 and z < 7.2: O += s.gnezdo(z, S, 66., 7.2, 0., .45)
+        if s.dno66 and z < 7.2: O += s.gnezdo(z, S, s.RSD, 7.2, 0., .45)
         if s.vtul and z < 11.6:
             O += [np.vstack([p[1], p[1][:1]]) for p in rezba.vtulka(z, 4 if z > 3.3 else 2)]
             if z < 3.3:
@@ -189,7 +189,7 @@ class Detal:
     def sverhu(s): return []
     def rv(s, i):
         z = s.Z[i]
-        return 68.2 if z < 7.2 else 66.5
+        return s.RSD + (2.2 if z < 7.2 else .5)
 def gorlo(rs, Hn, r0=7.6):
     """горлышко под абажур: ножка rs, раструб 45 град., резьба RS 18,3, чашка патрона E14."""
     R = [];
@@ -219,7 +219,7 @@ def pechat(s, fn, slot, imya, v0=48.):
         else: D = q; wl = W
         if s.provod and z < 8.2:                                         # вырез под провод сзади, свод 45 град.
             hw = 4.2 if z < 4. else 4.2 - (z - 4.)
-            if hw > .1: B = box(-hw, 20, hw, 128); G = [a for g in G for a in kus(LineString(g).difference(B))]; D = [a for g in D for a in kus(LineString(g).difference(B.buffer(.3)))] + ([a for c in (-1, 1) for a in kus(LineString([(c * (hw + .22), 60), (c * (hw + .22), 128)]).intersection(s.Sv[q].difference(Point(0, 0).buffer(s.rv(q)))), 1.)] if isinstance(q, int) else [])
+            if hw > .1: B = box(-hw, 20, hw, 128); G = [a for g in G for a in kus(LineString(g).difference(B))]; D = [a for g in D for a in kus(LineString(g).difference(B.buffer(.3)))] + ([a for c in (-1, 1) for a in kus(LineString([(c * (hw + .22), s.RSD - 6), (c * (hw + .22), 128)]).intersection(s.Sv[q].difference(Point(0, 0).buffer(s.rv(q)))), 1.)] if isinstance(q, int) else [])
         l = sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in G + D); v = 20. if k == 0 else 35. if h < .18 else v0; v = max(9., min(v, l / 9.)); a = o.vol; D = list(D)
         while D:
             e = np.array([(p[0], p[-1]) for p in D]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); p = D.pop(j); put(p[::-1] if t else p, W, min(v, 45.), h)

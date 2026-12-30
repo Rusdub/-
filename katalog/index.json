@@ -1718,23 +1718,23 @@
 "id": "lampa_oyu_1_2cveta",
 "category": "Светильники",
 "name": "Лампа «Домбыра», абажур в два цвета",
-"thumb": "foto/lampa_oyu_1_2cveta_2fbfade0.jpg",
+"thumb": "foto/lampa_oyu_1_2cveta_ddeb933e.jpg",
 "description": "Высота 42 см, абажур 25 см, ромбы и полосы цветом корпуса. Звёздное плетение, части на резьбе. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_v2_slot3_PLA.gcode",
-"bytes": 15177639,
+"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_v3_legkaya_slot3_PLA.gcode",
+"bytes": 9553523,
 "kind": "G-код",
-"seconds": 19364,
-"grams": 108.1,
+"seconds": 8426,
+"grams": 38.5,
 "filaments": [
 {
 "id": 3,
 "type": "PLA",
-"color": "#C0C0C0",
+"color": "",
 "name": "",
-"grams": 108.1
+"grams": 38.5
 }
 ],
 "label": "Подставка"
@@ -1781,18 +1781,18 @@
 "label": "Абажур, узор слот 3"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Kryshka_dna_obshchaya_slot3_PLA.gcode",
-"bytes": 470401,
+"path": "2_svetilniki/lampy_oyu/Dombyra_4_kryshka_dna_v3_slot3_PLA.gcode",
+"bytes": 751496,
 "kind": "G-код",
-"seconds": 3984,
-"grams": 22.1,
+"seconds": 2875,
+"grams": 14.9,
 "filaments": [
 {
 "id": 3,
 "type": "PLA",
-"color": "#C0C0C0",
+"color": "",
 "name": "",
-"grams": 22.1
+"grams": 14.9
 }
 ],
 "label": "Крышка дна"
