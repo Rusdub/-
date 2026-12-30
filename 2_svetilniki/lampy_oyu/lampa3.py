@@ -1,14 +1,20 @@
 """Лампа 3 «Торсық»: фляга с двумя ручками-рогами, абажур с цветами, подставка."""
 from yadro import *
-import lampa1 as L1
+import lampa1 as L1, shapely
+from scipy.ndimage import gaussian_filter1d
 m = .27; Y0 = 1450.; Z_ = lambda y: (Y0 - y) * m
-CX = prof([(1450, 178), (1424, 180), (1400, 232), (1350, 290), (1300, 314), (1260, 318), (1200, 262), (1170, 210), (1135, 160), (1100, 122), (1060, 97), (1010, 84), (950, 78), (840, 78), (810, 88), (778, 107), (735, 107), (725, 101)], m, Y0)     # тело
+CX = prof([(1450, 180), (1432, 186), (1418, 204), (1400, 230), (1350, 290), (1300, 314), (1260, 318), (1200, 262), (1170, 210), (1135, 160), (1100, 122), (1060, 97), (1010, 84), (950, 78), (840, 78), (810, 88), (778, 107), (735, 107), (725, 101)], m, Y0)     # тело
 CY = prof([(1450, 150), (1424, 152), (1400, 170), (1350, 194), (1300, 203), (1260, 202), (1200, 186), (1135, 146), (1100, 116), (1060, 95), (1010, 84), (950, 78), (840, 78), (810, 88), (778, 107), (735, 107), (725, 101)], m, Y0)
 DL = prof([(1450, 40), (1400, 40), (1350, 90), (1300, 130), (1250, 122), (1200, 92), (1140, 60), (1100, 50), (1000, 40), (850, 34)], m, Y0)                                                                                                     # толщина рогов
-ROG = [(0, 1424), (180, 1424), (232, 1400), (290, 1350), (318, 1300), (333, 1250), (338, 1200), (334, 1150), (322, 1100), (298, 1050), (262, 1000), (224, 964), (208, 985), (190, 996), (165, 1000), (145, 988), (133, 960), (136, 930), (150, 912), (172, 893), (136, 855), (98, 893), (76, 915), (0, 915)]
-OKNO = [(84, 975), (110, 1008), (150, 1040), (190, 1068), (212, 1096), (212, 1120), (192, 1140), (160, 1137), (122, 1102), (98, 1060), (85, 1010)]
+ROG = [(0, 1424), (0, 1424), (195, 1424), (230, 1400), (290, 1350), (318, 1300), (333, 1250), (338, 1200), (334, 1150), (322, 1100), (298, 1050), (262, 1000), (224, 964), (224, 964), (208, 985), (190, 996), (165, 1000), (145, 988), (133, 960), (136, 930), (150, 912), (172, 893), (172, 893), (136, 855), (136, 855), (98, 893), (76, 915), (0, 915), (0, 915)]
+OKNO = [(84, 973), (110, 1000), (150, 1041), (188, 1080), (206, 1102), (210, 1120), (192, 1140), (160, 1137), (122, 1102), (98, 1060), (85, 1010)]
+def okr(p, k=4):
+    """скругление ломаной срезанием углов; двойная точка остаётся углом."""
+    p = np.array(p, float)
+    for _ in range(k): q = np.roll(p, -1, 0); p = np.stack([.75 * p + .25 * q, .25 * p + .75 * q], 1).reshape(-1, 2)
+    return p
 def ruchka():
-    f = lambda g: Polygon([(x * m, Z_(y)) for x, y in g]); p = f(ROG); p = p.buffer(1., 24).buffer(-2., 24).buffer(1., 24); return p.difference(f(OKNO).buffer(-1.).buffer(1.8, 24).buffer(-.8))
+    f = lambda g: Polygon([(x * m, Z_(y)) for x, y in okr(g)]); p = f(ROG); p = p.buffer(1., 24).buffer(-2., 24).buffer(1., 24); return p.difference(f(OKNO))
 def risunok():
     """рисунок по сетке с фото: x от середины (532)."""
     K = Karta(-95, 95, 0, Z_(720)); P = lambda q: [(x * m, Z_(y)) for x, y in q]; r = lambda q, w=4., h=2.8: K.lin(P(q), w, h)
@@ -19,21 +25,22 @@ def risunok():
         r(f(plav([(6, 1196), (22, 1160), (46, 1146), (70, 1158), (66, 1174)])), 5., 3.); r(f(plav([(4, 1330), (10, 1356), (28, 1368), (8, 1382)])), 3.6, 2.4)
     K.plita(P(list_(0, 1062, 0, 1205, 46, .35)), 2.2); r([(0, 1066), (0, 1200)], 3., 3.2); K.plita(P(list_(0, 1322, 0, 1404, 26, .5)), 2.); return K.gotovo()
 class Korpus(Detal):
-    H = Z_(728); niz_rs = 34.; verh = 1; hole = 8.6; KV = 1.35; GL = .55; ogr = False
-    def __init__(s): s.K = risunok(); s.R_ = ruchka()
+    H = Z_(728); niz_rs = 34.; verh = 1; hole = 8.6; KV = 1.35; GL = .55; ogr = False; NAR = .2
+    def __init__(s): s.K = risunok(); s.R_ = ruchka(); from shapely import affinity as af; s.R2 = unary_union([s.R_, af.scale(s.R_, -1, 1, origin=(0, 0))]).buffer(.01); shapely.prepare(s.R2.boundary)
     def osnova(s, z): z = min(max(z, 0), s.H); return [pol(L1.ploskii(float(CX(z)), float(CY(z)), 2.2))]
     def kont(s, z):
-        o = s.osnova(z); z = min(max(z, 0), s.H); g = LineString([(0, z), (120, z)]).intersection(s.R_); D = [Polygon(o[0])]; t = float(DL(z))
-        for l in getattr(g, 'geoms', [g]):
-            if l.geom_type != 'LineString' or l.length < .3: continue
-            a, b = sorted(c[0] for c in l.coords)
-            if a < .01: D.append(Polygon(pol(L1.ploskii(b, t, 2. + 3.5 * min(1., max(0., (z - Z_(1290)) / (Z_(1145) - Z_(1290)))))))) if b > float(CX(z)) - 3 else 0; continue
-            L = b - a; tt = t * min(1., math.sqrt(L / 12.)); q = np.linspace(0, PI2, 72, endpoint=False); e = np.c_[(a + b) / 2 + L / 2 * np.sign(np.cos(q)) * np.abs(np.cos(q)) ** .8, tt * np.sign(np.sin(q)) * np.abs(np.sin(q)) ** .8]; D += [Polygon(e).buffer(0), Polygon(e * (-1, 1)).buffer(0)]
-        if len(D) == 1: return o
+        """ручка толщиной по удалению от края силуэта: сечение меняется плавно, козырьков нет."""
+        o = s.osnova(z); z = min(max(z, 0), s.H); g = LineString([(-120, z), (120, z)]).intersection(s.R2); D = [Polygon(o[0])]; t = float(DL(z)); pw = 2. + 3.5 * min(1., max(0., (z - Z_(1290)) / (Z_(1145) - Z_(1290)))); L = [sorted(c[0] for c in l.coords) for l in getattr(g, 'geoms', [g]) if l.geom_type == 'LineString' and l.length > .3]
+        if not L: return o
+        bm = max(b for a, b in L); k = min(1., max(0., (z - Z_(1200)) / (Z_(1150) - Z_(1200))))       # ниже окон — прежняя сплошная форма
+        for a, b in L:
+            if b < float(CX(z)) - 3 and a > -float(CX(z)) + 3: continue
+            x = np.linspace(a, b, max(5, int((b - a) / .35))); d = shapely.distance(shapely.points(x, np.full(len(x), z)), s.R2.boundary); f = np.minimum(.7 + 1.35 * d, t); f = gaussian_filter1d(f, 2. / max(.05, x[1] - x[0]), mode='reflect')
+            y = t * np.clip(1 - np.abs(x / (bm + .01)) ** pw, 0, 1) ** (1 / pw); y = np.minimum(y, f + (1 - k) * 40.); D.append(Polygon(np.r_[np.c_[x, y + .05], np.c_[x, -y - .05][::-1]]).buffer(0))
         U = unary_union(D).buffer(.8).buffer(-.8); return [np.array(q.exterior.coords)[:-1] for q in poly(U) if q.area > 2.]
-    def plet(s, z): return Detal.plet(s, z)
+    def plet(s, z): return Detal.plet(s, z) * float(np.clip(1.1 - .5 * max(0., CX(min(z + .5, s.H)) - CX(max(z - .5, 0.))), .4, 1))
     def relef(s, P, n, z): return np.clip((np.abs(n[:, 1]) - .25) / .3, 0, 1) * s.K(P[:, 0], z)
-    def sverhu(s): return gorlo(14., 13.)
+    def sverhu(s): return gorlo(14., 13., s.hole + .1)
 class Podstavka(L1.Podstavka):
     H = 32.; hole = 31.6; KV = 1.45; R = PCH([0, 7.5, 9, 21, 23, 27, 30, 32], [78., 78., 77.5, 75., 71., 61., 55., 53.5]); RS = 34.; NN = 16
 YB = 660.; zb = lambda y: (YB - y) * m; NP_ = 6

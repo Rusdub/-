@@ -24,6 +24,6 @@ def para(im, muzh, zm, gn, R):
 if __name__ == '__main__':
     N = dict(Dombyra=(42., 212.6, 20.), Saukele=(30., 215.7, 50.), Torsyk=(32., 194.9 + 0, 34.), Shanyrak=(32., 0, 34.))
     for n in sys.argv[1:] or N:
-        z, _, R = N[n]; k = n + '_%s_slot%d_PLA.gcode'; hk = max(float(m) for m in re.findall(r' Z(\d+\.?\d*)', open(D0 + k % ('2_korpus', 2)).read()) if float(m) < 256); hk = [float(l.split(':')[1]) for l in open(D0 + k % ('2_korpus', 2)) if l.startswith(';Z:')][-1] if False else None
+        z, _, R = N[n]; k = n + '_%s_v2_slot%d_PLA.gcode'; hk = max(float(m) for m in re.findall(r' Z(\d+\.?\d*)', open(D0 + k % ('2_korpus', 2)).read()) if float(m) < 256); hk = [float(l.split(':')[1]) for l in open(D0 + k % ('2_korpus', 2)) if l.startswith(';Z:')][-1] if False else None
         T = re.findall(r'^G[01] [^\n]*Z(\d+\.?\d*)', open(D0 + k % ('2_korpus', 2)).read(), re.M); Zs = sorted({float(t) for t in T}); e = [q for q in Zs if q < 250]; import collections; top = {'Dombyra': 238.91, 'Saukele': 235.8, 'Torsyk': 227.64, 'Shanyrak': 200.33}[n]
         para(n + ' корпус–подставка', k % ('1_podstavka', 2), z, k % ('2_korpus', 2), R); para(n + ' абажур–корпус', k % ('2_korpus', 2), top - 19.5, k % ('3_abazhur', 4), 18.3)

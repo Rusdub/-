@@ -28,7 +28,7 @@ class Korpus(Detal):
     def relef(s, P, n, z):
         w = float(WX(min(z, s.H))); x = P[:, 0]; k = np.clip((np.abs(n[:, 1]) - .5) / .3, 0, 1); O = k * s.K(x, z)
         d = np.abs(np.abs(x) - .87 * w) * .9; kk = min(1., z / 8., max(0., (s.H - z) / 10.)); return np.maximum(O, kk * 2. * np.sqrt(np.clip(1 - (d / 1.8) ** 2, 0, 1)))       # светлая кромка лица
-    def sverhu(s): return gorlo(14., 6.8)
+    def sverhu(s): return gorlo(14., 6.8, s.hole + .1)
 def volny(L, z0, h, n):
     """пояс подставки: бегущие рога «қошқар мүйіз», n штук по кругу; карта одного повтора."""
     K = Karta(-L / 2 - 4, L / 2 + 4, 0, z0 + h + 3); r = lambda q, w=2.9, a=2.1: [K.lin(np.array(q) + (d, 0), w, a) for d in (-L, 0, L)]

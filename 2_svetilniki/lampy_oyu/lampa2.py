@@ -29,7 +29,7 @@ class Korpus(Detal):
     def __init__(s): s.K = uzor_grani()
     def kont(s, z): R = float(R6(min(max(z, 0), s.H))); return [pol(skr(shest(R), R))]
     def relef(s, P, n, z): return grani(P, z, s.K)
-    def sverhu(s): return gorlo(20.4, .4)
+    def sverhu(s): return gorlo(20.4, .4, s.hole + .1)
 class Podstavka(Detal):
     H = 30.; HMN = .2; VN = .9; dno66 = True; provod = True; verh = 1; hole = 47.; KV = 1.3
     R = PCH([0, 8, 14, 15.5, 22, 24, 30], [91., 91., 90., 87.5, 86.5, 83., 82.])
@@ -49,11 +49,11 @@ def polush(z):
     """полуширина лепестка в долях шага: выше ZR лепестки расходятся к острию."""
     t = np.clip((z - ZR) / (HT - ZR), 0, 1); return np.clip(1 - t ** 1.9, 0, 1)
 class Abazhur(Detal):
-    H = HT; dvoinaya = False; vtul = True; GL = .8; HM = .25
+    H = HT; dvoinaya = False; vtul = True; GL = .8; HM = .25; NAR = .18
     def fa(s, t): return ((t + math.pi / 2) / PI2 * NL + .5) % 1 * 2 - 1      # -1..1 поперёк лепестка, 0 — жилка, лепесток смотрит вперёд
     def r(s, t, z): a = np.abs(s.fa(t)); k = min(1., z / 26.); return float(RT(z)) - k * 9. * a ** 2.4
     def kont(s, z): z = min(max(z, 0.), s.H); return [pol(s.r(TT, z))]
-    def plet(s, z): return s.GL * min(1., max(0., (z - 3.) / 3.), max(0., (ZR + 4 - z) / 45.))
+    def plet(s, z): return s.GL * min(1., max(0., (z - 3.) / 3.), max(0., (ZR + 4 - z) / 45.)) * float(np.clip(1.05 - .9 * (RT(min(z + .5, HT)) - RT(max(z - .5, 0.))), .35, 1))      # на раскрытии чаши плетение спокойнее
     def relef(s, P, n, z):
         if z < 3.: return np.full(len(P), 1.4 * min(1., 1.))
         t = np.arctan2(P[:, 1], P[:, 0]); a = np.abs(s.fa(t)); R = float(RT(z)); mm = a * math.pi * R / NL; kr = (1 - a) * math.pi * R / NL; k = min(1., (z - 3.) / 6. + .5)

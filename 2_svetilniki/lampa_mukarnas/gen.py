@@ -15,7 +15,7 @@ class St(M2.Chast):
     def sloi(s):
         Z, H = super().sloi()
         if s.n != 'korpus': return Z, H
-        a = s.H - 14.5; q = [z for z in Z if z < a]; b = [(z, h) for z, h in zip(Z, H) if z >= a]; z = q[-1]                  # под потолком плеч слой не толще 0,2
+        a = s.H - 17.5; q = [z for z in Z if z < a]; b = [(z, h) for z, h in zip(Z, H) if z >= a]; z = q[-1]                  # под потолком плеч слой не толще 0,2
         while z < s.H - .05: h = min(.2, next((h for u, h in b if u >= z), .2), max(.12, s.H - z)); z += h; q.append(z)
         return np.array(q), np.diff(np.r_[0, q])
     def zatuh(s, z): return min([1.] + [abs(z - e) / 6.5 for e in s.kr2])
@@ -101,12 +101,12 @@ def dob(s, z, k, smena=False):
         if z < 12.9:
             O += [q[1] for q in s_rezboi(RN, lambda: rezba.vtulka(z, 4))]; O = [np.vstack([p, p[:1]]) for p in O]; a = rezba.gnezdo(z) if False else None; o4 = np.hypot(*O[3].T); fi = np.arctan2(O[3][:, 1], O[3][:, 0]); O += [np.c_[q * np.cos(fi), q * np.sin(fi)] for u in range(1, 6) for q in [o4 + (r - 2.05 - o4) * u / 6.]]
         h = s.H - z
-        if 0 < h < 15:
-            c = 9.38 + 1.7 * max(0., h - .9); O += [kol(c + j * W) for j in range(4)]
-            if h > .9: O += [np.c_[np.linspace(c + 1.65, r, 20) * math.cos(a), np.linspace(c + 1.65, r, 20) * math.sin(a)][::1 if j % 2 else -1] for j, a in enumerate(np.arange(30) / 30 * PI2)]
-            else: O += [kol(q) for q in np.arange(c + 4 * W, r - 1.6, W)]
+        if 0 < h < 18:
+            c = 7.85 + 1.7 * max(0., h - .9); O += [kol(c + j * W) for j in range(8)]      # ножка (7,6–9,6) стоит на них целиком, а не на одном кольце
+            if h > .9: O += [np.c_[np.linspace(c + 3.4, r, 20) * math.cos(a), np.linspace(c + 3.4, r, 20) * math.sin(a)][::1 if j % 2 else -1] for j, a in enumerate(np.arange(30) / 30 * PI2)]
+            else: O += [kol(q) for q in np.arange(c + 8 * W, r - 1.6, W)]
     if s.n == 'kupol' and z < 11.6: import gen_abazhur as ga; ga.R0 = 122.2; O += [np.vstack([q[1], q[1][:1]]) for q in ga.plan(k) if np.hypot(*q[1].T).min() < 115.]
-    if s.n == 'kupol' or (s.n == 'korpus' and 0 < s.H - z < 15): g = s.vnutr(z).buffer(.35); O = [q for p in O for q in ([p] if np.hypot(*p.T).max() < 60 and s.n == 'kupol' else kus(LineString(p).intersection(g)))]
+    if s.n == 'kupol' or (s.n == 'korpus' and 0 < s.H - z < 18): g = s.vnutr(z).buffer(.35); O = [q for p in O for q in ([p] if np.hypot(*p.T).max() < 60 and s.n == 'kupol' else kus(LineString(p).intersection(g)))]
     return O
 def sverh(s):
     """выше стенки: у низа резьба, у корпуса ножка, раструб, резьба и чашка."""

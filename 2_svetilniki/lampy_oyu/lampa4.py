@@ -18,7 +18,7 @@ class Korpus(Detal):
     def relef(s, P, n, z):
         if not Z_(1398) < z < Z_(858): return np.zeros(len(P))
         k = min(1., (z - Z_(1398)) / 2.2, (Z_(858) - z) / 2.2); return k * s.f(np.arctan2(P[:, 1], P[:, 0]) + math.pi / 2, z, np.hypot(*P.T).mean())
-    def sverhu(s): return gorlo(13., 13.)
+    def sverhu(s): return gorlo(13., 13., s.hole + .1)
 class Podstavka(Detal):
     H = 32.; HMN = .2; VN = .9; dno66 = True; provod = True; verh = 1; hole = 31.4; KV = 1.45; R = PCH([0, 7.5, 9, 20, 21.5, 26, 29, 32], [75.5, 75.5, 74.5, 71., 67., 54., 48.5, 47.])
     def __init__(s): s.f = setka(8.6, 20.6, 1., 30, 3., 1.8)

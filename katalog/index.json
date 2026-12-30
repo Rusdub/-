@@ -1336,25 +1336,25 @@
 "label": "Низ"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v3_legkii_slot1_2_PLA.gcode",
-"bytes": 28194871,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_2_korpus_v4_legkii_slot1_2_PLA.gcode",
+"bytes": 29552209,
 "kind": "G-код",
-"seconds": 17148,
-"grams": 102.3,
+"seconds": 18088,
+"grams": 106.1,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 57.8
+"grams": 60.8
 },
 {
 "id": 2,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 44.6
+"grams": 45.4
 }
 ],
 "label": "Корпус лёгкий"
@@ -1435,44 +1435,44 @@
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_slot2_PLA.gcode",
-"bytes": 15023060,
+"path": "2_svetilniki/lampy_oyu/Dombyra_1_podstavka_v2_slot2_PLA.gcode",
+"bytes": 15177639,
 "kind": "G-код",
-"seconds": 19452,
-"grams": 107.9,
+"seconds": 19364,
+"grams": 108.1,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 107.9
+"grams": 108.1
 }
 ],
 "label": "Подставка"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Dombyra_2_korpus_slot2_PLA.gcode",
-"bytes": 31343990,
+"path": "2_svetilniki/lampy_oyu/Dombyra_2_korpus_v2_slot2_PLA.gcode",
+"bytes": 31400361,
 "kind": "G-код",
-"seconds": 14748,
-"grams": 97.9,
+"seconds": 14760,
+"grams": 98.0,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 97.9
+"grams": 98.0
 }
 ],
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_slot4_PLA.gcode",
-"bytes": 28144288,
+"path": "2_svetilniki/lampy_oyu/Dombyra_3_abazhur_v2_slot4_PLA.gcode",
+"bytes": 28156699,
 "kind": "G-код",
-"seconds": 15306,
+"seconds": 15313,
 "grams": 96.9,
 "filaments": [
 {
@@ -1508,32 +1508,32 @@
 "id": "lampa_oyu_2",
 "category": "Светильники",
 "name": "Лампа «Сәукеле с тюльпаном»",
-"thumb": "foto/lampa_oyu_2_e98b8425.jpg",
+"thumb": "foto/lampa_oyu_2_182b90d3.jpg",
 "description": "Высота 42 см, абажур-тюльпан 24 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Saukele_1_podstavka_slot2_PLA.gcode",
-"bytes": 13396875,
+"path": "2_svetilniki/lampy_oyu/Saukele_1_podstavka_v2_slot2_PLA.gcode",
+"bytes": 13638495,
 "kind": "G-код",
-"seconds": 18773,
-"grams": 105.9,
+"seconds": 18602,
+"grams": 106.3,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 105.9
+"grams": 106.3
 }
 ],
 "label": "Подставка"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Saukele_2_korpus_slot2_PLA.gcode",
-"bytes": 29551768,
+"path": "2_svetilniki/lampy_oyu/Saukele_2_korpus_v2_slot2_PLA.gcode",
+"bytes": 29616497,
 "kind": "G-код",
-"seconds": 17022,
+"seconds": 17024,
 "grams": 120.1,
 "filaments": [
 {
@@ -1547,18 +1547,18 @@
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Saukele_3_abazhur_slot4_PLA.gcode",
-"bytes": 24052486,
+"path": "2_svetilniki/lampy_oyu/Saukele_3_abazhur_v2_slot4_PLA.gcode",
+"bytes": 25855142,
 "kind": "G-код",
-"seconds": 15854,
-"grams": 88.1,
+"seconds": 18208,
+"grams": 85.5,
 "filaments": [
 {
 "id": 4,
 "type": "PLA",
 "color": "#A6CE39",
 "name": "",
-"grams": 88.1
+"grams": 85.5
 }
 ],
 "label": "Абажур"
@@ -1586,49 +1586,49 @@
 "id": "lampa_oyu_3",
 "category": "Светильники",
 "name": "Лампа «Торсық»",
-"thumb": "foto/lampa_oyu_3_7809bf50.jpg",
+"thumb": "foto/lampa_oyu_3_6a9f75e4.jpg",
 "description": "Высота 39 см, абажур 24 см. Подставка, корпус и абажур на резьбе, снизу крышка. Звёздное плетение, выпуклый орнамент. Патрон E14, лампочка только LED. Опор нет.",
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_1_podstavka_slot2_PLA.gcode",
-"bytes": 13259808,
+"path": "2_svetilniki/lampy_oyu/Torsyk_1_podstavka_v2_slot2_PLA.gcode",
+"bytes": 13409732,
 "kind": "G-код",
-"seconds": 17854,
-"grams": 101.5,
+"seconds": 17764,
+"grams": 101.7,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 101.5
+"grams": 101.7
 }
 ],
 "label": "Подставка"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_2_korpus_slot2_PLA.gcode",
-"bytes": 37174251,
+"path": "2_svetilniki/lampy_oyu/Torsyk_2_korpus_v2_slot2_PLA.gcode",
+"bytes": 37380380,
 "kind": "G-код",
-"seconds": 21264,
-"grams": 133.2,
+"seconds": 21394,
+"grams": 129.6,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 133.2
+"grams": 129.6
 }
 ],
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_slot4_PLA.gcode",
-"bytes": 23758694,
+"path": "2_svetilniki/lampy_oyu/Torsyk_3_abazhur_v2_slot4_PLA.gcode",
+"bytes": 23772930,
 "kind": "G-код",
-"seconds": 18707,
+"seconds": 18715,
 "grams": 119.5,
 "filaments": [
 {
@@ -1669,44 +1669,44 @@
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_slot2_PLA.gcode",
-"bytes": 13008843,
+"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_v2_slot2_PLA.gcode",
+"bytes": 13223048,
 "kind": "G-код",
-"seconds": 15844,
-"grams": 85.5,
+"seconds": 15780,
+"grams": 85.8,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 85.5
+"grams": 85.8
 }
 ],
 "label": "Подставка"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_2_korpus_slot2_PLA.gcode",
-"bytes": 32874171,
+"path": "2_svetilniki/lampy_oyu/Shanyrak_2_korpus_v2_slot2_PLA.gcode",
+"bytes": 32929054,
 "kind": "G-код",
-"seconds": 21243,
-"grams": 131.3,
+"seconds": 21216,
+"grams": 131.2,
 "filaments": [
 {
 "id": 2,
 "type": "PLA",
 "color": "#2E6B5A",
 "name": "",
-"grams": 131.3
+"grams": 131.2
 }
 ],
 "label": "Корпус"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_3_abazhur_slot4_PLA.gcode",
-"bytes": 19018249,
+"path": "2_svetilniki/lampy_oyu/Shanyrak_3_abazhur_v2_slot4_PLA.gcode",
+"bytes": 19032390,
 "kind": "G-код",
-"seconds": 16014,
+"seconds": 16022,
 "grams": 97.4,
 "filaments": [
 {

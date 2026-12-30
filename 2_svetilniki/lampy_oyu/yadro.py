@@ -187,12 +187,20 @@ class Detal:
         if z < 1.3: return O + konc(K, 60)
         return O + s.luchi(K)
     def sverhu(s): return []
-def gorlo(rs, Hn):
+    def rv(s, i):
+        z = s.Z[i]
+        return 68.2 if z < 7.2 else 66.5
+def gorlo(rs, Hn, r0=7.6):
     """горлышко под абажур: ножка rs, раструб 45 град., резьба RS 18,3, чашка патрона E14."""
     R = [];
-    for z in np.arange(.15, Hn, .3): ro = max(rs, 20.4 - (Hn - .15 - z)); ri = max(7.6, ro - 4.9); n = max(3, int(round((ro - ri) / W))); R.append((.3, [MG.kol(ro - (j + .5) * (ro - ri) / n) for j in range(n)] + (MG.usy(z - Hn + 1.) if z > Hn - 1. else [])))
-    for z in np.arange(.15, rezba.VYS + 8, .3): R.append((.3, ([np.vstack([q[1], q[1][:1]]) for q in rezba.vorot(z, 15.4, lambda g, n: [])] + [MG.kol(MG.RT + .22 + W * j) for j in range(2)] if z < rezba.VYS else [MG.kol(MG.RT + .22 + W * j) for j in range(4)]) + MG.usy(z + 1.)))
+    for z in np.arange(.15, Hn, .3): ro = max(rs, 20.4 - (Hn - .15 - z)); ri = max(r0, ro - 4.9); n = max(3, int(round((ro - ri) / W))); R.append((.3, [MG.kol(ro - (j + .5) * (ro - ri) / n) for j in range(n)] + (MG.usy(z - Hn + 1.) if z > Hn - 1. else [])))
+    for z in np.arange(.15, rezba.VYS + 8, .3): R.append((.3, ([np.vstack([q[1], q[1][:1]]) for q in rezba.vorot(z, 15.4, lambda g, n: [])] + [MG.kol(MG.RT + .22 + W * j) for j in range(2)] if z < rezba.VYS else chashka(z)) + MG.usy(z + 1.)))
     return R
+def chashka(z):
+    """кольца чашки над резьбой: наружу не больше 0,3 мм за слой от верхнего витка."""
+    b = Polygon(rezba._p(rezba.narezka(rezba.VYS - .15))).buffer(.3 * (1 + round((z - rezba.VYS) / .3))); O = []
+    for j in range(4): O += [np.array(l.coords) for q in poly(Point(0, 0).buffer(MG.RT + .22 + W * j, 90).intersection(b.buffer(-.225 - W * (3 - j)))) for l in [q.exterior]]
+    return O
 def vint(RS):
     """резьба подставки под корпус."""
     return [(.3, [np.vstack([p[1], p[1][:1]]) for p in rz(RS, lambda: rezba.vorot(z, 1., lambda g, n: []))]) for z in np.arange(.15, 11.7, .3)]
@@ -202,7 +210,8 @@ def pechat(s, fn, slot, imya, v0=48.):
     for h, O in s.sverhu(): top += h; L.append((top, h, O))
     def put(p, w, v, h):
         P = p + C0
-        if math.hypot(P[0, 0] - o.x, P[0, 1] - o.y) > .9 or abs(o.z - o.zl) > 1e-6: o.go([tuple(P[0])])
+        if math.hypot(P[0, 0] - o.x, P[0, 1] - o.y) > .6 or abs(o.z - o.zl) > 1e-6: o.go([tuple(P[0])])
+        else: o.ext(*P[0], h / E.H, v, w)                                # сперва довести до начала нити, иначе вся она ложится наискось
         for x, y in np.array(LineString(P).simplify(.012, preserve_topology=False).coords)[1:]: o.ext(x, y, h / E.H, v, w)
     for k, (zv, h, q) in enumerate(L):
         o.layer(zv); o.blow(0 if k == 0 else 100 if k < 3 else 230 if h < .2 else 200); G = []; z = zv - h / 2
@@ -210,7 +219,7 @@ def pechat(s, fn, slot, imya, v0=48.):
         else: D = q; wl = W
         if s.provod and z < 8.2:                                         # вырез под провод сзади, свод 45 град.
             hw = 4.2 if z < 4. else 4.2 - (z - 4.)
-            if hw > .1: B = box(-hw, 20, hw, 128); G = [a for g in G for a in kus(LineString(g).difference(B))]; D = [a for g in D for a in kus(LineString(g).difference(B))]
+            if hw > .1: B = box(-hw, 20, hw, 128); G = [a for g in G for a in kus(LineString(g).difference(B))]; D = [a for g in D for a in kus(LineString(g).difference(B.buffer(.3)))] + ([a for c in (-1, 1) for a in kus(LineString([(c * (hw + .22), 60), (c * (hw + .22), 128)]).intersection(s.Sv[q].difference(Point(0, 0).buffer(s.rv(q)))), 1.)] if isinstance(q, int) else [])
         l = sum(np.hypot(*np.diff(p, axis=0).T).sum() for p in G + D); v = 20. if k == 0 else 35. if h < .18 else v0; v = max(9., min(v, l / 9.)); a = o.vol; D = list(D)
         while D:
             e = np.array([(p[0], p[-1]) for p in D]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); p = D.pop(j); put(p[::-1] if t else p, W, min(v, 45.), h)
