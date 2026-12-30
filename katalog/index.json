@@ -1533,14 +1533,14 @@
 "status": "n",
 "files": [
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_v3_chasha_slot2_PLA.gcode",
+"path": "2_svetilniki/lampy_oyu/Shanyrak_1_podstavka_v3_chasha_slot3_PLA.gcode",
 "bytes": 6498413,
 "kind": "G-код",
 "seconds": 7028,
 "grams": 34.3,
 "filaments": [
 {
-"id": 2,
+"id": 3,
 "type": "PLA",
 "color": "",
 "name": "",
@@ -1550,16 +1550,16 @@
 "label": "Подставка с дном"
 },
 {
-"path": "2_svetilniki/lampy_oyu/Shanyrak_2_korpus_v2_slot2_PLA.gcode",
+"path": "2_svetilniki/lampy_oyu/Shanyrak_2_korpus_v2_slot3_PLA.gcode",
 "bytes": 32929054,
 "kind": "G-код",
 "seconds": 21216,
 "grams": 131.2,
 "filaments": [
 {
-"id": 2,
+"id": 3,
 "type": "PLA",
-"color": "#2E6B5A",
+"color": "#C0C0C0",
 "name": "",
 "grams": 131.2
 }
