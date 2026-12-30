@@ -83,7 +83,7 @@ class Fig:
         K = max(k for k in s.kont if (k + .5) * LH < ZF); s.kp = K - 4; dyr = Point(0, 0).buffer(RH, 24); s.verh = {}; s.reb = {}
         vn = lambda k: Polygon(s.kont[k][0]).buffer(-GLB - W - .9)
         for k in range(s.kp, K + 1): s.verh[k] = vn(k).difference(dyr)
-        x0, _, x1, _ = vn(s.kp).bounds; n = max(2, int(math.ceil((x1 - x0) / 4.8))); X = x0 + (x1 - x0) * np.arange(1, n) / n
+        x0, _, x1, _ = vn(s.kp).bounds; n = max(2, int(math.ceil((x1 - x0) / 4.8))); X = x0 + (x1 - x0) * np.arange(1, n) / n; s.rx = X
         for k in range(s.kp - 1, -1, -1):
             q = vn(k); o = []
             for x in X:
@@ -101,7 +101,9 @@ def vnutri(P, N, h, g, u, S, n, k):
     f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); w = np.where(h > 0, -GLB, -g) - W * .5 + .13 - .3; q = P + N * (w + (-GLB - W / 2 - 1.4 - w) * tr)[:, None]; return np.vstack([q, q[:1]])
 def zub(P, N, h, cv, g, u, S, n, k, pol_=None, dd=None):
     """Плетение одного слоя: куски (цвет, точки). На шнуре нить идёт вперёд-назад-вперёд и опирается на зубцы сзади."""
-    m = len(P); f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = h > 0; h = h if dd is None else dd; v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.) - W / 2; w = np.where(pol, -GLB, -g) - W * .5 + .13; q = P + N * (w + (v - w) * tr)[:, None]; o = []
+    m = len(P); f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); pol = h > 0; h = h if dd is None else dd; v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.) - W / 2; w = np.where(pol, -GLB, -g) - W * .5 + .13
+    if LEGKO: v, w = F.vz[k], F.wz[k]
+    q = P + N * (w + (v - w) * tr)[:, None]; o = []
     b = np.flatnonzero((pol != np.roll(pol, 1)) | (cv != np.roll(cv, 1)))
     if not len(b): return [(cv[0], np.vstack([q, q[:1]]))]
     R = [[int(s), int((e - s) % m) or m] for s, e in zip(b, np.roll(b, -1))]
@@ -115,7 +117,7 @@ def zub(P, N, h, cv, g, u, S, n, k, pol_=None, dd=None):
                 o.append([c, q[i]]); continue
             j = i[:-1]
             if dd is not None:
-                q_ = np.flatnonzero(h[j] > -GLB + 2 * W + .2 + 1e-9)
+                q_ = np.flatnonzero(F.fr[k][j] if LEGKO else h[j] > -GLB + 2 * W + .2 + 1e-9)
                 if len(q_) < 4: o.append([c, q[i]]); continue
                 j = j[q_[0]:q_[-1] + 1]; d = h[j]; o.append([c, np.vstack([q[i], (P[j] + N[j] * (d - W / 2)[:, None])[::-1], P[j] + N[j] * (d - 1.5 * W)[:, None], q[i][-1:]])]); continue
             d = h[j]; L_ = np.vstack([q[i], (P[j] + N[j] * (d - W / 2)[:, None])[::-1], P[j] + N[j] * (d - 1.5 * W)[:, None], q[i][-1:]])      # начало и конец нити в глубине, наружная — в середине хода
@@ -150,6 +152,41 @@ def length_(l): return float(np.hypot(*np.diff(l, axis=0).T).sum())
 def shtrih(g, j):
     """Сплошной слой полки: первый — поперёк рёбер, дальше через один."""
     return [('l', l, W) for d in np.arange(-90, 90, W) for l in lin(LineString([(-120, d), (120, d)] if j % 2 == 0 else [(d, -120), (d, 120)]).intersection(g))]
+LEGKO = 'legko' in A      # 30.12.2026, просьба владельца «уменьшить вес и время»: без второй нити внутри; жёлтый заходит за золотой контур изнутри, рёбрышки и полка достают до самой стенки
+def glubina():
+    """Одна нить без внутренней: мелкие зубцы к лежачему контуру углубляются заранее, по 0,25 мм за слой, иначе нить под шнуром ложилась мимо нижней. Сам шнур не трогать: сдвинутый начинается рваным."""
+    n = 3000; f = np.arange(n) / n; K = sorted(F.kont); D = np.zeros((len(K), n)); F.vz, F.wz, F.fr = {}, {}, {}
+    for i, k in enumerate(K):
+        u, S = F.kont[k][3:5]; pol = F.rel[k] > 0; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); h = F.nar.get(k, F.rel[k]); m = len(h)
+        v = np.where(pol, np.maximum(h - 2 * W, -GLB + .3), 0.); fr = pol & (h > -GLB + 2 * W + .2 + 1e-9)
+        F.vz[k] = v - W / 2; F.fr[k] = fr; D[i] = np.interp(f, u / S, np.where(pol, -GLB, -g) - W * .5 + .13, period=1)
+    for i in range(1, len(K)): D[i] = np.minimum(D[i], D[i - 1] + .25)
+    for i in range(len(K) - 2, -1, -1): D[i] = np.minimum(D[i], D[i + 1] + .25)
+    F.wz = {k: np.interp(F.kont[k][3] / F.kont[k][4], f, D[i], period=1) for i, k in enumerate(K)}
+def zubec(P, N, h, g, u, S, n, k, vn=0.):
+    f = (u / S * n + .5 * ((k // POL) % 2)) % 1; tr = 1 - np.abs(2 * f - 1); v, w = F.vz[k], F.wz[k]; return P + N * (w + (v - w) * tr - vn)[:, None]
+def nahlest(O, P, N, h, cv, g, u, S, k, dl=25):
+    """Каждый кусок второго цвета продолжается на 5 мм за соседним контуром, вплотную изнутри: стык цветов держится боком, а не торцом."""
+    y = np.array([TOOL[c] == 3 for c in cv]); m = len(y)
+    if y.all() or not y.any(): return
+    q = zubec(P, N, F.nar[k], g, u, S, F.NZub, k); e = zubec(P, N, F.nar[k], g, u, S, F.NZub, k, W * .95); b = np.flatnonzero(y != np.roll(y, 1)); z_ = [(int(a), int((c - a) % m)) for a, c in zip(b, np.roll(b, -1)) if not y[a]]
+    for a, n in z_:
+        d = min(dl, n // 2 - 1)
+        if d < 4: continue
+        for i, H_ in ((a, e[(a + np.arange(1, d)) % m]), ((a + n) % m, e[(a + n - np.arange(1, d)) % m])):
+            best = min(((np.hypot(*(x[1][j] - q[i])), t, j) for t, x in enumerate(O[3]) for j in (0, -1) if x[0] == 'l'), default=(9, 0, 0))
+            if best[0] < .7: x = O[3][best[1]]; O[3][best[1]] = ('l', np.vstack([x[1], H_]) if best[2] == -1 else np.vstack([H_[::-1], x[1]]), x[2])
+def rebra(k, pl):
+    """Рёбрышки под полкой: от самой стенки навстречу друг другу, не положе 45°."""
+    o = []; X = F.rx
+    for x in X:
+        g = .29 * (F.kp - 1 - k) + (math.sqrt(max(0., (RH + .6) ** 2 - x * x)) if abs(x) < RH + .6 else 0.)
+        for l in lin(LineString([(x, -90), (x, 90)]).intersection(pl)):
+            a, b = sorted(l[:, 1])
+            if g < .3: o.append(np.array([(x, a), (x, b)])); continue
+            if a < -g - .5: o.append(np.array([(x, a), (x, -g)]))
+            if b > g + .5: o.append(np.array([(x, g), (x, b)]))
+    return o
 def plan(k):
     z = (k + .5) * LH
     if z >= ZF:
@@ -160,15 +197,19 @@ def plan(k):
         P, N, c, u, S = F.kont[k]; g = nd.gaussian_filter1d(np.where(F.cv[k] == F.d['melko'], GLM, GLB), 6, mode='wrap'); sh = Point(0, 0).buffer(r + W / 2 - .05, 64)
         for t, L_ in zub(P, N, F.rel[k], F.cv[k], g, u, S, F.NZub, k, None, F.nar.get(k)): O[TOOL[t]] += [('l', l, W) for l in lin(LineString(L_).difference(sh)) if length_(l) > .8]
         O[2] += kolca(Polygon(P - N * (np.where(F.rel[k] > 0, GLB, g) + .33)[:, None]).buffer(0).difference(Point(0, 0).buffer(r - .02, 64)), 60); return O
-    P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
+    P, N, c, u, S = F.kont[k]; g = np.where(F.cv[k] == F.d['melko'], GLM, GLB); g = nd.gaussian_filter1d(g, 6, mode='wrap'); O = {t: [] for t in range(4)}; LEGKO and k >= KD or O[2].append(('ring', vnutri(P, N, F.rel[k], g, u, S, F.NZub, k)[:-1], W))
     h = F.rel[k]; f = u / S; sos = lambda j: np.interp(f, F.kont[j][3] / F.kont[j][4], F.rel[j], period=1) if j in F.rel else h; hn, hv = (np.where(h > 0, np.maximum(h + .25 * (sos(j) - h), .02), 0) for j in (k - 1, k + 1)); pol = []
-    for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None, F.nar[k]): O[TOOL[t]].append(('l', L_, W))
+    for t, L_ in zub(P, N, h, F.cv[k], g, u, S, F.NZub, k, (pol, hn, hv) if TONKO and k > KD else None, F.nar[k]): O[TOOL[t]].append(('l', L_, .5 + .1 * min(1., max(0., (z - ZF + 16) / 4)) if LEGKO and k >= KD else W))
+    if LEGKO and k >= KD:
+        nahlest(O, P, N, h, F.cv[k], g, u, S, k); pl = Polygon(zubec(P, N, F.nar[k], g, u, S, F.NZub, k)).buffer(0)
+        if k in F.verh: v = max(chasti(pl.buffer(-.42)), key=lambda p: p.area).difference(Point(0, 0).buffer(RH, 24)); return {t: q for t, q in {**O, 2: O[2] + (shtrih(v, 0) if k == F.kp else kolca(v, 1) + shtrih(v.buffer(-.6 * W), k - F.kp))}.items() if q}
+        if k < F.kp: O[2] += [('l', L_, .48) for L_ in rebra(k, pl.buffer(-.15))]
     O[2] += pol
     if k == 0: q = Polygon(P).buffer(.02); O[2] += [('ring', np.array(max(chasti(q.buffer(W * (j + .55), join_style=1)), key=lambda p: p.area).exterior.coords)[:-1], W) for j in range(10, -1, -1)]
     if k < KD: d = Polygon(P - N * (W + .02)).buffer(0).difference(Point(0, 0).buffer(12, 48)).difference(DYR); d = d.intersection(d.difference(d.buffer(-KAIMA)).union(PLOSH)).buffer(-.6).buffer(.6) if KAIMA else d; return {2: (O[2][1:] if k == 0 else []) + kolca(Polygon(P).buffer(0), 1) + kolca(d, 2) + setka(d.buffer(-1.85 * W), k, W)}
     if k < KB: O[2] += [x for p in SAM for x in kolca(Point(p).buffer(RST, 32).difference(Point(p).buffer(1.6, 24)), 10 if KAIMA else 4)]
     if k in F.verh: O[2] += shtrih(F.verh[k].buffer(.5).difference(Point(0, 0).buffer(RH, 24)), 0) if k == F.kp else kolca(F.verh[k], 1) + shtrih(F.verh[k].buffer(-.85 * W), k - F.kp)
-    O[2] += [('l', L_, .48) for L_ in F.reb.get(k, ())]
+    if not LEGKO: O[2] += [('l', L_, .48) for L_ in F.reb.get(k, ())]
     return O
 ORIG = G.plan
 def sdelat(i):
@@ -176,4 +217,5 @@ def sdelat(i):
 if __name__ == '__main__':
     i = int(A[1])
     if 'petg' not in A: G.na_pla()
-    F = sdelat(i); print('поля без цвета (номер, площадь):', F.nezad); G.plan = plan; G.Fig = lambda _: F; G.r.IMYA[0] = F.d['imya']; G.golova.HEAD = G.golova.HEAD.replace('table lamp body', 'star weave lamp'); G.main(0, A[2])
+    if LEGKO: G.VV = (44., 48.)
+    F = sdelat(i); LEGKO and glubina(); print('поля без цвета (номер, площадь):', F.nezad); G.plan = plan; G.Fig = lambda _: F; G.r.IMYA[0] = F.d['imya']; G.golova.HEAD = G.golova.HEAD.replace('table lamp body', 'star weave lamp'); G.main(0, A[2])
