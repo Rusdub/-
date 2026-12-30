@@ -5,7 +5,8 @@ import sys; ARG_ = sys.argv; sys.argv = ['x']
 import lampa1 as L1; from yadro import *; import yadro as Y
 rnd = np.random.default_rng(5); TX, TY, TW = 232., 232., 18.
 class Ab(L1.Abazhur):
-    ZP = 2.4; HM = .25
+    ZP = 2.4; HM = .25; VN = .27
+    def amp(s, z): return L1.Abazhur.amp(s, z) * min(1., (z + 1.) / 15.)                            # складки у низа растут плавнее: было 13 % нити мимо на 6–9 мм
     def pol_(s, z):
         """высота кромок и пояска, мм: у краёв скат 45 град."""
         f = lambda c, h: min(1., max(0., (h + .7 - abs(z - c)) / 2.8)); return 1.6 * max(f(0., 3.6), f(L1.zb(238), 3.), f(s.H, 3.))

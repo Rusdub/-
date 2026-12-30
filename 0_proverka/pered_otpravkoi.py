@@ -1,0 +1,39 @@
+"""Одна проверка на всё, что уже портило печать. Запускать ПЕРЕД отправкой, все детали вещи сразу, главная (корпус) первой:
+python3 -I 0_proverka/pered_otpravkoi.py корпус.gcode подставка.gcode абажур.gcode ...
+СТОП — файл не отправлять, пока не исправлено или не объяснено владельцу первой строкой."""
+import sys, os, re, subprocess
+from concurrent.futures import ThreadPoolExecutor as TP
+D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = sys.argv[1:]
+def run(a):
+    try: r = subprocess.run([sys.executable, '-I', *a], capture_output=True, text=True, timeout=400); return r.stdout + (('\nСБОЙ ' + r.stderr[-200:]) if r.returncode and not r.stdout else '')
+    except subprocess.TimeoutExpired: return 'СБОЙ не успела'
+def shapka(f):
+    t = open(f, errors='ignore').read(); g = re.search(r'total filament used \[g\] = ([\d.]+)', t); v = re.search(r'estimated printing time.*?= (.*)', t); q = v[1] if v else ''
+    h = sum(float(a) * k for a, k in zip([(re.search(r'(\d+)' + c, q) or [0, 0])[1] for c in 'dhm'], (24, 1, 1 / 60))); return float(g[1]) if g else 0., h, len(re.findall(r'\bnan\b', t, re.I))
+BYLO = {f for f in F if os.path.exists(f[:-6] + '_proverka.png')}
+P = [(f, n, a) for f in F for n, a in (('сдвиг', [D + '/sdvig.py', f]), ('висит', [VIS, f, '3']), ('куски', [D + '/kuski.py', f]), ('общая', [D + '/proverka.py', f]))]
+with TP(4) as e: R = {(f, n): r for (f, n, a), r in zip(P, e.map(lambda q: run(q[2]), P))}
+[os.remove(f[:-6] + '_proverka.png') for f in F if f not in BYLO and os.path.exists(f[:-6] + '_proverka.png')]
+S = [shapka(f) for f in F]; plohо = 0
+for i, f in enumerate(F):
+    g, h, nan = S[i]; B = []; n = os.path.basename(f); print('\n%s: %.0f г, %.1f ч' % (n, g, h))
+    if nan: B.append('NaN в файле')
+    if i and re.search(r'podstavk|osnov|kryshk', n) and g > .6 * S[0][0]: B.append('тяжёлая: %.0f %% веса главной детали (подставка «Домбыры» 30.12 была 110 %%)' % (100 * g / S[0][0]))
+    for k in ('сдвиг', 'висит', 'куски', 'общая'):
+        if 'СБОЙ' in R[f, k] or not R[f, k].strip(): B.append('проверка «%s» не отработала' % k)
+    s = R[f, 'сдвиг']; q = [(int(a), b) for b, a in re.findall(r'z ([\d.]+–[\d.]+): дальше 0,34 мм (\d+) %', s)]; m = re.search(r'полос с браком (\d+) из (\d+)', s)
+    if q and max(q)[0] >= 13: B.append('нить мимо нижней: до %d %% на z %s, плохих полос %s из %s (брак «Мукарнаса» — 13–44 %%)' % (*max(q), m[1], m[2]))
+    elif q: print('  смотреть при печати: z', ', '.join('%s (%d %%)' % (b, a) for a, b in sorted(q, reverse=True)[:4]))
+    for l in R[f, 'висит'].splitlines():
+        w = re.search(r'СНАРУЖИ (\S+): .*?: ([\d.]+) мм', l)
+        if w and (w[1] == 'хвост' or float(w[2]) > 5): B.append('висит снаружи: ' + l.strip()[:110])
+    k = re.search(r'отдельных кусков: (\d+)', R[f, 'куски'])
+    bash = [q for q in re.findall(r'x (\d+)…(\d+)  y (\d+)…(\d+)  z 0\.\d', R[f, 'куски']) if int(q[1]) - int(q[0]) < 32 and int(q[3]) - int(q[2]) < 32]
+    if k and int(k[1]) == 2 and len(bash) == 1 and g > 20: print('  кусков 2: деталь и башня чистки'); k = None
+    if k and int(k[1]) != 1: B.append('кусков %s: объяснить каждый (башня?)' % k[1])
+    for l in R[f, 'общая'].splitlines():
+        if l.startswith('- ') : print('  proverka.py:', l[2:140])
+    for b in B: print('  СТОП:', b)
+    plohо += len(B)
+print('\nвсего %.0f г, %.1f ч. %s' % (sum(q[0] for q in S), sum(q[1] for q in S), 'СТОП: %d, не отправлять' % plohо if plohо else 'по файлу замечаний нет; на печати не проверено, вид, резьбы и срезы смотреть отдельно'))
+sys.exit(plohо > 0)
