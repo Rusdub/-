@@ -1360,28 +1360,21 @@
 "label": "Корпус лёгкий"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v4_slot1_2_PLA.gcode",
-"bytes": 29056431,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v5_svet_slot1_PLA.gcode",
+"bytes": 24963413,
 "kind": "G-код",
-"seconds": 21956,
-"grams": 102.5,
+"seconds": 16153,
+"grams": 87.5,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 76.6
-},
-{
-"id": 2,
-"type": "PLA",
-"color": "",
-"name": "",
-"grams": 25.9
+"grams": 87.5
 }
 ],
-"label": "Абажур, ромбы слот 1"
+"label": "Абажур с просветами, один цвет"
 },
 {
 "path": "2_svetilniki/lampa_mukarnas/Mukarnas_4_kryshka_dna_slot4_PLA.gcode",
@@ -1582,6 +1575,23 @@
 }
 ],
 "label": "Абажур"
+},
+{
+"path": "2_svetilniki/lampy_oyu/Shanyrak_4_kryshka_verha_slot4_PLA.gcode",
+"bytes": 864834,
+"kind": "G-код",
+"seconds": 764,
+"grams": 2.2,
+"filaments": [
+{
+"id": 4,
+"type": "PLA",
+"color": "",
+"name": "",
+"grams": 2.2
+}
+],
+"label": "Крышка-шаңырақ на отверстие сверху"
 }
 ]
 },
