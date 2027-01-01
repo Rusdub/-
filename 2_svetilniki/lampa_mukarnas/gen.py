@@ -77,6 +77,17 @@ class St(M2.Chast):
             if b > j + 1: t = np.arange(j + 1, b) / n * PI2; q, _ = s.zub(t, z); q = q if NP > 1 else r - .225 - (r - .225 - q) * min(1., (b - j) * PI2 * r / n / 9.); P.append(np.c_[q * np.cos(t), q * np.sin(t)]); Q.append(s.shir(t, z))      # у полых рёбер впадина в узком углу мельчает: где рёбра сходятся, нить не прыгает
             i = b
         return [(np.vstack(P), np.concatenate(Q))]
+    def obod(s, z, k, th, e):
+        """тонкий нижний обод: снизу два кольца вплотную, последние 3 мм снаружи скос до стенки, рёбра вырастают из обода.
+        До 01.01.2027 было три кольца на месте двух (в 1,5 раза больше пластика) и ступенька 1,5 мм с голыми кольцами: на печати нити разошлись."""
+        r = float(s.r(z)); u = min(1., max(0., (z - e + 3.) / 3.)); re = float(s.r(e)); b = r - s.vglub(z)
+        if not hasattr(s, 'verh_'):
+            h_, a_, s.h = s.h, s.a0, .22; t = np.linspace(0, PI2, 4000, endpoint=False); G = s.stena(e + .12); s.h, s.a0 = h_, a_; P = np.vstack([g[0] for g in G]); f = np.arctan2(P[:, 1], P[:, 0]) % PI2; i = np.argsort(f); q = np.interp(t, f[i], np.hypot(*P[i].T), period=PI2)
+            s.gl_ = re - .52; s.verh_ = np.maximum(s.gl_, q)          # между рёбрами ровный круг у гребней зубцов, на рёбрах их же линия
+        a0 = (r + .42) * (1 - u) + s.gl_ * u; a = (r + .42) * (1 - u) + np.interp(th, np.linspace(0, PI2, 4000, endpoint=False), s.verh_, period=PI2) * u; c = a0 - .45; b = min(b, c)      # внутри скоса всегда целое кольцо
+        n = max(1, int(round((c - b) / .45)) + 1); w = (c - b + .45) / n; Q = [(b - .225 + w * (j + .5)) * np.ones(len(th)) for j in range(n)]
+        if k < 2: Q = [Q[0] - .45] + Q                                # к столу шире, чтобы держался
+        return [(np.c_[q * np.cos(th), q * np.sin(th)], np.full(len(th), x)) for q, x in zip(Q + [a], [min(.6, w)] * len(Q) + [W])]
     def kaima(s, z, k):
         """гладкий пояс: внутри зубцы, снаружи три кольца, между ними распорка."""
         r = float(s.r(z)); p = s.poyas(z); t = (z - p[0]) / (p[1] - p[0]); th = np.linspace(0, PI2, int(PI2 * r / .4)); niz = 9. if p[0] == 0 else z - p[0]; mx = 2.4 if p[2] else .05 if SVET else 2.0 if s.n == 'kupol' else 3.9; B = min(mx, niz * .95, (p[1] - z) * 1.15)
@@ -84,7 +95,7 @@ class St(M2.Chast):
         q = r + .42 + max(0., B - .7 * max(0., 1 - min(niz, p[1] - z) / 1.5) ** 2) * np.ones(len(th))
         if p[2]: a = th * 9; kk = min(1., (p[1] - z) / 2.); q = np.maximum(r + .42, q + kk * (2.1 * np.maximum(np.abs(np.sin(a + 2.6 * t)), np.abs(np.sin(a - 2.6 * t))) - 1.5))
         L = lambda q: (np.c_[q * np.cos(th), q * np.sin(th)], np.full(len(th), W)); z_, _ = s.zub(th, z); O = [L(z_)]
-        if SVET and p[0] == 0: a = r + .42; b = r - s.vglub(z); n = max(1, int(math.ceil((a - b) / .45))); return [L((a - (a - b) * j / n) * np.ones(len(th))) for j in range(n + 1)][::-1]
+        if SVET and p[0] == 0: return s.obod(z, k, th, p[1])
         if p[0] == 0 and k < 3: n = int((q.max() - r + 2) / W); return [L(r - 2 + (q - r + 2) * (j + .5) / n) for j in range(n)]
         n = max(1, min(1 if s.n == 'kupol' else 3, int((q.min() - r) / W))); zaz = q - (n - 1) * W - r
         if zaz.max() > .75: f = th * int(r * 1.1); u = .5 + .5 * np.clip(1.3 * np.cos(f), -1, 1); O.append(L(r + .36 + np.maximum(0., zaz - .72) * u))
@@ -171,7 +182,7 @@ def main(n, fn, slot, slot2=None):
         while part:
             e = np.array([(q[0][0], q[0][-1]) for q in part]) + C0; j, t = divmod(int(np.hypot(e[..., 0] - o.x, e[..., 1] - o.y).argmin()), 2); p, w = part.pop(j); put(p[::-1] if t else p, w, min(v, 40.) if len(p) > 20 else min(v, 25.), h)
         ves['внутри'] = ves.get('внутри', 0) + o.vol - v0; v0 = o.vol
-        for p, w in G: put(p, w, v, h)
+        for i, (p, w) in enumerate(G): put(p, w, min(v, 30.) if SVET and L is None and s.poyas(z) and i == len(G) - 1 else v, h)      # наружное кольцо обода медленнее
         ves['стенка'] = ves.get('стенка', 0) + o.vol - v0; VT[tek] += o.vol - vv
     itog(o, fn, n, b_, VT, SM, ves)
 def prolog(o, a, b):

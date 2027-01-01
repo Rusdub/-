@@ -1307,9 +1307,9 @@
 "id": "lampa_mukarnas",
 "category": "Светильники",
 "name": "Лампа «Мукарнас»",
-"thumb": "foto/lampa_mukarnas_0063c1d9.jpg",
-"description": "Части на резьбе, 38 см. Звёздное плетение складками, пояса и кромки вторым цветом, снизу крышка. Патрон E14, лампочка LED. Опор нет.",
-"status": "n",
+"thumb": "foto/lampa_mukarnas_0b78c4d8.jpg",
+"description": "Напечатана, абажур v5 31.12.2026. Части на резьбе, 38 см. Звёздное плетение складками, пояса вторым цветом, снизу крышка. Патрон E14, лампочка LED. Опор нет.",
+"status": "p",
 "files": [
 {
 "path": "2_svetilniki/lampa_mukarnas/Mukarnas_1_niz_slot1_4_PLA.gcode",
@@ -1360,18 +1360,18 @@
 "label": "Корпус лёгкий"
 },
 {
-"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v5_svet_slot1_PLA.gcode",
-"bytes": 24963413,
+"path": "2_svetilniki/lampa_mukarnas/Mukarnas_3_abazhur_v6_svet_slot1_PLA.gcode",
+"bytes": 24811559,
 "kind": "G-код",
-"seconds": 16153,
-"grams": 87.5,
+"seconds": 16002,
+"grams": 83.8,
 "filaments": [
 {
 "id": 1,
 "type": "PLA",
 "color": "",
 "name": "",
-"grams": 87.5
+"grams": 83.8
 }
 ],
 "label": "Абажур с просветами, один цвет"

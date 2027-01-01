@@ -12,7 +12,7 @@ def shapka(f):
     t = open(f, errors='ignore').read(); g = re.search(r'total filament used \[g\] = ([\d.]+)', t); v = re.search(r'estimated printing time.*?= (.*)', t); q = v[1] if v else ''
     h = sum(float(a) * k for a, k in zip([(re.search(r'(\d+)' + c, q) or [0, 0])[1] for c in 'dhm'], (24, 1, 1 / 60))); return float(g[1]) if g else 0., h, len(re.findall(r'\bnan\b', t, re.I))
 BYLO = {f for f in F if os.path.exists(f[:-6] + '_proverka.png')}
-P = [(f, n, a) for f in F for n, a in (('сдвиг', [D + '/sdvig.py', f]), ('висит', [VIS, f, '3']), ('куски', [D + '/kuski.py', f]), ('общая', [D + '/proverka.py', f]))]
+P = [(f, n, a) for f in F for n, a in (('сдвиг', [D + '/sdvig.py', f]), ('висит', [VIS, f, '3']), ('куски', [D + '/kuski.py', f]), ('общая', [D + '/proverka.py', f]), ('лишнее', [D + '/lishnee.py', f]))]
 with TP(4) as e: R = {(f, n): r for (f, n, a), r in zip(P, e.map(lambda q: run(q[2]), P))}
 [os.remove(f[:-6] + '_proverka.png') for f in F if f not in BYLO and os.path.exists(f[:-6] + '_proverka.png')]
 S = [shapka(f) for f in F]; plohо = 0
@@ -22,8 +22,9 @@ for i, f in enumerate(F):
     q = [t for t in spusk(f) if t[2] - t[1] > 3.2]      # абажур с полосами 30.12.2026: головка ушла к столу и смяла деталь
     if q: B.append('сопло спускается ниже готового: строка %d, Z%.1f при высоте детали %.1f мм — каретка сомнёт деталь' % max(q, key=lambda t: t[2] - t[1]))
     if i and re.search(r'podstavk|osnov|kryshk', n) and g > .6 * S[0][0]: B.append('тяжёлая: %.0f %% веса главной детали (подставка «Домбыры» 30.12 была 110 %%)' % (100 * g / S[0][0]))
-    for k in ('сдвиг', 'висит', 'куски', 'общая'):
+    for k in ('сдвиг', 'висит', 'куски', 'общая', 'лишнее'):
         if 'СБОЙ' in R[f, k] or not R[f, k].strip(): B.append('проверка «%s» не отработала' % k)
+    if 'СТОП' in R[f, 'лишнее']: B.append('лишний пластик, нити выдавит наружу (обод «Мукарнаса» v5): ' + R[f, 'лишнее'].split('СТОП', 1)[1].strip()[:120])
     s = R[f, 'сдвиг']; q = [(int(a), b) for b, a in re.findall(r'z ([\d.]+–[\d.]+): дальше 0,34 мм (\d+) %', s)]; m = re.search(r'полос с браком (\d+) из (\d+)', s)
     if q and max(q)[0] >= 13: B.append('нить мимо нижней: до %d %% на z %s, плохих полос %s из %s (брак «Мукарнаса» — 13–44 %%)' % (*max(q), m[1], m[2]))
     elif q: print('  смотреть при печати: z', ', '.join('%s (%d %%)' % (b, a) for a, b in sorted(q, reverse=True)[:4]))
