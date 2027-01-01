@@ -9,3 +9,5 @@ i=0; for x in a:svyaz b:fail c:sovmest e:kamera ${STARYI:+d:staryi}; do TD=$TD/$
 cat $TD/*.log; [ -n "$KEEP" ] || rm -rf $TD
 # Дома после сорвавшейся проверки файл идёт напрямую (30.12.2026)
 P=$(mktemp -d); javac -encoding UTF-8 -nowarn -cp $J -d $P $R/{Relay,CameraHub,FfClient}.java PutTest.java 2>&1 | grep -v "^Note\|^Picked"; java -Dstdout.encoding=UTF-8 -cp $P:$J PutTest; rm -rf $P
+# В очереди опроса принтера — только сам опрос, в очереди команд — ничего про ноутбук (31.12.2026)
+M=$R/MainActivity.java; [ "$(grep -c 'opros\.execute' $M)" = 1 ] && ! grep -A1 '[^a-zA-Z]net\.execute' $M | grep -q 'Desk\.\|PhoneBridge\.\|findPrinter' && echo "ок   очередь опроса чистая" || echo "ОШИБКА в очереди опроса или команд лишнее"

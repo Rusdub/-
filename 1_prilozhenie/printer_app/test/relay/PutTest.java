@@ -19,6 +19,7 @@ public class PutTest {
         FfClient c = (FfClient) k.newInstance("192.168.77.5", "SN", "CC"); long t = System.currentTimeMillis();
         try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), "t.gcode", null); }
         ok(got[0] > 30000000, "30 МБ дошли напрямую за " + (System.currentTimeMillis() - t) + " мс, путь: " + FfClient.route);
+        Relay.fallback(u); got[0] = 0; c.detail(); ok(got[0] > 0 && !Relay.via(u), "состояние после сбоя дома спрашивается напрямую, сбой забыт");
         s.stop(0); t = System.currentTimeMillis(); ok(by(u), "принтер молчит — через мост, проверка " + (System.currentTimeMillis() - t) + " мс");
         Relay.away = true; ok(by(u), "не дома — через мост"); f.delete(); System.exit(bad ? 1 : 0);
     }

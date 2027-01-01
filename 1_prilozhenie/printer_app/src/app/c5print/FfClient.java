@@ -75,8 +75,8 @@ public class FfClient {
 
     private JSONObject post(String endpoint, JSONObject body, int readTimeoutMs) throws IOException {
         String url = base + endpoint;
-        if (Relay.via(url)) return relayed(url, body, readTimeoutMs);
-        try { return direct(endpoint, body, readTimeoutMs); }
+        if (Relay.away && Relay.via(url)) return relayed(url, body, readTimeoutMs);      // дома — всегда сначала напрямую: раньше один сбой на минуту уводил всё на мост (31.12.2026)
+        try { JSONObject o = direct(endpoint, body, readTimeoutMs); Relay.reached(url); return o; }
         catch (IOException e) {
             if (Relay.connectFail(e) && Relay.fallback(url)) return relayed(url, body, readTimeoutMs);
             throw e;
@@ -107,8 +107,9 @@ public class FfClient {
     }
 
     /** Полное состояние принтера. Данные лежат в detail либо на верхнем уровне. */
-    public JSONObject detail() throws IOException {
-        JSONObject o = post("detail", creds(), 15000);
+    public JSONObject detail() throws IOException { return detail(15000); }
+    public JSONObject detail(int waitMs) throws IOException {
+        JSONObject o = post("detail", creds(), waitMs);
         JSONObject d = o.optJSONObject("detail");
         return d != null ? d : o;
     }

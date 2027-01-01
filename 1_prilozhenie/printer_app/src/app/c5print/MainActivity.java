@@ -59,7 +59,9 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService brNet = Executors.newSingleThreadExecutor();   // мост — отдельно: если он молчит, опрос принтера не ждёт
     private volatile boolean brBusy;
-    private final ExecutorService net = Executors.newSingleThreadExecutor();    // команды и опрос — по очереди
+    private final ExecutorService net = Executors.newSingleThreadExecutor();    // команды принтеру — по очереди
+    private volatile ExecutorService opros = Executors.newSingleThreadExecutor();   // опрос принтера — отдельно: зависший ноутбук или долгий «стоп» не гасят экран (31.12.2026)
+    private final ExecutorService side = Executors.newCachedThreadPool();       // ноутбук, поиск принтера, проверка сети
     private final ExecutorService work = Executors.newSingleThreadExecutor();   // копирование и отправка файла
     private SharedPreferences prefs;
     private JSONObject last;                 // последнее состояние принтера
@@ -2110,7 +2112,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             if (oSpdRow != null) oSpdRow.setVisibility(View.GONE);
             oBar.set(0, printing ? "нагрев" : "", printing, from, to);
             if (oPct != null) oPct.setText(printing ? "♨" : "");
-            l1 = !has ? (configured() ? "Нет связи с принтером\n" + netDiag() : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
+            l1 = !has ? (configured() ? (pollFails == 0 ? "Спрашиваю принтер…\n" : "Нет связи с принтером\n") + netDiag() : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
                     : st.equals("completed") ? "Снимите деталь и подтвердите завершение на экране принтера" : bad ? "Код ошибки: " + d.optString("errorCode", "") : "Можно отправлять файл";
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
@@ -2118,7 +2120,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         String pl = printing ? plasticLine(d) : "";
         if (v2) oInfoL.setText((l2.isEmpty() ? l1 : l1 + "\n" + l2) + (pl.isEmpty() ? "" : "\n" + pl));
         else { oInfoL.setText(l1); oInfoR.setText(l2); }
-        if (oneVar == 3) oSub.setText(stale() ? String.format(Locale.ROOT, "нет связи · данные на %tH:%<tM", lastOkAt) : (!has ? "нет связи" : stateRu(d)) + " · " + ip);
+        if (oneVar == 3) oSub.setText(stale() ? String.format(Locale.ROOT, "нет связи · данные на %tH:%<tM", lastOkAt) : (!has ? pollFails == 0 ? "связываюсь…" : "нет связи" : stateRu(d)) + " · " + ip);
         if (stale()) oDot.setTextColor(BAD);
         // камера: состояния
         if (oCamChip[0] != null) {
@@ -2911,18 +2913,19 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     // ------------------------------------------------------------------ опрос состояния
     private volatile String lastErr = "", myIp = "?", portOk = "?";
     private void probeNet() {
+        android.net.Network wifi = null;
         try {
             android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
-            String me = "нет Wi-Fi";
+            String me = "нет Wi-Fi"; final String pr0 = prefs.getString("ip", Defaults.IP).trim(), pre0 = pr0.substring(0, pr0.lastIndexOf('.') + 1); boolean same = false;
             for (android.net.Network n : cm.getAllNetworks()) {
                 android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
                 android.net.LinkProperties lp = cm.getLinkProperties(n);
                 if (nc == null || lp == null || !nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) continue;
-                for (android.net.LinkAddress la : lp.getLinkAddresses()) if (la.getAddress() instanceof java.net.Inet4Address) me = la.getAddress().getHostAddress();
+                for (android.net.LinkAddress la : lp.getLinkAddresses()) if (la.getAddress() instanceof java.net.Inet4Address && !same) { me = la.getAddress().getHostAddress(); same = me.startsWith(pre0); wifi = n; }
             }
             myIp = me;
         } catch (Throwable e) { myIp = "?"; }
-        try (java.net.Socket so = new java.net.Socket()) { so.connect(new java.net.InetSocketAddress(prefs.getString("ip", Defaults.IP).trim(), 8898), 2000); portOk = "открыт"; }
+        try (java.net.Socket so = new java.net.Socket()) { if (wifi != null) wifi.bindSocket(so); so.connect(new java.net.InetSocketAddress(prefs.getString("ip", Defaults.IP).trim(), 8898), 2000); portOk = "открыт"; }
         catch (Throwable e) { portOk = "закрыт (" + e.getClass().getSimpleName() + ")"; }
     }
     /** Почему нет связи: где телефон, что с мостом через интернет, последняя ошибка. */
@@ -2933,7 +2936,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         return where + " · " + rel + "\nпринтер " + prefs.getString("ip", Defaults.IP) + " · телефон " + myIp + " · порт 8898: " + portOk
                 + (lastErr.isEmpty() ? "" : "\nошибка: " + lastErr);
     }
-    private int pollFails;
+    private volatile int pollFails;
     private long findAt;
     /** Принтер не отвечает по сохранённому адресу (роутер выдал новый) — ищем его в домашней сети по порту 8898
      *  и проверяем серийным номером и кодом. Нашли — сохраняем новый адрес сами, ничего вводить не надо. */
@@ -2980,21 +2983,33 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     /** Связь пропала (два опроса подряд без ответа) — на экране старые данные. */
     private boolean stale() { return last != null && pollFails >= 2; }
 
+    private int pollNo;
     private void poll() {
         if (!resumed || polling || !configured()) return;
         polling = true;
+        final int no = ++pollNo;
         PhoneBridge.link(this);
         final FfClient c = client();
-        net.execute(() -> {
+        if (last == null && pollFails == 0) side.execute(() -> { probeNet(); ui.post(() -> { if (last == null) render(null, null); }); });   // первый ответ ещё в пути — показать, что с сетью
+        ui.postAtTime(() -> {                                     // ответа нет 40 с — бросить этот запрос и спросить заново
+            if (no != pollNo || !polling) return;
+            opros.shutdownNow(); opros = Executors.newSingleThreadExecutor();
+            lastErr = "принтер молчал 40 с — спрашиваю заново"; pollFails++; polling = false; render(null, null); poll();
+        }, "poll", android.os.SystemClock.uptimeMillis() + 40000);
+        opros.execute(() -> {
             JSONObject d = null;
             Throwable err = null;
-            try { d = c.detail(); lastErr = ""; } catch (Throwable e) { err = e; lastErr = e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            String le = "";
+            try { d = c.detail(10000); } catch (Throwable e) { err = e; le = e.getClass().getSimpleName() + ": " + e.getMessage(); }
+            if (no != pollNo) return;
+            lastErr = le;
             if (d == null) probeNet();
             final JSONObject fd = d;
             final Throwable fe = err;
-            if (fd != null) { pollFails = 0; lastOkAt = System.currentTimeMillis(); } else pollFails++;
-            if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) try { findPrinter(); } catch (Throwable ignored) { }
             ui.post(() -> {
+                if (no != pollNo || !polling) return;              // этот запрос уже бросили
+                if (fd != null) { pollFails = 0; lastOkAt = System.currentTimeMillis(); } else pollFails++;
+                if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) side.execute(() -> { try { findPrinter(); } catch (Throwable ignored) { } });
                 polling = false;
                 if (fd != null) last = fd;
                 render(fd, fe);
@@ -4068,7 +4083,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     private void deskSync() {
         String ip = prefs.getString("deskIp", ""), tok = prefs.getString("deskToken", "");
         if (ip.isEmpty()) return;
-        net.execute(() -> { try { Desk.pair(ip, "", tok, deskSettingsJson(null)); } catch (Throwable ignored) { } });
+        side.execute(() -> { try { Desk.pair(ip, "", tok, deskSettingsJson(null)); } catch (Throwable ignored) { } });
     }
 
     private void deskSettings() {
@@ -4077,7 +4092,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         if (dot < 0) { toast("Сначала укажите адрес принтера — по нему найду домашнюю сеть"); return; }
         String prefix = ip.substring(0, dot + 1);
         final AlertDialog wait = new AlertDialog.Builder(this).setMessage("Ищу ноутбук-мост в сети " + prefix + "*…\n(на ноутбуке должен быть запущен Start_Most.cmd)").setCancelable(false).show();
-        net.execute(() -> {
+        side.execute(() -> {
             List<Desk.Found> fs = Desk.find(prefix);
             ui.post(() -> {
                 wait.dismiss();
@@ -4109,7 +4124,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
         new AlertDialog.Builder(this).setTitle(f.name).setView(sv)
-                .setPositiveButton("Подключить", (d, w) -> net.execute(() -> {
+                .setPositiveButton("Подключить", (d, w) -> side.execute(() -> {
                     try {
                         JSONObject r = Desk.pair(f.ip, code.getText().toString().trim(), prefs.getString("deskToken", ""), deskSettingsJson(tg.getText().toString().trim()));
                         prefs.edit().putString("deskIp", f.ip).putString("deskToken", r.getString("token")).putString("deskName", r.optString("name", f.name)).apply();
@@ -4207,7 +4222,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         toast("Проверяю мост " + host + "…");
         String oh = PhoneBridge.host(this), ok = PhoneBridge.key(this);
         PhoneBridge.save(this, host, key);
-        net.execute(() -> {
+        side.execute(() -> {
             try {
                 org.json.JSONObject st = PhoneBridge.status(this);
                 pairSecret();
@@ -4223,7 +4238,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                                     + PhoneBridge.line(st)
                                     + (st.optBoolean("charging", true) ? "" : "\n\n⚠ Мост не на зарядке — поставьте, иначе сядет."))
                             .setPositiveButton("OK", null)
-                            .setNeutralButton("🗣 Проверить голос", (x, w) -> net.execute(() -> { try { PhoneBridge.speak(this, "Связь с принтером есть"); } catch (Exception ignored) { } }))
+                            .setNeutralButton("🗣 Проверить голос", (x, w) -> side.execute(() -> { try { PhoneBridge.speak(this, "Связь с принтером есть"); } catch (Exception ignored) { } }))
                             .show();
                 });
             } catch (Exception e) {
@@ -5055,7 +5070,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
                 String dip = prefs.getString("deskIp", "");                          // ноутбуку-мосту (супер-пауза, агент) — после принтера: вместе они делили бы один Wi-Fi
                 if (f != null && !dip.isEmpty() && name.toLowerCase(Locale.ROOT).endsWith(".gcode"))
-                    net.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), new File(getFilesDir(), "lastprint.gcode"), name); } catch (Throwable ignored) { } });
+                    side.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), new File(getFilesDir(), "lastprint.gcode"), name); } catch (Throwable ignored) { } });
                 prefs.edit().putString("speedMode", "normal").putString("sendResult", "✅ Печать «" + name + "» запущена").apply();
                 ui.post(() -> { safeDismiss(dlg); if (!alive()) return; prefs.edit().remove("sendResult").apply(); toast("Печать запущена"); showTab(0); poll(); });
             } catch (Throwable e) {
