@@ -2,7 +2,7 @@
 python3 -I 0_proverka/pered_otpravkoi.py корпус.gcode подставка.gcode абажур.gcode ...
 СТОП — файл не отправлять, пока не исправлено или не объяснено владельцу первой строкой."""
 import sys, os, re, subprocess
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk; from konec import konec; from kuski_cveta import kuski_cveta; from bystro import bystro
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk; from konec import konec; from kuski_cveta import kuski_cveta; from bystro import bystro; from dno import dno
 from concurrent.futures import ThreadPoolExecutor as TP
 D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = sys.argv[1:]
 def run(a):
@@ -23,6 +23,8 @@ for i, f in enumerate(F):
     if d > 30: B.append('втягивает %.0f мм нити разом (строка %d): принтер отменит печать' % (d, k))
     q = [t for t in spusk(f) if t[2] - t[1] > 3.2]      # абажур с полосами 30.12.2026: головка ушла к столу и смяла деталь
     if q: B.append('сопло спускается ниже готового: строка %d, Z%.1f при высоте детали %.1f мм — каретка сомнёт деталь' % max(q, key=lambda t: t[2] - t[1]))
+    q = dno(f)                                          # лестница-календарь 02.01.2027: широкое дно 0,48 мм порвалось в руках
+    if q and q[1] < .95: B.append('дно %.0f см² толщиной всего %.2f мм — порвётся (надо от 1 мм)' % q)
     q = bystro(f)
     if len(q) > 10: B.append('слоёв быстрее 3 с: %d, z %.1f–%.1f — не остынут и поплывут' % (len(q), min(q), max(q)))
     elif q: print('  слоёв быстрее 3 с: %d, z %.1f–%.1f' % (len(q), min(q), max(q)))
