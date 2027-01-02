@@ -11,14 +11,6 @@ def run(a):
 def shapka(f):
     t = open(f, errors='ignore').read(); g = re.search(r'total filament used \[g\] = ([\d.]+)', t); v = re.search(r'estimated printing time.*?= (.*)', t); q = v[1] if v else ''
     h = sum(float(a) * k for a, k in zip([(re.search(r'(\d+)' + c, q) or [0, 0])[1] for c in 'dhm'], (24, 1, 1 / 60))); return float(g[1]) if g else 0., h, len(re.findall(r'\bnan\b', t, re.I))
-def ves_v_konce(f):
-    n = 0
-    for l in open(f, 'rb'):
-        if l[:1] == b';':
-            n += 1
-            if b'total filament used [g] =' in l: pos = l; break
-    else: return 0
-    t = open(f, 'rb'); t.seek(0, 2); k = t.tell(); t.seek(int(k * .9)); return 0 if pos not in t.read() else n if n < 3000 else -n
 BYLO = {f for f in F if os.path.exists(f[:-6] + '_proverka.png')}
 P = [(f, n, a) for f in F for n, a in (('сдвиг', [D + '/sdvig.py', f]), ('висит', [VIS, f, '3']), ('куски', [D + '/kuski.py', f]), ('общая', [D + '/proverka.py', f]), ('лишнее', [D + '/lishnee.py', f]))]
 with TP(4) as e: R = {(f, n): r for (f, n, a), r in zip(P, e.map(lambda q: run(q[2]), P))}
@@ -27,9 +19,6 @@ S = [shapka(f) for f in F]; plohо = 0
 for i, f in enumerate(F):
     g, h, nan = S[i]; B = []; n = os.path.basename(f); print('\n%s: %.0f г, %.1f ч' % (n, g, h))
     if nan: B.append('NaN в файле')
-    w = ves_v_konce(f)                                  # «Балбал» 01.01.2027: на принтере лежала обрезанная копия; приложение узнаёт её по весу из последних строк
-    if w == 0: B.append('в конце файла нет строки «; total filament used [g] = …»: приложение не отличит целую копию на принтере от обрезанной')
-    elif w < 0: print('  копия: принтер не дочитает до веса (строк с «;» %d, он читает 3000), в «Файлах на принтере» будет 0 г' % -w)
     d, k = konec(f)                                     # файлы приложения до 23.1: в конце «втянуть всю нить», принтер отменяет печать
     if d > 30: B.append('втягивает %.0f мм нити разом (строка %d): принтер отменит печать' % (d, k))
     q = [t for t in spusk(f) if t[2] - t[1] > 3.2]      # абажур с полосами 30.12.2026: головка ушла к столу и смяла деталь

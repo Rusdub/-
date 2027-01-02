@@ -58,7 +58,7 @@ final class SmartPrint {
     static ToolTimeline timeline(Context c, SharedPreferences prefs, String fn) {
         File f = printedFile(c, prefs, fn);
         if (f == null) return null;
-        String k = fn + ":" + f.getPath() + ":" + f.length();
+        String k = fn + ":" + f.getPath() + ":" + f.length() + ":" + f.lastModified();
         if (k.equals(key)) return tl;
         if (!building) {
             building = true;

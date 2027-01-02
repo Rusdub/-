@@ -25,6 +25,9 @@ public final class ToolTimeline {
     long[] sOff; float[] sTime;                  // опорные точки «байт → секунда»
     long[] eOff = new long[0]; float[][] eCum = new float[0][];   // выдавлено каждым соплом, мм нити, к байту (точки через ~32 КБ)
     public float[] eTotal = new float[4];
+    private float[] eZ = new float[0]; float zMax;               // высота печати к тем же точкам, мм
+    private long[] ls;                            // начала строк, бит на байт файла (для точного размера копии, CopySize); null — файл слишком большой
+    private static final long LS_MAX = 160L << 20;
 
     public static final class Info { public int done, left; public double nextMin = -1; public boolean active, used; }
 
@@ -33,12 +36,12 @@ public final class ToolTimeline {
             try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(f)) {
                 for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = z.entries(); e.hasMoreElements(); ) {
                     java.util.zip.ZipEntry ze = e.nextElement();
-                    if (ze.getName().toLowerCase(Locale.ROOT).endsWith(".gcode")) try (InputStream in = z.getInputStream(ze)) { return read(in); }
+                    if (ze.getName().toLowerCase(Locale.ROOT).endsWith(".gcode")) try (InputStream in = z.getInputStream(ze)) { return read(in, ze.getSize()); }
                 }
             }
             throw new IOException("в файле нет G-code");
         }
-        try (InputStream in = new FileInputStream(f)) { return read(in); }
+        try (InputStream in = new FileInputStream(f)) { return read(in, f.length()); }
     }
 
     static boolean isZip(File f) throws IOException {
@@ -47,8 +50,14 @@ public final class ToolTimeline {
         return h[0] == 'P' && h[1] == 'K';
     }
 
-    static ToolTimeline read(InputStream raw) throws IOException {
+    static ToolTimeline read(InputStream raw) throws IOException { return read(raw, -1); }
+
+    private static ToolTimeline read(InputStream raw, long expect) throws IOException {
         ToolTimeline t = new ToolTimeline();
+        final long[] ls = expect > 0 && expect <= LS_MAX ? new long[(int) (expect >> 6) + 2] : null;
+        MeshIO.FloatList ez = new MeshIO.FloatList();
+        float z = 0, zPrint = 0;
+        boolean abs = true;
         MeshIO.IntList tl = new MeshIO.IntList();
         List<Long> offs = new ArrayList<>(), sO = new ArrayList<>();
         MeshIO.FloatList sT = new MeshIO.FloatList();
@@ -72,7 +81,13 @@ public final class ToolTimeline {
                 lb.setLength(0);
                 long here = lineStart;
                 lineStart = pos;
-                if (here >= nextSample) { eo.add(here); ec.add(cum.clone()); nextSample = here + 32768; }
+                if (ls != null && here >> 6 < ls.length) ls[(int) (here >> 6)] |= 1L << (here & 63);
+                if (here >= nextSample) { eo.add(here); ec.add(cum.clone()); ez.add(zPrint); nextSample = here + 32768; }
+                if (abs && (l.startsWith("G1 ") || l.startsWith("G0 "))) {                  // высота: только там, где сопло ведёт нить
+                    if (l.indexOf('Z') > 0) { double zv = num(l, 'Z'); if (zv >= 0) z = (float) zv; }
+                    if (z != zPrint && l.indexOf('E') > 0 && l.indexOf('X') > 0 && num(l, 'E') > 0) { zPrint = z; t.zMax = Math.max(t.zMax, z); }
+                } else if (l.startsWith("G90")) abs = true;
+                else if (l.startsWith("G91")) abs = false;
                 if ((l.startsWith("G1 ") || l.startsWith("G0 ") || l.startsWith("G2 ") || l.startsWith("G3 ")) && l.indexOf('E') > 0) {   // пластик этого сопла
                     double ev = num(l, 'E');
                     if (ev != -1 || l.contains("E-1")) {
@@ -109,7 +124,9 @@ public final class ToolTimeline {
             }
         }
         t.size = pos;
-        eo.add(pos); ec.add(cum.clone());
+        if (ls == null || expect == pos) t.ls = ls;
+        eo.add(pos); ec.add(cum.clone()); ez.add(zPrint);
+        t.eZ = ez.toArray();
         t.eOff = new long[eo.size()];
         t.eCum = new float[eo.size()][];
         for (int i = 0; i < t.eOff.length; i++) { t.eOff[i] = eo.get(i); t.eCum[i] = ec.get(i); }
@@ -144,6 +161,28 @@ public final class ToolTimeline {
         if (i >= sOff.length) return sTime[sOff.length - 1];
         double f = (double) (o - sOff[i - 1]) / Math.max(1, sOff[i] - sOff[i - 1]);
         return sTime[i - 1] + (sTime[i] - sTime[i - 1]) * f;
+    }
+
+    /** Можно ли по этому файлу узнать точный размер копии на принтере. */
+    boolean lines() { return ls != null; }
+
+    /** Начинается ли на этом байте строка (или кончается файл). */
+    boolean lineAt(long o) { return o == size || o >= 0 && o < size && (ls[(int) (o >> 6)] >>> (o & 63) & 1) != 0; }
+
+    /** Начало следующей строки после байта o; size — строк больше нет. */
+    long nextLine(long o) {
+        int i = (int) (++o >> 6);
+        if (i >= ls.length) return size;
+        long w = ls[i] & -1L << (o & 63);
+        while (w == 0) { if (++i >= ls.length) return size; w = ls[i]; }
+        return Math.min(size, ((long) i << 6) + Long.numberOfTrailingZeros(w));
+    }
+
+    /** Высота печати к байту o, мм (с точностью до ~32 КБ файла). */
+    float zAt(long o) {
+        int i = java.util.Arrays.binarySearch(eOff, o);
+        if (i < 0) i = -i - 2;
+        return i < 0 || i >= eZ.length ? 0 : eZ[i];
     }
 
     /** В файле есть метки времени по ходу печати (а не только общее время). */

@@ -153,6 +153,7 @@ public class PlanService extends Service {
             Bridge.say(this, String.format(Locale.ROOT, "↔️ Стол занят (%s). Печатаю рядом: сдвиг %.0f мм вправо, %.0f мм назад, без выравнивания стола.",
                     Telegram.esc(bed.reason), shift[0], shift[1]), null);
         }
+        if (file != null) { PrintJob.fixEnd(file); CopyWatch.keep(this, prefs, file, name, "[]"); }      // по своей копии видно, целый ли файл на принтере
         PrintJob.run(c, file, name, lev, false, false, new JSONArray(), null, s -> { });
         prefs.edit().putString("speedMode", "normal").apply();
         tell(p, "Запланированная печать началась", p.optString("name") + " · " + bed.reason);

@@ -144,7 +144,8 @@ public class WatchService extends Service {
 
     /** Одна печать: от ожидания до её конца (выход — печать закончилась). */
     private void cycle() {
-        boolean wasPrinting = false, alertedPause = false, alertedLost = false, alertedCut = false;
+        boolean wasPrinting = false, alertedPause = false, alertedLost = false;
+        String alertedCut = "";
         String alertedError = "", file = "";
         long lastOk = System.currentTimeMillis(), idleSince = System.currentTimeMillis();
         int lastLayer = -1;
@@ -185,13 +186,17 @@ public class WatchService extends Service {
                 Stock.enforce(prefs, d, act && !paused, client());               // температура по катушке со склада
                 SmartPrint.step(this, prefs, d, act, client());                  // «Умный»: подогрев заранее, спячка, скорость по сменам
                 String cw = CopyWatch.step(this, prefs, d);                      // на принтере бывает обрезанная копия файла
-                if (act && !cw.isEmpty() && !alertedCut) { alertedCut = true; alert("На принтере обрезанный файл", "«" + file + "»: " + cw, true); }
+                if (cw.isEmpty()) alertedCut = "";
+                if (act && !cw.equals(alertedCut)) {                             // сначала «похоже», потом точный размер — сказать и то, и другое
+                    alertedCut = cw; String t = CopyWatch.brief().split(":")[0]; alert(t, "«" + file + "»: " + cw, true);
+                    Bridge.say(this, "⚠️ <b>" + Telegram.esc(t) + "</b>\n" + Telegram.esc("«" + file + "»: " + cw), Telegram.keyboard(new String[][][]{{{"📷 Фото", "photo"}, {"⏹ Стоп", "stop"}}}));
+                }
                 String cu = d.optString("cameraStreamUrl", "");
                 camUrl = cu.isEmpty() ? "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream" : cu;
                 String err = d.optString("errorCode", "");
                 if ((!err.isEmpty() || s.equals("error")) && !err.equals(alertedError)) {
                     alertedError = err.isEmpty() ? "error" : err;
-                    alert("Ошибка принтера " + err, "Печать «" + file + "» требует внимания. Посмотрите на экран принтера.", act);
+                    alert("Ошибка принтера " + err, "Печать «" + file + "» требует внимания. " + (CopyCheck.code(err).isEmpty() ? "Посмотрите на экран принтера." : err + ": " + CopyCheck.code(err)), act);
                 }
                 if (err.isEmpty() && !s.equals("error")) alertedError = "";
                 if (paused && !alertedPause) {

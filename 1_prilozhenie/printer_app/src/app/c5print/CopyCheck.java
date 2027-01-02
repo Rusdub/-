@@ -1,23 +1,19 @@
 package app.c5print;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Целая ли копия файла на принтере. Прошивка Creator 5 (разобрана 2.0.0) считает принятые байты, а записались ли они на диск,
- * не смотрит: место кончилось — она всё равно отвечает «Success», потом печатает кусок и на его конце пишет «завершено» без
- * ошибки (щиток 22.12.2026; вероятно, и «Балбал» 01.01.2027: полтора часа из восьми). Видно это так:
- * 1) вес: принтер читает его из последних строк файла, у обрезанной копии он 0;
- * 2) место: свободного стало меньше не на весь файл;
- * 3) во время печати доля пройденного файла бежит быстрее, чем может по времени.
- * Без Android.
+ * Целая ли копия файла на принтере. Прошивка Creator 5 (разобраны 2.0.0 и 2.0.2) считает принятые по сети байты, а записались ли они
+ * на диск, не смотрит: диск полон или сбоит — она всё равно отвечает «Success», потом печатает кусок и на его конце пишет «завершено»
+ * без ошибки (щиток 22.12.2026, «Балбал» 01.01.2027, башня лестницы 02.01.2027: около 5 МБ из 15). Видно это так:
+ * 1) место: свободного после отправки стало меньше не на весь файл (PrintJob);
+ * 2) точный размер копии — по ходу печати, за первые минуты (CopySize);
+ * 3) если размер не вычислить: доля пройденного файла бежит быстрее, чем может по времени.
+ * Вес на экране принтера ничего не значит: он ищет его только в первых 3000 командах файла, а у нас вес в самом конце —
+ * «0.00g» будет и у целого файла (до 23.2 здесь было наоборот, ошибка). Без Android.
  */
 public final class CopyCheck {
     private CopyCheck() { }
@@ -25,13 +21,12 @@ public final class CopyCheck {
     /** Копия на принтере обрезана. Запускать — только если человек настоял. */
     public static final class Cut extends IOException { public Cut(String m) { super(m); } }
 
+    /** На принтере нет места для файла. Отправлять — только если человек настоял. */
+    public static final class Full extends IOException { public Full(String m) { super(m); } }
+
     static final double GB = 1073741824.0, MB = 1048576.0;
-    static final int REMARKS = 3000;                     // столько строк с «;» прошивка читает в поисках веса, дальше бросает
 
-    /** Этот принтер уже показал правильный вес файла, у которого вес стоит в конце: с этих пор «0 г» значит «конца нет». Приложение помнит. */
-    static volatile boolean tailWeight;
-
-    /** Свободное место на принтере, байты; −1 — принтер не сообщил. */
+    /** Свободное место на принтере, байты (0 — диск полон); −1 — принтер не сообщил. */
     static double free(JSONObject detail) {
         double v = detail == null ? Double.NaN : detail.optDouble("remainingDiskSpace", Double.NaN);
         return v >= 0 && v < 100000 ? v * GB : -1;
@@ -39,81 +34,37 @@ public final class CopyCheck {
 
     static String mem(double bytes) { return String.format(Locale.ROOT, bytes < GB ? "%.0f МБ" : "%.1f ГБ", bytes < GB ? bytes / MB : bytes / GB); }
 
-    /** До отправки: хватит ли места. null — да (или неизвестно). exists — старый файл с этим именем освободит своё место. */
-    static String room(double free, long size, boolean exists) {
-        if (exists || free <= 0 || free > size + 20 * MB) return null;
-        return String.format(Locale.ROOT, "на принтере мало места: свободно %.0f МБ, а файл %.0f МБ. Он записался бы не целиком. Файл не отправлен.\n\n"
-                + "Удалите на экране принтера старые файлы печати и видео таймлапсов, потом отправьте снова.", free / MB, size / MB);
+    /** До отправки: хватит ли места. null — да (или неизвестно). */
+    static String room(double free, long size) {
+        if (free < 0 || free > size + 20 * MB) return null;
+        return (free < MB ? "диск принтера полон: свободно 0 МБ" : String.format(Locale.ROOT, "на принтере мало места: свободно %.0f МБ", free / MB))
+                + String.format(Locale.ROOT, ", а файл %.1f МБ. Он записался бы не целиком, а принтер об этом не скажет. Файл не отправлен.\n\n", size / MB) + SPACE;
     }
 
-    /** Вес из последних строк файла — такой, какой покажет принтер, если копия целая. 0 — судить не по чему. */
-    static double tailGrams(File f) throws IOException {
-        if (ToolTimeline.isZip(f)) return 0;
-        final long size = f.length();
-        byte[] buf = new byte[1 << 16], line = new byte[120];
-        long pos = 0;
-        int n, len = 0, rem = 0;
-        try (InputStream in = new FileInputStream(f)) {
-            while ((n = in.read(buf)) > 0) for (int i = 0; i < n; i++) {
-                pos++;
-                if (buf[i] != '\n') { if (len < line.length) line[len] = buf[i]; len++; continue; }
-                if (len > 0 && line[0] == ';') {
-                    if (++rem >= REMARKS) return 0;
-                    String s = new String(line, 0, Math.min(len, line.length), StandardCharsets.ISO_8859_1);
-                    int k = s.indexOf("total filament used [g]"), q = k < 0 ? -1 : s.indexOf('=', k);
-                    if (q > 0) {
-                        try { double g = Double.parseDouble(s.substring(q + 1).trim()); return pos > size * 0.9 ? g : 0; }
-                        catch (NumberFormatException e) { return 0; }
-                    }
-                }
-                len = 0;
-            }
-        }
-        return 0;
-    }
+    /** Лёг ли на диск весь файл: wrote — насколько уменьшилось свободное место. Рядом принтер пишет журналы, поэтому с запасом. */
+    static boolean whole(long size, double wrote) { return wrote >= size * 0.97 - Math.min(MB / 8, size * 0.3); }
 
-    /** Вес этого файла по списку принтера; −1 — принтер о нём ничего не сказал. */
-    static double listed(JSONObject list, String name) {
-        JSONArray a = list == null ? null : list.optJSONArray("gcodeListDetail");
-        if (a != null) for (int i = 0; i < a.length(); i++) {
-            JSONObject o = a.optJSONObject(i);
-            if (o != null && name.equals(o.optString("gcodeFileName", ""))) return Math.max(0, o.optDouble("totalFilamentWeight", 0));
-        }
-        return -1;
-    }
-
-    /**
-     * После отправки. null — копия целая (или судить не по чему), иначе — что случилось. want — вес из конца нашего файла,
-     * got — вес по списку принтера, before/after — свободное место до и после, exists — файл с этим именем там уже лежал
-     * (тогда место не показатель: новый записан поверх старого).
-     */
-    static String after(long size, double want, double got, double before, double after, boolean exists) {
-        if (want >= 1 && got >= want * 0.5) { tailWeight = true; return null; }       // вес прочитан из последних строк — конец файла на месте
-        double wrote = exists || before <= 0 || after < 0 ? 0 : before - after;       // не изменилось или прибавилось — места не мерили или там убирали
-        if (wrote > 0 && wrote >= size * 0.97 - MB) return null;
-        if (wrote > 0 && wrote < size * 0.95 - MB)
-            return String.format(Locale.ROOT, "принтер записал только %.1f МБ из %.1f. Он напечатал бы этот кусок и остановился. Печать не запущена.\n\n", wrote / MB, size / MB) + HELP;
-        if (want >= 1 && got == 0 && tailWeight)
-            return "на принтере нет конца этого файла: копия обрезана. Он напечатал бы кусок и остановился. Печать не запущена.\n\n" + HELP;
-        return null;
+    static String cut(long size, double wrote, double left, int tries) {
+        return String.format(Locale.ROOT, "принтер записал только %.1f МБ из %.1f%s, хотя ответил «принято». Он напечатал бы этот кусок и остановился. Печать не запущена.\n\nСвободно на принтере: %s.\n\n",
+                Math.max(0, wrote) / MB, size / MB, tries > 1 ? " (попыток: " + tries + ")" : "", mem(Math.max(0, left))) + HELP;
     }
 
     static final String PEREZ = "Выключите принтер на 30 секунд, включите и отправьте файл снова.";
-    static final String SBOIT = "принтер прислал неразборчивый список файлов: его программа сбоит. В такие минуты он пишет и файлы не целиком, печать может оборваться. Печать не запущена.\n\n" + PEREZ;
-    static final String HELP = "Что сделать:\n1. Удалите этот файл на экране принтера.\n2. Посмотрите там же в настройках «Свободная память». Мало — удалите старые файлы и видео таймлапсов.\n"
-            + "3. Выключите принтер на 30 секунд, включите и отправьте файл снова.";
-
-    /** Файл, который уже лежит на принтере, а у нас есть его копия с весом want: 0 — целый или судить не по чему, 1 — похоже, обрезан, 2 — обрезан. */
-    static int lying(JSONObject list, String name, double want) {
-        if (want < 1 || listed(list, name) != 0) return 0;
-        if (tailWeight) return 2;
-        JSONArray a = list.optJSONArray("gcodeListDetail");                           // вес у него 0, а у других файлов есть
-        for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null && o.optDouble("totalFilamentWeight", 0) >= 1) return 1; }
-        return 0;
+    static final String SBOIT = "принтер прислал неразборчивый список файлов: его программа сбоит. Печать не запущена.\n\n" + PEREZ;
+    static final String SPACE = "Что сделать на экране принтера:\n1. Настройки → «Свободная память»: посмотрите, сколько осталось.\n2. Удалите старые файлы печати и видео таймлапсов.\n"
+            + "3. Выключите принтер на 30 секунд и включите: при включении он сам проверяет свой диск и освобождает занятое зря.";
+    private static String steps(int n) {
+        return n++ + ". Выключите принтер на 30 секунд и включите: при включении он сам чинит свой диск.\n"
+                + n++ + ". На его экране: Настройки → «Свободная память». Мало — удалите старые файлы и видео таймлапсов.\n"
+                + n + ". Отправьте файл снова. Опять не целиком — печатайте с флешки: там принтер сам сверяет размер копии.";
     }
+    static final String HELP = "Что сделать:\n" + steps(1), STOP = "Что сделать:\n1. Остановите печать, деталь всё равно не закончится.\n" + steps(2);
 
-    static String lyingText(double want) {
-        return "на принтере обрезанная копия: он показывает вес 0 г, а в целом файле " + Math.round(want) + " г. Он напечатал бы кусок и остановился. Печать не запущена.\n\n" + HELP;
+    /** Что значит код на экране принтера — только то, что известно точно. */
+    static String code(String e) {
+        if (e.equals("E0166")) return "принтер не смог открыть этот файл на своём диске. Выключите его на 30 секунд, включите и отправьте файл заново.";
+        if (e.equals("E0063")) return "если висит «Подготовка», а стол не греется: выключите принтер на 30 секунд и включите.";
+        return "";
     }
 
     /**
@@ -139,11 +90,26 @@ public final class CopyCheck {
 
     static String during(double part) {
         return "на принтере обрезанная копия файла, примерно " + Math.max(1, Math.round(part * 100)) + " % от целого. Он допечатает этот кусок и напишет «завершено». "
-                + "Остановите печать, удалите файл с принтера и отправьте снова.";
+                + "На его экране этого не видно.\n\n" + STOP;
+    }
+
+    /** Размер копии известен точно: сказать, сколько её, когда и на какой высоте печать оборвётся. */
+    static String during(ToolTimeline t, long size, double p, double dur, long now) {
+        double at = t.timeAt((long) (p * size)), k = at > 600 && dur > 600 ? Math.max(0.5, Math.min(2.5, dur / at)) : 1, left = (t.timeAt(size) - at) * k;
+        String when = left > 0 && left < 30 * 86400.0 ? "Примерно в " + new java.text.SimpleDateFormat("HH:mm", Locale.ROOT).format(new java.util.Date(now + (long) (left * 1000))) + " он" : "Он";
+        return String.format(Locale.ROOT, "на принтере лежит только %.1f МБ этого файла из %.1f. Это не догадка: размер посчитан по месту в файле, которое сообщает сам принтер.\n\n", size / MB, t.size / MB)
+                + when + " остановится и напишет «завершено». На его экране этого не видно.\n\n" + STOP;
+    }
+
+    static String brief(ToolTimeline t, long size) {
+        float z = t.zAt(size);
+        return (z > 0 && t.zMax > z ? String.format(Locale.ROOT, "Печать оборвётся на %.0f мм из %.0f", z, t.zMax) : "Печать оборвётся раньше конца")
+                + String.format(Locale.ROOT, ": на принтере %.1f МБ из %.1f", size / MB, t.size / MB);
     }
 
     static String ended(double dur, double total) {
-        return "печать шла " + SliceInfo.hms((int) dur) + " вместо " + SliceInfo.hms((int) total) + ": на принтере была обрезанная копия файла. Деталь не закончена, продолжить её нельзя.\n\n" + HELP;
+        return "печать шла " + SliceInfo.hms((int) dur) + " вместо " + SliceInfo.hms((int) total) + ": на принтере была обрезанная копия файла. Деталь не закончена, продолжить её нельзя. "
+                + "«Повторить» на экране не нажимайте: это тот же кусок.\n\n" + HELP;
     }
 
     static String vanished(double p) {
@@ -161,6 +127,18 @@ public final class CopyCheck {
         private long seen, endAt;
         private int hits;
         private boolean over = true;                                 // конец этой печати уже видели
+        private final CopySize size = new CopySize();
+
+        /** Размер копии: 1 — целая, −1 — обрезана, 0 — ещё не знаем. */
+        synchronized int copy() { return over || size.known() < 0 ? 0 : whole ? 1 : -1; }
+        /** Пора искать размер копии: думать недолго, но не на главном потоке. */
+        synchronized boolean due() { return !over && size.due(); }
+        void think(Times times) { String f; synchronized (this) { f = file; } size.think(times.of(f)); }
+
+        /** То же предупреждение одной короткой строкой — для главного экрана. */
+        synchronized String brief() { return line.isEmpty() ? "" : brief; }
+        private boolean whole, exact;
+        private String brief = "";
 
         /** Каждый ответ принтера. Возвращает предупреждение («» — всё в порядке). */
         synchronized String step(JSONObject d, Times times, long now) {
@@ -168,16 +146,26 @@ public final class CopyCheck {
             if (s.equals("printing") || s.equals("pause") || s.equals("paused") || s.equals("pausing")) {
                 double du = d.optDouble("printDuration", 0), q = d.optDouble("printProgress", 0);
                 if (f.isEmpty()) return over ? "" : line;
-                if (over || !f.equals(file) || du < dur - 120) { file = f; line = end = ""; p0 = 2; dur0 = p = dur = 0; fast = 1; hits = 0; over = false; }      // другая печать
+                if (over || !f.equals(file) || du < dur - 120) { file = f; line = end = ""; p0 = 2; dur0 = p = dur = 0; fast = 1; hits = 0; over = whole = exact = false; size.reset(); }      // другая печать
                 if (!(du > 0) || du > 30 * 86400.0 || !(q >= 0) || q > 1 || q > 0 && q < 1e-9) return line;      // пока принимает файл, принтер отдаёт мусор
                 if (q < p0) { p0 = q; dur0 = du; }
                 p = q; dur = Math.max(dur, du); seen = now;
                 double sp = d.optDouble("printSpeedAdjust", 100) / 100;
                 if (sp > fast && sp < 5) fast = sp;
-                if (line.isEmpty() && s.equals("printing")) {
-                    double part = part(times.of(f), p0, dur0, q, dur, fast);
-                    hits = part < 1 ? hits + 1 : 0;
-                    if (hits >= 3) line = during(part);              // три ответа подряд — не случайность
+                if (!whole && !exact && s.equals("printing")) {
+                    ToolTimeline t = times.of(f);
+                    size.add(q);
+                    long b = size.known();
+                    if (b >= 0 && t != null) {
+                        exact = true;
+                        whole = b >= t.size - 64;                    // весь файл на месте: догадки по времени больше не нужны
+                        line = whole ? "" : during(t, b, q, dur, now);
+                        brief = CopyCheck.brief(t, b);
+                    } else if (line.isEmpty() && t != null && (!t.lines() || size.lost())) {      // точно не узнать — остаётся время
+                        double part = part(t, p0, dur0, q, dur, fast);
+                        hits = part < 1 ? hits + 1 : 0;
+                        if (hits >= 3) { line = during(part); brief = "На принтере обрезанный файл: печать кончится раньше"; }      // три ответа подряд — не случайность
+                    }
                 }
                 return line;
             }
@@ -185,7 +173,7 @@ public final class CopyCheck {
                 over = true;
                 if (file.isEmpty() || !f.isEmpty() && !f.equals(file)) return "";
                 ToolTimeline t = times.of(file);
-                return t != null && (!line.isEmpty() || early(t, p0, dur0, p, dur, fast)) ? ended(dur, t.total) : "";
+                return t != null && !whole && (!line.isEmpty() || early(t, p0, dur0, p, dur, fast)) ? ended(dur, t.total) : "";
             }
             if (s.equals("ready")) {
                 if (!over && now - seen < 180000 && p < 0.9 && dur > 120 && dur * (1 - p) > 600 * p) { end = vanished(p); endAt = now; }
