@@ -39,8 +39,9 @@ public final class PrintJob {
                 catch (FfClient.ApiException e) { if (e.code != -1000) throw e; garbled = true; }   // список пришёл битым — переспросить
                 if (!found) Thread.sleep(1000);
             }
-            // Список так и не читается, но загрузку принтер подтвердил — запускаем: если файла нет, он сам откажет.
-            if (!found && !garbled) throw new IOException("файл загружен, но принтер не показывает его в списке. Печать не запущена.");
+            // 22.12.2026 и 01.01.2027: битый список или «принято», а файла нет — программа принтера сбоит, и файлы она пишет не целиком.
+            if (!found && garbled) throw new CopyCheck.Cut(CopyCheck.SBOIT);
+            if (!found) throw new IOException("принтер ответил «файл принят», но файла у него нет: его программа сбоит. Печать не запущена.\n\n" + CopyCheck.PEREZ);
             double left = -1;
             try { left = CopyCheck.free(c.detail()); } catch (IOException ignored) { }
             String cut = CopyCheck.after(f.length(), want, CopyCheck.listed(list, name), free, left, was);

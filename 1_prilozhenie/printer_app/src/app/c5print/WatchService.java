@@ -357,7 +357,8 @@ public class WatchService extends Service {
                 prefs.edit().putString("watchErr", FfClient.explain(e)).putLong("watchErrAt", System.currentTimeMillis()).apply();
                 if (wasPrinting && gone > 3 * 60 * 1000L && !alertedLost) {
                     alertedLost = true;
-                    alert("Нет связи с принтером", "Печать, скорее всего, продолжается, но телефон её не видит. Проверьте Wi-Fi.", false);
+                    String w = NetCheck.now(this, prefs.getString("ip", Defaults.IP).trim());
+                    alert("Нет связи с принтером", "Печать, скорее всего, продолжается, но телефон её не видит." + (w.isEmpty() ? " Проверьте Wi-Fi." : "\n" + w.replaceFirst("\n", ". ")), false);
                 }
                 sleep = gone > 10 * 60 * 1000L ? 60000 : 10000;                         // долго нет связи — проверяем реже, но не бросаем
             }

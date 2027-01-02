@@ -1980,6 +1980,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         holoHud.bedSub = !going ? "" : s.known ? String.format(Locale.ROOT, "опущен на %.1f мм", zn) : pf != null ? "читаю файл…" : "≈ " + Math.round(zn) + " мм по слою";
         holoHud.warn = ""; if (going && s.known && lp.zones != null) for (int[] z : lp.zones) if (lp.lastLayer <= z[1] && lp.lastLayer >= z[0] - 3) { holoHud.warn = "⚠ " + (lp.lastLayer >= z[0] ? "сейчас" : "скоро") + " нити без опоры: слои " + (z[0] + 1) + "–" + (z[1] + 1); break; }
         if (going && !cutLine.isEmpty()) holoHud.warn = "⚠ На принтере обрезанный файл: печать кончится раньше";
+        if (stale() && !who.isEmpty()) holoHud.warn = "⚠ Нет связи. " + who.split("\n")[0];
         holoNote.setText(going ? "" : l1); holoNote.setVisibility(going || l1.isEmpty() ? View.GONE : View.VISIBLE);
         String pl = printing ? plasticLine(d) : ""; oInfoL.setText(pl); oInfoL.setVisibility(pl.isEmpty() ? View.GONE : View.VISIBLE);
         holoActs.setVisibility(printing || paused ? View.VISIBLE : View.GONE);
@@ -2113,11 +2114,12 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             if (oSpdRow != null) oSpdRow.setVisibility(View.GONE);
             oBar.set(0, printing ? "нагрев" : "", printing, from, to);
             if (oPct != null) oPct.setText(printing ? "♨" : "");
-            l1 = !has ? (configured() ? (pollFails == 0 ? "Спрашиваю принтер…\n" : "Нет связи с принтером\n") + netDiag() : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
+            l1 = !has ? (configured() ? (pollFails == 0 ? "Спрашиваю принтер…\n" : "Нет связи с принтером\n" + (who.isEmpty() ? "" : who + "\n")) + netDiag() : "Принтер не настроен — нажмите ⚙") : printing ? "Нагрев и подготовка — первый слой через несколько минут"
                     : st.equals("completed") ? "Снимите деталь и подтвердите завершение на экране принтера" : bad ? "Код ошибки: " + d.optString("errorCode", "") : "Можно отправлять файл";
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
         if (has && !cutLine.isEmpty()) l1 = printing ? "⚠ На принтере обрезанный файл: печать кончится раньше\n" + l1 : "⚠ " + cap(cutLine).split("\n")[0];
+        if (stale() && !who.isEmpty()) l1 = "⚠ Нет связи. " + who + "\n" + l1;
         oFile.setText(file.isEmpty() ? (!has ? "—" : st.equals("ready") ? "Принтер свободен" : stateRu(d)) : file);
         String pl = printing ? plasticLine(d) : "";
         if (v2) oInfoL.setText((l2.isEmpty() ? l1 : l1 + "\n" + l2) + (pl.isEmpty() ? "" : "\n" + pl));
@@ -2913,7 +2915,19 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     }
 
     // ------------------------------------------------------------------ опрос состояния
-    private volatile String lastErr = "", myIp = "?", portOk = "?";
+    private volatile String lastErr = "", myIp = "?", portOk = "?", who = "";      // who — кто виноват в обрыве связи
+    private volatile long whoAt;
+    /** Связь пропала: Wi-Fi телефона, роутер или принтер? Отдельно от опроса — проверка идёт до 5 секунд. */
+    private void askWho() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - whoAt < 12000) return;
+        whoAt = now;
+        final String ip = prefs.getString("ip", Defaults.IP).trim();
+        side.execute(() -> {
+            final String w = NetCheck.now(this, ip);
+            ui.post(() -> { if (pollFails > 0) { who = w; render(null, null); } });
+        });
+    }
     private void probeNet() {
         android.net.Network wifi = null;
         try {
@@ -3010,7 +3024,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             final Throwable fe = err;
             ui.post(() -> {
                 if (no != pollNo || !polling) return;              // этот запрос уже бросили
-                if (fd != null) { pollFails = 0; lastOkAt = System.currentTimeMillis(); } else pollFails++;
+                if (fd != null) { pollFails = 0; who = ""; lastOkAt = System.currentTimeMillis(); } else { pollFails++; askWho(); }
                 if (fd == null && pollFails >= 3 && PhoneBridge.onWifi(this) && !Relay.away) side.execute(() -> { try { findPrinter(); } catch (Throwable ignored) { } });
                 polling = false;
                 if (fd != null) last = fd;
@@ -3185,7 +3199,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         bSend.setVisibility(printing ? View.GONE : View.VISIBLE);
         bCatalog.setVisibility(printing ? View.GONE : View.VISIBLE);
         bLight.setEnabled(has); bCam.setEnabled(has); bFiles.setEnabled(has);
-        if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); return; }
+        if (!has) { bar.setProgress(0); bar.setVisibility(View.GONE); tvProg.setText(""); tvPct.setText(""); if (oneMode) renderOne(null); return; }
         if (d == null) { if (oneMode) renderOne(null); return; }                 // связи нет — главный экран должен это показать
         int back = LivePrint.critDone(prefs, d, printing);                      // критичное место пройдено — прежняя скорость
         if (back > 0) send(c -> c.speed(back), "Критичное место пройдено — скорость " + back + "%");
@@ -4645,6 +4659,9 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         costUpd.run();
         costTv.setOnClickListener(v -> Cost.edit(this, prefs, costUpd));
         l.addView(costTv);
+        if (cSec >= 3 * 3600 && !resume)                                         // 16.12, 22.12, 01.01: сбои копятся, после перезагрузки на несколько печатей пропадают
+            l.addView(text("Печать долгая: сначала выключите принтер на 30 секунд и включите. Без этого у него бывают сбои: буквы на экране "
+                    + "превращаются в иероглифы, файл пишется не целиком, печать обрывается.", 13, WARN, false));
         if (!isStored && si.plates > 1) {
             TextView w = text("В файле " + si.plates + " стола. По сети принтер напечатает только первый. Для остальных нужен отдельный файл.", 14, WARN, false);
             l.addView(w);

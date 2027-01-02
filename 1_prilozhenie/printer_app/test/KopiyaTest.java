@@ -23,7 +23,8 @@ import java.util.Map;
 public class KopiyaTest {
     static final Map<String, byte[]> disk = new LinkedHashMap<>();
     static double room; static boolean tellsRoom, tellsWeight; static String printed; static int uploads;
-    static int bad = 0;
+    static int bad = 0, garble = 0;                                            // garble — столько раз отдать битый список
+    static boolean eats;                                                       // «принято», а файла нет (22.12.2026)
 
     static void answer(HttpExchange e, JSONObject o) throws IOException {
         byte[] b = o.toString().getBytes(StandardCharsets.UTF_8); e.sendResponseHeaders(200, b.length); e.getResponseBody().write(b); e.close();
@@ -49,6 +50,8 @@ public class KopiyaTest {
             JSONObject d = new JSONObject().put("status", "ready");
             if (tellsRoom) d.put("remainingDiskSpace", (double) (float) ((room - used()) / 1073741824.0));
             r.put("detail", d);
+        } else if (p.equals("/gcodeList") && garble > 0) {
+            garble--; byte[] b = "{\"code\":0,\"gcodeList\":[\"Lam\u0000".getBytes(StandardCharsets.UTF_8); e.sendResponseHeaders(200, b.length); e.getResponseBody().write(b); e.close(); return;
         } else if (p.equals("/gcodeList")) {
             JSONArray n = new JSONArray(), t = new JSONArray();
             for (Map.Entry<String, byte[]> f : disk.entrySet()) { n.put(f.getKey()); t.put(new JSONObject().put("gcodeFileName", f.getKey()).put("printingTime", 3600).put("totalFilamentWeight", tellsWeight ? weight(f.getValue()) : 0)); }
@@ -61,7 +64,7 @@ public class KopiyaTest {
             byte[] f = Arrays.copyOfRange(raw, a, z);
             disk.remove(name);                                                  // O_TRUNC
             long can = (long) Math.max(0, Math.min(f.length, room - used()));
-            disk.put(name, Arrays.copyOf(f, (int) can));                        // записалось сколько влезло, ошибку записи прошивка не смотрит
+            if (!eats) disk.put(name, Arrays.copyOf(f, (int) can));                        // записалось сколько влезло, ошибку записи прошивка не смотрит
             if (f.length != Long.parseLong(e.getRequestHeaders().getFirst("fileSize"))) { disk.remove(name); r.put("code", -1).put("message", "Send file error"); }
         } else if (p.equals("/printGcode")) printed = new JSONObject(new String(raw, StandardCharsets.UTF_8)).getString("fileName");
         answer(e, r);
@@ -133,6 +136,9 @@ public class KopiyaTest {
         disk.clear(); disk.put("a.gcode", new byte[9]); sending("имя уже было, веса не показывал никогда, файл целый", c, full, "a.gcode", 3000, true, false, true);
         CopyCheck.tailWeight = true;
         disk.clear(); sending("в файле нет веса, целый", c, bare, "b.gcode", 3000, true, true, true);
+        garble = 2; disk.clear(); sending("список пришёл битым два раза, потом целым", c, full, "a.gcode", 3000, true, true, true);
+        garble = 99; disk.clear(); sending("список битый всегда", c, full, "a.gcode", 3000, true, true, false); garble = 0;
+        eats = true; disk.clear(); sending("принтер сказал «принято», а файла нет", c, full, "a.gcode", 3000, true, true, false); eats = false;
         // место кончилось во время приёма (его занял таймлапс): до отправки хватало
         for (double part : new double[]{.05, .19, .5, .85}) {
             JSONObject list = new JSONObject().put("gcodeListDetail", new JSONArray().put(new JSONObject().put("gcodeFileName", "b").put("totalFilamentWeight", 0)));
