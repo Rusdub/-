@@ -136,7 +136,8 @@ public class KopiyaTest {
         HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0); s.createContext("/", KopiyaTest::handle); s.start();
         FfClient c = new FfClient("127.0.0.1", "SN", "CODE");
         java.lang.reflect.Field fb = FfClient.class.getDeclaredField("base"); fb.setAccessible(true); fb.set(c, "http://127.0.0.1:" + s.getAddress().getPort() + "/");
-        File full = new File(a[0]);
+        File full = File.createTempFile("kopiya", ".gcode"); full.deleteOnExit();                            // отправка чинит концовку старых файлов: настоящий не трогать
+        Files.copy(new File(a[0]).toPath(), full.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         byte[] all = Files.readAllBytes(full.toPath());
         double mb = all.length / 1048576.0;
         System.out.printf(Locale.ROOT, "файл %.1f МБ; вес на экране принтера у ЦЕЛОГО файла: %.2f г%n", mb, weight(all));
