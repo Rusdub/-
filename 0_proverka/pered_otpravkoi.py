@@ -1,10 +1,11 @@
 """Одна проверка на всё, что уже портило печать. Запускать ПЕРЕД отправкой, все детали вещи сразу, главная (корпус) первой:
 python3 -I 0_proverka/pered_otpravkoi.py корпус.gcode подставка.gcode абажур.gcode ...
+Известно, сколько отдельных деталей в файле (с башней), — дописать: кольца.gcode=5.
 СТОП — файл не отправлять, пока не исправлено или не объяснено владельцу первой строкой."""
 import sys, os, re, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk; from konec import konec; from kuski_cveta import kuski_cveta; from bystro import bystro; from dno import dno
 from concurrent.futures import ThreadPoolExecutor as TP
-D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = sys.argv[1:]
+D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = [a.rsplit('=', 1)[0] for a in sys.argv[1:]]; NADO = {a.rsplit('=', 1)[0]: int(a.rsplit('=', 1)[1]) for a in sys.argv[1:] if '=' in a}
 def run(a):
     try: r = subprocess.run([sys.executable, '-I', *a], capture_output=True, text=True, timeout=400); return r.stdout + (('\nСБОЙ ' + r.stderr[-200:]) if r.returncode and not r.stdout else '')
     except subprocess.TimeoutExpired: return 'СБОЙ не успела'
@@ -41,10 +42,15 @@ for i, f in enumerate(F):
     for l in R[f, 'висит'].splitlines():
         w = re.search(r'СНАРУЖИ (\S+): .*?: ([\d.]+) мм', l)
         if w and (w[1] == 'хвост' or float(w[2]) > 5): B.append('висит снаружи: ' + l.strip()[:110])
-    k = re.search(r'отдельных кусков: (\d+)', R[f, 'куски'])
+    k = re.search(r'отдельных кусков: (\d+)', R[f, 'куски']); k = int(k[1]) if k else 0
+    pol = [q for q in re.findall(r'x (\d+)…(\d+)  y (\d+)…(\d+)  z (0\.\d)…(0\.\d)', R[f, 'куски']) if q[4] == q[5] and min(int(q[1]) - int(q[0]), int(q[3]) - int(q[2])) <= 1 and max(int(q[1]) - int(q[0]), int(q[3]) - int(q[2])) >= 25]
+    if pol: k -= len(pol); print('  полосок разгона на столе: %d (не детали)' % len(pol))
     bash = [q for q in re.findall(r'x (\d+)…(\d+)  y (\d+)…(\d+)  z 0\.\d', R[f, 'куски']) if int(q[1]) - int(q[0]) < 32 and int(q[3]) - int(q[2]) < 32]
-    if k and int(k[1]) == 2 and len(bash) == 1 and g > 20: print('  кусков 2: деталь и башня чистки'); k = None
-    if k and int(k[1]) != 1: B.append('кусков %s: объяснить каждый (башня?)' % k[1])
+    if f in NADO:
+        if k != NADO[f]: B.append('кусков %d, а деталей в файле %d: что-то отвалилось или слиплось' % (k, NADO[f]))
+        else: print('  кусков %d, сколько и деталей' % k)
+    elif k == 2 and len(bash) == 1 and g > 20: print('  кусков 2: деталь и башня чистки')
+    elif k != 1: B.append('кусков %d: объяснить каждый (башня?)' % k)
     for l in R[f, 'общая'].splitlines():
         if l.startswith('- ') : print('  proverka.py:', l[2:140])
     for b in B: print('  СТОП:', b)
