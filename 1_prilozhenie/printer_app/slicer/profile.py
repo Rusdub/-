@@ -34,6 +34,7 @@ SET_PRESSURE_ADVANCE ADVANCE={pa}
 ;start_gcode end"""
 
 END = """;end_gcode
+M83
 G1 X150 Y150 E-1.2 F12000
 M104 S0 T0
 M104 S0 T1

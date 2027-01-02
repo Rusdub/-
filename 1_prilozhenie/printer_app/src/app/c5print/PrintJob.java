@@ -23,6 +23,7 @@ public final class PrintJob {
         if (!st.equals("ready")) throw new FfClient.ApiException(2, "busy");
         if (f != null) {
             checkWhole(f);
+            fixEnd(f);
             double free = CopyCheck.free(d), want = CopyCheck.tailGrams(f);
             boolean was = true;                                      // такой файл там уже лежал (не узнали — считаем, что да)
             if (free > 0 && (free < f.length() + 64e6 || want < 1 || !CopyCheck.tailWeight))      // список принтер собирает, перечитывая все файлы: без нужды не просим
@@ -61,6 +62,19 @@ public final class PrintJob {
             if (s.contains("printer_model") || s.contains(";end_gcode") || s.contains("M104 S0")) return;
         }
         throw new IOException("файл обрезан: в нём нет конца печати. Скачайте его заново. Печать не запущена.");
+    }
+
+    /** Нарезанное приложением до 23.1: перед концовкой движок сам включает абсолютный счёт нити (M82), и «втянуть 1,2 мм» значило «втянуть всю нить» — принтер на этом отменял печать. */
+    static void fixEnd(File f) {
+        String mark = ";end_gcode\n";
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "rw")) {
+            byte[] t = new byte[(int) Math.min(65536, r.length())]; long at = r.length() - t.length; r.seek(at); r.readFully(t);
+            String s = new String(t, java.nio.charset.StandardCharsets.ISO_8859_1);
+            int i = s.lastIndexOf(mark + "G1 X150 Y150 E-1.2");
+            if (i < 0) return;
+            i += mark.length();
+            r.seek(at + i); r.write(("M83\n" + s.substring(i)).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+        } catch (IOException ignored) { }
     }
 
     static boolean has(JSONObject answer, String name) {

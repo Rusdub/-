@@ -5245,7 +5245,7 @@
 "files": [
 {
 "path": "9_instrumenty/kryuchok_truba/Veshalka_2_kryuchka_truba19_slot1_PETG.gcode",
-"bytes": 7787074,
+"bytes": 7787078,
 "kind": "G-код",
 "seconds": 2109,
 "grams": 25.2,
@@ -5262,7 +5262,7 @@
 },
 {
 "path": "9_instrumenty/kryuchok_truba/Veshalka_2sht_na_stol_truba19_slot1_PETG.gcode",
-"bytes": 15137361,
+"bytes": 15137365,
 "kind": "G-код",
 "seconds": 4133,
 "grams": 50.3,
@@ -5295,7 +5295,7 @@
 "files": [
 {
 "path": "9_instrumenty/zazhim_futbolka/Zazhim2_myagkiy_1sht_slot1_PETG.gcode",
-"bytes": 1985774,
+"bytes": 1985778,
 "kind": "G-код",
 "seconds": 1035,
 "grams": 6.9,
@@ -5312,7 +5312,7 @@
 },
 {
 "path": "9_instrumenty/zazhim_futbolka/Zazhim2_myagkiy_4sht_slot1_PETG.gcode",
-"bytes": 7732235,
+"bytes": 7732239,
 "kind": "G-код",
 "seconds": 2488,
 "grams": 27.4,

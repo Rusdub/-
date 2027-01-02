@@ -2,7 +2,7 @@
 python3 -I 0_proverka/pered_otpravkoi.py корпус.gcode подставка.gcode абажур.gcode ...
 СТОП — файл не отправлять, пока не исправлено или не объяснено владельцу первой строкой."""
 import sys, os, re, subprocess
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from spusk import spusk; from konec import konec
 from concurrent.futures import ThreadPoolExecutor as TP
 D = os.path.dirname(os.path.abspath(__file__)); VIS = D + '/../2_svetilniki/lampy_oyu/visyat.py'; F = sys.argv[1:]
 def run(a):
@@ -30,6 +30,8 @@ for i, f in enumerate(F):
     w = ves_v_konce(f)                                  # «Балбал» 01.01.2027: на принтере лежала обрезанная копия; приложение узнаёт её по весу из последних строк
     if w == 0: B.append('в конце файла нет строки «; total filament used [g] = …»: приложение не отличит целую копию на принтере от обрезанной')
     elif w < 0: print('  копия: принтер не дочитает до веса (строк с «;» %d, он читает 3000), в «Файлах на принтере» будет 0 г' % -w)
+    d, k = konec(f)                                     # файлы приложения до 23.1: в конце «втянуть всю нить», принтер отменяет печать
+    if d > 30: B.append('втягивает %.0f мм нити разом (строка %d): принтер отменит печать' % (d, k))
     q = [t for t in spusk(f) if t[2] - t[1] > 3.2]      # абажур с полосами 30.12.2026: головка ушла к столу и смяла деталь
     if q: B.append('сопло спускается ниже готового: строка %d, Z%.1f при высоте детали %.1f мм — каретка сомнёт деталь' % max(q, key=lambda t: t[2] - t[1]))
     if i and re.search(r'podstavk|osnov|kryshk', n) and g > .6 * S[0][0]: B.append('тяжёлая: %.0f %% веса главной детали (подставка «Домбыры» 30.12 была 110 %%)' % (100 * g / S[0][0]))
