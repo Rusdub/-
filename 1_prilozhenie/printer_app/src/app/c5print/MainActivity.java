@@ -1979,6 +1979,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         float zn = !going ? 0 : s.known && hn != null && hn.seg >= 0 ? lp.seg[hn.seg * 6 + 4] : s.zGuess;
         holoHud.bedSub = !going ? "" : s.known ? String.format(Locale.ROOT, "опущен на %.1f мм", zn) : pf != null ? "читаю файл…" : "≈ " + Math.round(zn) + " мм по слою";
         holoHud.warn = ""; if (going && s.known && lp.zones != null) for (int[] z : lp.zones) if (lp.lastLayer <= z[1] && lp.lastLayer >= z[0] - 3) { holoHud.warn = "⚠ " + (lp.lastLayer >= z[0] ? "сейчас" : "скоро") + " нити без опоры: слои " + (z[0] + 1) + "–" + (z[1] + 1); break; }
+        if (going && !cutLine.isEmpty()) holoHud.warn = "⚠ На принтере обрезанный файл: печать кончится раньше";
         holoNote.setText(going ? "" : l1); holoNote.setVisibility(going || l1.isEmpty() ? View.GONE : View.VISIBLE);
         String pl = printing ? plasticLine(d) : ""; oInfoL.setText(pl); oInfoL.setVisibility(pl.isEmpty() ? View.GONE : View.VISIBLE);
         holoActs.setVisibility(printing || paused ? View.VISIBLE : View.GONE);
@@ -2116,6 +2117,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                     : st.equals("completed") ? "Снимите деталь и подтвердите завершение на экране принтера" : bad ? "Код ошибки: " + d.optString("errorCode", "") : "Можно отправлять файл";
         }
         if (has && d.optString("doorStatus", "").equals("open")) l1 += " • дверца открыта";
+        if (has && !cutLine.isEmpty()) l1 = printing ? "⚠ На принтере обрезанный файл: печать кончится раньше\n" + l1 : "⚠ " + cap(cutLine).split("\n")[0];
         oFile.setText(file.isEmpty() ? (!has ? "—" : st.equals("ready") ? "Принтер свободен" : stateRu(d)) : file);
         String pl = printing ? plasticLine(d) : "";
         if (v2) oInfoL.setText((l2.isEmpty() ? l1 : l1 + "\n" + l2) + (pl.isEmpty() ? "" : "\n" + pl));
@@ -3199,6 +3201,18 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         String ec = d.optString("errorCode", "");
         tvFile.setText((file.isEmpty() ? (st.equals("ready") ? "Можно отправлять файл" : "") : file) + (ec.isEmpty() ? "" : "\nКод ошибки принтера: " + ec));
         if (st.equals("completed")) tvFile.setText((file.isEmpty() ? "" : file + "\n") + "Снимите деталь и подтвердите завершение на экране принтера — до этого он не примет новый файл.");
+        final String cw = cutLine = CopyWatch.step(this, prefs, d);             // на принтере бывает обрезанная копия файла
+        if (!cw.isEmpty()) {
+            tvState.setText(printing ? "Копия файла обрезана" : "Кончилась раньше времени"); tvState.setTextColor(BAD);
+            tvFile.setText((file.isEmpty() ? "" : file + "\n") + "⚠ " + cap(cw));
+            if (!cw.equals(cutShown) && alive()) {
+                cutShown = cw;
+                AlertDialog.Builder ab = new AlertDialog.Builder(this).setTitle(printing ? "⚠ На принтере обрезанный файл" : "⚠ Печать кончилась раньше времени")
+                        .setMessage(cap(cw)).setPositiveButton("Понятно", null);
+                if (printing) ab.setNeutralButton("Остановить печать", (dd, w) -> confirmStop());
+                ab.show();
+            }
+        }
         if (has && d != null && TempHold.any(prefs)) {                          // ваши температуры — держать до конца печати
             final JSONObject fd = d; final boolean act = printing; final FfClient fc = client();
             net.execute(() -> TempHold.enforce(prefs, fd, act, fc));
@@ -3209,7 +3223,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         }
         if (printing) artWasPrinting = true;
         else if (artWasPrinting && (st.equals("completed") || st.startsWith("cancel") || st.equals("error") || st.equals("ready"))) {
-            artWasPrinting = false; ArtLog.finished(prefs, d.optString("printFileName", ""), st.equals("completed")); }
+            artWasPrinting = false; ArtLog.finished(prefs, d.optString("printFileName", ""), st.equals("completed") && cw.isEmpty()); }
         Object[] qn = queueNext();
         if (qn != null) {
             tvFile.setText(tvFile.getText() + "\nВ очереди: стол " + ((int) qn[1] + 1) + " из " + qn[0] + (printing ? " — после этого" : " — нажмите сюда"));
@@ -5016,6 +5030,12 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
     private boolean alive() { return !isFinishing() && !(android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()); }
     private static void safeDismiss(android.app.Dialog d) { try { if (d != null && d.isShowing()) d.dismiss(); } catch (Throwable ignored) { } }
 
+    private String trustCopy = "";                             // «Запустить всё равно» — про этот файл больше не спорить
+    private final java.util.Map<String, Double> cutFiles = new java.util.concurrent.ConcurrentHashMap<>();      // обрезанные на принтере: имя → вес целого
+    private static String cutShown = "";                       // про какую обрезанную копию окно уже показали
+    private String cutLine = "";                               // предупреждение про обрезанную копию для главного экрана
+    private static String cap(String t) { return t == null || t.isEmpty() ? "" : t.substring(0, 1).toUpperCase(Locale.ROOT) + t.substring(1); }
+
     /** Итог отправки, который пришёл, пока приложение было закрыто. */
     private void showSendResult() {
         String r = prefs.getString("sendResult", "");
@@ -5039,6 +5059,8 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
         final String[] stage = {""};
         work.execute(() -> {
             try {
+                Double whole = f != null || name.equals(trustCopy) ? null : cutFiles.get(name);      // лежит на принтере обрезанным — узнали из списка файлов
+                if (whole != null) { stage[0] = "проверка файла на принтере"; throw new CopyCheck.Cut(CopyCheck.lyingText(whole)); }
                 if (f != null && name.toLowerCase(Locale.ROOT).endsWith(".gcode")) {      // для супер-паузы: высоты слоёв
                     File lp = new File(getFilesDir(), "lastprint.gcode");
                     try (InputStream in = new FileInputStream(f); OutputStream os = new FileOutputStream(lp)) {
@@ -5054,6 +5076,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                 }
                 if (f != null) SendService.on(this, name);                          // экран погас или приложение свернули — отправка идёт дальше
                 final long[] t0 = {0, 0, 0};
+                CopyWatch.remember(prefs);
                 PrintJob.run(c, f, name, lev, flow, lapse, maps,
                         (sent, total) -> {
                             long now = System.currentTimeMillis();
@@ -5068,6 +5091,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                             ui.post(() -> { pb.setProgress((int) (sent * 1000 / Math.max(total, 1))); msg.setText(line); });
                         },
                         st -> { stage[0] = st; ui.post(() -> { msg.setText(st.substring(0, 1).toUpperCase(Locale.ROOT) + st.substring(1) + "…"); if (!st.equals("отправка файла")) pb.setIndeterminate(true); }); });
+                if (f != null) cutFiles.remove(name);
                 String dip = prefs.getString("deskIp", "");                          // ноутбуку-мосту (супер-пауза, агент) — после принтера: вместе они делили бы один Wi-Fi
                 if (f != null && !dip.isEmpty() && name.toLowerCase(Locale.ROOT).endsWith(".gcode"))
                     side.execute(() -> { try { Desk.pushPrint(dip, prefs.getString("deskToken", ""), new File(getFilesDir(), "lastprint.gcode"), name); } catch (Throwable ignored) { } });
@@ -5081,12 +5105,19 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                     safeDismiss(dlg);
                     if (!alive()) return;
                     prefs.edit().remove("sendResult").apply();
+                    if (e instanceof CopyCheck.Cut) {                                   // обрезанная копия: печатать её незачем, но решает человек
+                        new AlertDialog.Builder(this).setTitle("⚠ Файл на принтере не целый").setMessage(cap(e.getMessage()))
+                                .setPositiveButton("Понятно", null)
+                                .setNeutralButton("Запустить всё равно", (dd, w) -> { trustCopy = name; start(null, name, lev, flow, lapse, maps); }).show();
+                        poll();
+                        return;
+                    }
                     new AlertDialog.Builder(this).setTitle("Не получилось: " + s0)
                             .setMessage(FfClient.explain(e) + (s0.equals("запуск печати") ? "\n\nФайл уже лежит на принтере — его можно запустить с экрана принтера или из «Файлы на принтере»." : ""))
                             .setPositiveButton("Понятно", null).show();
                     poll();
                 });
-            } finally { SendService.off(this); }
+            } finally { CopyWatch.remember(prefs); SendService.off(this); }
         });
     }
 
@@ -5097,6 +5128,10 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
             try {
                 JSONObject r = c.gcodeList();
                 JSONArray names = r.optJSONArray("gcodeList"), det = r.optJSONArray("gcodeListDetail");
+                double fr = -1;
+                try { fr = CopyCheck.free(c.detail()); } catch (java.io.IOException ignored) { }
+                final String title = "Файлы на принтере" + (fr < 0 ? "" : " · свободно " + CopyCheck.mem(fr) + (fr < 300 * CopyCheck.MB ? " ⚠ мало" : ""));
+                final java.util.Map<String, String> cut = new java.util.HashMap<>();
                 final List<String> ns = new ArrayList<>();
                 final List<JSONObject> ds = new ArrayList<>();
                 if (names != null) for (int i = 0; i < names.length(); i++) {
@@ -5109,6 +5144,9 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                         if (x != null && n.equals(x.optString("gcodeFileName", ""))) dd = x;
                     }
                     ns.add(n); ds.add(dd);
+                    double[] want = {0}; int k = CopyWatch.lying(this, prefs, r, n, want);
+                    if (k == 2) cutFiles.put(n, want[0]); else cutFiles.remove(n);
+                    if (k > 0) cut.put(n, (k == 2 ? "\n⚠ обрезан" : "\n⚠ похоже, обрезан") + String.format(Locale.ROOT, ": должно быть %.0f г. Удалите его и отправьте снова", want[0]));
                 }
                 ui.post(() -> {
                     if (ns.isEmpty()) { toast("На принтере нет файлов"); return; }
@@ -5116,9 +5154,10 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                     for (int i = 0; i < items.length; i++) {
                         int t = (int) ds.get(i).optDouble("printingTime", 0);
                         double g = ds.get(i).optDouble("totalFilamentWeight", 0);
-                        items[i] = ns.get(i) + (t > 0 ? "\n" + SliceInfo.hms(t) + String.format(Locale.ROOT, " · %.0f г", g) : "");
+                        items[i] = ns.get(i) + (t > 0 ? "\n" + SliceInfo.hms(t) + String.format(Locale.ROOT, " · %.0f г", g) : "")
+                                + (cut.containsKey(ns.get(i)) ? cut.get(ns.get(i)) : "");
                     }
-                    new AlertDialog.Builder(this).setTitle("Файлы на принтере")
+                    new AlertDialog.Builder(this).setTitle(title)
                             .setItems(items, (d, w) -> printDialog(null, ns.get(w), null, ds.get(w)))
                             .setNegativeButton("Закрыть", null).show();
                 });

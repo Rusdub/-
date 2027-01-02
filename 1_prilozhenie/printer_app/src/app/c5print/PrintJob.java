@@ -23,17 +23,28 @@ public final class PrintJob {
         if (!st.equals("ready")) throw new FfClient.ApiException(2, "busy");
         if (f != null) {
             checkWhole(f);
+            double free = CopyCheck.free(d), want = CopyCheck.tailGrams(f);
+            boolean was = true;                                      // такой файл там уже лежал (не узнали — считаем, что да)
+            if (free > 0 && (free < f.length() + 64e6 || want < 1 || !CopyCheck.tailWeight))      // список принтер собирает, перечитывая все файлы: без нужды не просим
+                try { was = has(c.gcodeList(), name); } catch (IOException ignored) { }
+            String no = CopyCheck.room(free, f.length(), was);
+            if (no != null) throw new IOException(no);
             stage.on("отправка файла");
             try (InputStream in = new FileInputStream(f)) { c.upload(in, f.length(), name, progress); }
             stage.on("проверка файла на принтере");
             boolean found = false, garbled = false;
+            JSONObject list = null;
             for (int k = 0; k < 6 && !found; k++) {
-                try { found = stored(c, name); garbled = false; }
+                try { list = null; list = c.gcodeList(); found = has(list, name); garbled = false; }
                 catch (FfClient.ApiException e) { if (e.code != -1000) throw e; garbled = true; }   // список пришёл битым — переспросить
                 if (!found) Thread.sleep(1000);
             }
             // Список так и не читается, но загрузку принтер подтвердил — запускаем: если файла нет, он сам откажет.
             if (!found && !garbled) throw new IOException("файл загружен, но принтер не показывает его в списке. Печать не запущена.");
+            double left = -1;
+            try { left = CopyCheck.free(c.detail()); } catch (IOException ignored) { }
+            String cut = CopyCheck.after(f.length(), want, CopyCheck.listed(list, name), free, left, was);
+            if (cut != null) throw new CopyCheck.Cut(cut);
         }
         stage.on("запуск печати");
         c.printGcode(name, lev, flow, lapse, maps);
@@ -51,8 +62,8 @@ public final class PrintJob {
         throw new IOException("файл обрезан: в нём нет конца печати. Скачайте его заново. Печать не запущена.");
     }
 
-    public static boolean stored(FfClient c, String name) throws IOException {
-        JSONArray list = c.gcodeList().optJSONArray("gcodeList");
+    static boolean has(JSONObject answer, String name) {
+        JSONArray list = answer.optJSONArray("gcodeList");
         if (list != null) for (int i = 0; i < list.length(); i++) {
             Object o = list.opt(i);
             String n = o instanceof JSONObject ? ((JSONObject) o).optString("gcodeFileName", "") : String.valueOf(o);

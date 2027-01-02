@@ -144,7 +144,7 @@ public class WatchService extends Service {
 
     /** Одна печать: от ожидания до её конца (выход — печать закончилась). */
     private void cycle() {
-        boolean wasPrinting = false, alertedPause = false, alertedLost = false;
+        boolean wasPrinting = false, alertedPause = false, alertedLost = false, alertedCut = false;
         String alertedError = "", file = "";
         long lastOk = System.currentTimeMillis(), idleSince = System.currentTimeMillis();
         int lastLayer = -1;
@@ -184,6 +184,8 @@ public class WatchService extends Service {
                 TempHold.enforce(prefs, d, act, client());                       // ручные температуры — до конца печати
                 Stock.enforce(prefs, d, act && !paused, client());               // температура по катушке со склада
                 SmartPrint.step(this, prefs, d, act, client());                  // «Умный»: подогрев заранее, спячка, скорость по сменам
+                String cw = CopyWatch.step(this, prefs, d);                      // на принтере бывает обрезанная копия файла
+                if (act && !cw.isEmpty() && !alertedCut) { alertedCut = true; alert("На принтере обрезанный файл", "«" + file + "»: " + cw, true); }
                 String cu = d.optString("cameraStreamUrl", "");
                 camUrl = cu.isEmpty() ? "http://" + prefs.getString("ip", Defaults.IP).trim() + ":8080/?action=stream" : cu;
                 String err = d.optString("errorCode", "");
@@ -313,7 +315,8 @@ public class WatchService extends Service {
                     else note(ID_AGENT, "Печать ждёт вас", "Похоже на брак — продолжать сам не буду. Посмотрите камеру.", true);
                 }
                 if (!act && wasPrinting) {
-                    boolean ok = s.equals("completed") || s.equals("ready");
+                    boolean early = !cw.isEmpty();                                   // «завершено», а по файлу ещё печатать и печатать
+                    boolean ok = !early && (s.equals("completed") || s.equals("ready"));
                     if (ok && file.contains("_prodolzhenie") && !prefs.getBoolean("superVerified", false)) {
                         prefs.edit().putBoolean("superVerified", true).apply();            // продолжение допечаталось — можно доверять автоисправлению
                         alert("Супер-старт проверен", "Продолжение допечаталось. В настройках ИИ-агента теперь можно разрешить исправлять самому.", false);
@@ -321,7 +324,8 @@ public class WatchService extends Service {
                     ArtLog.finished(prefs, file, ok);
                     String cst = ok ? Cost.finish(prefs, file, Math.max(prefs.getInt("costDur", 0), (int) d.optDouble("printDuration", 0))) : null;
                     if (cst != null) cst = cst.substring(cst.indexOf("Себестоимость")).split("\n")[0];
-                    alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
+                    if (early) alert("Печать кончилась раньше времени", (file.isEmpty() ? "" : "«" + file + "»: ") + cw, false);
+                    else alert(ok ? "Печать завершена" : s.startsWith("cancel") ? "Печать отменена" : "Печать остановлена",
                             (file.isEmpty() ? "" : "«" + file + "». ") + (cst != null ? cst + ". " : "") + (ok ? "Снимите деталь и подтвердите завершение на экране принтера." : "") + queueNote(), false);
                     if (tlDir != null && tlCount >= 12) {
                         nm.notify(ID_WATCH, watchNote("Собираю таймлапс…", tlCount + " кадров", 0, false, false));

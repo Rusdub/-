@@ -146,6 +146,16 @@ public final class ToolTimeline {
         return sTime[i - 1] + (sTime[i] - sTime[i - 1]) * f;
     }
 
+    /** В файле есть метки времени по ходу печати (а не только общее время). */
+    boolean marks() { return sOff != null && sOff.length > 10 && size > 0; }
+
+    /** До какого байта файла доходит печать к этой секунде (обратное к timeAt). */
+    long byteAt(double sec) {
+        long a = 0, b = size;
+        while (b - a > 1) { long m = (a + b) >>> 1; if (timeAt(m) <= sec) a = m; else b = m; }
+        return a;
+    }
+
     /**
      * Для каждого сопла (0–3): progress — доля пройденного файла (как сообщает принтер), elapsed — сколько печать
      * уже идёт, секунд (для подгонки времени под реальную скорость).
