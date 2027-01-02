@@ -93,12 +93,16 @@ public final class CopyCheck {
                 + "На его экране этого не видно.\n\n" + STOP;
     }
 
-    /** Размер копии известен точно: сказать, сколько её, когда и на какой высоте печать оборвётся. */
-    static String during(ToolTimeline t, long size, double p, double dur, long now) {
+    /** Во сколько кончится копия такого размера: «10:55», или «», если не понять. */
+    static String when(ToolTimeline t, long size, double p, double dur, long now) {
         double at = t.timeAt((long) (p * size)), k = at > 600 && dur > 600 ? Math.max(0.5, Math.min(2.5, dur / at)) : 1, left = (t.timeAt(size) - at) * k;
-        String when = left > 0 && left < 30 * 86400.0 ? "Примерно в " + new java.text.SimpleDateFormat("HH:mm", Locale.ROOT).format(new java.util.Date(now + (long) (left * 1000))) + " он" : "Он";
+        return left > 0 && left < 30 * 86400.0 ? new java.text.SimpleDateFormat("HH:mm", Locale.ROOT).format(new java.util.Date(now + (long) (left * 1000))) : "";
+    }
+
+    /** Размер копии известен точно: сказать, сколько её, когда и на какой высоте печать оборвётся. */
+    static String during(ToolTimeline t, long size, String when) {
         return String.format(Locale.ROOT, "на принтере лежит только %.1f МБ этого файла из %.1f. Это не догадка: размер посчитан по месту в файле, которое сообщает сам принтер.\n\n", size / MB, t.size / MB)
-                + when + " остановится и напишет «завершено». На его экране этого не видно.\n\n" + STOP;
+                + (when.isEmpty() ? "Он" : "Примерно в " + when + " он") + " остановится и напишет «завершено». На его экране этого не видно.\n\n" + STOP;
     }
 
     static String brief(ToolTimeline t, long size) {
@@ -137,6 +141,9 @@ public final class CopyCheck {
 
         /** То же предупреждение одной короткой строкой — для главного экрана. */
         synchronized String brief() { return line.isEmpty() ? "" : brief; }
+        /** Во сколько оборвётся обрезанная копия, «» — не знаем. */
+        synchronized String at() { return copy() < 0 ? at : ""; }
+        private String at = "";
         private boolean whole, exact;
         private String brief = "";
 
@@ -159,7 +166,8 @@ public final class CopyCheck {
                     if (b >= 0 && t != null) {
                         exact = true;
                         whole = b >= t.size - 64;                    // весь файл на месте: догадки по времени больше не нужны
-                        line = whole ? "" : during(t, b, q, dur, now);
+                        at = when(t, b, q, dur, now);
+                        line = whole ? "" : during(t, b, at);
                         brief = CopyCheck.brief(t, b);
                     } else if (line.isEmpty() && t != null && (!t.lines() || size.lost())) {      // точно не узнать — остаётся время
                         double part = part(t, p0, dur0, q, dur, fast);
@@ -167,6 +175,7 @@ public final class CopyCheck {
                         if (hits >= 3) { line = during(part); brief = "На принтере обрезанный файл: печать кончится раньше"; }      // три ответа подряд — не случайность
                     }
                 }
+                else if (exact && !whole) { ToolTimeline t = times.of(f); if (t != null) at = when(t, size.known(), q, dur, now); }      // сменили скорость — сдвинулось и время обрыва
                 return line;
             }
             if (s.equals("completed")) {

@@ -2104,6 +2104,7 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                 c.add(java.util.Calendar.SECOND, left);
                 String at = String.format(Locale.ROOT, "%02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
                 l2 = v2 ? SliceInfo.hms(dur) + " прошло / " + SliceInfo.hms(left) + " осталось · готово ≈ " + at : "Осталось " + SliceInfo.hms(left) + " (" + at + ")";
+                if (!CopyWatch.at().isEmpty()) l2 = SliceInfo.hms(dur) + " прошло · оборвётся ≈ " + CopyWatch.at();      // копия на принтере обрезана: «готово» врало бы
             }
             int speed = (int) Math.round(d.optDouble("printSpeedAdjust", 100));
             if (speed != 100 && oGauge == null) l1 += " • скорость " + speed + "%";
@@ -3261,7 +3262,8 @@ deck.safeTop = cams.safeTop = cs.getTop() + px(6); cams.post(cams::place); holoH
                 int left = (int) (dur * (1 - p) / p);
                 java.util.Calendar c = java.util.Calendar.getInstance();
                 c.add(java.util.Calendar.SECOND, left);
-                t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
+                if (!CopyWatch.at().isEmpty()) t += "\n⚠ Оборвётся около " + CopyWatch.at();
+                else t += "\nОсталось примерно " + SliceInfo.hms(left) + String.format(Locale.ROOT, " · закончит около %02d:%02d", c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE));
             }
             tvProg.setText(t);
             if (LivePrint.cur != null) LivePrint.cur.update(d);

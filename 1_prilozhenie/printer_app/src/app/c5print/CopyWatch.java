@@ -41,6 +41,9 @@ final class CopyWatch {
     /** Предупреждение одной строкой для главного экрана; «» — всё в порядке. */
     static String brief() { return RUN.brief(); }
 
+    /** Во сколько оборвётся обрезанная копия, «» — не оборвётся или не знаем. */
+    static String at() { return RUN.at(); }
+
     /** Журнал отправок: последние двадцать строк. По ним видно, полон диск принтера или сбоит. */
     static synchronized void log(SharedPreferences prefs, String line) {
         if (line == null || line.isEmpty()) return;

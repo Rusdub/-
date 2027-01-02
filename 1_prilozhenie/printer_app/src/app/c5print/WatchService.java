@@ -345,7 +345,7 @@ public class WatchService extends Service {
                 String title = !act ? "Слежение · жду печать" : MainActivity.stateRu(d) + (sane && extruding ? String.format(Locale.ROOT, " · %.0f%%", p * 100) : "");
                 int dur = (int) d.optDouble("printDuration", 0);
                 String text = act && sane && extruding ? "Слой " + d.optInt("printLayer", 0) + " из " + d.optInt("targetPrintLayer", 0)
-                        + (p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : !act ? "Принтер: " + MainActivity.stateRu(d) : file;
+                        + (!CopyWatch.at().isEmpty() ? " · оборвётся ≈ " + CopyWatch.at() : p >= 0.02 && dur > 0 ? " · осталось ≈ " + SliceInfo.hms((int) (dur * (1 - p) / p)) : "") : !act ? "Принтер: " + MainActivity.stateRu(d) : file;
                 nm.notify(ID_WATCH, watchNote(title, text, act && sane ? (int) Math.round(p * 1000) : 0, paused, extruding || paused));
                 if (act) sleep = TempHold.any(prefs) || "smart".equals(prefs.getString("speedMode", "")) ? 1500 : 4000;                   // держим ваши температуры — проверяем чаще
                 else sleep = 20000;                                                    // ждём печать — реже, бережём батарею
